@@ -11,6 +11,11 @@ pub enum TrayEvent {
     Quit,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum TrayCommand {
+    SetPaused(bool),
+}
+
 /// System tray icon and global hotkey (`Ctrl+Alt+M`) controller.
 /// Runs on a dedicated thread so Win32's modal `TrackPopupMenu` loop NEVER blocks
 /// `AppRuntime::run_loop()` (preventing frozen overlays and invisible cursors when
@@ -18,6 +23,7 @@ pub enum TrayEvent {
 pub struct TrayController {
     paused: bool,
     rx: Receiver<TrayEvent>,
+    command_tx: Option<mpsc::Sender<TrayCommand>>,
 }
 
 impl Default for TrayController {
@@ -30,6 +36,7 @@ impl TrayController {
     #[cfg(windows)]
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
+        let (command_tx, command_rx) = mpsc::channel();
         let _ = thread::Builder::new()
             .name("ffc-tray".to_owned())
             .spawn(move || {
@@ -41,7 +48,7 @@ impl TrayController {
 
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);
-                let toggle_pause = MenuItem::new("暂停 / 恢复 (Ctrl+Alt+M)", true, None);
+                let toggle_pause = MenuItem::new("暂停动画 (Ctrl+Alt+M)", true, None);
                 let toggle_theme = MenuItem::new("切换明暗主题", true, None);
                 let quit = MenuItem::new("退出并还原光标", true, None);
 
@@ -122,6 +129,16 @@ impl TrayController {
                         let _ = tx.send(TrayEvent::Quit);
                         break;
                     }
+                    while let Ok(command) = command_rx.try_recv() {
+                        match command {
+                            TrayCommand::SetPaused(true) => {
+                                toggle_pause.set_text("恢复动画 (Ctrl+Alt+M)");
+                            }
+                            TrayCommand::SetPaused(false) => {
+                                toggle_pause.set_text("暂停动画 (Ctrl+Alt+M)");
+                            }
+                        }
+                    }
                     while let Ok(event) = MenuEvent::receiver().try_recv() {
                         let ev = if event.id == open_settings_id {
                             Some(TrayEvent::OpenSettings)
@@ -146,13 +163,21 @@ impl TrayController {
                 }
             });
 
-        Self { paused: false, rx }
+        Self {
+            paused: false,
+            rx,
+            command_tx: Some(command_tx),
+        }
     }
 
     #[cfg(not(windows))]
     pub fn new() -> Self {
         let (_tx, rx) = mpsc::channel();
-        Self { paused: false, rx }
+        Self {
+            paused: false,
+            rx,
+            command_tx: None,
+        }
     }
 
     pub fn is_paused(&self) -> bool {
@@ -162,6 +187,14 @@ impl TrayController {
     pub fn toggle_pause(&mut self) -> bool {
         self.paused = !self.paused;
         self.paused
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        if let Some(command_tx) = &self.command_tx {
+            if let Err(err) = command_tx.send(TrayCommand::SetPaused(paused)) {
+                tracing::warn!(?err, "failed to update tray pause menu label");
+            }
+        }
     }
 
     /// Non-blocking poll for events forwarded from the dedicated tray thread.

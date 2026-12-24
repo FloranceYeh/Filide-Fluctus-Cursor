@@ -115,10 +115,10 @@ impl AppRuntime {
             match ev {
                 TrayEvent::TogglePause => {
                     let paused = self.tray.toggle_pause();
+                    self.tray.set_paused(paused);
                     tracing::info!(paused, "toggled animation pause state");
                     if paused {
                         self.overlay.hide();
-                        let _ = self.cursor_lease.restore();
                     }
                     self.last_mode = None;
                 }
@@ -167,6 +167,7 @@ impl AppRuntime {
         let mode = resolve_display_mode(ctx);
 
         if self.last_mode != Some(mode) {
+            let mut mode_applied = true;
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
                     if self.config.hide_native_cursor {
@@ -185,10 +186,19 @@ impl AppRuntime {
                 }
                 CursorDisplayMode::StaticFallback | CursorDisplayMode::YieldToNative => {
                     self.overlay.hide();
-                    let _ = self.cursor_lease.restore();
+                    if let Err(err) = self.cursor_lease.restore() {
+                        tracing::error!(?err, "failed to restore native cursor; will retry");
+                        mode_applied = false;
+                    }
                 }
             }
-            self.last_mode = Some(mode);
+            self.last_mode = mode_applied.then_some(mode);
+        }
+
+        if self.tray.is_paused() {
+            let pace = self.pacer.update(now_sec, false, true);
+            self.timer.set_active(false);
+            return Ok(pace);
         }
 
         let lag = {
@@ -410,7 +420,7 @@ impl AppRuntime {
             match pace {
                 PaceMode::Active => thread::sleep(active_frame),
                 PaceMode::Idle => thread::sleep(idle_poll),
-                PaceMode::Paused => thread::sleep(Duration::from_millis(100)),
+                PaceMode::Paused => thread::sleep(idle_poll),
             }
         }
         Ok(())
