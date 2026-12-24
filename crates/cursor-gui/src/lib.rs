@@ -294,7 +294,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "启用光标切换动画",
-                "支持 GSAP MorphSVG 式轮廓无缝变形，或沿中轴线/垂直方向展缩",
+                "",
                 &mut self.config.transition.enabled,
                 tokens,
             ) {
