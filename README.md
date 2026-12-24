@@ -10,11 +10,9 @@
 
 ![动态演示：PathMorph 轮廓变形、流光扫掠与惯性旋转](assets/promo/motion-morph-demo.gif)
 
+![左 / 中 / 右三键独立点击动效](assets/promo/click-animation-demo.gif)
+
 ![实时种子色切换演示](assets/promo/seed-cycle-demo.gif)
-
-![左 / 中 / 右三键独立点击动效](assets/promo/click-animation-showcase.png)
-
-![material-colors 动态种子色板](assets/promo/palette-showcase.png)
 
 以上素材均由项目内置脚本直接从 `assets/packs/filide-cursor.ffcpack` 与 `FilideFontSC` 实时渲染生成，重新生成命令：
 
@@ -79,9 +77,8 @@ Filide-Fluctus-Cursor/
 │   │   └── filide-cursor.ffcpack   # 内置 FIlide Cursor 原生矢量光标包模板
 │   └── promo/                      # README 宣传图与动图素材
 │       ├── hero-banner.png
-│       ├── click-animation-showcase.png
-│       ├── palette-showcase.png
 │       ├── motion-morph-demo.gif
+│       ├── click-animation-demo.gif
 │       └── seed-cycle-demo.gif
 ├── scripts/
 │   └── generate_promo_assets.py    # 宣传图 / 动图生成脚本
