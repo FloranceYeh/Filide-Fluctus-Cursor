@@ -2,7 +2,7 @@
 
 pub mod cache;
 pub mod d2d_backend;
-pub mod generated_paths;
+pub mod cursor_geometry;
 pub mod rig_renderer;
 pub mod transform;
 
