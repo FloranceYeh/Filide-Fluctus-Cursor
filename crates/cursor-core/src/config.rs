@@ -107,6 +107,7 @@ pub struct InertiaConfig {
     pub strength: f32,
     pub response_speed: f32,
     pub max_drag_px: f32,
+    pub heading_hold: bool,
 }
 
 impl Default for InertiaConfig {
@@ -118,6 +119,7 @@ impl Default for InertiaConfig {
             strength: 1.0,
             response_speed: 22.0,
             max_drag_px: 12.0,
+            heading_hold: false,
         }
     }
 }
@@ -186,8 +188,10 @@ impl Default for FinderConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TransitionStyle {
-    /// Flattens the outgoing cursor and expands the incoming cursor along its main axis.
+    /// GSAP MorphSVG-style seamless vector contour interpolation between icons.
     #[default]
+    PathMorph,
+    /// Flattens the outgoing cursor and expands the incoming cursor along its main axis.
     SquashMorph,
     /// Quick shrink-and-pop cross transition.
     ScalePop,
@@ -208,9 +212,9 @@ impl Default for TransitionConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            style: TransitionStyle::SquashMorph,
+            style: TransitionStyle::PathMorph,
             curve: MotionCurve::SpringSnappy,
-            duration_ms: 190,
+            duration_ms: 220,
         }
     }
 }

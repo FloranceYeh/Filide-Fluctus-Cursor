@@ -4,15 +4,19 @@ use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
 };
 
-use crate::cursor_geometry::{PathCmd, lookup_cursor};
+use crate::cursor_geometry::{GeneratedCursor, PathCmd, GeneratedShape, lookup_cursor};
 use crate::{CursorRenderer, FrameTransform, RenderError};
+
+const MORPH_SAMPLES: usize = 64;
 
 /// Hybrid exact + dynamic renderer powered by code-generated Bézier control points
 /// from `Filide-Cursor/svg/{light,dark}/*.svg`.
 ///
 /// - At rest: 100% exact copy of every original curve, stroke width, color, and opacity.
 /// - In motion: every Bézier control point deforms smoothly around `CursorRig`
-///   according to `MotionStyle` and per-button feedback channels.
+///   according to `MotionStyle`, wheel rotation, and per-button feedback channels.
+/// - On switch (`PathMorph`): GSAP MorphSVG-style uniform arc-length contour morphing
+///   with cyclic start-point alignment to avoid twisting.
 /// - On `Wait` / `Progress`: drives the original aurora-green `stroke-dasharray` sweep.
 #[derive(Debug)]
 pub struct RigVectorRenderer {
@@ -150,32 +154,19 @@ impl RigVectorRenderer {
 
         out
     }
-}
 
-impl CursorRenderer for RigVectorRenderer {
-    fn render_frame(
+    fn draw_cursor_shapes(
         &mut self,
-        kind: CursorKind,
+        cursor: &GeneratedCursor,
+        rig: CursorRig,
+        is_radial: bool,
         transform: &FrameTransform,
-    ) -> Result<(), RenderError> {
-        self.pixmap.fill(Color::TRANSPARENT);
-
-        let Some(cursor) = lookup_cursor(self.theme, kind)
-            .or_else(|| lookup_cursor(self.theme, CursorKind::Normal))
-        else {
-            return Ok(());
-        };
-
-        let rig = CursorRig::for_kind(kind);
-        let is_radial = kind.is_radial();
-        let (hx, hy) = cursor.hotspot;
-        let cx = self.pixmap.width() as f32 * 0.5;
-        let cy = self.pixmap.height() as f32 * 0.5;
-        let s = (transform.scale * self.base_scale).max(0.05);
-        let xf = Transform::from_translate(-hx, -hy)
-            .post_scale(s, s)
-            .post_translate(cx, cy);
-
+        xf: Transform,
+        opacity_mul: f32,
+    ) {
+        if opacity_mul <= 0.01 {
+            return;
+        }
         for shape in cursor.shapes {
             let mut pb = PathBuilder::new();
             for &cmd in shape.cmds {
@@ -206,7 +197,7 @@ impl CursorRenderer for RigVectorRenderer {
             let Some(path) = pb.finish() else {
                 continue;
             };
-            let alpha = (shape.opacity * transform.opacity).clamp(0.0, 1.0);
+            let alpha = (shape.opacity * transform.opacity * opacity_mul).clamp(0.0, 1.0);
             let alpha_u8 = (alpha * 255.0).round() as u8;
 
             if let Some([r, g, b]) = shape.fill {
@@ -225,8 +216,8 @@ impl CursorRenderer for RigVectorRenderer {
 
                     let dash = shape.dash.and_then(|d| {
                         let total = d.on + d.off;
-                        let phase = ((transform.time_sec as f32 / d.period_sec.max(0.1)) % 1.0)
-                            * total;
+                        let phase =
+                            ((transform.time_sec as f32 / d.period_sec.max(0.1)) % 1.0) * total;
                         StrokeDash::new(vec![d.on, d.off], phase)
                     });
 
@@ -241,7 +232,310 @@ impl CursorRenderer for RigVectorRenderer {
                 }
             }
         }
+    }
 
+    fn render_path_morph(
+        &mut self,
+        from: &GeneratedCursor,
+        to: &GeneratedCursor,
+        from_kind: CursorKind,
+        to_kind: CursorKind,
+        transform: &FrameTransform,
+    ) {
+        let t = transform.morph_t;
+        let tc = t.clamp(0.0, 1.0);
+        let cx = self.pixmap.width() as f32 * 0.5;
+        let cy = self.pixmap.height() as f32 * 0.5;
+        let s = (transform.scale * self.base_scale).max(0.05);
+
+        let hx = from.hotspot.0 + (to.hotspot.0 - from.hotspot.0) * tc;
+        let hy = from.hotspot.1 + (to.hotspot.1 - from.hotspot.1) * tc;
+        let xf = Transform::from_translate(-hx, -hy)
+            .post_scale(s, s)
+            .post_translate(cx, cy);
+
+        // Smoothly cross-fade exact detail shapes at start and end of morph.
+        let from_alpha = (1.0 - (tc / 0.28)).clamp(0.0, 1.0);
+        let to_alpha = ((tc - 0.72) / 0.28).clamp(0.0, 1.0);
+        let morph_alpha = (1.0 - from_alpha.max(to_alpha) * 0.85).clamp(0.15, 1.0);
+
+        if from_alpha > 0.01 {
+            self.draw_cursor_shapes(
+                from,
+                CursorRig::for_kind(from_kind),
+                from_kind.is_radial(),
+                transform,
+                xf,
+                from_alpha,
+            );
+        }
+
+        // Primary silhouette vertex-by-vertex interpolation (GSAP MorphSVG-style).
+        let (from_pts, from_style) = extract_primary_contour(from);
+        let (to_pts_raw, to_style) = extract_primary_contour(to);
+        let to_pts = align_cyclic(&from_pts, &to_pts_raw);
+
+        let mut pb = PathBuilder::new();
+        for i in 0..MORPH_SAMPLES {
+            let p = from_pts[i].lerp(to_pts[i], t);
+            if i == 0 {
+                pb.move_to(p.x, p.y);
+            } else {
+                pb.line_to(p.x, p.y);
+            }
+        }
+        pb.close();
+
+        if let Some(path) = pb.finish() {
+            let alpha_u8 = ((morph_alpha * transform.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
+            if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
+                let mut paint = Paint::default();
+                paint.set_color(Color::from_rgba8(fill_rgb[0], fill_rgb[1], fill_rgb[2], alpha_u8));
+                paint.anti_alias = true;
+                self.pixmap
+                    .fill_path(&path, &paint, FillRule::Winding, xf, None);
+            }
+            if let Some(stroke_rgb) = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc) {
+                let sw = from_style.stroke_width + (to_style.stroke_width - from_style.stroke_width) * tc;
+                let width = sw.max(1.2);
+                let mut paint = Paint::default();
+                paint.set_color(Color::from_rgba8(
+                    stroke_rgb[0],
+                    stroke_rgb[1],
+                    stroke_rgb[2],
+                    alpha_u8,
+                ));
+                paint.anti_alias = true;
+                let stroke = Stroke {
+                    width,
+                    line_cap: LineCap::Round,
+                    line_join: LineJoin::Round,
+                    ..Default::default()
+                };
+                self.pixmap.stroke_path(&path, &paint, &stroke, xf, None);
+            }
+        }
+
+        if to_alpha > 0.01 {
+            self.draw_cursor_shapes(
+                to,
+                CursorRig::for_kind(to_kind),
+                to_kind.is_radial(),
+                transform,
+                xf,
+                to_alpha,
+            );
+        }
+    }
+}
+
+struct ContourStyle {
+    fill: Option<[u8; 3]>,
+    stroke: Option<[u8; 3]>,
+    stroke_width: f32,
+}
+
+fn lerp_opt_rgb(a: Option<[u8; 3]>, b: Option<[u8; 3]>, t: f32) -> Option<[u8; 3]> {
+    match (a, b) {
+        (Some(ca), Some(cb)) => Some([
+            (ca[0] as f32 + (cb[0] as f32 - ca[0] as f32) * t).round() as u8,
+            (ca[1] as f32 + (cb[1] as f32 - ca[1] as f32) * t).round() as u8,
+            (ca[2] as f32 + (cb[2] as f32 - ca[2] as f32) * t).round() as u8,
+        ]),
+        (Some(ca), None) => Some(ca),
+        (None, Some(cb)) => Some(cb),
+        (None, None) => None,
+    }
+}
+
+fn extract_primary_contour(cursor: &GeneratedCursor) -> (Vec<Vec2>, ContourStyle) {
+    let mut best_pts: Vec<Vec2> = Vec::new();
+    let mut best_len: f32 = -1.0;
+    let mut best_shape: Option<&GeneratedShape> = None;
+
+    for shape in cursor.shapes {
+        let pts = flatten_shape_cmds(shape.cmds);
+        let len = polyline_length(&pts);
+        if len > best_len && pts.len() >= 2 {
+            best_len = len;
+            best_pts = pts;
+            best_shape = Some(shape);
+        }
+    }
+
+    if best_pts.len() < 2 {
+        let c = Vec2::new(16.0, 16.0);
+        best_pts = vec![
+            c + Vec2::new(0.0, -6.0),
+            c + Vec2::new(6.0, 0.0),
+            c + Vec2::new(0.0, 6.0),
+            c + Vec2::new(-6.0, 0.0),
+            c + Vec2::new(0.0, -6.0),
+        ];
+    }
+
+    let resampled = resample_closed(&best_pts, MORPH_SAMPLES);
+    let style = match best_shape {
+        Some(s) => ContourStyle {
+            fill: s.fill,
+            stroke: s.stroke,
+            stroke_width: s.stroke_width,
+        },
+        None => ContourStyle {
+            fill: Some([5, 150, 105]),
+            stroke: Some([15, 30, 50]),
+            stroke_width: 1.5,
+        },
+    };
+    (resampled, style)
+}
+
+fn flatten_shape_cmds(cmds: &[PathCmd]) -> Vec<Vec2> {
+    let mut pts = Vec::new();
+    let mut cur = Vec2::ZERO;
+    let mut start = Vec2::ZERO;
+    for &cmd in cmds {
+        match cmd {
+            PathCmd::MoveTo(x, y) => {
+                cur = Vec2::new(x, y);
+                start = cur;
+                pts.push(cur);
+            }
+            PathCmd::LineTo(x, y) => {
+                cur = Vec2::new(x, y);
+                pts.push(cur);
+            }
+            PathCmd::QuadTo(qx, qy, x, y) => {
+                let p0 = cur;
+                let p1 = Vec2::new(qx, qy);
+                let p2 = Vec2::new(x, y);
+                for s in 1..=6 {
+                    let t = s as f32 / 6.0;
+                    let mt = 1.0 - t;
+                    pts.push(p0 * (mt * mt) + p1 * (2.0 * mt * t) + p2 * (t * t));
+                }
+                cur = p2;
+            }
+            PathCmd::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+                let p0 = cur;
+                let p1 = Vec2::new(c1x, c1y);
+                let p2 = Vec2::new(c2x, c2y);
+                let p3 = Vec2::new(x, y);
+                for s in 1..=8 {
+                    let t = s as f32 / 8.0;
+                    let mt = 1.0 - t;
+                    pts.push(
+                        p0 * (mt * mt * mt)
+                            + p1 * (3.0 * mt * mt * t)
+                            + p2 * (3.0 * mt * t * t)
+                            + p3 * (t * t * t),
+                    );
+                }
+                cur = p3;
+            }
+            PathCmd::Close => {
+                pts.push(start);
+                cur = start;
+            }
+        }
+    }
+    pts
+}
+
+fn polyline_length(pts: &[Vec2]) -> f32 {
+    pts.windows(2).map(|w| w[0].distance(w[1])).sum()
+}
+
+fn resample_closed(pts: &[Vec2], n: usize) -> Vec<Vec2> {
+    let mut closed = pts.to_vec();
+    if let (Some(&first), Some(&last)) = (closed.first(), closed.last()) {
+        if first.distance(last) > 1e-3 {
+            closed.push(first);
+        }
+    }
+    let total = polyline_length(&closed);
+    if total < 1e-4 {
+        return vec![closed[0]; n];
+    }
+    let step = total / n as f32;
+    let mut out = Vec::with_capacity(n);
+    out.push(closed[0]);
+    let mut seg = 0usize;
+    let mut acc = 0.0f32;
+    for i in 1..n {
+        let target = i as f32 * step;
+        while seg + 1 < closed.len() {
+            let d = closed[seg].distance(closed[seg + 1]);
+            if acc + d >= target || seg + 2 >= closed.len() {
+                let frac = if d > 1e-5 {
+                    ((target - acc) / d).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                out.push(closed[seg].lerp(closed[seg + 1], frac));
+                break;
+            }
+            acc += d;
+            seg += 1;
+        }
+    }
+    while out.len() < n {
+        out.push(*out.last().unwrap_or(&Vec2::ZERO));
+    }
+    out
+}
+
+fn align_cyclic(reference: &[Vec2], target: &[Vec2]) -> Vec<Vec2> {
+    let n = reference.len();
+    let mut best_shift = 0usize;
+    let mut best_cost = f32::INFINITY;
+    for shift in 0..n {
+        let mut cost = 0.0f32;
+        for i in (0..n).step_by(2) {
+            cost += reference[i].distance_squared(target[(i + shift) % n]);
+        }
+        if cost < best_cost {
+            best_cost = cost;
+            best_shift = shift;
+        }
+    }
+    (0..n).map(|i| target[(i + best_shift) % n]).collect()
+}
+
+impl CursorRenderer for RigVectorRenderer {
+    fn render_frame(
+        &mut self,
+        kind: CursorKind,
+        transform: &FrameTransform,
+    ) -> Result<(), RenderError> {
+        self.pixmap.fill(Color::TRANSPARENT);
+
+        let Some(cursor) = lookup_cursor(self.theme, kind)
+            .or_else(|| lookup_cursor(self.theme, CursorKind::Normal))
+        else {
+            return Ok(());
+        };
+
+        if let Some(from_kind) = transform.morph_from {
+            if from_kind != kind {
+                if let Some(from_cursor) = lookup_cursor(self.theme, from_kind) {
+                    self.render_path_morph(&from_cursor, &cursor, from_kind, kind, transform);
+                    return Ok(());
+                }
+            }
+        }
+
+        let rig = CursorRig::for_kind(kind);
+        let is_radial = kind.is_radial();
+        let (hx, hy) = cursor.hotspot;
+        let cx = self.pixmap.width() as f32 * 0.5;
+        let cy = self.pixmap.height() as f32 * 0.5;
+        let s = (transform.scale * self.base_scale).max(0.05);
+        let xf = Transform::from_translate(-hx, -hy)
+            .post_scale(s, s)
+            .post_translate(cx, cy);
+
+        self.draw_cursor_shapes(&cursor, rig, is_radial, transform, xf, 1.0);
         Ok(())
     }
 }

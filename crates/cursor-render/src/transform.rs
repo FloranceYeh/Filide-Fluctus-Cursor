@@ -1,4 +1,4 @@
-use cursor_core::MotionStyle;
+use cursor_core::{CursorKind, MotionStyle};
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
@@ -14,6 +14,10 @@ pub struct FrameTransform {
     pub scale: f32,
     /// Anisotropic squash/stretch applied during cursor-kind transitions.
     pub switch_scale: Vec2,
+    /// Optional source cursor for GSAP MorphSVG-style path morphing.
+    pub morph_from: Option<CursorKind>,
+    /// Morph progress in [0..1] (may briefly overshoot on spring curves).
+    pub morph_t: f32,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
     pub primary_press: f32,
@@ -37,6 +41,8 @@ impl Default for FrameTransform {
             motion_style: MotionStyle::AnchoredDrag,
             scale: 1.0,
             switch_scale: Vec2::ONE,
+            morph_from: None,
+            morph_t: 1.0,
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,
