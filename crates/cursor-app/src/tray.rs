@@ -149,13 +149,12 @@ impl TrayController {
 }
 
 /// Launches the companion MD3 settings GUI via the unified executable (`--gui`).
-pub fn spawn_settings_gui(config_path: &std::path::Path) {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let _ = Command::new(exe)
+pub fn spawn_settings_gui(config_path: &std::path::Path) -> Option<std::process::Child> {
+    let exe = std::env::current_exe().ok()?;
+    Command::new(exe)
         .arg("--gui")
         .arg("--config")
         .arg(config_path)
-        .spawn();
+        .spawn()
+        .ok()
 }

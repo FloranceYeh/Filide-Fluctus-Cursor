@@ -42,6 +42,7 @@ pub struct AppRuntime {
     last_kind: CursorKind,
     renderer: RigVectorRenderer,
     tray: TrayController,
+    gui_children: Vec<std::process::Child>,
     last_mode: Option<CursorDisplayMode>,
     last_topmost_sec: f64,
     last_config_poll_sec: f64,
@@ -89,6 +90,7 @@ impl AppRuntime {
             last_kind: CursorKind::Normal,
             renderer,
             tray,
+            gui_children: Vec::new(),
             last_mode: None,
             last_topmost_sec: 0.0,
             last_config_poll_sec: 0.0,
@@ -129,10 +131,16 @@ impl AppRuntime {
                     self.apply_config(next)?;
                 }
                 TrayEvent::OpenSettings => {
-                    spawn_settings_gui(self.config_watcher.path());
+                    self.prune_gui_children();
+                    if self.gui_children.is_empty() {
+                        if let Some(child) = spawn_settings_gui(self.config_watcher.path()) {
+                            self.gui_children.push(child);
+                        }
+                    }
                 }
                 TrayEvent::Quit => {
                     tracing::info!("quit requested from tray");
+                    self.terminate_gui_children();
                     self.overlay.hide();
                     let _ = self.cursor_lease.restore();
                     return Ok(true);
@@ -370,6 +378,7 @@ impl AppRuntime {
 
         loop {
             if !pump_messages() {
+                self.terminate_gui_children();
                 self.overlay.hide();
                 let _ = self.cursor_lease.restore();
                 break;
@@ -392,6 +401,26 @@ impl AppRuntime {
             }
         }
         Ok(())
+    }
+
+    fn prune_gui_children(&mut self) {
+        self.gui_children
+            .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+    }
+
+    fn terminate_gui_children(&mut self) {
+        for mut child in self.gui_children.drain(..) {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+impl Drop for AppRuntime {
+    fn drop(&mut self) {
+        self.terminate_gui_children();
     }
 }
 

@@ -1,0 +1,13 @@
+fn main() {
+    println!("cargo:rerun-if-changed=../../assets/app-icon.ico");
+    println!("cargo:rerun-if-changed=../../assets/app.manifest");
+    #[cfg(target_os = "windows")]
+    {
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon("../../assets/app-icon.ico");
+        res.set_manifest_file("../../assets/app.manifest");
+        if let Err(err) = res.compile() {
+            println!("cargo:warning=failed to embed Windows icon/manifest: {err}");
+        }
+    }
+}
