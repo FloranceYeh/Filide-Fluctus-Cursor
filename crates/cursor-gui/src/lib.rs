@@ -43,6 +43,7 @@ struct SettingsApp {
     blog_note: String,
     blog_popup_offset: egui::Vec2,
     blog_popup_size: egui::Vec2,
+    blog_sync_started: Option<Instant>,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -72,7 +73,8 @@ impl SettingsApp {
             preview_last_kind: CursorKind::Normal,
             blog_note: String::new(),
             blog_popup_offset: egui::vec2(0.0, 0.0),
-            blog_popup_size: egui::vec2(236.0, 122.0),
+            blog_popup_size: egui::vec2(228.0, 132.0),
+            blog_sync_started: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
         }
@@ -990,20 +992,14 @@ impl SettingsApp {
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
                         );
-                        ui.add_space(2.0);
-                        ui.label(
-                            egui::RichText::new("独立开发者 · 字体与动效")
-                                .size(11.5)
-                                .color(tokens.on_surface_variant),
-                        );
-                        ui.add_space(10.0);
+                        ui.add_space(8.0);
 
                         for (label, url, hint) in [
                             ("GitHub 主页 ↗", "https://github.com/FloranceYeh", "打开 FloranceYeh 主页"),
                             ("Filide-Font 字体 ↗", "https://github.com/FloranceYeh/Filide-Font", "开源圆体字体仓库"),
                             ("Filide-Cursor 光标 ↗", "https://github.com/FloranceYeh/Filide-Cursor", "静态矢量光标包仓库"),
                             (
-                                "Filide-Fluctus-Cursor ↗",
+                                "Filide-Fluctus\nCursor ↗",
                                 "https://github.com/FloranceYeh/Filide-Fluctus-Cursor",
                                 "本动态光标引擎仓库（预留地址，待 push）",
                             ),
@@ -1027,35 +1023,22 @@ impl SettingsApp {
                             ui.add_space(4.0);
                         }
 
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            let _ = ui
-                                .add(
-                                    egui::Button::new(egui::RichText::new("等待").size(11.0))
-                                        .fill(tokens.surface_container_high),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::Wait);
-                            let _ = ui
-                                .add(
-                                    egui::Button::new(egui::RichText::new("十字准星 +").size(11.0))
-                                        .fill(tokens.surface_container_high),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::Crosshair);
-                        });
+
                     });
                 },
             );
         });
 
-        // Bottom-left draggable & 4-corner/4-edge resizable floating Version Info card.
-        ui.add_space(16.0);
-        let anchor_origin = ui.cursor().min;
+        // Bottom-right draggable & 4-corner/4-edge resizable floating Version Info card.
         let max_rect = ui.ctx().screen_rect();
-        let min_sz = egui::vec2(190.0, 96.0);
+        let min_sz = egui::vec2(204.0, 118.0);
         let max_sz = egui::vec2(380.0, 220.0);
         self.blog_popup_size = self.blog_popup_size.clamp(min_sz, max_sz);
-
-        let popup_pos = (anchor_origin + self.blog_popup_offset).clamp(
+        let default_br = egui::pos2(
+            max_rect.right() - self.blog_popup_size.x - 22.0,
+            max_rect.bottom() - self.blog_popup_size.y - 20.0,
+        );
+        let popup_pos = (default_br + self.blog_popup_offset).clamp(
             egui::pos2(max_rect.left() + 184.0, max_rect.top() + 50.0),
             egui::pos2(
                 (max_rect.right() - self.blog_popup_size.x - 16.0).max(184.0),
@@ -1107,9 +1090,7 @@ impl SettingsApp {
                     body_r.left_top(),
                     egui::Align2::LEFT_TOP,
                     format!(
-                        "Filide Fluctus Cursor v{}
-内核: cursor-core + tiny-skia
-主题: {:?}  ·  切换: {:?}",
+                        "Filide Fluctus Cursor v{}\n主题: {:?}  ·  切换: {:?}",
                         env!("CARGO_PKG_VERSION"),
                         self.config.theme,
                         self.config.transition.style
@@ -1117,6 +1098,47 @@ impl SettingsApp {
                     egui::FontId::proportional(11.0),
                     tokens.on_surface_variant,
                 );
+
+                // Fake "同步版本" flow: Wait (0..1.2s) -> Progress spinner (1.2..3.2s) -> Not found.
+                let (sync_label, sync_cursor, spinning) = match self.blog_sync_started {
+                    None => ("同步版本", egui::CursorIcon::PointingHand, false),
+                    Some(started) => {
+                        let elapsed = started.elapsed().as_secs_f32();
+                        if elapsed < 1.2 {
+                            ui.ctx().request_repaint();
+                            ("正在等待响应…", egui::CursorIcon::Wait, true)
+                        } else if elapsed < 3.2 {
+                            ui.ctx().request_repaint();
+                            ("正在搜索更新…", egui::CursorIcon::Progress, true)
+                        } else {
+                            ("未发现新版本（重试）", egui::CursorIcon::PointingHand, false)
+                        }
+                    }
+                };
+                let sync_rect = egui::Rect::from_min_size(
+                    egui::pos2(body_r.left(), body_r.bottom() - 24.0),
+                    egui::vec2((body_r.width() - 34.0).max(96.0), 24.0),
+                );
+                let sync_resp = ui
+                    .interact(sync_rect, egui::Id::new("popup_sync_btn"), egui::Sense::click())
+                    .on_hover_cursor(sync_cursor)
+                    .on_hover_text("点击演示：先进入等待光标，再切为后台转圈，最后提示未搜到");
+                painter.rect_filled(
+                    sync_rect,
+                    CornerRadius::same(12),
+                    if spinning { tokens.primary_container } else { tokens.surface_container_high },
+                );
+                painter.text(
+                    sync_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    sync_label,
+                    egui::FontId::proportional(11.0),
+                    tokens.on_surface,
+                );
+                if sync_resp.clicked() && !spinning {
+                    self.blog_sync_started = Some(Instant::now());
+                    ui.ctx().request_repaint();
+                }
                 let cross_resp = ui
                     .interact(
                         egui::Rect::from_min_size(
