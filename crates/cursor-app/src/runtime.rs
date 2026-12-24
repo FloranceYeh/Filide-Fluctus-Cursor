@@ -46,7 +46,8 @@ impl AppRuntime {
 
     pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<()> {
         let snap = self.tracker.sample(now_sec)?;
-        let ctx = self.shell_guard.inspect_under_pointer(!self.tray.is_paused());
+        let mut ctx = self.shell_guard.inspect_under_pointer(!self.tray.is_paused());
+        ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
 
         let lag = if self.config.inertia.enabled {
