@@ -126,28 +126,19 @@ def tone_from_seed(seed: Rgb, tone: int, sat_scale: float = 1.0, max_sat: float 
 
 
 def resolve_palette_tokens(seed: Rgb, theme: str = "light") -> dict[str, Rgb]:
-    """Resolves filide-cursor.ffcpack semantic tokens for a given seed color & theme."""
-    if theme == "light":
-        primary = tone_from_seed(seed, 42, sat_scale=1.0, max_sat=0.88)
-        outline = tone_from_seed(seed, 18, sat_scale=0.55, max_sat=0.45)
-        accent_1 = tone_from_seed(seed, 66, sat_scale=0.95, max_sat=0.86)
-        accent_2 = tone_from_seed(seed, 80, sat_scale=0.85, max_sat=0.78)
-        accent_3 = tone_from_seed(seed, 91, sat_scale=0.72, max_sat=0.70)
-        surface = (255, 255, 255)
-    else:
-        primary = tone_from_seed(seed, 72, sat_scale=0.92, max_sat=0.84)
-        outline = tone_from_seed(seed, 88, sat_scale=0.22, max_sat=0.26)
-        accent_1 = tone_from_seed(seed, 76, sat_scale=0.95, max_sat=0.85)
-        accent_2 = tone_from_seed(seed, 60, sat_scale=0.82, max_sat=0.75)
-        accent_3 = tone_from_seed(seed, 45, sat_scale=0.68, max_sat=0.62)
-        surface = tone_from_seed(seed, 15, sat_scale=0.35, max_sat=0.28)
+    """Resolves filide-cursor.ffcpack semantic tokens matching material-colors (HCT).
+
+    Uses a unified dark -> bright tonal ladder (18 -> 40 -> 68 -> 88 -> 95) and
+    tinted MD3 neutral surface (tone 98) instead of pure black or pure white.
+    """
+    _ = theme  # filide-cursor.ffcpack uses theme-swapped shape token refs directly
     return {
-        "surface": surface,
-        "outline": outline,
-        "accent": primary,
-        "accent_1": accent_1,
-        "accent_2": accent_2,
-        "accent_3": accent_3,
+        "surface": tone_from_seed(seed, 97, sat_scale=0.18, max_sat=0.20),
+        "outline": tone_from_seed(seed, 18, sat_scale=0.55, max_sat=0.45),
+        "accent": tone_from_seed(seed, 40, sat_scale=0.92, max_sat=0.82),
+        "accent_1": tone_from_seed(seed, 68, sat_scale=0.95, max_sat=0.86),
+        "accent_2": tone_from_seed(seed, 88, sat_scale=0.82, max_sat=0.78),
+        "accent_3": tone_from_seed(seed, 95, sat_scale=0.65, max_sat=0.62),
         "danger": (239, 68, 68),  # Always fixed semantic warning red
     }
 
@@ -288,7 +279,7 @@ def render_cursor_rgba(
                 on = float(dash["on"])
                 off = float(dash["off"])
                 period = max(0.1, float(dash.get("period_sec", 1.15)))
-                offset = -((time_sec / period) * (on + off))
+                offset = (time_sec / period) * (on + off)
                 ctx.set_dash([on, off], offset)
             else:
                 ctx.set_dash([])

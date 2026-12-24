@@ -13,12 +13,8 @@
     ],
     "tokens": {
       "surface": {
-        "mode": "fixed",
-        "color": [
-          255,
-          255,
-          255
-        ]
+        "mode": "neutral_tone",
+        "tone": 98
       },
       "outline": {
         "mode": "primary_tone",
