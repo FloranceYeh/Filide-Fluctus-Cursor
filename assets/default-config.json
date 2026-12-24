@@ -6,6 +6,7 @@
   "shell_cursor_fallback": true,
   "yield_on_fullscreen": true,
   "yield_on_elevated": true,
+  "launch_on_startup": false,
   "max_fps": 144,
   "idle_sleep_after_ms": 120,
   "inertia": {

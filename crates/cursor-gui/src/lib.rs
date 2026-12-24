@@ -719,6 +719,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "开机时启动",
+                "登录 Windows 后自动启动 Filide Fluctus Cursor",
+                &mut self.config.launch_on_startup,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
     }
 }

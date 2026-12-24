@@ -51,6 +51,7 @@ pub struct AppRuntime {
 
 impl AppRuntime {
     pub fn new(config: Config, config_path: PathBuf) -> Result<Self> {
+        sync_startup_registration(config.launch_on_startup, &config_path);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let finder = PointerFinder::new(
             config.finder.window_ms as f64 / 1000.0,
@@ -66,7 +67,7 @@ impl AppRuntime {
         let session_id = format!("pid-{}", std::process::id());
         spawn_recovery_guard(&backup_path, &session_id);
         let cursor_lease = SystemCursorLease::new(backup_path, session_id);
-        let tray = TrayController::new();
+        let tray = TrayController::new(config.launch_on_startup);
         let _ = pump_messages();
 
         Ok(Self {
@@ -106,6 +107,8 @@ impl AppRuntime {
         );
         self.renderer.set_theme(next.theme);
         self.config = next;
+        self.tray.set_autostart(self.config.launch_on_startup);
+        sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
     }
@@ -121,6 +124,16 @@ impl AppRuntime {
                         self.overlay.hide();
                     }
                     self.last_mode = None;
+                }
+                TrayEvent::ToggleAutostart => {
+                    let mut next = self.config.clone();
+                    next.launch_on_startup = !next.launch_on_startup;
+                    if let Err(err) = save_config(self.config_watcher.path(), &next) {
+                        tracing::error!(?err, "failed to save startup setting");
+                        self.tray.set_autostart(self.config.launch_on_startup);
+                    } else {
+                        self.apply_config(next)?;
+                    }
                 }
                 TrayEvent::ToggleTheme => {
                     let mut next = self.config.clone();
@@ -469,6 +482,20 @@ fn spawn_recovery_guard(backup_path: &Path, session_id: &str) {
         .arg(backup_path)
         .spawn();
 }
+
+#[cfg(windows)]
+fn sync_startup_registration(enabled: bool, config_path: &Path) {
+    if let Err(err) = cursor_platform_win::autostart::set_enabled(enabled, config_path) {
+        tracing::error!(
+            ?err,
+            enabled,
+            "failed to update Windows startup registration"
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn sync_startup_registration(_enabled: bool, _config_path: &Path) {}
 
 fn wrap_angle(angle: f32) -> f32 {
     let pi = std::f32::consts::PI;

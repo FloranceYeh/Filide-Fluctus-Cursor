@@ -268,6 +268,7 @@ pub struct Config {
     pub text_auto_upright: bool,
     pub yield_on_fullscreen: bool,
     pub yield_on_elevated: bool,
+    pub launch_on_startup: bool,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
@@ -289,6 +290,7 @@ impl Default for Config {
             text_auto_upright: true,
             yield_on_fullscreen: true,
             yield_on_elevated: true,
+            launch_on_startup: false,
             max_fps: 144,
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),
@@ -297,5 +299,21 @@ impl Default for Config {
             transition: TransitionConfig::default(),
             scroll: ScrollAnimConfig::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn older_config_defaults_startup_to_disabled() {
+        assert!(matches!(
+            serde_json::from_str::<Config>(r#"{"schema_version":2}"#),
+            Ok(Config {
+                launch_on_startup: false,
+                ..
+            })
+        ));
     }
 }
