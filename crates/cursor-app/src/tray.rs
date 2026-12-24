@@ -40,7 +40,7 @@ impl TrayController {
                 use cursor_platform_win::overlay_win::pump_messages;
 
                 let menu = Menu::new();
-                let open_settings = MenuItem::new("打开设置 (MD3)", true, None);
+                let open_settings = MenuItem::new("打开设置", true, None);
                 let toggle_pause = MenuItem::new("暂停 / 恢复 (Ctrl+Alt+M)", true, None);
                 let toggle_theme = MenuItem::new("切换明暗主题", true, None);
                 let quit = MenuItem::new("退出并还原光标", true, None);
