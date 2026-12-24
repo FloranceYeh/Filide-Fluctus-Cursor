@@ -56,7 +56,13 @@ impl TrayController {
 
         // Embedded 32x32 RGBA rendered from Filide-Cursor base (`normal.svg`) icon.
         const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
-        let icon = Icon::from_rgba(APP_ICON_RGBA.to_vec(), 32, 32).ok();
+        let icon = match Icon::from_rgba(APP_ICON_RGBA.to_vec(), 32, 32) {
+            Ok(ic) => Some(ic),
+            Err(err) => {
+                tracing::warn!(?err, "failed to load embedded tray icon rgba");
+                None
+            }
+        };
 
         let mut builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -64,7 +70,16 @@ impl TrayController {
         if let Some(ic) = icon {
             builder = builder.with_icon(ic);
         }
-        let tray = builder.build().ok();
+        let tray = match builder.build() {
+            Ok(t) => {
+                tracing::info!("system tray icon created");
+                Some(t)
+            }
+            Err(err) => {
+                tracing::error!(?err, "failed to create system tray icon");
+                None
+            }
+        };
 
         let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
         let hotkey_id = hotkey.id();
