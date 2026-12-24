@@ -700,10 +700,6 @@ impl SettingsApp {
 }
 
 impl eframe::App for SettingsApp {
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        egui::Rgba::TRANSPARENT.to_array()
-    }
-
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let tokens = apply_md3_theme(ctx, self.config.theme);
 
@@ -715,12 +711,6 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.surface_container)
-                    .corner_radius(CornerRadius {
-                        nw: 16,
-                        ne: 16,
-                        sw: 0,
-                        se: 0,
-                    })
                     .inner_margin(Margin {
                         left: 16,
                         right: 12,
@@ -789,12 +779,6 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.surface_container)
-                    .corner_radius(CornerRadius {
-                        nw: 0,
-                        ne: 0,
-                        sw: 16,
-                        se: 0,
-                    })
                     .inner_margin(Margin {
                         left: 14,
                         right: 12,
@@ -811,12 +795,6 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.surface_container)
-                    .corner_radius(CornerRadius {
-                        nw: 0,
-                        ne: 0,
-                        sw: 0,
-                        se: 16,
-                    })
                     .inner_margin(Margin::same(0)),
             )
             .show(ctx, |ui| {
@@ -827,7 +805,7 @@ impl eframe::App for SettingsApp {
                         nw: 18,
                         ne: 0,
                         sw: 0,
-                        se: 16,
+                        se: 0,
                     })
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
@@ -851,7 +829,7 @@ impl eframe::App for SettingsApp {
         ))
         .rect_stroke(
             screen_rect,
-            CornerRadius::same(16),
+            CornerRadius::ZERO,
             Stroke::new(1.0_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
@@ -1393,7 +1371,6 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
             .with_min_inner_size([640.0, 480.0])
             .with_icon(std::sync::Arc::new(icon))
             .with_decorations(false)
-            .with_transparent(true)
             .with_title("Filide Fluctus Cursor"),
         ..Default::default()
     };
@@ -1402,8 +1379,45 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
         "Filide Fluctus Cursor",
         options,
         Box::new(move |cc| {
+            apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
             Ok(Box::new(SettingsApp::new(config_path)))
         }),
     )
 }
+
+#[cfg(target_os = "windows")]
+fn apply_native_window_rounding(cc: &eframe::CreationContext<'_>) {
+    use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle};
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: i32 = 2;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const core::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    if let Ok(handle) = cc.window_handle() {
+        if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+            let hwnd = win32.hwnd.get();
+            let pref = DWMWCP_ROUND;
+            // SAFETY: `hwnd` is a live window handle owned by eframe and `pref` is a valid 4-byte i32.
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    (&pref as *const i32).cast(),
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {}
