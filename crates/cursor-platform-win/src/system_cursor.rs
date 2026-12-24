@@ -1,3 +1,4 @@
+use cursor_core::CursorKind;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -138,15 +139,38 @@ impl SystemCursorLease {
         &self.backup_path
     }
 
-    /// Saves the current cursor scheme backup to disk, then replaces standard system cursors
-    /// with a 1x1-hotspot transparent 32x32 cursor.
+    /// Saves the current cursor scheme backup to disk (if not already active), then replaces
+    /// standard system cursors with a 1x1-hotspot transparent 32x32 cursor.
     pub fn hide_native(&mut self) -> Result<(), PlatformError> {
-        let backup = CursorSchemeBackup::capture_current(self.session_id.clone())?;
-        backup.write_to(&self.backup_path)?;
-        self.active = true;
+        if !self.active {
+            let backup = CursorSchemeBackup::capture_current(self.session_id.clone())?;
+            backup.write_to(&self.backup_path)?;
+            self.active = true;
+        }
 
         #[cfg(windows)]
         replace_standard_cursors_with_blank()?;
+
+        Ok(())
+    }
+
+    /// Saves the current cursor scheme backup (if not already active) and replaces matching
+    /// standard Windows cursors with in-memory rendered RGBA `HCURSOR`s.
+    pub fn apply_static_cursors(
+        &mut self,
+        cursors: &[StaticCursorImage],
+    ) -> Result<(), PlatformError> {
+        if !self.active {
+            let backup = CursorSchemeBackup::capture_current(self.session_id.clone())?;
+            backup.write_to(&self.backup_path)?;
+            self.active = true;
+        }
+
+        #[cfg(windows)]
+        replace_standard_cursors_with_rgba(cursors)?;
+
+        #[cfg(not(windows))]
+        let _ = cursors;
 
         Ok(())
     }
@@ -429,4 +453,146 @@ mod tests {
         assert!(lease.is_hidden());
         lease.active = false;
     }
+}
+
+/// Rendered RGBA static cursor image used to synchronize Windows fallback cursors in memory.
+#[derive(Debug, Clone)]
+pub struct StaticCursorImage {
+    pub kind: CursorKind,
+    pub width: u32,
+    pub height: u32,
+    pub hotspot_x: u32,
+    pub hotspot_y: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[cfg(windows)]
+fn cursor_kind_to_ocr_id(kind: CursorKind) -> Option<u32> {
+    Some(match kind {
+        CursorKind::Normal => 32512,   // OCR_NORMAL
+        CursorKind::Text => 32513,     // OCR_IBEAM
+        CursorKind::Wait => 32514,     // OCR_WAIT
+        CursorKind::Crosshair => 32515,// OCR_CROSS
+        CursorKind::ResizeNwSe => 32642,// OCR_SIZENWSE
+        CursorKind::ResizeNeSw => 32643,// OCR_SIZENESW
+        CursorKind::ResizeEw => 32644, // OCR_SIZEWE
+        CursorKind::ResizeNs => 32645, // OCR_SIZENS
+        CursorKind::Move => 32646,     // OCR_SIZEALL
+        CursorKind::NotAllowed => 32648,// OCR_NO
+        CursorKind::Pointer => 32649,  // OCR_HAND
+        CursorKind::Progress => 32650, // OCR_APPSTARTING
+        CursorKind::Help => 32651,     // OCR_HELP
+    })
+}
+
+#[cfg(windows)]
+fn replace_standard_cursors_with_rgba(cursors: &[StaticCursorImage]) -> Result<(), PlatformError> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::BOOL;
+    use windows::Win32::Graphics::Gdi::{
+        CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS, HBITMAP,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateIconIndirect, DestroyCursor, SetSystemCursor, HCURSOR, ICONINFO, SYSTEM_CURSOR_ID,
+    };
+
+    let mut replaced = 0usize;
+    let mut last_err = String::new();
+
+    for img in cursors {
+        let Some(cursor_id) = cursor_kind_to_ocr_id(img.kind) else {
+            continue;
+        };
+        let expected = (img.width as usize) * (img.height as usize) * 4;
+        if img.width == 0 || img.height == 0 || img.rgba.len() < expected {
+            continue;
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: img.width as i32,
+                biHeight: -(img.height as i32), // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        // SAFETY: Creating a temporary 32bpp top-down DIB section for `CreateIconIndirect`.
+        let color_bmp: HBITMAP = match unsafe {
+            CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+        } {
+            Ok(bmp) => bmp,
+            Err(err) => {
+                last_err = format!("CreateDIBSection({cursor_id}) failed: {err}");
+                tracing::warn!("{last_err}");
+                continue;
+            }
+        };
+
+        if !bits.is_null() {
+            // SAFETY: `bits` points to `expected` writable bytes allocated by `CreateDIBSection`.
+            let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), expected) };
+            for (d, s) in dst
+                .chunks_exact_mut(4)
+                .zip(img.rgba[..expected].chunks_exact(4))
+            {
+                d[0] = s[2]; // B
+                d[1] = s[1]; // G
+                d[2] = s[0]; // R
+                d[3] = s[3]; // A
+            }
+        }
+
+        // SAFETY: Empty monochrome mask bitmap; alpha comes from `color_bmp`.
+        let mask_bmp = unsafe { CreateBitmap(img.width as i32, img.height as i32, 1, 1, None) };
+        let icon_info = ICONINFO {
+            fIcon: BOOL(0),
+            xHotspot: img.hotspot_x,
+            yHotspot: img.hotspot_y,
+            hbmMask: mask_bmp,
+            hbmColor: color_bmp,
+        };
+
+        // SAFETY: Both bitmaps are valid and cleaned up immediately after creating the cursor.
+        let hicon = unsafe { CreateIconIndirect(&icon_info) };
+        unsafe {
+            let _ = DeleteObject(color_bmp);
+            let _ = DeleteObject(mask_bmp);
+        }
+
+        let hicon = match hicon {
+            Ok(h) => h,
+            Err(err) => {
+                last_err = format!("CreateIconIndirect({cursor_id}) failed: {err}");
+                tracing::warn!("{last_err}");
+                continue;
+            }
+        };
+
+        let cursor = HCURSOR(hicon.0);
+        // SAFETY: `SetSystemCursor` takes ownership of `cursor` on success.
+        if let Err(err) = unsafe { SetSystemCursor(cursor, SYSTEM_CURSOR_ID(cursor_id)) } {
+            let _ = unsafe { DestroyCursor(cursor) };
+            last_err = format!("SetSystemCursor({cursor_id}) failed: {err}");
+            tracing::warn!("{last_err}");
+        } else {
+            replaced += 1;
+        }
+    }
+
+    if replaced == 0 {
+        return Err(PlatformError::Win32(if last_err.is_empty() {
+            "no static cursors could be replaced".to_owned()
+        } else {
+            last_err
+        }));
+    }
+    tracing::info!(replaced, total = cursors.len(), "synced static fallback system cursors");
+    Ok(())
 }

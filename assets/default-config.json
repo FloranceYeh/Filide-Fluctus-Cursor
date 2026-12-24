@@ -4,6 +4,7 @@
   "theme": "light",
   "cursor_seed_color": [5, 150, 105],
   "cursor_size_scale": 1.0,
+  "sync_static_cursor": false,
   "hide_native_cursor": true,
   "shell_cursor_fallback": true,
   "yield_on_fullscreen": true,
