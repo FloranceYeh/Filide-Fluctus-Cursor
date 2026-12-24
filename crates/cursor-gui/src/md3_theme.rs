@@ -244,16 +244,16 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
 }
 
 const FILIDE_SC_REGULAR: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/FilideFontSC-Regular.ttf"));
+    include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
 const FILIDE_SC_SEMIBOLD: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/FilideFontSC-SemiBold.ttf"));
+    include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
 
 /// Font family backed by the real `FilideFontSC-SemiBold` static weight.
 pub fn semibold_family() -> egui::FontFamily {
     egui::FontFamily::Name("filide_semibold".into())
 }
 
-/// Registers the build-time subsetted FilideFontSC Regular & SemiBold weights.
+/// Registers the full embedded FilideFontSC Regular & SemiBold weights.
 pub fn install_filide_font(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(

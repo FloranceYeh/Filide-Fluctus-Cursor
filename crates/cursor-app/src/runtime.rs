@@ -198,7 +198,8 @@ impl AppRuntime {
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
         // Base pose (`self.heading_angle`): owned exclusively by `MotionStyle::FollowHeading`.
-        let force_upright = (snap.kind.is_resize() && self.config.resize_auto_upright)
+        let force_upright = snap.kind.is_radial()
+            || (snap.kind.is_resize() && self.config.resize_auto_upright)
             || (snap.kind == CursorKind::Text && self.config.text_auto_upright);
         let kind_changed = snap.kind != self.last_kind;
         self.last_kind = snap.kind;
@@ -234,7 +235,7 @@ impl AppRuntime {
 
         // Additive layer (`scroll_offset`): holds its angle while scrolling/idle,
         // and returns smoothly only when state changes (cursor switches or mouse moves) or forced upright.
-        if snap.wheel_delta != 0 && !force_upright {
+        if snap.wheel_delta != 0 && !force_upright && !snap.kind.is_radial() {
             self.scroll_return_pending = false;
             self.scroll_spinner
                 .impulse(snap.wheel_delta, &self.config.scroll);
