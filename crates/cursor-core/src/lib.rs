@@ -11,10 +11,11 @@ pub mod rig;
 pub mod snapshot;
 pub mod spring;
 pub mod state;
+pub mod transition;
 
 pub use config::{
     ButtonAction, ClickFeedbackConfig, Config, FinderConfig, InertiaConfig, MotionCurve,
-    MotionStyle, ThemeVariant,
+    MotionStyle, ThemeVariant, TransitionConfig, TransitionStyle,
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
@@ -24,3 +25,4 @@ pub use rig::{AnimationTrack, CursorRig, EasingFn, MotionPrimitive, Pivot};
 pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;
 pub use state::CursorKind;
+pub use transition::{TransitionAnimator, TransitionFrame};

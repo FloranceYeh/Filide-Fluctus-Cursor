@@ -10,6 +10,8 @@ pub struct FrameTransform {
     pub heading_angle: f32,
     pub motion_style: MotionStyle,
     pub scale: f32,
+    /// Anisotropic squash/stretch applied during cursor-kind transitions.
+    pub switch_scale: Vec2,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
     pub primary_press: f32,
@@ -31,6 +33,7 @@ impl Default for FrameTransform {
             heading_angle: 0.0,
             motion_style: MotionStyle::AnchoredDrag,
             scale: 1.0,
+            switch_scale: Vec2::ONE,
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,
