@@ -139,7 +139,9 @@ impl RigVectorRenderer {
         //    (evaluated in cursor-local frame so the squash axis rotates with the cursor).
         if (t.switch_scale - Vec2::ONE).length_squared() > 1e-6 {
             let rel = out - rig.center;
-            out = rig.center + Vec2::new(rel.x * t.switch_scale.x, rel.y * t.switch_scale.y);
+            let a = rel.dot(rig.axis) * t.switch_scale.x;
+            let b = rel.dot(perp_axis) * t.switch_scale.y;
+            out = rig.center + rig.axis * a + perp_axis * b;
         }
 
         // 4. Apply the cursor's single authoritative `CursorPose` rotation ONCE around `hotspot`.

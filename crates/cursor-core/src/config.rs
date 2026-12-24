@@ -191,8 +191,10 @@ pub enum TransitionStyle {
     /// GSAP MorphSVG-style seamless vector contour interpolation between icons.
     #[default]
     PathMorph,
-    /// Flattens the outgoing cursor and expands the incoming cursor along its main axis.
-    SquashMorph,
+    /// Compresses and rebounds strictly along the cursor's spine axis.
+    AxialSquash,
+    /// Compresses and rebounds perpendicular to the cursor's spine axis.
+    PerpSquash,
     /// Quick shrink-and-pop cross transition.
     ScalePop,
     /// Instant swap with no transition animation.

@@ -164,13 +164,23 @@ impl TransitionAnimator {
                     t,
                     cfg.curve,
                 ),
-                TransitionStyle::SquashMorph => Self::eval_squash_morph(
+                TransitionStyle::AxialSquash => Self::eval_axis_squash(
                     self.from_kind,
                     self.to_kind,
                     self.start_scale_xy,
                     self.start_opacity,
                     t,
                     cfg.curve,
+                    true,
+                ),
+                TransitionStyle::PerpSquash => Self::eval_axis_squash(
+                    self.from_kind,
+                    self.to_kind,
+                    self.start_scale_xy,
+                    self.start_opacity,
+                    t,
+                    cfg.curve,
+                    false,
                 ),
             }
         };
@@ -218,26 +228,23 @@ impl TransitionAnimator {
         }
     }
 
-    fn eval_squash_morph(
+    /// Evaluates cursor-switch squash strictly in `(along_axis, perp_axis)` local space.
+    fn eval_axis_squash(
         from: CursorKind,
-        to: CursorKind,
+        _to: CursorKind,
         start_scale: Vec2,
         start_opacity: f32,
         t: f32,
         curve: MotionCurve,
+        along_primary: bool,
     ) -> TransitionFrame {
+        let to = _to;
         let split = 0.44;
-        let (out_squash, in_from) = match to {
-            CursorKind::EwResize => (Vec2::new(1.38, 0.14), Vec2::new(0.14, 1.28)),
-            CursorKind::NsResize => (Vec2::new(0.14, 1.38), Vec2::new(1.28, 0.14)),
-            CursorKind::NwseResize | CursorKind::NeswResize => {
-                (Vec2::new(1.28, 0.24), Vec2::new(0.24, 1.28))
-            }
-            CursorKind::Text => (Vec2::new(0.22, 1.28), Vec2::new(0.2, 1.22)),
-            CursorKind::Move | CursorKind::Crosshair => {
-                (Vec2::new(0.45, 0.45), Vec2::new(0.28, 0.28))
-            }
-            _ => (Vec2::new(1.22, 0.28), Vec2::new(0.32, 1.18)),
+        // `scale_xy.x` scales along `rig.axis`, `scale_xy.y` scales perpendicular to `rig.axis`.
+        let (out_squash, in_from) = if along_primary {
+            (Vec2::new(0.16, 1.26), Vec2::new(0.18, 1.22))
+        } else {
+            (Vec2::new(1.26, 0.16), Vec2::new(1.22, 0.18))
         };
 
         if t < split {
@@ -275,7 +282,7 @@ mod tests {
 
     #[test]
     fn ew_resize_transition_squashes_then_completes() {
-        let cfg = TransitionConfig { style: TransitionStyle::SquashMorph, duration_ms: 180, ..TransitionConfig::default() };
+        let cfg = TransitionConfig { style: TransitionStyle::PerpSquash, duration_ms: 180, ..TransitionConfig::default() };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid_out = anim.update(CursorKind::EwResize, 0.04, &cfg);
         assert!(mid_out.active);
@@ -297,7 +304,7 @@ mod tests {
 
     #[test]
     fn interrupted_transition_blends_without_snapping() {
-        let cfg = TransitionConfig { style: TransitionStyle::SquashMorph, ..TransitionConfig::default() };
+        let cfg = TransitionConfig { style: TransitionStyle::AxialSquash, ..TransitionConfig::default() };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let first = anim.update(CursorKind::EwResize, 0.05, &cfg);
         assert!(first.active);
@@ -332,7 +339,7 @@ mod tests {
 
     #[test]
     fn reversing_mid_flight_smoothly_returns_to_origin() {
-        let cfg = TransitionConfig { style: TransitionStyle::SquashMorph, ..TransitionConfig::default() };
+        let cfg = TransitionConfig { style: TransitionStyle::AxialSquash, ..TransitionConfig::default() };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid = anim.update(CursorKind::EwResize, 0.04, &cfg);
         assert_eq!(mid.kind, CursorKind::Normal);
@@ -345,5 +352,18 @@ mod tests {
         let settled = anim.update(CursorKind::Normal, 0.04, &cfg);
         assert!(!settled.active);
         assert!((settled.scale_xy - Vec2::ONE).length() < 1e-5);
+    }
+
+    #[test]
+    fn axial_squash_compresses_along_spine_axis() {
+        let cfg = TransitionConfig {
+            style: TransitionStyle::AxialSquash,
+            duration_ms: 180,
+            ..TransitionConfig::default()
+        };
+        let mut anim = TransitionAnimator::new(CursorKind::Normal);
+        let mid = anim.update(CursorKind::Pointer, 0.04, &cfg);
+        assert!(mid.scale_xy.x < 0.9, "expected axial compression, got {:?}", mid.scale_xy);
+        assert!(mid.scale_xy.y > 1.0, "expected perpendicular compensation, got {:?}", mid.scale_xy);
     }
 }
