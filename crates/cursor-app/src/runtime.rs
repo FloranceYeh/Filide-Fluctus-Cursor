@@ -9,7 +9,7 @@ use cursor_core::{
     VisualInertia, resolve_display_mode,
 };
 use cursor_pack::PackManifest;
-use cursor_platform_win::overlay_win::OverlayWindow;
+use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
 use cursor_platform_win::shell_guard::ShellGuard;
 use cursor_platform_win::system_cursor::SystemCursorLease;
 use cursor_platform_win::timer::HighResTimerGuard;
@@ -219,6 +219,11 @@ impl AppRuntime {
         let idle_poll = Duration::from_millis(16);
 
         loop {
+            if !pump_messages() {
+                self.overlay.hide();
+                let _ = self.cursor_lease.restore();
+                break;
+            }
             if self.handle_tray_events()? {
                 break;
             }
