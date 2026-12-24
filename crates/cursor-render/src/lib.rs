@@ -1,7 +1,7 @@
 //! Rendering backend abstraction and frame transform pipeline.
 
 pub mod cache;
-mod color_palette;
+pub mod color_palette;
 pub mod cursor_geometry;
 pub mod d2d_backend;
 pub mod rig_renderer;
