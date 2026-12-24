@@ -107,7 +107,7 @@ impl SettingsApp {
                         .color(tokens.on_surface),
                 )
                 .fill(tokens.surface_container_high)
-                .stroke(Stroke::new(1.0, tokens.outline_variant))
+                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
                 .corner_radius(CornerRadius::same(18))
                 .min_size(egui::vec2(148.0, 34.0));
                 if ui.add(reset_btn).clicked() {
@@ -477,7 +477,7 @@ impl eframe::App for SettingsApp {
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(tokens.surface)
-                    .stroke(Stroke::new(1.0, tokens.outline_variant))
+                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
                     .corner_radius(CornerRadius {
                         nw: 18,
                         ne: 0,
@@ -505,7 +505,7 @@ impl eframe::App for SettingsApp {
         .rect_stroke(
             screen_rect,
             CornerRadius::ZERO,
-            Stroke::new(1.0, tokens.outline_variant),
+            Stroke::new(1.0_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
 
@@ -561,7 +561,7 @@ fn chip_button(
     let stroke = if selected {
         Stroke::NONE
     } else {
-        Stroke::new(1.0, tokens.outline_variant)
+        Stroke::new(1.0_f32, tokens.outline_variant)
     };
     ui.add(
         egui::Button::new(egui::RichText::new(label).size(12.5).color(fg))

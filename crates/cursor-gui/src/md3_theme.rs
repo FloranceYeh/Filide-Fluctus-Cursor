@@ -62,44 +62,43 @@ pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
 
     visuals.panel_fill = t.surface;
     visuals.window_fill = t.surface_container_low;
-    visuals.window_stroke = Stroke::new(1.0, t.outline_variant);
+    visuals.window_stroke = Stroke::new(1.0_f32, t.outline_variant);
     visuals.extreme_bg_color = t.surface_container;
     visuals.faint_bg_color = t.surface_container;
     visuals.code_bg_color = t.surface_container;
     visuals.hyperlink_color = t.primary;
     visuals.override_text_color = None;
-    visuals.weak_text_alpha = 0.72;
     visuals.selection.bg_fill = t.primary_container;
-    visuals.selection.stroke = Stroke::new(1.0, t.primary);
+    visuals.selection.stroke = Stroke::new(1.0_f32, t.primary);
 
     visuals.widgets.noninteractive.bg_fill = t.surface_container_low;
     visuals.widgets.noninteractive.weak_bg_fill = t.surface_container_low;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.outline_variant);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.outline_variant);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, t.on_surface);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(14);
 
     visuals.widgets.inactive.bg_fill = t.surface_container;
     visuals.widgets.inactive.weak_bg_fill = t.surface_container;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, t.outline_variant);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, t.outline_variant);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, t.on_surface);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(18);
 
     visuals.widgets.hovered.bg_fill = t.surface_container_high;
     visuals.widgets.hovered.weak_bg_fill = t.surface_container_high;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, t.primary);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, t.primary);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, t.on_surface);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(18);
 
     visuals.widgets.active.bg_fill = t.primary;
     visuals.widgets.active.weak_bg_fill = t.primary;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, t.primary);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, t.on_primary);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, t.primary);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, t.on_primary);
     visuals.widgets.active.corner_radius = CornerRadius::same(18);
 
     visuals.widgets.open.bg_fill = t.surface_container_high;
     visuals.widgets.open.weak_bg_fill = t.surface_container_high;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, t.primary);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, t.primary);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, t.on_surface);
     visuals.widgets.open.corner_radius = CornerRadius::same(18);
 
     ctx.set_visuals(visuals);
@@ -118,7 +117,7 @@ pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
 pub fn md3_card(ui: &mut egui::Ui, tokens: Md3Tokens, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(tokens.surface_container_low)
-        .stroke(Stroke::new(1.0, tokens.outline_variant))
+        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
         .corner_radius(CornerRadius::same(18))
         .inner_margin(Margin::same(16))
         .show(ui, add_contents);
@@ -151,7 +150,7 @@ pub fn md3_switch(ui: &mut egui::Ui, value: &mut bool, tokens: Md3Tokens) -> egu
         painter.rect_stroke(
             rect,
             CornerRadius::same(13),
-            Stroke::new(1.2, tokens.outline_variant),
+            Stroke::new(1.2_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
     }
@@ -205,7 +204,7 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
     painter.rect_stroke(
         rect,
         CornerRadius::same(8),
-        Stroke::new(1.0, tokens.outline_variant),
+        Stroke::new(1.0_f32, tokens.outline_variant),
         egui::StrokeKind::Inside,
     );
 
@@ -224,7 +223,7 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
         let py = rect.bottom() - pad_y - y.clamp(0.0, 1.0) * inner_h * 0.88;
         pts.push(egui::pos2(px, py));
     }
-    painter.add(egui::Shape::line(pts, Stroke::new(1.8, tokens.primary)));
+    painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
 }
 
 const FILIDE_GUI_FONT: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-GuiSubset.ttf");
