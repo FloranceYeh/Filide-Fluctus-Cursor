@@ -260,6 +260,7 @@ pub struct Config {
     pub schema_version: u32,
     pub pack_path: Option<String>,
     pub theme: ThemeVariant,
+    pub cursor_seed_color: [u8; 3],
     pub hide_native_cursor: bool,
     pub shell_cursor_fallback: bool,
     /// Smoothly straighten the 4 resize arrows (`Ew/Ns/Nwse/Nesw`) back to upright even if hold/no-auto-return is enabled.
@@ -284,6 +285,7 @@ impl Default for Config {
             schema_version: 2,
             pack_path: None,
             theme: ThemeVariant::Light,
+            cursor_seed_color: [5, 150, 105],
             hide_native_cursor: true,
             shell_cursor_fallback: true,
             resize_auto_upright: true,

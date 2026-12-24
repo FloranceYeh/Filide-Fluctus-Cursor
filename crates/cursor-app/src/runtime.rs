@@ -59,6 +59,7 @@ impl AppRuntime {
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
+        renderer.set_seed_color(config.cursor_seed_color);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         renderer.set_base_scale(dpi_scale);
         tracing::info!(theme = ?config.theme, "initialized exact code-generated RigVectorRenderer");
@@ -106,6 +107,7 @@ impl AppRuntime {
             next.finder.required_reversals,
         );
         self.renderer.set_theme(next.theme);
+        self.renderer.set_seed_color(next.cursor_seed_color);
         self.config = next;
         self.tray.set_autostart(self.config.launch_on_startup);
         sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
