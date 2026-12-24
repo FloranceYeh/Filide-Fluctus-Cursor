@@ -757,7 +757,7 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let tokens = apply_md3_theme(ctx, self.config.theme);
+        let tokens = apply_md3_theme(ctx, self.config.theme, self.config.cursor_seed_color);
 
         // Seamless frameless MD3 shell: title bar and nav rail share `surface_container`
         // with no harsh panel separator lines.

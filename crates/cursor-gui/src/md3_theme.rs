@@ -2,7 +2,7 @@ use cursor_core::{MotionCurve, ThemeVariant};
 use eframe::egui::{self, Color32, CornerRadius, Margin, Stroke, Visuals};
 
 /// Material Design 3 (Material You) tonal tokens tailored to FIlide Cursor's
-/// aurora-green accent palette.
+/// selected seed color.
 #[derive(Debug, Clone, Copy)]
 pub struct Md3Tokens {
     pub primary: Color32,
@@ -19,14 +19,19 @@ pub struct Md3Tokens {
 }
 
 impl Md3Tokens {
-    pub fn for_theme(theme: ThemeVariant) -> Self {
+    pub fn for_theme(theme: ThemeVariant, seed_color: [u8; 3]) -> Self {
+        let seed = Color32::from_rgb(seed_color[0], seed_color[1], seed_color[2]);
+        let seed_hsva = egui::ecolor::HsvaGamma::from(seed);
+        let light_primary = with_hsv_tone(seed, 1.0, seed_hsva.v.clamp(0.38, 0.68));
+        let dark_primary = with_hsv_tone(seed, 0.75, seed_hsva.v.clamp(0.82, 0.96));
+
         match theme {
             ThemeVariant::Light => Self {
-                primary: Color32::from_rgb(5, 150, 105), // #059669
-                on_primary: Color32::WHITE,
-                primary_container: Color32::from_rgb(209, 250, 229), // #D1FAE5
-                on_primary_container: Color32::from_rgb(6, 78, 59),  // #064E3B
-                surface: Color32::from_rgb(246, 250, 248),           // tonal off-white
+                primary: light_primary,
+                on_primary: contrasting_text(light_primary),
+                primary_container: with_hsv_tone(seed, 0.20, 0.98),
+                on_primary_container: with_hsv_tone(seed, 0.85, 0.34),
+                surface: Color32::from_rgb(246, 250, 248), // tonal off-white
                 surface_container_low: Color32::from_rgb(255, 255, 255),
                 surface_container: Color32::from_rgb(233, 241, 237),
                 surface_container_high: Color32::from_rgb(218, 231, 225),
@@ -35,10 +40,10 @@ impl Md3Tokens {
                 outline_variant: Color32::from_rgb(198, 211, 206),
             },
             ThemeVariant::Dark => Self {
-                primary: Color32::from_rgb(52, 211, 153),        // #34D399
-                on_primary: Color32::from_rgb(4, 47, 36),        // high contrast on mint
-                primary_container: Color32::from_rgb(6, 95, 70), // #065F46
-                on_primary_container: Color32::from_rgb(220, 252, 237),
+                primary: dark_primary,
+                on_primary: contrasting_text(dark_primary),
+                primary_container: with_hsv_tone(seed, 0.75, 0.38),
+                on_primary_container: with_hsv_tone(seed, 0.20, 0.98),
                 surface: Color32::from_rgb(17, 25, 35),
                 surface_container_low: Color32::from_rgb(24, 35, 48),
                 surface_container: Color32::from_rgb(13, 20, 28),
@@ -51,10 +56,38 @@ impl Md3Tokens {
     }
 }
 
+fn with_hsv_tone(seed: Color32, saturation_scale: f32, value: f32) -> Color32 {
+    let mut hsva = egui::ecolor::HsvaGamma::from(seed);
+    hsva.s = (hsva.s * saturation_scale).clamp(0.0, 1.0);
+    hsva.v = value.clamp(0.0, 1.0);
+    hsva.a = 1.0;
+    hsva.into()
+}
+
+fn contrasting_text(color: Color32) -> Color32 {
+    let linear_channel = |channel: u8| {
+        let channel = channel as f32 / 255.0;
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear_channel(color.r())
+        + 0.7152 * linear_channel(color.g())
+        + 0.0722 * linear_channel(color.b());
+
+    if luminance > 0.179 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
 /// Applies MD3 corner radii, spacing, and consistent foreground/background colors
 /// for both light and dark modes without globally forcing `override_text_color`.
-pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
-    let t = Md3Tokens::for_theme(theme);
+pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant, seed_color: [u8; 3]) -> Md3Tokens {
+    let t = Md3Tokens::for_theme(theme, seed_color);
     let mut visuals = match theme {
         ThemeVariant::Light => Visuals::light(),
         ThemeVariant::Dark => Visuals::dark(),
@@ -278,4 +311,29 @@ pub fn install_filide_font(ctx: &egui::Context) {
     }
     fonts.families.insert(semibold_family(), semibold_stack);
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Md3Tokens;
+    use cursor_core::ThemeVariant;
+
+    #[test]
+    fn selected_seed_updates_light_and_dark_accents_without_recoloring_surfaces() {
+        let default_seed = [5, 150, 105];
+        let selected_seed = [210, 48, 112];
+
+        for theme in [ThemeVariant::Light, ThemeVariant::Dark] {
+            let default = Md3Tokens::for_theme(theme, default_seed);
+            let selected = Md3Tokens::for_theme(theme, selected_seed);
+
+            assert_ne!(default.primary, selected.primary);
+            assert_ne!(default.primary_container, selected.primary_container);
+            assert_eq!(default.surface, selected.surface);
+            assert_eq!(
+                default.surface_container_low,
+                selected.surface_container_low
+            );
+        }
+    }
 }
