@@ -51,5 +51,6 @@
     "unlimited": false,
     "unwind_turns": true
   },
-  "resize_auto_upright": true
+  "resize_auto_upright": true,
+  "text_auto_upright": true
 }

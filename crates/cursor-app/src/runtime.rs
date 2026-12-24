@@ -38,6 +38,8 @@ pub struct AppRuntime {
     finder: PointerFinder,
     transition: TransitionAnimator,
     scroll_spinner: ScrollSpinner,
+    scroll_return_pending: bool,
+    last_kind: CursorKind,
     renderer: RigVectorRenderer,
     tray: TrayController,
     last_mode: Option<CursorDisplayMode>,
@@ -81,6 +83,8 @@ impl AppRuntime {
             finder,
             transition: TransitionAnimator::new(CursorKind::Normal),
             scroll_spinner: ScrollSpinner::default(),
+            scroll_return_pending: false,
+            last_kind: CursorKind::Normal,
             renderer,
             tray,
             last_mode: None,
@@ -194,7 +198,11 @@ impl AppRuntime {
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
         // Base pose (`self.heading_angle`): owned exclusively by `MotionStyle::FollowHeading`.
-        let force_upright = snap.kind.is_resize() && self.config.resize_auto_upright;
+        let force_upright = (snap.kind.is_resize() && self.config.resize_auto_upright)
+            || (snap.kind == CursorKind::Text && self.config.text_auto_upright);
+        let kind_changed = snap.kind != self.last_kind;
+        self.last_kind = snap.kind;
+        let mouse_moved = snap.velocity.length() > 28.0;
         let follow_enabled =
             self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading;
         if follow_enabled {
@@ -224,16 +232,23 @@ impl AppRuntime {
             self.heading_vel = 0.0;
         }
 
-        // Additive layer (`scroll_offset`): owned exclusively by `ScrollSpinner`.
-        if !force_upright {
+        // Additive layer (`scroll_offset`): holds its angle while scrolling/idle,
+        // and returns smoothly only when state changes (cursor switches or mouse moves) or forced upright.
+        if snap.wheel_delta != 0 && !force_upright {
+            self.scroll_return_pending = false;
             self.scroll_spinner
                 .impulse(snap.wheel_delta, &self.config.scroll);
+        } else if self.config.scroll.auto_return && (kind_changed || mouse_moved) {
+            self.scroll_return_pending = true;
         }
         let scroll_offset = self.scroll_spinner.step_with_return(
             dt,
             &self.config.scroll,
-            self.config.scroll.auto_return || force_upright,
+            self.scroll_return_pending || force_upright,
         );
+        if self.scroll_spinner.is_settled() {
+            self.scroll_return_pending = false;
+        }
         let pose_angle = self.heading_angle + scroll_offset;
 
         let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;

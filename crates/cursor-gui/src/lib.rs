@@ -7,8 +7,8 @@ use anyhow::Result;
 use std::time::Instant;
 
 use cursor_core::{
-    ButtonAction, Config, CursorKind, CursorRig, MotionCurve, MotionStyle, PointerFinder,
-    ScrollSpinner, Spring1D, ThemeVariant, TransitionAnimator, TransitionStyle, VisualInertia,
+    ButtonAction, Config, CursorKind, MotionCurve, MotionStyle, ScrollSpinner, ThemeVariant,
+    TransitionAnimator, TransitionStyle,
 };
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
@@ -38,20 +38,9 @@ struct SettingsApp {
     preview_scroll: ScrollSpinner,
     preview_texture: Option<egui::TextureHandle>,
     show_hotspot: bool,
-    pg_renderer: RigVectorRenderer,
-    pg_texture: Option<egui::TextureHandle>,
-    pg_transition: TransitionAnimator,
-    pg_scroll: ScrollSpinner,
-    pg_inertia: VisualInertia,
-    pg_finder: PointerFinder,
-    pg_left_spring: Spring1D,
-    pg_middle_spring: Spring1D,
-    pg_right_spring: Spring1D,
-    pg_heading_angle: f32,
-    pg_heading_vel: f32,
-    pg_last_pos: Option<egui::Pos2>,
-    pg_smooth_vel: egui::Vec2,
-    pg_kind: CursorKind,
+    preview_scroll_returning: bool,
+    preview_last_kind: CursorKind,
+    blog_note: String,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -77,25 +66,9 @@ impl SettingsApp {
             preview_scroll: ScrollSpinner::default(),
             preview_texture: None,
             show_hotspot: false,
-            pg_renderer: {
-                let mut r = RigVectorRenderer::new(128, 128, theme_for_preview)
-                    .expect("failed to init playground renderer");
-                r.set_base_scale(1.55);
-                r
-            },
-            pg_texture: None,
-            pg_transition: TransitionAnimator::new(CursorKind::Normal),
-            pg_scroll: ScrollSpinner::default(),
-            pg_inertia: VisualInertia::default(),
-            pg_finder: PointerFinder::default(),
-            pg_left_spring: Spring1D::default(),
-            pg_middle_spring: Spring1D::default(),
-            pg_right_spring: Spring1D::default(),
-            pg_heading_angle: 0.0,
-            pg_heading_vel: 0.0,
-            pg_last_pos: None,
-            pg_smooth_vel: egui::Vec2::ZERO,
-            pg_kind: CursorKind::Normal,
+            preview_scroll_returning: false,
+            preview_last_kind: CursorKind::Normal,
+            blog_note: "在这里可以选中文本、拖拽或者测试各种光标形态…".to_owned(),
             start_time: Instant::now(),
             last_frame: Instant::now(),
         }
@@ -126,7 +99,7 @@ impl SettingsApp {
 
             let items = [
                 (NavPage::Preview, "光标预览"),
-                (NavPage::Playground, "场景测试"),
+                (NavPage::Playground, "关于与测试"),
                 (NavPage::Appearance, "外观与光标包"),
                 (NavPage::Motion, "移动与曲线"),
                 (NavPage::Buttons, "按键动画"),
@@ -195,12 +168,22 @@ impl SettingsApp {
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
-        let force_upright = tr.kind.is_resize() && self.config.resize_auto_upright;
+        let force_upright = (tr.kind.is_resize() && self.config.resize_auto_upright)
+            || (tr.kind == CursorKind::Text && self.config.text_auto_upright);
+        if self.preview_kind != self.preview_last_kind {
+            self.preview_last_kind = self.preview_kind;
+            if self.config.scroll.auto_return {
+                self.preview_scroll_returning = true;
+            }
+        }
         let scroll_angle = self.preview_scroll.step_with_return(
             dt,
             &self.config.scroll,
-            self.config.scroll.auto_return || force_upright,
+            self.preview_scroll_returning || force_upright,
         );
+        if self.preview_scroll.is_settled() {
+            self.preview_scroll_returning = false;
+        }
 
         let transform = FrameTransform {
             scale: 1.0,
@@ -256,6 +239,7 @@ impl SettingsApp {
                             let dy = ui.input(|i| i.raw_scroll_delta.y);
                             if dy.abs() > 0.1 {
                                 let delta = (dy / 40.0 * 120.0).round() as i32;
+                                self.preview_scroll_returning = false;
                                 self.preview_scroll.impulse(delta, &self.config.scroll);
                                 ui.ctx().request_repaint();
                             }
@@ -475,6 +459,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(6.0);
+            if md3_switch_row(
+                ui,
+                "文本光标自动回正",
+                "切换到文本输入光标（I 型）时，自动平滑回正到竖直角度",
+                &mut self.config.text_auto_upright,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
 
             ui.add_space(10.0);
             field_label(ui, "移动响应曲线", tokens);
@@ -574,7 +568,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "滚轮旋转动画",
-                "滚轮上下滚动时让光标围绕热点顺/逆时针旋转并自动回正",
+                "滚轮滚动时保持当前旋转角，移动鼠标或切换光标后自动回正",
                 &mut self.config.scroll.enabled,
                 tokens,
             ) {
@@ -621,8 +615,8 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "停止滚动时自动回正",
-                "关闭后保持当前旋转角度，不再自动回正",
+                "切换状态时自动回正",
+                "开启后在移动鼠标或切换光标形态时自动回正；关闭则一直保持角度",
                 &mut self.config.scroll.auto_return,
                 tokens,
             ) {
@@ -857,16 +851,6 @@ impl eframe::App for SettingsApp {
     }
 }
 
-fn wrap_angle_rad(mut a: f32) -> f32 {
-    while a > std::f32::consts::PI {
-        a -= std::f32::consts::TAU;
-    }
-    while a < -std::f32::consts::PI {
-        a += std::f32::consts::TAU;
-    }
-    a
-}
-
 fn paint_hotspot_marker(painter: &egui::Painter, c: egui::Pos2) {
     let accent = egui::Color32::from_rgb(239, 68, 68);
     let halo = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 220);
@@ -880,298 +864,174 @@ fn paint_hotspot_marker(painter: &egui::Painter, c: egui::Pos2) {
 }
 
 impl SettingsApp {
+    /// Simulated personal blog page using the real system/overlay cursor to test every cursor shape naturally.
     fn render_playground(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "交互场景测试", tokens);
+        page_heading(ui, "FloranceYeh · 博客场景测试", tokens);
 
-        let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32().clamp(0.001, 0.05);
-        self.last_frame = now;
-        let time_sec = now.duration_since(self.start_time).as_secs_f64();
-
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("移入下方画布可隐藏系统光标，用当前设置实时体验所有形态、滚轮旋转、点击反馈与甩动寻针")
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.checkbox(&mut self.show_hotspot, "显示热点");
+        // Hero card with real GitHub & repository links.
+        md3_card(ui, tokens, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new("FloranceYeh / Filide Fluctus Cursor")
+                            .size(16.0)
+                            .family(semibold_family())
+                            .color(tokens.on_surface),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new("动态矢量光标叠加层 · 物理惯性 · 轮廓变形 · 直接使用真实光标体验各区域交互")
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
+                    );
+                });
+            });
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button(egui::RichText::new("GitHub 主页 ↗").size(12.5))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/FloranceYeh"));
+                }
+                if ui
+                    .button(egui::RichText::new("Filide-Cursor 仓库 ↗").size(12.5))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(
+                        "https://github.com/FloranceYeh/Filide-Cursor",
+                    ));
+                }
+                let help_resp = ui
+                    .add(
+                        egui::Label::new(
+                            egui::RichText::new("  ?  关于此页")
+                                .size(12.0)
+                                .color(tokens.on_surface_variant),
+                        )
+                        .sense(egui::Sense::hover()),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Help)
+                    .on_hover_text("本页不重绘光标，悬停各模块即可触发真实系统/叠加层光标形态切换。");
+                let _ = help_resp;
             });
         });
-        ui.add_space(8.0);
 
-        let canvas_w = ui.available_width().max(320.0);
-        let canvas_h = 330.0_f32;
-        let (canvas_rect, _canvas_resp) =
-            ui.allocate_exact_size(egui::vec2(canvas_w, canvas_h), egui::Sense::hover());
+        ui.add_space(10.0);
 
-        let painter = ui.painter_at(canvas_rect);
-        painter.rect_filled(canvas_rect, CornerRadius::same(16), tokens.surface_container);
-        painter.rect_stroke(
-            canvas_rect,
-            CornerRadius::same(16),
-            Stroke::new(1.0_f32, tokens.outline_variant),
-            egui::StrokeKind::Inside,
-        );
-
-        // Define interactive test zones covering all standard cursor kinds.
-        let p0 = canvas_rect.min;
-        let btn_rect = egui::Rect::from_min_size(p0 + egui::vec2(20.0, 20.0), egui::vec2(110.0, 42.0));
-        let txt_rect = egui::Rect::from_min_size(p0 + egui::vec2(146.0, 20.0), egui::vec2(165.0, 42.0));
-        let wait_rect = egui::Rect::from_min_size(p0 + egui::vec2(326.0, 20.0), egui::vec2(86.0, 42.0));
-        let prog_rect = egui::Rect::from_min_size(p0 + egui::vec2(426.0, 20.0), egui::vec2(86.0, 42.0));
-
-        let help_rect = egui::Rect::from_min_size(p0 + egui::vec2(20.0, 78.0), egui::vec2(110.0, 56.0));
-        let ban_rect = egui::Rect::from_min_size(p0 + egui::vec2(146.0, 78.0), egui::vec2(110.0, 56.0));
-        let cross_rect = egui::Rect::from_min_size(p0 + egui::vec2(272.0, 78.0), egui::vec2(110.0, 56.0));
-        let move_rect = egui::Rect::from_min_size(p0 + egui::vec2(398.0, 78.0), egui::vec2(114.0, 56.0));
-
-        let ew_rect = egui::Rect::from_min_size(p0 + egui::vec2(20.0, 154.0), egui::vec2(116.0, 50.0));
-        let ns_rect = egui::Rect::from_min_size(p0 + egui::vec2(150.0, 154.0), egui::vec2(116.0, 50.0));
-        let nwse_rect = egui::Rect::from_min_size(p0 + egui::vec2(280.0, 154.0), egui::vec2(116.0, 50.0));
-        let nesw_rect = egui::Rect::from_min_size(p0 + egui::vec2(410.0, 154.0), egui::vec2(102.0, 50.0));
-
-        let zones: &[(egui::Rect, CursorKind, &str, egui::Color32)] = &[
-            (btn_rect, CursorKind::Pointer, "链接 / 按钮", tokens.primary_container),
-            (txt_rect, CursorKind::Text, "文本输入区 |", tokens.surface),
-            (wait_rect, CursorKind::Wait, "等待", tokens.surface_container_high),
-            (prog_rect, CursorKind::Progress, "后台", tokens.surface_container_high),
-            (help_rect, CursorKind::Help, "帮助 (?)", tokens.surface),
-            (ban_rect, CursorKind::NotAllowed, "禁止区域", egui::Color32::from_rgba_unmultiplied(239, 68, 68, 36)),
-            (cross_rect, CursorKind::Crosshair, "精准十字 +", tokens.surface),
-            (move_rect, CursorKind::Move, "拖拽移动", tokens.surface),
-            (ew_rect, CursorKind::EwResize, "横向调整 ↔", tokens.surface),
-            (ns_rect, CursorKind::NsResize, "纵向调整 ↕", tokens.surface),
-            (nwse_rect, CursorKind::NwseResize, "左上右下 ↘", tokens.surface),
-            (nesw_rect, CursorKind::NeswResize, "右上左下 ↙", tokens.surface),
-        ];
-
-        let hover_pos = ui.input(|i| i.pointer.hover_pos()).filter(|p| canvas_rect.contains(*p));
-        let mut target_kind = CursorKind::Normal;
-        for &(r, kind, label, fill) in zones {
-            let active = hover_pos.is_some_and(|p| r.contains(p));
-            if active {
-                target_kind = kind;
-            }
-            painter.rect_filled(r, CornerRadius::same(12), fill);
-            painter.rect_stroke(
-                r,
-                CornerRadius::same(12),
-                Stroke::new(if active { 1.8_f32 } else { 1.0_f32 }, if active { tokens.primary } else { tokens.outline_variant }),
-                egui::StrokeKind::Inside,
+        // Simulated blog post + interactive text & status controls.
+        md3_card(ui, tokens, |ui| {
+            ui.label(
+                egui::RichText::new("最新随笔：把旋转做成光标属性")
+                    .size(14.5)
+                    .family(semibold_family())
+                    .color(tokens.on_surface),
             );
-            painter.text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
-                label,
-                egui::FontId::proportional(12.0),
-                tokens.on_surface,
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(
+                        "旋转不再是一个孤立的动画，而是和作用点、中心点、中轴线绑定在一起的统一姿态属性。                         滚轮旋转作为叠加层在静止时保持当前角度，直到你移动鼠标或划过按钮/文本框触发形态切换时再平滑回正。",
+                    )
+                    .size(12.5)
+                    .color(tokens.on_surface),
+                )
+                .wrap()
+                .selectable(true),
+            )
+            .on_hover_cursor(egui::CursorIcon::Text);
+
+            ui.add_space(8.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.blog_note)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("在这里试试文本光标（I 型）…"),
             );
-        }
 
-        // Open free-space hint at bottom of canvas.
-        painter.text(
-            egui::pos2(canvas_rect.center().x, canvas_rect.bottom() - 58.0),
-            egui::Align2::CENTER_CENTER,
-            "空白区为常规箭头 · 可在此快速左右甩动触发寻针放大 · 滚轮叠加旋转 · 左/中/右点击测按压弹簧",
-            egui::FontId::proportional(11.5),
-            tokens.on_surface_variant,
-        );
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                let _ = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new("敬请期待（禁用）").size(12.0))
+                            .fill(tokens.surface_container),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::NotAllowed);
 
-        let mut left_down = false;
-        let mut mid_down = false;
-        let mut right_down = false;
-        let mut wheel_delta = 0i32;
+                let _ = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new("模拟等待中").size(12.0))
+                            .fill(tokens.surface_container),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Wait);
 
-        if let Some(pos) = hover_pos {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-            self.pg_kind = target_kind;
-            let raw_vel = if let Some(prev) = self.pg_last_pos {
-                (pos - prev) / dt
-            } else {
-                egui::Vec2::ZERO
-            };
-            self.pg_last_pos = Some(pos);
-            let alpha = 1.0 - (-20.0 * dt).exp();
-            self.pg_smooth_vel = self.pg_smooth_vel + (raw_vel - self.pg_smooth_vel) * alpha;
+                let _ = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new("后台同步中").size(12.0))
+                            .fill(tokens.surface_container),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Progress);
 
-            ui.input(|i| {
-                left_down = i.pointer.button_down(egui::PointerButton::Primary);
-                mid_down = i.pointer.button_down(egui::PointerButton::Middle);
-                right_down = i.pointer.button_down(egui::PointerButton::Secondary);
-                let dy = i.raw_scroll_delta.y;
-                if dy.abs() > 0.1 {
-                    wheel_delta = (dy / 40.0 * 120.0).round() as i32;
+                let _ = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new("拖拽便签头").size(12.0))
+                            .fill(tokens.surface_container),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Move);
+
+                let _ = ui
+                    .add(
+                        egui::Button::new(egui::RichText::new("精准取色 +").size(12.0))
+                            .fill(tokens.surface_container),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Crosshair);
+            });
+        });
+
+        ui.add_space(10.0);
+
+        // Resize edge strips covering all 4 directional resize cursors.
+        md3_card(ui, tokens, |ui| {
+            field_label(ui, "四向调整边缘测试区", tokens);
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                for (label, icon) in [
+                    ("横向调整 ↔", egui::CursorIcon::ResizeHorizontal),
+                    ("纵向调整 ↕", egui::CursorIcon::ResizeVertical),
+                    ("左上右下 ↘", egui::CursorIcon::ResizeNwSe),
+                    ("右上左下 ↙", egui::CursorIcon::ResizeNeSw),
+                ] {
+                    let (rect, resp) = ui.allocate_exact_size(
+                        egui::vec2(118.0, 38.0),
+                        egui::Sense::hover(),
+                    );
+                    let active = resp.hovered();
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(12),
+                        if active { tokens.primary_container } else { tokens.surface_container },
+                    );
+                    ui.painter().rect_stroke(
+                        rect,
+                        CornerRadius::same(12),
+                        Stroke::new(
+                            if active { 1.5_f32 } else { 1.0_f32 },
+                            if active { tokens.primary } else { tokens.outline_variant },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        label,
+                        egui::FontId::proportional(12.0),
+                        tokens.on_surface,
+                    );
+                    resp.on_hover_cursor(icon);
                 }
             });
-        } else {
-            self.pg_last_pos = None;
-            self.pg_smooth_vel *= 0.85;
-        }
-
-        let vel = glam::Vec2::new(self.pg_smooth_vel.x, self.pg_smooth_vel.y);
-        if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off {
-            self.pg_inertia.step(vel, dt, self.config.inertia.response_speed);
-        } else {
-            self.pg_inertia.step(glam::Vec2::ZERO, dt, 18.0);
-        }
-        let drag_offset =
-            self.pg_inertia
-                .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
-
-        // Base pose angle (`FollowHeading`).
-        let force_upright = self.pg_kind.is_resize() && self.config.resize_auto_upright;
-        let follow_enabled =
-            self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading;
-        if follow_enabled {
-            let speed = vel.length();
-            let target_ang = if force_upright {
-                0.0
-            } else if speed > 28.0 && !self.pg_kind.is_radial() {
-                let rig = CursorRig::for_kind(self.pg_kind);
-                let front = -rig.axis;
-                wrap_angle_rad(vel.y.atan2(vel.x) - front.y.atan2(front.x))
-            } else if self.config.inertia.heading_hold {
-                self.pg_heading_angle
-            } else {
-                0.0
-            };
-            let d_ang = wrap_angle_rad(target_ang - self.pg_heading_angle);
-            let (os, damp) = self.config.inertia.curve.spring_tuning();
-            let omega = (self.config.inertia.response_speed * os).clamp(4.0, 32.0);
-            let accel = d_ang * (omega * omega) - self.pg_heading_vel * (2.0 * damp * omega);
-            self.pg_heading_vel += accel * dt;
-            self.pg_heading_angle = wrap_angle_rad(self.pg_heading_angle + self.pg_heading_vel * dt);
-        } else {
-            self.pg_heading_angle = 0.0;
-            self.pg_heading_vel = 0.0;
-        }
-
-        // Additive scroll layer.
-        if wheel_delta != 0 && !force_upright {
-            self.pg_scroll.impulse(wheel_delta, &self.config.scroll);
-        }
-        let scroll_offset = self.pg_scroll.step_with_return(
-            dt,
-            &self.config.scroll,
-            self.config.scroll.auto_return || force_upright,
-        );
-        let pose_angle = self.pg_heading_angle + scroll_offset;
-
-        // Independent L/M/R button springs.
-        let energy_off = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;
-        let (lo, ld) = self.config.click_feedback.left_curve.spring_tuning();
-        let lv = self.pg_left_spring.step(f32::from(left_down), dt, 30.0 * lo, (ld - energy_off).clamp(0.32, 1.0))
-            * self.config.click_feedback.left_strength.clamp(0.0, 2.0);
-        let (mo, md) = self.config.click_feedback.middle_curve.spring_tuning();
-        let mv = self.pg_middle_spring.step(f32::from(mid_down), dt, 30.0 * mo, (md - energy_off).clamp(0.32, 1.0))
-            * self.config.click_feedback.middle_strength.clamp(0.0, 2.0);
-        let (ro, rd) = self.config.click_feedback.right_curve.spring_tuning();
-        let rv = self.pg_right_spring.step(f32::from(right_down), dt, 30.0 * ro, (rd - energy_off).clamp(0.32, 1.0))
-            * self.config.click_feedback.right_strength.clamp(0.0, 2.0);
-
-        let mut primary_press = 0.0f32;
-        let mut squeeze_press = 0.0f32;
-        let mut secondary_press = 0.0f32;
-        let mut rotate_tap_press = 0.0f32;
-        for (val, action) in [
-            (lv, self.config.click_feedback.left),
-            (mv, self.config.click_feedback.middle),
-            (rv, self.config.click_feedback.right),
-        ] {
-            match action {
-                ButtonAction::Primary => primary_press += val,
-                ButtonAction::Squeeze => squeeze_press += val,
-                ButtonAction::Secondary => secondary_press += val,
-                ButtonAction::RotateTap => rotate_tap_press += val,
-                ButtonAction::None => {}
-            }
-        }
-
-        let finder_scale = if let Some(p) = hover_pos {
-            self.pg_finder.update(
-                glam::Vec2::new(p.x, p.y),
-                time_sec,
-                self.config.finder.max_scale,
-                self.config.finder.enabled,
-            )
-        } else {
-            1.0
-        };
-
-        self.pg_renderer.set_theme(self.config.theme);
-        let tr = self
-            .pg_transition
-            .update(self.pg_kind, dt, &self.config.transition);
-        let xf = FrameTransform {
-            drag_offset,
-            angle_rad: pose_angle,
-            heading_angle: self.pg_heading_angle,
-            scroll_angle: scroll_offset,
-            motion_style: self.config.inertia.style,
-            scale: finder_scale,
-            switch_scale: tr.scale_xy,
-            morph_from: tr.morph_from,
-            morph_t: tr.morph_t,
-            opacity: tr.opacity,
-            primary_press,
-            squeeze_press,
-            secondary_press,
-            rotate_tap_press,
-            time_sec,
-            ..Default::default()
-        };
-        let _ = self.pg_renderer.render_frame(tr.kind, &xf);
-        let (rw, rh) = self.pg_renderer.frame_size();
-        let img = egui::ColorImage::from_rgba_premultiplied(
-            [rw as usize, rh as usize],
-            self.pg_renderer.frame_pixels(),
-        );
-        let tex = match &mut self.pg_texture {
-            Some(h) => {
-                h.set(img, egui::TextureOptions::LINEAR);
-                h.clone()
-            }
-            None => {
-                let h = ui.ctx().load_texture("pg_cursor", img, egui::TextureOptions::LINEAR);
-                self.pg_texture = Some(h.clone());
-                h
-            }
-        };
-
-        if let Some(pos) = hover_pos {
-            let draw_rect = egui::Rect::from_center_size(pos, egui::vec2(128.0, 128.0));
-            ui.painter().image(
-                tex.id(),
-                draw_rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
-            if self.show_hotspot {
-                paint_hotspot_marker(ui.painter(), pos);
-            }
-            ui.ctx().request_repaint();
-        } else if tr.active || self.pg_scroll.is_moving() || finder_scale > 1.01 {
-            ui.ctx().request_repaint();
-        }
-
-        // Live telemetry readout inside canvas footer.
-        let status = format!(
-            "形态: {}   总角度: {:+.1}°   转向基座: {:+.1}°   滚轮叠加: {:+.1}°   缩放: {:.2}×   速度: {:.0} px/s",
-            cursor_kind_label(self.pg_kind),
-            pose_angle.to_degrees(),
-            self.pg_heading_angle.to_degrees(),
-            scroll_offset.to_degrees(),
-            finder_scale,
-            vel.length()
-        );
-        painter.text(
-            egui::pos2(canvas_rect.center().x, canvas_rect.bottom() - 22.0),
-            egui::Align2::CENTER_CENTER,
-            status,
-            egui::FontId::proportional(11.5),
-            tokens.on_surface,
-        );
+        });
     }
 }
 
