@@ -928,6 +928,7 @@ dependencies = [
  "cursor-core",
  "cursor-render",
  "eframe",
+ "glam",
  "serde_json",
 ]
 
