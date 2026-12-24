@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use cursor_core::{ButtonAction, Config, ThemeVariant};
 use eframe::egui;
-use md3_theme::{Md3Tokens, apply_md3_theme, md3_card, md3_switch_row};
+use md3_theme::{Md3Tokens, apply_md3_theme, install_filide_font, md3_card, md3_switch_row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NavPage {
@@ -414,6 +414,9 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
     eframe::run_native(
         "Filide Fluctus Cursor",
         options,
-        Box::new(move |_cc| Ok(Box::new(SettingsApp::new(config_path)))),
+        Box::new(move |cc| {
+            install_filide_font(&cc.egui_ctx);
+            Ok(Box::new(SettingsApp::new(config_path)))
+        }),
     )
 }
