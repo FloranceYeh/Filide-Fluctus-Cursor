@@ -168,3 +168,21 @@ pub fn md3_switch_row(
     });
     changed
 }
+
+const FILIDE_GUI_FONT: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-GuiSubset.ttf");
+
+/// Registers the subsetted FilideFontSC font so CJK text renders cleanly in egui.
+pub fn install_filide_font(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "filide_sc".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(FILIDE_GUI_FONT)),
+    );
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        family.insert(0, "filide_sc".to_owned());
+    }
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+        family.push("filide_sc".to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
