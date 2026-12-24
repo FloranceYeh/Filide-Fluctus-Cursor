@@ -8,6 +8,8 @@ pub struct FrameTransform {
     pub drag_offset: Vec2,
     /// Real-time rotation angle in radians around the hotspot (used by `MotionStyle::FollowHeading`).
     pub heading_angle: f32,
+    /// Clockwise/counter-clockwise rotation angle in radians triggered by mouse wheel.
+    pub scroll_angle: f32,
     pub motion_style: MotionStyle,
     pub scale: f32,
     /// Anisotropic squash/stretch applied during cursor-kind transitions.
@@ -31,6 +33,7 @@ impl Default for FrameTransform {
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
             heading_angle: 0.0,
+            scroll_angle: 0.0,
             motion_style: MotionStyle::AnchoredDrag,
             scale: 1.0,
             switch_scale: Vec2::ONE,

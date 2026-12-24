@@ -215,6 +215,32 @@ impl Default for TransitionConfig {
     }
 }
 
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScrollAnimConfig {
+    pub enabled: bool,
+    pub curve: MotionCurve,
+    /// Rotation impulse in degrees per standard wheel notch (`120`).
+    pub step_deg: f32,
+    /// Maximum accumulated CW/CCW tilt angle in degrees.
+    pub max_deg: f32,
+    /// Swap clockwise / counter-clockwise direction.
+    pub invert: bool,
+}
+
+impl Default for ScrollAnimConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            curve: MotionCurve::SpringSnappy,
+            step_deg: 20.0,
+            max_deg: 48.0,
+            invert: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -231,6 +257,7 @@ pub struct Config {
     pub click_feedback: ClickFeedbackConfig,
     pub finder: FinderConfig,
     pub transition: TransitionConfig,
+    pub scroll: ScrollAnimConfig,
 }
 
 impl Default for Config {
@@ -249,6 +276,7 @@ impl Default for Config {
             click_feedback: ClickFeedbackConfig::default(),
             finder: FinderConfig::default(),
             transition: TransitionConfig::default(),
+            scroll: ScrollAnimConfig::default(),
         }
     }
 }

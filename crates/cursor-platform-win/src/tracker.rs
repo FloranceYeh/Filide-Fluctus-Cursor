@@ -3,12 +3,50 @@ use glam::Vec2;
 
 use crate::PlatformError;
 
-/// Samples cursor position, OS cursor kind, and mouse buttons without installing global hooks.
+#[cfg(windows)]
+static PENDING_WHEEL_DELTA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+#[cfg(windows)]
+unsafe extern "system" fn wheel_hook_proc(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, MSLLHOOKSTRUCT, WM_MOUSEWHEEL,
+    };
+
+    if code >= 0 && wparam.0 as u32 == WM_MOUSEWHEEL {
+        // SAFETY: For `code >= 0` on `WH_MOUSE_LL`, `lparam` points to `MSLLHOOKSTRUCT`.
+        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+        let delta = ((info.mouseData >> 16) as u16) as i16 as i32;
+        PENDING_WHEEL_DELTA.fetch_add(delta, Ordering::Relaxed);
+    }
+    // SAFETY: Pass the hook event along immediately without blocking.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Samples cursor position, OS cursor kind, mouse buttons, and non-blocking wheel delta.
 #[derive(Debug, Default)]
 pub struct CursorTracker {
     last: Option<CursorSnapshot>,
     #[cfg(windows)]
     known_cursors: Vec<(isize, CursorKind)>,
+    #[cfg(windows)]
+    wheel_hook: isize,
+}
+
+#[cfg(windows)]
+impl Drop for CursorTracker {
+    fn drop(&mut self) {
+        if self.wheel_hook != 0 {
+            use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
+            // SAFETY: Hook handle was installed by `SetWindowsHookExW` in `new()`.
+            let _ = unsafe { UnhookWindowsHookEx(HHOOK(self.wheel_hook as *mut core::ffi::c_void)) };
+            self.wheel_hook = 0;
+        }
+    }
 }
 
 impl CursorTracker {
@@ -17,6 +55,14 @@ impl CursorTracker {
             last: None,
             #[cfg(windows)]
             known_cursors: load_standard_cursors(),
+            #[cfg(windows)]
+            wheel_hook: {
+                use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL};
+                // SAFETY: Global low-level mouse hook only reads WM_MOUSEWHEEL and forwards immediately.
+                unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(wheel_hook_proc), None, 0) }
+                    .map(|h| h.0 as isize)
+                    .unwrap_or(0)
+            },
         }
     }
 
@@ -65,11 +111,13 @@ impl CursorTracker {
             }
         };
 
+        let wheel_delta = PENDING_WHEEL_DELTA.swap(0, std::sync::atomic::Ordering::Relaxed);
         let snap = CursorSnapshot {
             position: pos,
             velocity,
             kind,
             buttons,
+            wheel_delta,
             timestamp_sec: now_sec,
         };
         self.last = Some(snap);
@@ -95,6 +143,7 @@ impl CursorTracker {
             velocity: Vec2::ZERO,
             kind: CursorKind::Normal,
             buttons: ButtonMask::default(),
+            wheel_delta: 0,
             timestamp_sec: now_sec,
         });
         snap.timestamp_sec = now_sec;
