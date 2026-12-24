@@ -193,20 +193,27 @@ impl AppRuntime {
             .inertia
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
-        // Shortest-arc angular spring for `MotionStyle::FollowHeading`.
-        if self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading {
-            let speed = snap.velocity.length();
-            let target_angle = if speed > 28.0 && !snap.kind.is_radial() {
-                let rig = CursorRig::for_kind(snap.kind);
-                let front = -rig.axis;
-                let rest_ang = front.y.atan2(front.x);
-                let move_ang = snap.velocity.y.atan2(snap.velocity.x);
-                wrap_angle(move_ang - rest_ang)
-            } else if self.config.inertia.heading_hold {
-                self.heading_angle
-            } else {
-                0.0
-            };
+        // Single authoritative cursor pose angle (`self.heading_angle`):
+        // wheel scrolling and `MotionStyle::FollowHeading` never add on top of each other or fight.
+        let follow_enabled =
+            self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading;
+        let speed = snap.velocity.length();
+        let wheel_event = snap.wheel_delta != 0 && self.config.scroll.enabled;
+
+        if wheel_event {
+            // Wheel notch always starts from the cursor's current real angle.
+            self.scroll_spinner.sync_angle_rad(self.heading_angle);
+            self.scroll_spinner
+                .impulse(snap.wheel_delta, &self.config.scroll);
+            self.heading_angle = self.scroll_spinner.step(dt, &self.config.scroll);
+            self.heading_vel = 0.0;
+        } else if follow_enabled && speed > 28.0 && !snap.kind.is_radial() {
+            // Active steering smoothly takes over from the current pose angle along the shortest arc.
+            let rig = CursorRig::for_kind(snap.kind);
+            let front = -rig.axis;
+            let rest_ang = front.y.atan2(front.x);
+            let move_ang = snap.velocity.y.atan2(snap.velocity.x);
+            let target_angle = wrap_angle(move_ang - rest_ang);
             let delta_ang = wrap_angle(target_angle - self.heading_angle);
             let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
             let omega = (self.config.inertia.response_speed * omega_scale).clamp(4.0, 32.0);
@@ -214,8 +221,29 @@ impl AppRuntime {
             let accel = delta_ang * (omega * omega) - self.heading_vel * (2.0 * damping * omega);
             self.heading_vel += accel * dt_c;
             self.heading_angle = wrap_angle(self.heading_angle + self.heading_vel * dt_c);
+            self.scroll_spinner.sync_angle_rad(self.heading_angle);
+        } else if self.scroll_spinner.is_moving() {
+            // Finish active wheel coast/return cleanly with zero heading interference.
+            self.heading_angle = self.scroll_spinner.step(dt, &self.config.scroll);
+            self.heading_vel = 0.0;
+        } else if follow_enabled {
+            let should_return =
+                !self.config.inertia.heading_hold && self.config.scroll.auto_return;
+            if should_return {
+                let delta_ang = wrap_angle(-self.heading_angle);
+                let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
+                let omega = (self.config.inertia.response_speed * omega_scale).clamp(4.0, 32.0);
+                let dt_c = dt.clamp(0.0, 0.05);
+                let accel =
+                    delta_ang * (omega * omega) - self.heading_vel * (2.0 * damping * omega);
+                self.heading_vel += accel * dt_c;
+                self.heading_angle = wrap_angle(self.heading_angle + self.heading_vel * dt_c);
+            } else {
+                self.heading_vel = 0.0;
+            }
+            self.scroll_spinner.sync_angle_rad(self.heading_angle);
         } else {
-            self.heading_angle = 0.0;
+            self.heading_angle = self.scroll_spinner.step(dt, &self.config.scroll);
             self.heading_vel = 0.0;
         }
 
@@ -270,15 +298,7 @@ impl AppRuntime {
             self.config.finder.enabled,
         );
 
-        if snap.wheel_delta != 0 && self.config.scroll.enabled {
-            // Always start wheel rotation from the cursor's current authoritative angle.
-            self.scroll_spinner
-                .sync_angle_rad(self.heading_angle + self.scroll_spinner.angle_rad());
-            self.scroll_spinner.impulse(snap.wheel_delta, &self.config.scroll);
-            self.heading_angle = 0.0;
-            self.heading_vel = 0.0;
-        }
-        let scroll_angle = self.scroll_spinner.step(dt, &self.config.scroll);
+        // Pose angle (`self.heading_angle`) already integrates wheel + heading above.
 
         let tr = self
             .transition
@@ -287,10 +307,10 @@ impl AppRuntime {
         let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
         let has_activity = continuous_anim
             || tr.active
-            || !self.scroll_spinner.is_settled()
+            || self.scroll_spinner.is_moving()
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
-            || self.heading_angle.abs() > 0.008
+            || (follow_enabled && !self.config.inertia.heading_hold && self.heading_angle.abs() > 0.008)
             || self.heading_vel.abs() > 0.02
             || !self.left_spring.is_settled(0.0, 0.005)
             || !self.middle_spring.is_settled(0.0, 0.005)
@@ -303,9 +323,9 @@ impl AppRuntime {
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let transform = FrameTransform {
                 drag_offset,
-                angle_rad: self.heading_angle + scroll_angle,
+                angle_rad: self.heading_angle,
                 heading_angle: self.heading_angle,
-                scroll_angle,
+                scroll_angle: 0.0,
                 motion_style: self.config.inertia.style,
                 scale: finder_scale,
                 switch_scale: tr.scale_xy,

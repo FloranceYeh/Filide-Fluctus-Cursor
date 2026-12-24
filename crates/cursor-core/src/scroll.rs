@@ -27,6 +27,11 @@ impl ScrollSpinner {
             && self.velocity_deg.abs() < 0.5
     }
 
+    /// True while the scroll spring is actively chasing its target (even when holding a non-zero angle).
+    pub fn is_moving(&self) -> bool {
+        (self.target_deg - self.angle_deg).abs() >= 0.15 || self.velocity_deg.abs() >= 0.5
+    }
+
     /// Accumulates a raw Windows `WM_MOUSEWHEEL` delta (`120` = one notch).
     pub fn impulse(&mut self, wheel_delta: i32, cfg: &ScrollAnimConfig) {
         if !cfg.enabled || wheel_delta == 0 {
