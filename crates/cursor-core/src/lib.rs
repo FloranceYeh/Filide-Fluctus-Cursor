@@ -13,7 +13,8 @@ pub mod spring;
 pub mod state;
 
 pub use config::{
-    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, InertiaConfig, ThemeVariant,
+    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, InertiaConfig, MotionCurve,
+    MotionStyle, ThemeVariant,
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;

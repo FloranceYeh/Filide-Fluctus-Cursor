@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "pack_path": "assets/packs/Filide-Cursor",
   "theme": "light",
   "hide_native_cursor": true,
@@ -10,6 +10,8 @@
   "idle_sleep_after_ms": 120,
   "inertia": {
     "enabled": true,
+    "style": "anchored-drag",
+    "curve": "ease-out-cubic",
     "strength": 1.0,
     "response_speed": 22.0,
     "max_drag_px": 12.0
@@ -18,6 +20,12 @@
     "left": "primary",
     "middle": "squeeze",
     "right": "secondary",
+    "left_curve": "spring-snappy",
+    "middle_curve": "ease-out-cubic",
+    "right_curve": "spring-bouncy",
+    "left_strength": 1.0,
+    "middle_strength": 1.0,
+    "right_strength": 1.0,
     "rebound_energy": 1.0
   },
   "finder": {

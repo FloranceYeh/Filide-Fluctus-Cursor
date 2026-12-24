@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    ButtonAction, Config, CursorDisplayMode, CursorKind, FramePacer, PaceMode, PointerFinder,
-    Spring1D, ThemeVariant, VisualInertia, resolve_display_mode,
+    ButtonAction, Config, CursorDisplayMode, CursorKind, FramePacer, MotionStyle, PaceMode,
+    PointerFinder, Spring1D, ThemeVariant, VisualInertia, resolve_display_mode,
 };
 use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
 use cursor_platform_win::shell_guard::ShellGuard;
@@ -30,9 +30,9 @@ pub struct AppRuntime {
     timer: HighResTimerGuard,
     pacer: FramePacer,
     inertia: VisualInertia,
-    primary_spring: Spring1D,
-    squeeze_spring: Spring1D,
-    secondary_spring: Spring1D,
+    left_spring: Spring1D,
+    middle_spring: Spring1D,
+    right_spring: Spring1D,
     finder: PointerFinder,
     renderer: RigVectorRenderer,
     tray: TrayController,
@@ -69,9 +69,9 @@ impl AppRuntime {
             timer: HighResTimerGuard::default(),
             pacer,
             inertia: VisualInertia::default(),
-            primary_spring: Spring1D::new(0.0),
-            squeeze_spring: Spring1D::new(0.0),
-            secondary_spring: Spring1D::new(0.0),
+            left_spring: Spring1D::new(0.0),
+            middle_spring: Spring1D::new(0.0),
+            right_spring: Spring1D::new(0.0),
             finder,
             renderer,
             tray,
@@ -166,9 +166,14 @@ impl AppRuntime {
             self.last_mode = Some(mode);
         }
 
-        let lag = if self.config.inertia.enabled {
-            self.inertia
-                .step(snap.velocity, dt, self.config.inertia.response_speed)
+        let lag = if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off {
+            let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
+            self.inertia.step_tuned(
+                snap.velocity,
+                dt,
+                self.config.inertia.response_speed * omega_scale,
+                damping,
+            )
         } else {
             self.inertia.reset();
             Default::default()
@@ -177,32 +182,49 @@ impl AppRuntime {
             .inertia
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
-        // Route physical left/middle/right buttons to configured Primary/Squeeze/Secondary channels.
-        let mut want_primary = false;
-        let mut want_squeeze = false;
-        let mut want_secondary = false;
-        for (pressed, action) in [
-            (snap.buttons.left, self.config.click_feedback.left),
-            (snap.buttons.middle, self.config.click_feedback.middle),
-            (snap.buttons.right, self.config.click_feedback.right),
+        let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;
+
+        let (left_omega, left_base_damp) = self.config.click_feedback.left_curve.spring_tuning();
+        let left_val = self.left_spring.step(
+            f32::from(snap.buttons.left),
+            dt,
+            30.0 * left_omega,
+            (left_base_damp - energy_offset).clamp(0.32, 1.0),
+        ) * self.config.click_feedback.left_strength.clamp(0.0, 2.0);
+
+        let (mid_omega, mid_base_damp) = self.config.click_feedback.middle_curve.spring_tuning();
+        let middle_val = self.middle_spring.step(
+            f32::from(snap.buttons.middle),
+            dt,
+            30.0 * mid_omega,
+            (mid_base_damp - energy_offset).clamp(0.32, 1.0),
+        ) * self.config.click_feedback.middle_strength.clamp(0.0, 2.0);
+
+        let (right_omega, right_base_damp) = self.config.click_feedback.right_curve.spring_tuning();
+        let right_val = self.right_spring.step(
+            f32::from(snap.buttons.right),
+            dt,
+            30.0 * right_omega,
+            (right_base_damp - energy_offset).clamp(0.32, 1.0),
+        ) * self.config.click_feedback.right_strength.clamp(0.0, 2.0);
+
+        let mut primary_press = 0.0f32;
+        let mut squeeze_press = 0.0f32;
+        let mut secondary_press = 0.0f32;
+        let mut rotate_tap_press = 0.0f32;
+        for (val, action) in [
+            (left_val, self.config.click_feedback.left),
+            (middle_val, self.config.click_feedback.middle),
+            (right_val, self.config.click_feedback.right),
         ] {
-            if !pressed {
-                continue;
-            }
             match action {
-                ButtonAction::Primary => want_primary = true,
-                ButtonAction::Squeeze => want_squeeze = true,
-                ButtonAction::Secondary => want_secondary = true,
+                ButtonAction::Primary => primary_press += val,
+                ButtonAction::Squeeze => squeeze_press += val,
+                ButtonAction::Secondary => secondary_press += val,
+                ButtonAction::RotateTap => rotate_tap_press += val,
                 ButtonAction::None => {}
             }
         }
-
-        let damping = (1.0 - self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.14)
-            .clamp(0.42, 1.0);
-        let primary_press = self.primary_spring.step(f32::from(want_primary), dt, 30.0, damping);
-        let squeeze_press = self.squeeze_spring.step(f32::from(want_squeeze), dt, 32.0, damping);
-        let secondary_press =
-            self.secondary_spring.step(f32::from(want_secondary), dt, 28.0, damping);
 
         let finder_scale = self.finder.update(
             snap.position,
@@ -215,9 +237,9 @@ impl AppRuntime {
         let has_activity = continuous_anim
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
-            || !self.primary_spring.is_settled(0.0, 0.005)
-            || !self.squeeze_spring.is_settled(0.0, 0.005)
-            || !self.secondary_spring.is_settled(0.0, 0.005)
+            || !self.left_spring.is_settled(0.0, 0.005)
+            || !self.middle_spring.is_settled(0.0, 0.005)
+            || !self.right_spring.is_settled(0.0, 0.005)
             || finder_scale > 1.01;
 
         let pace = self.pacer.update(now_sec, has_activity, self.tray.is_paused());
@@ -226,10 +248,12 @@ impl AppRuntime {
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let transform = FrameTransform {
                 drag_offset,
+                motion_style: self.config.inertia.style,
                 scale: finder_scale,
                 primary_press,
                 squeeze_press,
                 secondary_press,
+                rotate_tap_press,
                 time_sec: now_sec,
                 ..Default::default()
             };

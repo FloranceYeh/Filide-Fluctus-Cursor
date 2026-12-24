@@ -22,6 +22,16 @@ impl VisualInertia {
     }
 
     pub fn step(&mut self, pointer_velocity: Vec2, dt: f32, response_speed: f32) -> Vec2 {
+        self.step_tuned(pointer_velocity, dt, response_speed, 0.68)
+    }
+
+    pub fn step_tuned(
+        &mut self,
+        pointer_velocity: Vec2,
+        dt: f32,
+        response_speed: f32,
+        damping_ratio: f32,
+    ) -> Vec2 {
         let delta = dt.clamp(0.0, 0.05);
         if delta <= 0.0 {
             return self.amount;
@@ -34,9 +44,9 @@ impl VisualInertia {
             -pointer_velocity.normalize() * (speed / 900.0).clamp(0.0, 1.0)
         };
 
-        let omega = response_speed.clamp(1.0, 30.0);
-        const DAMPING: f32 = 0.68;
-        let accel = (target - self.amount) * (omega * omega) - self.velocity * (2.0 * DAMPING * omega);
+        let omega = response_speed.clamp(1.0, 38.0);
+        let damping = damping_ratio.clamp(0.28, 1.2);
+        let accel = (target - self.amount) * (omega * omega) - self.velocity * (2.0 * damping * omega);
         self.velocity += accel * delta;
         self.amount += self.velocity * delta;
 

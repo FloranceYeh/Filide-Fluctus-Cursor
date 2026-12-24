@@ -1,4 +1,4 @@
-use cursor_core::{CursorKind, CursorRig, ThemeVariant, VisualInertia};
+use cursor_core::{CursorKind, CursorRig, MotionStyle, ThemeVariant, VisualInertia};
 use glam::Vec2;
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
@@ -10,9 +10,9 @@ use crate::{CursorRenderer, FrameTransform, RenderError};
 /// Hybrid exact + dynamic renderer powered by code-generated Bézier control points
 /// from `Filide-Cursor/svg/{light,dark}/*.svg`.
 ///
-/// - At rest: 100% exact copy of every official curve, stroke width, color, and opacity.
+/// - At rest: 100% exact copy of every original curve, stroke width, color, and opacity.
 /// - In motion: every Bézier control point deforms smoothly around `CursorRig`
-///   (anchored anti-collapse inertia drag + axial Primary/Squeeze/Secondary feedback).
+///   according to `MotionStyle` and per-button feedback channels.
 /// - On `Wait` / `Progress`: drives the original aurora-green `stroke-dasharray` sweep.
 #[derive(Debug)]
 pub struct RigVectorRenderer {
@@ -48,12 +48,49 @@ impl RigVectorRenderer {
         self.pixmap.data()
     }
 
+    fn rotate_around(pt: Vec2, pivot: Vec2, angle_rad: f32) -> Vec2 {
+        let rel = pt - pivot;
+        let (sin_a, cos_a) = angle_rad.sin_cos();
+        pivot + Vec2::new(rel.x * cos_a - rel.y * sin_a, rel.x * sin_a + rel.y * cos_a)
+    }
+
     fn deform_pt(pt: Vec2, rig: CursorRig, t: &FrameTransform, is_radial: bool) -> Vec2 {
-        // 1. Anchored anti-collapse inertia drag (hotspot strictly fixed).
-        let p = if is_radial {
-            pt + t.drag_offset * 0.22
-        } else {
-            VisualInertia::apply_anchored_drag(pt, rig.hotspot, t.drag_offset, 20.0)
+        // 1. Moving inertia deformation governed by `t.motion_style`.
+        let p = match t.motion_style {
+            MotionStyle::Off => pt,
+            MotionStyle::AnchoredDrag => {
+                if is_radial {
+                    pt + t.drag_offset * 0.22
+                } else {
+                    VisualInertia::apply_anchored_drag(pt, rig.hotspot, t.drag_offset, 20.0)
+                }
+            }
+            MotionStyle::ElasticBend => {
+                if is_radial {
+                    pt + t.drag_offset * 0.32
+                } else {
+                    let amplified = t.drag_offset * 1.28;
+                    let bent =
+                        VisualInertia::apply_anchored_drag(pt, rig.hotspot, amplified, 14.5);
+                    let speed_norm = (t.drag_offset.length() / 16.0).clamp(0.0, 0.25);
+                    let rel = bent - rig.hotspot;
+                    rig.hotspot + rel * (1.0 + speed_norm * 0.22)
+                }
+            }
+            MotionStyle::GlideTilt => {
+                if is_radial {
+                    pt + t.drag_offset * 0.14
+                } else {
+                    let angle = (t.drag_offset.x * 0.022).clamp(-0.32, 0.32);
+                    let tilted = Self::rotate_around(pt, rig.hotspot, angle);
+                    VisualInertia::apply_anchored_drag(
+                        tilted,
+                        rig.hotspot,
+                        t.drag_offset * 0.28,
+                        24.0,
+                    )
+                }
+            }
         };
 
         // 2. Rig-local coordinates decomposed along/across `rig.axis`.
@@ -63,27 +100,37 @@ impl RigVectorRenderer {
         let mut across = local.dot(perp_axis);
 
         // Squeeze: isotropic pinch toward hotspot.
-        let sq = 1.0 - t.squeeze_press.clamp(-0.3, 1.0) * 0.16;
+        let sq = 1.0 - t.squeeze_press.clamp(-0.4, 1.8) * 0.16;
         along *= sq;
         across *= sq;
 
         // Primary: axial squash along spine with slight perpendicular compensation.
         if t.primary_press.abs() > 1e-4 {
-            let pr = t.primary_press.clamp(-0.35, 1.0);
+            let pr = t.primary_press.clamp(-0.45, 1.8);
             along *= 1.0 - pr * 0.14;
             across *= 1.0 + pr * 0.04;
         }
 
         // Secondary: subtle wing tuck on the positive perpendicular side.
         if t.secondary_press.abs() > 1e-4 && !is_radial {
-            let sr = t.secondary_press.clamp(-0.35, 1.0);
+            let sr = t.secondary_press.clamp(-0.45, 1.8);
             if across > 0.0 {
                 across *= 1.0 - sr * 0.22;
             }
             along *= 1.0 - sr * 0.05;
         }
 
-        rig.hotspot + rig.axis * along + perp_axis * across
+        let mut out = rig.hotspot + rig.axis * along + perp_axis * across;
+
+        // RotateTap: crisp clockwise tap around hotspot with gentle scale dip.
+        if t.rotate_tap_press.abs() > 1e-4 {
+            let rt = t.rotate_tap_press.clamp(-0.45, 1.8);
+            let angle = rt * 0.24;
+            let scaled = rig.hotspot + (out - rig.hotspot) * (1.0 - rt * 0.07);
+            out = Self::rotate_around(scaled, rig.hotspot, angle);
+        }
+
+        out
     }
 }
 
