@@ -231,6 +231,8 @@ pub struct ScrollAnimConfig {
     pub max_deg: f32,
     /// Swap clockwise / counter-clockwise direction.
     pub invert: bool,
+    /// Automatically relax back to 0 degrees after scrolling stops.
+    pub auto_return: bool,
 }
 
 impl Default for ScrollAnimConfig {
@@ -241,6 +243,7 @@ impl Default for ScrollAnimConfig {
             step_deg: 20.0,
             max_deg: 48.0,
             invert: false,
+            auto_return: true,
         }
     }
 }

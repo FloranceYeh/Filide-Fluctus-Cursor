@@ -42,7 +42,7 @@ impl ScrollSpinner {
         if !cfg.enabled {
             // Smoothly return upright if disabled while mid-rotation.
             self.target_deg = 0.0;
-        } else {
+        } else if cfg.auto_return {
             // Return smoothly to upright after scrolling stops.
             let decay = (-7.5 * delta).exp();
             self.target_deg *= decay;
@@ -87,5 +87,24 @@ mod tests {
             s.step(0.02, &cfg);
         }
         assert!(s.is_settled());
+    }
+
+    #[test]
+    fn wheel_holds_angle_when_auto_return_disabled() {
+        let cfg = ScrollAnimConfig {
+            auto_return: false,
+            ..ScrollAnimConfig::default()
+        };
+        let mut s = ScrollSpinner::default();
+        s.impulse(120, &cfg);
+        for _ in 0..80 {
+            s.step(0.02, &cfg);
+        }
+        assert!(
+            (s.angle_rad().to_degrees() - cfg.step_deg).abs() < 0.5,
+            "expected angle to hold at {}, got {}",
+            cfg.step_deg,
+            s.angle_rad().to_degrees()
+        );
     }
 }

@@ -46,6 +46,7 @@
     "curve": "spring-snappy",
     "step_deg": 20.0,
     "max_deg": 48.0,
-    "invert": false
+    "invert": false,
+    "auto_return": true
   }
 }

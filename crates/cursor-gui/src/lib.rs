@@ -549,6 +549,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "停止滚动时自动回正",
+                "关闭后保持当前旋转角度，不再自动回正",
+                &mut self.config.scroll.auto_return,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
     }
 
