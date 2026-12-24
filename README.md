@@ -1,8 +1,24 @@
 # Filide-Fluctus-Cursor
 
+![Filide-Fluctus-Cursor Banner](assets/promo/hero-banner.png)
+
 基于 Rust Cargo Workspace 的 Windows 动态光标覆盖层引擎，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**FIlide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
 
 > *Fluctus*（波动 / 流动）：在不注入目标进程的前提下，静止时 1:1 还原 **FIlide Cursor** 原版矢量形状，运动时围绕统一的 `CursorPose` / `CursorRig`（热点、中心、中轴、旋转角）驱动热点锚定惯性变形、切换过渡动画、滚轮旋转与独立三键点击动效。
+
+## 效果预览
+
+![动态演示：PathMorph 轮廓变形、流光扫掠与惯性旋转](assets/promo/motion-morph-demo.gif)
+
+![实时种子色切换演示](assets/promo/seed-cycle-demo.gif)
+
+![material-colors 动态种子色板](assets/promo/palette-showcase.png)
+
+以上素材均由项目内置脚本直接从 `assets/packs/filide-cursor.ffcpack` 与 `FilideFontSC` 实时渲染生成，重新生成命令：
+
+```shell
+python3 scripts/generate_promo_assets.py
+```
 
 ## 核心特性
 
@@ -57,8 +73,15 @@ Filide-Fluctus-Cursor/
 │   ├── fonts/
 │   │   ├── FilideFontSC-Regular.ttf
 │   │   └── FilideFontSC-SemiBold.ttf
-│   └── packs/
-│       └── filide-cursor.ffcpack   # 内置 FIlide Cursor 原生矢量光标包模板
+│   ├── packs/
+│   │   └── filide-cursor.ffcpack   # 内置 FIlide Cursor 原生矢量光标包模板
+│   └── promo/                      # README 宣传图与动图素材
+│       ├── hero-banner.png
+│       ├── palette-showcase.png
+│       ├── motion-morph-demo.gif
+│       └── seed-cycle-demo.gif
+├── scripts/
+│   └── generate_promo_assets.py    # 宣传图 / 动图生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack 模型、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
 │   ├── cursor-pack/          # 传统光标包 manifest 加载器
