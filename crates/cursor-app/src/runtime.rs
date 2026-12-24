@@ -49,7 +49,7 @@ impl AppRuntime {
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         let mut renderer = SwSvgRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        load_pack_into_renderer(&config, &mut renderer)?;
+        load_pack_into_renderer(&config, &config_path, &mut renderer)?;
 
         let backup_path = default_backup_path();
         let session_id = format!("pid-{}", std::process::id());
@@ -77,7 +77,8 @@ impl AppRuntime {
     }
 
     fn apply_config(&mut self, next: Config) -> Result<()> {
-        let pack_changed = next.pack_path != self.config.pack_path || next.theme != self.config.theme;
+        let pack_changed =
+            next.pack_path != self.config.pack_path || next.theme != self.config.theme;
         self.pacer = FramePacer::new(next.idle_sleep_after_ms);
         self.finder = PointerFinder::new(
             next.finder.window_ms as f64 / 1000.0,
@@ -85,7 +86,7 @@ impl AppRuntime {
         );
         self.config = next;
         if pack_changed {
-            load_pack_into_renderer(&self.config, &mut self.renderer)?;
+            load_pack_into_renderer(&self.config, self.config_watcher.path(), &mut self.renderer)?;
         }
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
@@ -142,8 +143,14 @@ impl AppRuntime {
         if self.last_mode != Some(mode) {
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
-                    if self.config.hide_native_cursor {
-                        let _ = self.cursor_lease.hide_native();
+                    // Only hide the native cursor if we actually have SVG cursors loaded,
+                    // otherwise the user would be left with an invisible cursor.
+                    if self.config.hide_native_cursor
+                        && self.renderer.cache().is_loaded(cursor_core::CursorKind::Normal)
+                    {
+                        if let Err(err) = self.cursor_lease.hide_native() {
+                            tracing::error!(?err, "failed to hide native cursor");
+                        }
                     }
                     self.overlay.show();
                 }
@@ -233,29 +240,75 @@ impl AppRuntime {
     }
 }
 
-fn load_pack_into_renderer(config: &Config, renderer: &mut SwSvgRenderer) -> Result<()> {
-    if let Some(pack_dir) = &config.pack_path {
-        let manifest_path = Path::new(pack_dir).join("manifest.json");
-        if manifest_path.exists() {
-            let manifest = PackManifest::load_for_theme(&manifest_path, config.theme)?;
-            let loaded = renderer.load_pack_manifest(pack_dir, &manifest)?;
-            tracing::info!(
-                pack = %manifest.name,
-                theme = ?config.theme,
-                loaded,
-                "loaded cursor pack"
-            );
-        } else {
-            tracing::warn!(
-                path = %manifest_path.display(),
-                "cursor pack manifest not found; run scripts/fetch-filide-cursor.ps1 or configure pack_path"
-            );
+/// Resolves a configured cursor pack path against CWD, the config file directory,
+/// the executable directory, and ancestor directories (for `target/release` runs).
+pub fn resolve_pack_dir(configured: &str, config_path: &Path) -> Option<PathBuf> {
+    let raw = PathBuf::from(configured);
+    if raw.join("manifest.json").exists() {
+        return Some(raw);
+    }
+
+    // Check relative to config file directory and its parent (e.g. repo root above `assets/`).
+    if let Some(cfg_dir) = config_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        for base in [Some(cfg_dir), cfg_dir.parent()].into_iter().flatten() {
+            let p = base.join(&raw);
+            if p.join("manifest.json").exists() {
+                return Some(p);
+            }
         }
     }
+
+    // Check next to executable and walk up parent directories (`target/release/...` -> repo root).
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent();
+        for _ in 0..5 {
+            let Some(d) = dir else { break };
+            for candidate in [
+                d.join(&raw),
+                d.join("Filide-Cursor"),
+                d.join("assets/packs/Filide-Cursor"),
+            ] {
+                if candidate.join("manifest.json").exists() {
+                    return Some(candidate);
+                }
+            }
+            dir = d.parent();
+        }
+    }
+
+    None
+}
+
+fn load_pack_into_renderer(
+    config: &Config,
+    config_path: &Path,
+    renderer: &mut SwSvgRenderer,
+) -> Result<()> {
+    let Some(pack_dir_cfg) = &config.pack_path else {
+        return Ok(());
+    };
+    let Some(pack_dir) = resolve_pack_dir(pack_dir_cfg, config_path) else {
+        tracing::warn!(
+            configured = %pack_dir_cfg,
+            "cursor pack manifest not found; native cursor will remain visible for safety"
+        );
+        return Ok(());
+    };
+
+    let manifest_path = pack_dir.join("manifest.json");
+    let manifest = PackManifest::load_for_theme(&manifest_path, config.theme)?;
+    let loaded = renderer.load_pack_manifest(&pack_dir, &manifest)?;
+    tracing::info!(
+        pack = %manifest.name,
+        path = %pack_dir.display(),
+        theme = ?config.theme,
+        loaded,
+        "loaded cursor pack"
+    );
     Ok(())
 }
 
-fn default_backup_path() -> PathBuf {
+pub fn default_backup_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -263,7 +316,7 @@ fn default_backup_path() -> PathBuf {
         .join("cursor-scheme-backup.json")
 }
 
-fn spawn_recovery_guard(backup_path: &PathBuf, session_id: &str) {
+fn spawn_recovery_guard(backup_path: &Path, session_id: &str) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
@@ -276,6 +329,10 @@ fn spawn_recovery_guard(backup_path: &PathBuf, session_id: &str) {
         return;
     };
     if !guard_path.exists() {
+        tracing::warn!(
+            path = %guard_path.display(),
+            "cursor-guard binary not found; build with `cargo build --release --workspace` for crash recovery"
+        );
         return;
     }
 
