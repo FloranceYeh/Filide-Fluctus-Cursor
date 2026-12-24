@@ -19,7 +19,7 @@ use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
 use crate::settings::{save_config, ConfigWatcher};
 use crate::tray::{spawn_settings_gui, TrayController, TrayEvent};
 
-const OVERLAY_SIZE: u32 = 256;
+const OVERLAY_SIZE: u32 = 384;
 
 pub struct AppRuntime {
     config: Config,
@@ -215,6 +215,11 @@ impl AppRuntime {
         }
 
         if self.tray.is_paused() {
+            self.overlay.hide();
+            if let Err(err) = self.cursor_lease.restore() {
+                tracing::error!(?err, "failed to restore native cursor while paused; will retry");
+                self.last_mode = None;
+            }
             let pace = self.pacer.update(now_sec, false, true);
             self.timer.set_active(false);
             return Ok(pace);
