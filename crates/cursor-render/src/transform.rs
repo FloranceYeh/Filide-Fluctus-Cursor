@@ -6,6 +6,8 @@ use glam::Vec2;
 pub struct FrameTransform {
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
+    /// Real-time rotation angle in radians around the hotspot (used by `MotionStyle::FollowHeading`).
+    pub heading_angle: f32,
     pub motion_style: MotionStyle,
     pub scale: f32,
     pub opacity: f32,
@@ -26,6 +28,7 @@ impl Default for FrameTransform {
         Self {
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
+            heading_angle: 0.0,
             motion_style: MotionStyle::AnchoredDrag,
             scale: 1.0,
             opacity: 1.0,
