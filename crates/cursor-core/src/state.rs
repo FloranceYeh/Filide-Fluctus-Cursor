@@ -51,6 +51,6 @@ impl CursorKind {
     }
 
     pub fn is_radial(self) -> bool {
-        matches!(self, Self::Crosshair | Self::Wait | Self::NotAllowed)
+        matches!(self, Self::Wait)
     }
 }
