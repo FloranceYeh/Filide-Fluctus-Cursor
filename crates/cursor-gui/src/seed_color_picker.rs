@@ -8,7 +8,7 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
             ui.spacing().interact_size.y,
             ui.spacing().interact_size.y,
         )))
-        .on_hover_text("Click to edit color");
+        .on_hover_text("点击编辑颜色");
 
     if button_response.clicked() {
         ui.memory_mut(|memory| memory.toggle_popup(popup_id));
@@ -32,8 +32,8 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
                         }
 
                         if ui
-                            .button("📋")
-                            .on_hover_text("Click to copy color values")
+                            .button("复制")
+                            .on_hover_text("点击复制色值")
                             .clicked()
                         {
                             let color = egui::Color32::from_rgb(
@@ -99,7 +99,7 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
                         color,
                         egui::vec2(ui.spacing().slider_width, ui.spacing().interact_size.y),
                     )
-                    .on_hover_text("Selected color");
+                    .on_hover_text("当前选中颜色");
 
                     let mut hsva = egui::ecolor::HsvaGamma::from(egui::ecolor::Hsva::from(color));
                     changed |= color_square(ui, &mut hsva);
