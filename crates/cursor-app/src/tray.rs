@@ -6,6 +6,7 @@ use std::thread;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
     TogglePause,
+    ToggleAutostart,
     ToggleTheme,
     OpenSettings,
     Quit,
@@ -14,6 +15,7 @@ pub enum TrayEvent {
 #[derive(Debug, Clone, Copy)]
 enum TrayCommand {
     SetPaused(bool),
+    SetAutostart(bool),
 }
 
 /// System tray icon and global hotkey (`Ctrl+Alt+M`) controller.
@@ -28,13 +30,13 @@ pub struct TrayController {
 
 impl Default for TrayController {
     fn default() -> Self {
-        Self::new()
+        Self::new(false)
     }
 }
 
 impl TrayController {
     #[cfg(windows)]
-    pub fn new() -> Self {
+    pub fn new(autostart_enabled: bool) -> Self {
         let (tx, rx) = mpsc::channel();
         let (command_tx, command_rx) = mpsc::channel();
         let _ = thread::Builder::new()
@@ -49,16 +51,24 @@ impl TrayController {
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);
                 let toggle_pause = MenuItem::new("暂停动画 (Ctrl+Alt+M)", true, None);
+                let toggle_autostart = tray_icon::menu::CheckMenuItem::new(
+                    "开机时启动",
+                    true,
+                    autostart_enabled,
+                    None,
+                );
                 let toggle_theme = MenuItem::new("切换明暗主题", true, None);
                 let quit = MenuItem::new("退出并还原光标", true, None);
 
                 let open_settings_id = open_settings.id().clone();
                 let toggle_pause_id = toggle_pause.id().clone();
+                let toggle_autostart_id = toggle_autostart.id().clone();
                 let toggle_theme_id = toggle_theme.id().clone();
                 let quit_id = quit.id().clone();
 
                 let _ = menu.append(&open_settings);
                 let _ = menu.append(&toggle_pause);
+                let _ = menu.append(&toggle_autostart);
                 let _ = menu.append(&toggle_theme);
                 let _ = menu.append(&PredefinedMenuItem::separator());
                 let _ = menu.append(&quit);
@@ -137,6 +147,9 @@ impl TrayController {
                             TrayCommand::SetPaused(false) => {
                                 toggle_pause.set_text("暂停动画 (Ctrl+Alt+M)");
                             }
+                            TrayCommand::SetAutostart(enabled) => {
+                                toggle_autostart.set_checked(enabled);
+                            }
                         }
                     }
                     while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -144,6 +157,8 @@ impl TrayController {
                             Some(TrayEvent::OpenSettings)
                         } else if event.id == toggle_pause_id {
                             Some(TrayEvent::TogglePause)
+                        } else if event.id == toggle_autostart_id {
+                            Some(TrayEvent::ToggleAutostart)
                         } else if event.id == toggle_theme_id {
                             Some(TrayEvent::ToggleTheme)
                         } else if event.id == quit_id {
@@ -171,7 +186,7 @@ impl TrayController {
     }
 
     #[cfg(not(windows))]
-    pub fn new() -> Self {
+    pub fn new(_autostart_enabled: bool) -> Self {
         let (_tx, rx) = mpsc::channel();
         Self {
             paused: false,
@@ -193,6 +208,14 @@ impl TrayController {
         if let Some(command_tx) = &self.command_tx {
             if let Err(err) = command_tx.send(TrayCommand::SetPaused(paused)) {
                 tracing::warn!(?err, "failed to update tray pause menu label");
+            }
+        }
+    }
+
+    pub fn set_autostart(&self, enabled: bool) {
+        if let Some(command_tx) = &self.command_tx {
+            if let Err(err) = command_tx.send(TrayCommand::SetAutostart(enabled)) {
+                tracing::warn!(?err, "failed to update tray autostart check state");
             }
         }
     }

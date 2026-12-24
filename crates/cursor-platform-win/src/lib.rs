@@ -2,6 +2,7 @@
 //! All `unsafe` FFI calls for input sampling, system cursor replacement,
 //! DPI queries, overlay window management, and shell detection live here.
 
+pub mod autostart;
 pub mod dpi;
 pub mod overlay_win;
 pub mod process_watch;
