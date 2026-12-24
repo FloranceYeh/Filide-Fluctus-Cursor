@@ -108,6 +108,21 @@ pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
     style.spacing.button_padding = egui::vec2(14.0, 6.0);
     style.spacing.slider_width = 210.0;
     style.spacing.window_margin = Margin::same(0);
+    let mut scroll = egui::style::ScrollStyle::floating();
+    scroll.bar_width = 6.0;
+    scroll.floating_width = 4.0;
+    scroll.floating_allocated_width = 0.0;
+    scroll.handle_min_length = 28.0;
+    scroll.bar_inner_margin = 2.0;
+    scroll.bar_outer_margin = 2.0;
+    scroll.foreground_color = true;
+    scroll.dormant_background_opacity = 0.0;
+    scroll.active_background_opacity = 0.06;
+    scroll.interact_background_opacity = 0.12;
+    scroll.dormant_handle_opacity = 0.22;
+    scroll.active_handle_opacity = 0.45;
+    scroll.interact_handle_opacity = 0.68;
+    style.spacing.scroll = scroll;
     ctx.set_style(style);
 
     t
@@ -179,11 +194,13 @@ pub fn md3_switch_row(
                     .family(semibold_family())
                     .color(tokens.on_surface),
             );
-            ui.label(
-                egui::RichText::new(subtitle)
-                    .size(12.0)
-                    .color(tokens.on_surface_variant),
-            );
+            if !subtitle.is_empty() {
+                ui.label(
+                    egui::RichText::new(subtitle)
+                        .size(12.0)
+                        .color(tokens.on_surface_variant),
+                );
+            }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if md3_switch(ui, value, tokens).changed() {
