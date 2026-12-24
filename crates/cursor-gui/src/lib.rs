@@ -888,7 +888,7 @@ impl SettingsApp {
                 |ui| {
                     md3_card(ui, tokens, |ui| {
                         ui.label(
-                            egui::RichText::new("把旋转做成光标属性，而不是孤立动画")
+                            egui::RichText::new("Sonnet 18")
                                 .size(15.0)
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
@@ -934,10 +934,7 @@ impl SettingsApp {
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(
-                                    "在这套引擎里，光标的作用点、中心点、中轴线和旋转角度被收敛成统一的姿态属性。\
-                                     所有挤压、点击弹簧、轮廓变形都严格沿着当前旋转后的中轴线运算，切换时不再出现未旋转残影。\n\n\
-                                     滚轮旋转作为独立叠加层工作：鼠标静止时可以一直滚动保持角度，\
-                                     直到移动鼠标或划过按钮、文本框切换形态时，再按你的设置原路倒转卸圈或走最短弧回正。",
+                                    "Shall I compare thee to a summer’s day?\nThou art more lovely and more temperate:\nRough winds do shake the darling buds of May,\nAnd summer’s lease hath all too short a date:\nSometime too hot the eye of heaven shines,\nAnd often is his gold complexion dimm’d;\nAnd every fair from fair sometime declines,\nBy chance or nature’s changing course untrimm’d;\nBut thy eternal summer shall not fade,\nNor lose possession of that fair thou ow’st;\nNor shall death brag thou wander’st in his shade,\nWhen in eternal lines to time thou grow’st:\nSo long as men can breathe or eyes can see,\nSo long lives this, and this gives life to thee.",
                                 )
                                 .size(12.2)
                                 .color(tokens.on_surface),
@@ -949,7 +946,7 @@ impl SettingsApp {
 
                         ui.add_space(12.0);
                         ui.label(
-                            egui::RichText::new("评论 / 问题反馈（后续可接入 GitHub Discussions）")
+                            egui::RichText::new("评论 / 问题反馈")
                                 .size(11.5)
                                 .color(tokens.on_surface_variant),
                         );
