@@ -94,11 +94,15 @@ fn read_window_class(hwnd: windows::Win32::Foundation::HWND) -> String {
 fn is_protected_shell_class(class: &str) -> bool {
     matches!(
         class,
-        "Shell_TrayWnd"
+        "#32768"
+            | "Shell_TrayWnd"
             | "Shell_SecondaryTrayWnd"
+            | "TrayNotifyWnd"
+            | "NotifyIconOverflowWindow"
             | "TaskListThumbnailWnd"
             | "TopLevelWindowForOverflowXamlIsland"
             | "Windows.UI.Core.CoreWindow"
+            | "Windows.UI.Input.InputSite.WindowClass"
             | "Microsoft.UI.Content.PopupWindowSiteBridge"
             | "MSCTFIME UI"
             | "CandidateWindow"
