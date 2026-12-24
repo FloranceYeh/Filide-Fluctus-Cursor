@@ -176,7 +176,7 @@ pub fn md3_switch_row(
             ui.label(
                 egui::RichText::new(title)
                     .size(14.0)
-                    .strong()
+                    .family(semibold_family())
                     .color(tokens.on_surface),
             );
             ui.label(
@@ -226,20 +226,37 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
     painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
 }
 
-const FILIDE_GUI_FONT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/FilideFontSC-GuiSubset.ttf"));
+const FILIDE_SC_REGULAR: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/FilideFontSC-Regular.ttf"));
+const FILIDE_SC_SEMIBOLD: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/FilideFontSC-SemiBold.ttf"));
 
-/// Registers the subsetted FilideFontSC font so CJK text renders cleanly in egui.
+/// Font family backed by the real `FilideFontSC-SemiBold` static weight.
+pub fn semibold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("filide_semibold".into())
+}
+
+/// Registers the build-time subsetted FilideFontSC Regular & SemiBold weights.
 pub fn install_filide_font(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
-        "filide_sc".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(FILIDE_GUI_FONT)),
+        "filide_sc_regular".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(FILIDE_SC_REGULAR)),
+    );
+    fonts.font_data.insert(
+        "filide_sc_semibold".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(FILIDE_SC_SEMIBOLD)),
     );
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-        family.insert(0, "filide_sc".to_owned());
+        family.insert(0, "filide_sc_regular".to_owned());
     }
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
-        family.push("filide_sc".to_owned());
+        family.push("filide_sc_regular".to_owned());
     }
+    let mut semibold_stack = vec!["filide_sc_semibold".to_owned()];
+    if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional) {
+        semibold_stack.extend(prop.iter().cloned());
+    }
+    fonts.families.insert(semibold_family(), semibold_stack);
     ctx.set_fonts(fonts);
 }
