@@ -5,16 +5,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    Config, CursorDisplayMode, FramePacer, PaceMode, PointerFinder, Spring1D, ThemeVariant,
-    VisualInertia, resolve_display_mode,
+    ButtonAction, Config, CursorDisplayMode, CursorKind, FramePacer, PaceMode, PointerFinder,
+    Spring1D, ThemeVariant, VisualInertia, resolve_display_mode,
 };
-use cursor_pack::PackManifest;
 use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
 use cursor_platform_win::shell_guard::ShellGuard;
 use cursor_platform_win::system_cursor::SystemCursorLease;
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{CursorRenderer, FrameTransform, SwSvgRenderer};
+use cursor_render::{CursorRenderer, FrameTransform, ProceduralCursorRenderer};
 
 use crate::settings::{ConfigWatcher, save_config};
 use crate::tray::{TrayController, TrayEvent, spawn_settings_gui};
@@ -31,9 +30,11 @@ pub struct AppRuntime {
     timer: HighResTimerGuard,
     pacer: FramePacer,
     inertia: VisualInertia,
-    press_spring: Spring1D,
+    primary_spring: Spring1D,
+    squeeze_spring: Spring1D,
+    secondary_spring: Spring1D,
     finder: PointerFinder,
-    renderer: SwSvgRenderer,
+    renderer: ProceduralCursorRenderer,
     tray: TrayController,
     last_mode: Option<CursorDisplayMode>,
     last_topmost_sec: f64,
@@ -48,8 +49,7 @@ impl AppRuntime {
             config.finder.required_reversals,
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        let mut renderer = SwSvgRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        load_pack_into_renderer(&config, &config_path, &mut renderer)?;
+        let renderer = ProceduralCursorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
 
         let backup_path = default_backup_path();
         let session_id = format!("pid-{}", std::process::id());
@@ -66,7 +66,9 @@ impl AppRuntime {
             timer: HighResTimerGuard::default(),
             pacer,
             inertia: VisualInertia::default(),
-            press_spring: Spring1D::new(1.0),
+            primary_spring: Spring1D::new(0.0),
+            squeeze_spring: Spring1D::new(0.0),
+            secondary_spring: Spring1D::new(0.0),
             finder,
             renderer,
             tray: TrayController::new(),
@@ -77,17 +79,13 @@ impl AppRuntime {
     }
 
     fn apply_config(&mut self, next: Config) -> Result<()> {
-        let pack_changed =
-            next.pack_path != self.config.pack_path || next.theme != self.config.theme;
         self.pacer = FramePacer::new(next.idle_sleep_after_ms);
         self.finder = PointerFinder::new(
             next.finder.window_ms as f64 / 1000.0,
             next.finder.required_reversals,
         );
+        self.renderer.set_theme(next.theme);
         self.config = next;
-        if pack_changed {
-            load_pack_into_renderer(&self.config, self.config_watcher.path(), &mut self.renderer)?;
-        }
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
     }
@@ -143,11 +141,7 @@ impl AppRuntime {
         if self.last_mode != Some(mode) {
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
-                    // Only hide the native cursor if we actually have SVG cursors loaded,
-                    // otherwise the user would be left with an invisible cursor.
-                    if self.config.hide_native_cursor
-                        && self.renderer.cache().is_loaded(cursor_core::CursorKind::Normal)
-                    {
+                    if self.config.hide_native_cursor {
                         if let Err(err) = self.cursor_lease.hide_native() {
                             tracing::error!(?err, "failed to hide native cursor");
                         }
@@ -173,8 +167,33 @@ impl AppRuntime {
             .inertia
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
-        let target_press = if snap.buttons.left { 0.92 } else { 1.0 };
-        let press_scale = self.press_spring.step(target_press, dt, 30.0, 0.72);
+        // Route physical left/middle/right buttons to configured Primary/Squeeze/Secondary channels.
+        let mut want_primary = false;
+        let mut want_squeeze = false;
+        let mut want_secondary = false;
+        for (pressed, action) in [
+            (snap.buttons.left, self.config.click_feedback.left),
+            (snap.buttons.middle, self.config.click_feedback.middle),
+            (snap.buttons.right, self.config.click_feedback.right),
+        ] {
+            if !pressed {
+                continue;
+            }
+            match action {
+                ButtonAction::Primary => want_primary = true,
+                ButtonAction::Squeeze => want_squeeze = true,
+                ButtonAction::Secondary => want_secondary = true,
+                ButtonAction::None => {}
+            }
+        }
+
+        let damping = (1.0 - self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.14)
+            .clamp(0.42, 1.0);
+        let primary_press = self.primary_spring.step(f32::from(want_primary), dt, 30.0, damping);
+        let squeeze_press = self.squeeze_spring.step(f32::from(want_squeeze), dt, 32.0, damping);
+        let secondary_press =
+            self.secondary_spring.step(f32::from(want_secondary), dt, 28.0, damping);
+
         let finder_scale = self.finder.update(
             snap.position,
             now_sec,
@@ -182,9 +201,13 @@ impl AppRuntime {
             self.config.finder.enabled,
         );
 
-        let has_activity = snap.velocity.length_squared() > 1.0
+        let continuous_anim = matches!(snap.kind, CursorKind::Wait | CursorKind::Progress);
+        let has_activity = continuous_anim
+            || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
-            || !self.press_spring.is_settled(1.0, 0.005)
+            || !self.primary_spring.is_settled(0.0, 0.005)
+            || !self.squeeze_spring.is_settled(0.0, 0.005)
+            || !self.secondary_spring.is_settled(0.0, 0.005)
             || finder_scale > 1.01;
 
         let pace = self.pacer.update(now_sec, has_activity, self.tray.is_paused());
@@ -193,7 +216,11 @@ impl AppRuntime {
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let transform = FrameTransform {
                 drag_offset,
-                scale: press_scale * finder_scale,
+                scale: finder_scale,
+                primary_press,
+                squeeze_press,
+                secondary_press,
+                time_sec: now_sec,
                 ..Default::default()
             };
             self.renderer.render_frame(snap.kind, &transform)?;
@@ -212,7 +239,7 @@ impl AppRuntime {
         Ok(pace)
     }
 
-    /// Runs the live sampling, tray polling, config hot-reload, and rendering loop.
+    /// Runs the live sampling, message pump, tray polling, config hot-reload, and rendering loop.
     pub fn run_loop(&mut self) -> Result<()> {
         let start = Instant::now();
         let mut last = start;
@@ -243,74 +270,6 @@ impl AppRuntime {
         }
         Ok(())
     }
-}
-
-/// Resolves a configured cursor pack path against CWD, the config file directory,
-/// the executable directory, and ancestor directories (for `target/release` runs).
-pub fn resolve_pack_dir(configured: &str, config_path: &Path) -> Option<PathBuf> {
-    let raw = PathBuf::from(configured);
-    if raw.join("manifest.json").exists() {
-        return Some(raw);
-    }
-
-    // Check relative to config file directory and its parent (e.g. repo root above `assets/`).
-    if let Some(cfg_dir) = config_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        for base in [Some(cfg_dir), cfg_dir.parent()].into_iter().flatten() {
-            let p = base.join(&raw);
-            if p.join("manifest.json").exists() {
-                return Some(p);
-            }
-        }
-    }
-
-    // Check next to executable and walk up parent directories (`target/release/...` -> repo root).
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent();
-        for _ in 0..5 {
-            let Some(d) = dir else { break };
-            for candidate in [
-                d.join(&raw),
-                d.join("Filide-Cursor"),
-                d.join("assets/packs/Filide-Cursor"),
-            ] {
-                if candidate.join("manifest.json").exists() {
-                    return Some(candidate);
-                }
-            }
-            dir = d.parent();
-        }
-    }
-
-    None
-}
-
-fn load_pack_into_renderer(
-    config: &Config,
-    config_path: &Path,
-    renderer: &mut SwSvgRenderer,
-) -> Result<()> {
-    let Some(pack_dir_cfg) = &config.pack_path else {
-        return Ok(());
-    };
-    let Some(pack_dir) = resolve_pack_dir(pack_dir_cfg, config_path) else {
-        tracing::warn!(
-            configured = %pack_dir_cfg,
-            "cursor pack manifest not found; native cursor will remain visible for safety"
-        );
-        return Ok(());
-    };
-
-    let manifest_path = pack_dir.join("manifest.json");
-    let manifest = PackManifest::load_for_theme(&manifest_path, config.theme)?;
-    let loaded = renderer.load_pack_manifest(&pack_dir, &manifest)?;
-    tracing::info!(
-        pack = %manifest.name,
-        path = %pack_dir.display(),
-        theme = ?config.theme,
-        loaded,
-        "loaded cursor pack"
-    );
-    Ok(())
 }
 
 pub fn default_backup_path() -> PathBuf {
