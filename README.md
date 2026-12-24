@@ -109,4 +109,4 @@ cargo build --release -p cursor-app
 
 ## 开源许可
 
-本项目采用 [MIT License](LICENSE) 开源；字体与光标资产的许可条款请分别参阅 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 与 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 仓库说明。
+本项目采用 [GPLv3](LICENSE) 开源；字体与光标资产的许可条款请分别参阅 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 与 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 仓库说明。
