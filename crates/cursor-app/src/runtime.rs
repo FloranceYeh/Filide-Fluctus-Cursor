@@ -55,6 +55,8 @@ impl AppRuntime {
         let session_id = format!("pid-{}", std::process::id());
         spawn_recovery_guard(&backup_path, &session_id);
         let cursor_lease = SystemCursorLease::new(backup_path, session_id);
+        let tray = TrayController::new();
+        let _ = pump_messages();
 
         Ok(Self {
             config,
@@ -71,7 +73,7 @@ impl AppRuntime {
             secondary_spring: Spring1D::new(0.0),
             finder,
             renderer,
-            tray: TrayController::new(),
+            tray,
             last_mode: None,
             last_topmost_sec: 0.0,
             last_config_poll_sec: 0.0,
@@ -142,11 +144,18 @@ impl AppRuntime {
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
                     if self.config.hide_native_cursor {
-                        if let Err(err) = self.cursor_lease.hide_native() {
-                            tracing::error!(?err, "failed to hide native cursor");
+                        match self.cursor_lease.hide_native() {
+                            Ok(()) => self.overlay.show(),
+                            Err(err) => {
+                                tracing::error!(?err, "failed to hide native cursor; keeping overlay hidden to avoid double cursors");
+                                self.overlay.hide();
+                                self.last_mode = Some(CursorDisplayMode::StaticFallback);
+                                return Ok(self.pacer.mode());
+                            }
                         }
+                    } else {
+                        self.overlay.show();
                     }
-                    self.overlay.show();
                 }
                 CursorDisplayMode::StaticFallback | CursorDisplayMode::YieldToNative => {
                     self.overlay.hide();

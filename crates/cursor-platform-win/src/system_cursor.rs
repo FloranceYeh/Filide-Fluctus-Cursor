@@ -126,6 +126,10 @@ impl SystemCursorLease {
         }
     }
 
+    pub fn is_hidden(&self) -> bool {
+        self.active
+    }
+
     pub fn session_id(&self) -> &str {
         &self.session_id
     }
@@ -194,10 +198,12 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
     // 32x32 1bpp masks: AND = all 1s, XOR = all 0s => fully transparent cursor.
     let and_mask = [0xFFu8; 128];
     let xor_mask = [0x00u8; 128];
+    let mut replaced = 0usize;
+    let mut last_err = String::new();
 
     for &cursor_id in STANDARD_CURSOR_IDS {
         // SAFETY: Both masks are 32x32/8 = 128 bytes and valid for the duration of `CreateCursor`.
-        let cursor = unsafe {
+        let cursor = match unsafe {
             CreateCursor(
                 None,
                 0,
@@ -207,19 +213,34 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
                 and_mask.as_ptr().cast(),
                 xor_mask.as_ptr().cast(),
             )
-        }
-        .map_err(|err| PlatformError::Win32(format!("CreateCursor failed: {err}")))?;
+        } {
+            Ok(c) => c,
+            Err(err) => {
+                last_err = format!("CreateCursor({cursor_id}) failed: {err}");
+                tracing::warn!("{last_err}");
+                continue;
+            }
+        };
 
         // SAFETY: `SetSystemCursor` takes ownership of `cursor` on success.
         if let Err(err) = unsafe { SetSystemCursor(cursor, SYSTEM_CURSOR_ID(cursor_id)) } {
             // SAFETY: Only destroy if `SetSystemCursor` did not take ownership.
             let _ = unsafe { DestroyCursor(cursor) };
-            return Err(PlatformError::Win32(format!(
-                "SetSystemCursor({cursor_id}) failed: {err}"
-            )));
+            last_err = format!("SetSystemCursor({cursor_id}) failed: {err}");
+            tracing::warn!("{last_err}");
+        } else {
+            replaced += 1;
         }
     }
 
+    if replaced == 0 {
+        return Err(PlatformError::Win32(if last_err.is_empty() {
+            "no system cursors could be replaced".to_owned()
+        } else {
+            last_err
+        }));
+    }
+    tracing::info!(replaced, total = STANDARD_CURSOR_IDS.len(), "replaced system cursors with blank");
     Ok(())
 }
 
