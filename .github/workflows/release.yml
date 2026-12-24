@@ -12,8 +12,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p cursor-app
@@ -25,7 +23,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "target/release/Filide-Fluctus-Cursor.exe" "$dist/Filide-Fluctus-Cursor.exe"
           Copy-Item "assets/default-config.json" "$dist/default-config.json"
-          Copy-Item "assets/packs/Filide-Cursor" "$dist/Filide-Cursor" -Recurse
           Copy-Item "LICENSE", "README.md" "$dist/"
           $zip = "dist/Filide-Fluctus-Cursor-$tag-windows-x64.zip"
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -Force

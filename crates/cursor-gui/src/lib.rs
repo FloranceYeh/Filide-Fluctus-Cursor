@@ -111,11 +111,7 @@ impl SettingsApp {
                 .corner_radius(CornerRadius::same(18))
                 .min_size(egui::vec2(148.0, 34.0));
                 if ui.add(reset_btn).clicked() {
-                    let preserved_pack = self
-                        .config
-                        .pack_path
-                        .clone()
-                        .or_else(|| Some("assets/packs/Filide-Cursor".to_owned()));
+                    let preserved_pack = self.config.pack_path.clone();
                     self.config = Config {
                         pack_path: preserved_pack,
                         ..Config::default()
@@ -155,7 +151,7 @@ impl SettingsApp {
                         .desired_width(f32::INFINITY)
                         .text_color(tokens.on_surface)
                         .hint_text(
-                            egui::RichText::new("assets/packs/Filide-Cursor")
+                            egui::RichText::new("留空使用内置原版矢量")
                                 .color(tokens.on_surface_variant),
                         ),
                 )

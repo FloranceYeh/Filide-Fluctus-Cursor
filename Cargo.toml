@@ -15,7 +15,6 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.80"
-repository = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor"
 
 [workspace.dependencies]
 anyhow = "1.0"
