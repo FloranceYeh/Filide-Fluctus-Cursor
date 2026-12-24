@@ -4,7 +4,7 @@
 
 基于 Rust Cargo Workspace 的 Windows 动态光标覆盖层引擎，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**FIlide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
 
-> *Fluctus*（波动 / 流动）：在不注入目标进程的前提下，静止时 1:1 还原 **FIlide Cursor** 原版矢量形状，运动时围绕统一的 `CursorPose` / `CursorRig`（热点、中心、中轴、旋转角）驱动热点锚定惯性变形、切换过渡动画、滚轮旋转与独立三键点击动效。
+> *Fluctus*（波动 / 流动）：为 Windows 光标注入丝滑的物理动画与实时反馈——涵盖热点锚定惯性拖拽、`PathMorph` 轮廓变形、滚轮旋转、状态流光与独立三键点击动效。基于纯 Rust 打造，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
 
 ## 效果预览
 
