@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cursor-core",
+    "crates/cursor-pack",
+    "crates/cursor-platform-win",
+    "crates/cursor-render",
+    "crates/cursor-guard",
+    "crates/cursor-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+repository = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor"
+
+[workspace.dependencies]
+anyhow = "1.0"
+glam = { version = "0.29", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+usvg = "0.45"
+
+# Local workspace crates
+cursor-core = { path = "crates/cursor-core" }
+cursor-pack = { path = "crates/cursor-pack" }
+cursor-platform-win = { path = "crates/cursor-platform-win" }
+cursor-render = { path = "crates/cursor-render" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
