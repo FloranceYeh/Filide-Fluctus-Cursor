@@ -119,8 +119,8 @@ impl AppRuntime {
                     if paused {
                         self.overlay.hide();
                         let _ = self.cursor_lease.restore();
-                        self.last_mode = Some(CursorDisplayMode::StaticFallback);
                     }
+                    self.last_mode = None;
                 }
                 TrayEvent::ToggleTheme => {
                     let mut next = self.config.clone();
