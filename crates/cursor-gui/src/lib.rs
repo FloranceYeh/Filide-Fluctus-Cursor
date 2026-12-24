@@ -55,7 +55,7 @@ impl SettingsApp {
         let config = load_config(&config_path).unwrap_or_default();
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
-        preview_renderer.set_base_scale(4.16);
+        preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         Ok(Self {
             config,
@@ -174,6 +174,8 @@ impl SettingsApp {
         self.preview_renderer.set_theme(self.config.theme);
         self.preview_renderer
             .set_seed_color(self.config.cursor_seed_color);
+        self.preview_renderer
+            .set_base_scale(4.16 * self.config.cursor_size_scale);
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
@@ -423,6 +425,18 @@ impl SettingsApp {
                 self.dirty = true;
             }
             ui.add_space(8.0);
+            slider_label(ui, "全局光标大小", tokens);
+            if ui
+                .add(
+                    egui::Slider::new(&mut self.config.cursor_size_scale, 0.5..=2.0)
+                        .suffix("×")
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                self.dirty = true;
+            }
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label("光标主题色种子");
                 if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
@@ -434,6 +448,13 @@ impl SettingsApp {
                         .monospace()
                         .color(tokens.on_surface_variant),
                 );
+                if chip_button(ui, false, "恢复默认", tokens).clicked() {
+                    let default_seed = Config::default().cursor_seed_color;
+                    if self.config.cursor_seed_color != default_seed {
+                        self.config.cursor_seed_color = default_seed;
+                        self.dirty = true;
+                    }
+                }
             });
             ui.label(
                 egui::RichText::new("按种子色生成深浅色阶，红色警示色保持不变")
