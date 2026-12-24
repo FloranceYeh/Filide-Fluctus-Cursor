@@ -34,22 +34,21 @@ impl ScrollSpinner {
 
     /// Advances the spring and exponentially relaxes `target_deg` back to `0`.
     pub fn step(&mut self, dt: f32, cfg: &ScrollAnimConfig) -> f32 {
-        if !cfg.enabled {
-            self.angle_deg = 0.0;
-            self.target_deg = 0.0;
-            self.velocity_deg = 0.0;
-            return 0.0;
-        }
         let delta = dt.clamp(0.0, 0.05);
         if delta <= 0.0 {
             return self.angle_deg.to_radians();
         }
 
-        // Return smoothly to upright after scrolling stops.
-        let decay = (-7.5 * delta).exp();
-        self.target_deg *= decay;
-        if self.target_deg.abs() < 0.05 {
+        if !cfg.enabled {
+            // Smoothly return upright if disabled while mid-rotation.
             self.target_deg = 0.0;
+        } else {
+            // Return smoothly to upright after scrolling stops.
+            let decay = (-7.5 * delta).exp();
+            self.target_deg *= decay;
+            if self.target_deg.abs() < 0.05 {
+                self.target_deg = 0.0;
+            }
         }
 
         let (omega_scale, damping) = cfg.curve.spring_tuning();
