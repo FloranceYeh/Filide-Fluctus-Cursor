@@ -13,7 +13,7 @@ use cursor_platform_win::shell_guard::ShellGuard;
 use cursor_platform_win::system_cursor::SystemCursorLease;
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{CursorRenderer, FrameTransform, SwSvgRenderer};
+use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
 
 use crate::settings::{ConfigWatcher, save_config};
 use crate::tray::{TrayController, TrayEvent, spawn_settings_gui};
@@ -34,7 +34,7 @@ pub struct AppRuntime {
     squeeze_spring: Spring1D,
     secondary_spring: Spring1D,
     finder: PointerFinder,
-    renderer: SwSvgRenderer,
+    renderer: RigVectorRenderer,
     tray: TrayController,
     last_mode: Option<CursorDisplayMode>,
     last_topmost_sec: f64,
@@ -49,9 +49,8 @@ impl AppRuntime {
             config.finder.required_reversals,
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        let mut renderer = SwSvgRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        let loaded = renderer.load_embedded_filide(config.theme)?;
-        tracing::info!(loaded, theme = ?config.theme, "loaded embedded exact Filide-Cursor SVGs");
+        let renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
+        tracing::info!(theme = ?config.theme, "initialized exact code-generated RigVectorRenderer");
 
         let backup_path = default_backup_path();
         let session_id = format!("pid-{}", std::process::id());
@@ -88,9 +87,7 @@ impl AppRuntime {
             next.finder.window_ms as f64 / 1000.0,
             next.finder.required_reversals,
         );
-        if next.theme != self.config.theme {
-            let _ = self.renderer.load_embedded_filide(next.theme);
-        }
+        self.renderer.set_theme(next.theme);
         self.config = next;
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
