@@ -55,7 +55,9 @@ impl AppRuntime {
             config.finder.required_reversals,
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        let renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
+        let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
+        let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
+        renderer.set_base_scale(dpi_scale);
         tracing::info!(theme = ?config.theme, "initialized exact code-generated RigVectorRenderer");
 
         let backup_path = default_backup_path();

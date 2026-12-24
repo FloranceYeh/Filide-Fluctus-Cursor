@@ -41,7 +41,7 @@ impl RigVectorRenderer {
     }
 
     pub fn set_base_scale(&mut self, scale: f32) {
-        self.base_scale = scale.clamp(0.5, 4.0);
+        self.base_scale = scale.clamp(0.5, 8.0);
     }
 
     pub fn frame_size(&self) -> (u32, u32) {

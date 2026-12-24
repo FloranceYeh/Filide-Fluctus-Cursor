@@ -62,6 +62,7 @@ fn run_guard_mode(args: &[String]) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    cursor_platform_win::dpi::enable_per_monitor_dpi_awareness();
     let args: Vec<String> = std::env::args().collect();
 
     // Subcommand 1: crash-recovery guard mode (runs alongside main process).
