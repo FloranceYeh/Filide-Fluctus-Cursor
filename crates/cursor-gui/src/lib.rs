@@ -97,6 +97,28 @@ impl SettingsApp {
                         .size(11.5)
                         .color(tokens.on_surface_variant),
                 );
+                ui.add_space(6.0);
+                let reset_btn = egui::Button::new(
+                    egui::RichText::new("恢复默认设置")
+                        .size(12.5)
+                        .color(tokens.on_surface),
+                )
+                .fill(tokens.surface_container_high)
+                .corner_radius(egui::CornerRadius::same(18))
+                .min_size(egui::vec2(148.0, 34.0));
+                if ui.add(reset_btn).clicked() {
+                    let preserved_pack = self
+                        .config
+                        .pack_path
+                        .clone()
+                        .or_else(|| Some("assets/packs/Filide-Cursor".to_owned()));
+                    self.config = Config {
+                        pack_path: preserved_pack,
+                        ..Config::default()
+                    };
+                    self.dirty = true;
+                    self.status_text = "已恢复默认设置".to_owned();
+                }
             });
         });
     }
