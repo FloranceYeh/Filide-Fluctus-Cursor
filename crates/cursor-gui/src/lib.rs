@@ -41,6 +41,8 @@ struct SettingsApp {
     preview_scroll_returning: bool,
     preview_last_kind: CursorKind,
     blog_note: String,
+    blog_popup_offset: egui::Vec2,
+    blog_popup_size: egui::Vec2,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -68,7 +70,9 @@ impl SettingsApp {
             show_hotspot: false,
             preview_scroll_returning: false,
             preview_last_kind: CursorKind::Normal,
-            blog_note: "在这里可以选中文本、拖拽或者测试各种光标形态…".to_owned(),
+            blog_note: String::new(),
+            blog_popup_offset: egui::vec2(0.0, 0.0),
+            blog_popup_size: egui::vec2(236.0, 122.0),
             start_time: Instant::now(),
             last_frame: Instant::now(),
         }
@@ -864,174 +868,302 @@ fn paint_hotspot_marker(painter: &egui::Painter, c: egui::Pos2) {
 }
 
 impl SettingsApp {
-    /// Simulated personal blog page using the real system/overlay cursor to test every cursor shape naturally.
+    /// Two-column simulated FloranceYeh blog page using real OS/overlay cursor icons,
+    /// plus a draggable & 8-direction-resizable version popup in the bottom-left corner.
     fn render_playground(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "FloranceYeh · 博客场景测试", tokens);
+        page_heading(ui, "关于与测试", tokens);
 
-        // Hero card with real GitHub & repository links.
-        md3_card(ui, tokens, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new("FloranceYeh / Filide Fluctus Cursor")
-                            .size(16.0)
-                            .family(semibold_family())
-                            .color(tokens.on_surface),
-                    );
-                    ui.add_space(2.0);
-                    ui.label(
-                        egui::RichText::new("动态矢量光标叠加层 · 物理惯性 · 轮廓变形 · 直接使用真实光标体验各区域交互")
-                            .size(12.0)
-                            .color(tokens.on_surface_variant),
-                    );
-                });
-            });
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button(egui::RichText::new("GitHub 主页 ↗").size(12.5))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/FloranceYeh"));
-                }
-                if ui
-                    .button(egui::RichText::new("Filide-Cursor 仓库 ↗").size(12.5))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(
-                        "https://github.com/FloranceYeh/Filide-Cursor",
-                    ));
-                }
-                let help_resp = ui
-                    .add(
-                        egui::Label::new(
-                            egui::RichText::new("  ?  关于此页")
-                                .size(12.0)
-                                .color(tokens.on_surface_variant),
+        let avail_w = ui.available_width().max(360.0);
+        let gap = 12.0_f32;
+        let left_w = ((avail_w - gap) * 0.63).max(220.0);
+        let right_w = (avail_w - gap - left_w).max(160.0);
+
+        ui.horizontal_top(|ui| {
+            // Left column: Blog article + tags + fake Discussions comment box.
+            ui.allocate_ui_with_layout(
+                egui::vec2(left_w, 0.0),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    md3_card(ui, tokens, |ui| {
+                        ui.label(
+                            egui::RichText::new("把旋转做成光标属性，而不是孤立动画")
+                                .size(15.0)
+                                .family(semibold_family())
+                                .color(tokens.on_surface),
+                        );
+                        ui.add_space(6.0);
+
+                        // Tag strip testing PointingHand, NotAllowed, Help, and Progress cursors.
+                        ui.horizontal_wrapped(|ui| {
+                            let _ = ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("Rust · 渲染").size(11.0))
+                                        .fill(tokens.primary_container),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let _ = ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("已禁用标签")
+                                            .size(11.0)
+                                            .color(tokens.on_surface_variant),
+                                    )
+                                    .fill(tokens.surface_container),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::NotAllowed)
+                                .on_hover_text("用于测试禁止状态（NotAllowed）光标");
+                            let _ = ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("更多信息 ?").size(11.0))
+                                        .fill(tokens.surface_container_high),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::Help)
+                                .on_hover_text("用于测试帮助（Help）光标；本页直接使用真实系统/叠加层光标。");
+                            let _ = ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("同步中…").size(11.0))
+                                        .fill(tokens.surface_container_high),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::Progress)
+                                .on_hover_text("用于测试后台工作（Progress）光标");
+                        });
+
+                        ui.add_space(8.0);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(
+                                    "在这套引擎里，光标的作用点、中心点、中轴线和旋转角度被收敛成统一的姿态属性。\
+                                     所有挤压、点击弹簧、轮廓变形都严格沿着当前旋转后的中轴线运算，切换时不再出现未旋转残影。\n\n\
+                                     滚轮旋转作为独立叠加层工作：鼠标静止时可以一直滚动保持角度，\
+                                     直到移动鼠标或划过按钮、文本框切换形态时，再按你的设置原路倒转卸圈或走最短弧回正。",
+                                )
+                                .size(12.2)
+                                .color(tokens.on_surface),
+                            )
+                            .wrap()
+                            .selectable(true),
                         )
-                        .sense(egui::Sense::hover()),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::Help)
-                    .on_hover_text("本页不重绘光标，悬停各模块即可触发真实系统/叠加层光标形态切换。");
-                let _ = help_resp;
-            });
+                        .on_hover_cursor(egui::CursorIcon::Text);
+
+                        ui.add_space(12.0);
+                        ui.label(
+                            egui::RichText::new("评论 / 问题反馈（后续可接入 GitHub Discussions）")
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            let input_w = (ui.available_width() - 62.0).max(120.0);
+                            ui.add_sized(
+                                egui::vec2(input_w, 28.0),
+                                egui::TextEdit::singleline(&mut self.blog_note)
+                                    .hint_text("写下评论或建议…"),
+                            );
+                            let _ = ui
+                                .add_sized(
+                                    egui::vec2(54.0, 28.0),
+                                    egui::Button::new(
+                                        egui::RichText::new("发布")
+                                            .size(11.5)
+                                            .color(tokens.on_surface_variant),
+                                    )
+                                    .fill(tokens.surface_container),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::NotAllowed)
+                                .on_hover_text("演示输入框，尚未接入 GitHub Discussions");
+                        });
+                    });
+                },
+            );
+
+            ui.add_space(gap);
+
+            // Right column: Author card + GitHub / Font / Cursor / Fluctus repositories.
+            ui.allocate_ui_with_layout(
+                egui::vec2(right_w, 0.0),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    md3_card(ui, tokens, |ui| {
+                        ui.label(
+                            egui::RichText::new("FloranceYeh")
+                                .size(14.5)
+                                .family(semibold_family())
+                                .color(tokens.on_surface),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new("独立开发者 · 字体与动效")
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                        );
+                        ui.add_space(10.0);
+
+                        for (label, url, hint) in [
+                            ("GitHub 主页 ↗", "https://github.com/FloranceYeh", "打开 FloranceYeh 主页"),
+                            ("Filide-Font 字体 ↗", "https://github.com/FloranceYeh/Filide-Font", "开源圆体字体仓库"),
+                            ("Filide-Cursor 光标 ↗", "https://github.com/FloranceYeh/Filide-Cursor", "静态矢量光标包仓库"),
+                            (
+                                "Filide-Fluctus-Cursor ↗",
+                                "https://github.com/FloranceYeh/Filide-Fluctus-Cursor",
+                                "本动态光标引擎仓库（预留地址，待 push）",
+                            ),
+                        ] {
+                            let btn = egui::Button::new(
+                                egui::RichText::new(label)
+                                    .size(12.0)
+                                    .color(tokens.on_surface),
+                            )
+                            .fill(tokens.surface_container)
+                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                            .min_size(egui::vec2(ui.available_width(), 30.0));
+                            if ui
+                                .add(btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(hint)
+                                .clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            }
+                            ui.add_space(4.0);
+                        }
+
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            let _ = ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("等待").size(11.0))
+                                        .fill(tokens.surface_container_high),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::Wait);
+                            let _ = ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("十字准星 +").size(11.0))
+                                        .fill(tokens.surface_container_high),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::Crosshair);
+                        });
+                    });
+                },
+            );
         });
 
-        ui.add_space(10.0);
+        // Bottom-left draggable & 4-corner/4-edge resizable floating Version Info card.
+        ui.add_space(16.0);
+        let anchor_origin = ui.cursor().min;
+        let max_rect = ui.ctx().screen_rect();
+        let min_sz = egui::vec2(190.0, 96.0);
+        let max_sz = egui::vec2(380.0, 220.0);
+        self.blog_popup_size = self.blog_popup_size.clamp(min_sz, max_sz);
 
-        // Simulated blog post + interactive text & status controls.
-        md3_card(ui, tokens, |ui| {
-            ui.label(
-                egui::RichText::new("最新随笔：把旋转做成光标属性")
-                    .size(14.5)
-                    .family(semibold_family())
-                    .color(tokens.on_surface),
-            );
-            ui.add_space(4.0);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(
-                        "旋转不再是一个孤立的动画，而是和作用点、中心点、中轴线绑定在一起的统一姿态属性。                         滚轮旋转作为叠加层在静止时保持当前角度，直到你移动鼠标或划过按钮/文本框触发形态切换时再平滑回正。",
-                    )
-                    .size(12.5)
-                    .color(tokens.on_surface),
-                )
-                .wrap()
-                .selectable(true),
-            )
-            .on_hover_cursor(egui::CursorIcon::Text);
+        let popup_pos = (anchor_origin + self.blog_popup_offset).clamp(
+            egui::pos2(max_rect.left() + 184.0, max_rect.top() + 50.0),
+            egui::pos2(
+                (max_rect.right() - self.blog_popup_size.x - 16.0).max(184.0),
+                (max_rect.bottom() - self.blog_popup_size.y - 16.0).max(50.0),
+            ),
+        );
+        let popup_rect = egui::Rect::from_min_size(popup_pos, self.blog_popup_size);
 
-            ui.add_space(8.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.blog_note)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("在这里试试文本光标（I 型）…"),
-            );
+        egui::Area::new(egui::Id::new("blog_version_popup"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(popup_rect.min)
+            .show(ui.ctx(), |ui| {
+                let (r, _) = ui.allocate_exact_size(self.blog_popup_size, egui::Sense::hover());
+                let painter = ui.painter();
+                painter.rect_filled(r, CornerRadius::same(14), tokens.surface_container_low);
+                painter.rect_stroke(
+                    r,
+                    CornerRadius::same(14),
+                    Stroke::new(1.0_f32, tokens.outline_variant),
+                    egui::StrokeKind::Inside,
+                );
 
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                let _ = ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("敬请期待（禁用）").size(12.0))
-                            .fill(tokens.surface_container),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::NotAllowed);
-
-                let _ = ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("模拟等待中").size(12.0))
-                            .fill(tokens.surface_container),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::Wait);
-
-                let _ = ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("后台同步中").size(12.0))
-                            .fill(tokens.surface_container),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::Progress);
-
-                let _ = ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("拖拽便签头").size(12.0))
-                            .fill(tokens.surface_container),
-                    )
+                // Titlebar drag strip (`Move` cursor).
+                let title_r = egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 28.0));
+                painter.line_segment(
+                    [egui::pos2(title_r.left() + 10.0, title_r.bottom()), egui::pos2(title_r.right() - 10.0, title_r.bottom())],
+                    Stroke::new(1.0_f32, tokens.outline_variant),
+                );
+                painter.text(
+                    egui::pos2(title_r.left() + 12.0, title_r.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    "版本信息（可拖拽 / 四角调整）",
+                    egui::FontId::proportional(11.5),
+                    tokens.on_surface,
+                );
+                let drag_resp = ui
+                    .interact(title_r.shrink2(egui::vec2(10.0, 4.0)), egui::Id::new("popup_drag"), egui::Sense::drag())
                     .on_hover_cursor(egui::CursorIcon::Move);
+                if drag_resp.dragged() {
+                    self.blog_popup_offset += drag_resp.drag_delta();
+                }
 
-                let _ = ui
-                    .add(
-                        egui::Button::new(egui::RichText::new("精准取色 +").size(12.0))
-                            .fill(tokens.surface_container),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::Crosshair);
-            });
-        });
-
-        ui.add_space(10.0);
-
-        // Resize edge strips covering all 4 directional resize cursors.
-        md3_card(ui, tokens, |ui| {
-            field_label(ui, "四向调整边缘测试区", tokens);
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                for (label, icon) in [
-                    ("横向调整 ↔", egui::CursorIcon::ResizeHorizontal),
-                    ("纵向调整 ↕", egui::CursorIcon::ResizeVertical),
-                    ("左上右下 ↘", egui::CursorIcon::ResizeNwSe),
-                    ("右上左下 ↙", egui::CursorIcon::ResizeNeSw),
-                ] {
-                    let (rect, resp) = ui.allocate_exact_size(
-                        egui::vec2(118.0, 38.0),
-                        egui::Sense::hover(),
-                    );
-                    let active = resp.hovered();
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(12),
-                        if active { tokens.primary_container } else { tokens.surface_container },
-                    );
-                    ui.painter().rect_stroke(
-                        rect,
-                        CornerRadius::same(12),
-                        Stroke::new(
-                            if active { 1.5_f32 } else { 1.0_f32 },
-                            if active { tokens.primary } else { tokens.outline_variant },
+                // Body content with version details + crosshair spot.
+                let body_r = egui::Rect::from_min_max(
+                    egui::pos2(r.left() + 12.0, title_r.bottom() + 8.0),
+                    egui::pos2(r.right() - 12.0, r.bottom() - 10.0),
+                );
+                painter.text(
+                    body_r.left_top(),
+                    egui::Align2::LEFT_TOP,
+                    format!(
+                        "Filide Fluctus Cursor v{}
+内核: cursor-core + tiny-skia
+主题: {:?}  ·  切换: {:?}",
+                        env!("CARGO_PKG_VERSION"),
+                        self.config.theme,
+                        self.config.transition.style
+                    ),
+                    egui::FontId::proportional(11.0),
+                    tokens.on_surface_variant,
+                );
+                let cross_resp = ui
+                    .interact(
+                        egui::Rect::from_min_size(
+                            egui::pos2(body_r.right() - 28.0, body_r.bottom() - 22.0),
+                            egui::vec2(26.0, 20.0),
                         ),
-                        egui::StrokeKind::Inside,
-                    );
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        label,
-                        egui::FontId::proportional(12.0),
-                        tokens.on_surface,
-                    );
-                    resp.on_hover_cursor(icon);
+                        egui::Id::new("popup_cross"),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Crosshair)
+                    .on_hover_text("精准十字光标测试点");
+                let cc = cross_resp.rect.center();
+                painter.line_segment([egui::pos2(cc.x - 6.0, cc.y), egui::pos2(cc.x + 6.0, cc.y)], Stroke::new(1.2_f32, tokens.primary));
+                painter.line_segment([egui::pos2(cc.x, cc.y - 6.0), egui::pos2(cc.x, cc.y + 6.0)], Stroke::new(1.2_f32, tokens.primary));
+
+                // 4 corners + 4 edges resize hit zones.
+                let e = 7.0_f32;
+                let handles = [
+                    ("nw", egui::Rect::from_min_size(r.min, egui::vec2(e, e)), egui::CursorIcon::ResizeNwSe, -1.0, -1.0),
+                    ("ne", egui::Rect::from_min_size(egui::pos2(r.right() - e, r.top()), egui::vec2(e, e)), egui::CursorIcon::ResizeNeSw, 1.0, -1.0),
+                    ("sw", egui::Rect::from_min_size(egui::pos2(r.left(), r.bottom() - e), egui::vec2(e, e)), egui::CursorIcon::ResizeNeSw, -1.0, 1.0),
+                    ("se", egui::Rect::from_min_size(egui::pos2(r.right() - e, r.bottom() - e), egui::vec2(e, e)), egui::CursorIcon::ResizeNwSe, 1.0, 1.0),
+                    ("n", egui::Rect::from_min_max(egui::pos2(r.left() + e, r.top()), egui::pos2(r.right() - e, r.top() + e * 0.7)), egui::CursorIcon::ResizeVertical, 0.0, -1.0),
+                    ("s", egui::Rect::from_min_max(egui::pos2(r.left() + e, r.bottom() - e), egui::pos2(r.right() - e, r.bottom())), egui::CursorIcon::ResizeVertical, 0.0, 1.0),
+                    ("w", egui::Rect::from_min_max(egui::pos2(r.left(), r.top() + e), egui::pos2(r.left() + e, r.bottom() - e)), egui::CursorIcon::ResizeHorizontal, -1.0, 0.0),
+                    ("e", egui::Rect::from_min_max(egui::pos2(r.right() - e, r.top() + e), egui::pos2(r.right(), r.bottom() - e)), egui::CursorIcon::ResizeHorizontal, 1.0, 0.0),
+                ];
+                for (id, hr, icon, dx_sign, dy_sign) in handles {
+                    let resp = ui
+                        .interact(hr, egui::Id::new(("popup_rs", id)), egui::Sense::drag())
+                        .on_hover_cursor(icon);
+                    if resp.dragged() {
+                        let d = resp.drag_delta();
+                        let dw = d.x * dx_sign;
+                        let dh = d.y * dy_sign;
+                        let next = (self.blog_popup_size + egui::vec2(dw, dh)).clamp(min_sz, max_sz);
+                        let actual = next - self.blog_popup_size;
+                        if dx_sign < 0.0 {
+                            self.blog_popup_offset.x -= actual.x;
+                        }
+                        if dy_sign < 0.0 {
+                            self.blog_popup_offset.y -= actual.y;
+                        }
+                        self.blog_popup_size = next;
+                    }
                 }
             });
-        });
     }
 }
 
