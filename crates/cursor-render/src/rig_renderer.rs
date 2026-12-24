@@ -1,4 +1,4 @@
-use cursor_core::{CursorKind, CursorRig, MotionStyle, ThemeVariant, VisualInertia};
+use cursor_core::{CursorPose, CursorKind, CursorRig, MotionStyle, ThemeVariant, VisualInertia};
 use glam::Vec2;
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
@@ -95,13 +95,7 @@ impl RigVectorRenderer {
                     )
                 }
             }
-            MotionStyle::FollowHeading => {
-                if is_radial {
-                    pt
-                } else {
-                    Self::rotate_around(pt, rig.hotspot, t.heading_angle)
-                }
-            }
+            MotionStyle::FollowHeading => pt,
         };
 
         // 2. Rig-local coordinates decomposed along/across `rig.axis`.
@@ -141,18 +135,24 @@ impl RigVectorRenderer {
             out = Self::rotate_around(scaled, rig.hotspot, angle);
         }
 
-        // 2b. Mouse wheel CW/CCW rotation around hotspot (keeps click anchor fixed).
-        if t.scroll_angle.abs() > 1e-4 {
-            out = Self::rotate_around(out, rig.hotspot, t.scroll_angle);
-        }
-
-        // 3. Anisotropic squash/stretch around visual center during cursor switching.
+        // 3. Anisotropic squash/stretch around visual center during cursor switching
+        //    (evaluated in cursor-local frame so the squash axis rotates with the cursor).
         if (t.switch_scale - Vec2::ONE).length_squared() > 1e-6 {
             let rel = out - rig.center;
             out = rig.center + Vec2::new(rel.x * t.switch_scale.x, rel.y * t.switch_scale.y);
         }
 
-        out
+        // 4. Apply the cursor's single authoritative `CursorPose` rotation ONCE around `hotspot`.
+        //    Guarantees animation axes, click taps, squashes, and `PathMorph` silhouettes all rotate together.
+        let unified_angle = if is_radial {
+            0.0
+        } else if t.angle_rad.abs() > 1e-6 {
+            t.angle_rad
+        } else {
+            t.heading_angle + t.scroll_angle
+        };
+        let pose = CursorPose::from_rig(rig, unified_angle);
+        pose.rotate_point(out)
     }
 
     fn draw_cursor_shapes(
@@ -270,14 +270,30 @@ impl RigVectorRenderer {
             );
         }
 
-        // Primary silhouette vertex-by-vertex interpolation (GSAP MorphSVG-style).
+        // Primary silhouette vertex-by-vertex interpolation (GSAP MorphSVG-style),
+        // deformed through the exact same unified `CursorPose` so zero unrotated ghost appears.
+        let from_rig = CursorRig::for_kind(from_kind);
+        let to_rig = CursorRig::for_kind(to_kind);
+        let morphed_axis = from_rig.axis.lerp(to_rig.axis, tc);
+        let morphed_rig = CursorRig {
+            hotspot: from_rig.hotspot.lerp(to_rig.hotspot, tc),
+            center: from_rig.center.lerp(to_rig.center, tc),
+            axis: if morphed_axis.length_squared() > 1e-4 {
+                morphed_axis.normalize()
+            } else {
+                to_rig.axis
+            },
+        };
+        let is_radial = from_kind.is_radial() && to_kind.is_radial();
+
         let (from_pts, from_style) = extract_primary_contour(from);
         let (to_pts_raw, to_style) = extract_primary_contour(to);
         let to_pts = align_cyclic(&from_pts, &to_pts_raw);
 
         let mut pb = PathBuilder::new();
         for i in 0..MORPH_SAMPLES {
-            let p = from_pts[i].lerp(to_pts[i], t);
+            let raw_p = from_pts[i].lerp(to_pts[i], t);
+            let p = Self::deform_pt(raw_p, morphed_rig, transform, is_radial);
             if i == 0 {
                 pb.move_to(p.x, p.y);
             } else {

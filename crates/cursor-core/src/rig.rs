@@ -52,6 +52,65 @@ impl CursorRig {
     }
 }
 
+/// Unified spatial & orientation properties of the active cursor.
+/// Rotation is modeled as a first-class cursor property rather than an isolated animation.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CursorPose {
+    /// Active action point (click hotspot) in 32x32 cursor space.
+    pub hotspot: Vec2,
+    /// Visual centroid in 32x32 cursor space.
+    pub center: Vec2,
+    /// Rest-state spine axis (normalized, pointing from hotspot toward tail).
+    pub rest_axis: Vec2,
+    /// Single authoritative rotation angle in radians around `hotspot`.
+    pub angle_rad: f32,
+}
+
+impl CursorPose {
+    pub fn from_rig(rig: CursorRig, angle_rad: f32) -> Self {
+        let axis = if rig.axis.length_squared() > 1e-6 {
+            rig.axis.normalize()
+        } else {
+            Vec2::Y
+        };
+        Self {
+            hotspot: rig.hotspot,
+            center: rig.center,
+            rest_axis: axis,
+            angle_rad,
+        }
+    }
+
+    /// World-space spine axis rotated by `angle_rad`.
+    #[inline]
+    pub fn axis(&self) -> Vec2 {
+        let (s, c) = self.angle_rad.sin_cos();
+        Vec2::new(
+            self.rest_axis.x * c - self.rest_axis.y * s,
+            self.rest_axis.x * s + self.rest_axis.y * c,
+        )
+        .normalize_or_zero()
+    }
+
+    /// World-space angle (radians) of the rotated spine axis.
+    #[inline]
+    pub fn axis_angle_rad(&self) -> f32 {
+        let a = self.axis();
+        a.y.atan2(a.x)
+    }
+
+    /// Rotates a point around the cursor's action point (`hotspot`) by `angle_rad`.
+    #[inline]
+    pub fn rotate_point(&self, pt: Vec2) -> Vec2 {
+        if self.angle_rad.abs() <= 1e-6 {
+            return pt;
+        }
+        let (s, c) = self.angle_rad.sin_cos();
+        let d = pt - self.hotspot;
+        self.hotspot + Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c)
+    }
+}
+
 /// Origin used for a scaling, rotation, or squash transform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -47,6 +47,7 @@
     "step_deg": 20.0,
     "max_deg": 48.0,
     "invert": false,
-    "auto_return": true
+    "auto_return": true,
+    "unlimited": false
   }
 }

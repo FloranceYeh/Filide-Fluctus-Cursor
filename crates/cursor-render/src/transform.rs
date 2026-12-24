@@ -6,9 +6,13 @@ use glam::Vec2;
 pub struct FrameTransform {
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
-    /// Real-time rotation angle in radians around the hotspot (used by `MotionStyle::FollowHeading`).
+    /// Authoritative unified cursor rotation angle in radians around `hotspot`.
+    /// Shared by `FollowHeading`, scroll-wheel rotation, and `PathMorph` so animation axes
+    /// follow the cursor and switching never leaves an unrotated ghost.
+    pub angle_rad: f32,
+    /// Legacy/additive heading component (kept synced for compatibility).
     pub heading_angle: f32,
-    /// Clockwise/counter-clockwise rotation angle in radians triggered by mouse wheel.
+    /// Legacy/additive scroll component (kept synced for compatibility).
     pub scroll_angle: f32,
     pub motion_style: MotionStyle,
     pub scale: f32,
@@ -36,6 +40,7 @@ impl Default for FrameTransform {
         Self {
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
+            angle_rad: 0.0,
             heading_angle: 0.0,
             scroll_angle: 0.0,
             motion_style: MotionStyle::AnchoredDrag,

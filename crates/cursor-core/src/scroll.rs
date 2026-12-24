@@ -13,6 +13,14 @@ impl ScrollSpinner {
         self.angle_deg.to_radians()
     }
 
+    /// Syncs the spinner's base angle to the cursor's current authoritative pose angle
+    /// so subsequent wheel notches always start from the cursor's actual orientation.
+    pub fn sync_angle_rad(&mut self, current_angle_rad: f32) {
+        let deg = current_angle_rad.to_degrees();
+        self.angle_deg = deg;
+        self.target_deg = deg;
+    }
+
     pub fn is_settled(&self) -> bool {
         self.angle_deg.abs() < 0.15
             && self.target_deg.abs() < 0.15
@@ -27,9 +35,14 @@ impl ScrollSpinner {
         let notches = wheel_delta as f32 / 120.0;
         let sign = if cfg.invert { -1.0 } else { 1.0 };
         let step = cfg.step_deg.clamp(4.0, 60.0);
-        let max_deg = cfg.max_deg.clamp(10.0, 120.0);
+        let next = self.target_deg + notches * step * sign;
         // Wheel up (+120) rotates clockwise (+deg) by default; down (-120) counterclockwise (-deg).
-        self.target_deg = (self.target_deg + notches * step * sign).clamp(-max_deg, max_deg);
+        self.target_deg = if cfg.unlimited {
+            next
+        } else {
+            let max_deg = cfg.max_deg.clamp(10.0, 120.0);
+            next.clamp(-max_deg, max_deg)
+        };
     }
 
     /// Advances the spring and exponentially relaxes `target_deg` back to `0`.
@@ -106,5 +119,25 @@ mod tests {
             cfg.step_deg,
             s.angle_rad().to_degrees()
         );
+    }
+
+    #[test]
+    fn unlimited_scroll_allows_multi_turn_and_syncs_start_angle() {
+        let cfg = ScrollAnimConfig {
+            auto_return: false,
+            unlimited: true,
+            step_deg: 45.0,
+            ..ScrollAnimConfig::default()
+        };
+        let mut s = ScrollSpinner::default();
+        s.sync_angle_rad(90.0_f32.to_radians());
+        for _ in 0..8 {
+            s.impulse(120, &cfg);
+        }
+        for _ in 0..100 {
+            s.step(0.02, &cfg);
+        }
+        let deg = s.angle_rad().to_degrees();
+        assert!((deg - 450.0).abs() < 2.0, "expected ~450 deg, got {deg}");
     }
 }

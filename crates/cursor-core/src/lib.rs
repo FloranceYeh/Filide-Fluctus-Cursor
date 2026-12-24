@@ -22,7 +22,7 @@ pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use pacer::{FramePacer, PaceMode};
 pub use policy::{CursorDisplayMode, VisibilityContext, resolve_display_mode};
-pub use rig::{AnimationTrack, CursorRig, EasingFn, MotionPrimitive, Pivot};
+pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
 pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;
 pub use state::CursorKind;
