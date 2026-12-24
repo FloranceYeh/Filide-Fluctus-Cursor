@@ -59,9 +59,20 @@ impl ScrollSpinner {
 
         if !cfg.enabled {
             // Smoothly return upright if disabled while mid-rotation.
+            if !cfg.unwind_turns {
+                self.angle_deg = wrap_deg_180(self.angle_deg);
+            }
             self.target_deg = 0.0;
         } else if cfg.auto_return {
             // Return smoothly to upright after scrolling stops.
+            if !cfg.unwind_turns {
+                if self.target_deg.abs() > 180.0 {
+                    self.target_deg = wrap_deg_180(self.target_deg);
+                }
+                if self.angle_deg.abs() > 180.0 {
+                    self.angle_deg = wrap_deg_180(self.angle_deg);
+                }
+            }
             let decay = (-7.5 * delta).exp();
             self.target_deg *= decay;
             if self.target_deg.abs() < 0.05 {
@@ -145,4 +156,30 @@ mod tests {
         let deg = s.angle_rad().to_degrees();
         assert!((deg - 450.0).abs() < 2.0, "expected ~450 deg, got {deg}");
     }
+
+    #[test]
+    fn shortest_arc_return_when_unwind_disabled() {
+        let cfg = ScrollAnimConfig {
+            auto_return: true,
+            unlimited: true,
+            unwind_turns: false,
+            step_deg: 60.0,
+            ..ScrollAnimConfig::default()
+        };
+        let mut s = ScrollSpinner::default();
+        // Accumulate 7 notches = 420 deg -> wrapped shortest arc is +60 deg.
+        for _ in 0..7 {
+            s.impulse(120, &cfg);
+        }
+        let a = s.step(0.02, &cfg).to_degrees();
+        assert!(a.abs() < 180.0, "expected shortest-arc wrap within 180 deg, got {a}");
+        for _ in 0..100 {
+            s.step(0.02, &cfg);
+        }
+        assert!(s.is_settled());
+    }
+}
+
+fn wrap_deg_180(deg: f32) -> f32 {
+    (deg + 180.0).rem_euclid(360.0) - 180.0
 }

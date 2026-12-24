@@ -235,6 +235,8 @@ pub struct ScrollAnimConfig {
     pub auto_return: bool,
     /// Allow unbounded multi-turn wheel rotation instead of clamping to `max_deg`.
     pub unlimited: bool,
+    /// When returning from multi-turn spins, unwind all turns backward instead of taking the shortest arc.
+    pub unwind_turns: bool,
 }
 
 impl Default for ScrollAnimConfig {
@@ -247,6 +249,7 @@ impl Default for ScrollAnimConfig {
             invert: false,
             auto_return: true,
             unlimited: false,
+            unwind_turns: true,
         }
     }
 }

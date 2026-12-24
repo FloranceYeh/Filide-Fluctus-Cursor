@@ -48,6 +48,7 @@
     "max_deg": 48.0,
     "invert": false,
     "auto_return": true,
-    "unlimited": false
+    "unlimited": false,
+    "unwind_turns": true
   }
 }

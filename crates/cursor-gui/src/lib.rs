@@ -573,6 +573,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "回正时原路倒转卸圈",
+                "开启后多圈旋转会倒转相同圈数归零；关闭则走最短弧直接回正",
+                &mut self.config.scroll.unwind_turns,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
     }
 
