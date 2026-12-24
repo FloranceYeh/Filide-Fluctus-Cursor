@@ -958,6 +958,12 @@ impl SettingsApp {
                             egui::TextEdit::multiline(&mut self.blog_note)
                                 .desired_rows(3)
                                 .desired_width(f32::INFINITY)
+                                .margin(Margin {
+                                    left: 10,
+                                    right: 10,
+                                    top: 10,
+                                    bottom: 10,
+                                })
                                 .hint_text("写下问题或建议，点击下方按钮前往 GitHub 提交 Issue…"),
                         );
                         ui.add_space(6.0);
