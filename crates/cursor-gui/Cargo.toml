@@ -13,8 +13,5 @@ eframe.workspace = true
 glam.workspace = true
 serde_json.workspace = true
 
-[build-dependencies]
-allsorts = { version = "0.17", default-features = false, features = ["outline", "flate2_rust"] }
-
 [lints]
 workspace = true

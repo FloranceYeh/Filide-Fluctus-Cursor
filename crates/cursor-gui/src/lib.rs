@@ -41,7 +41,7 @@ struct SettingsApp {
     preview_scroll_returning: bool,
     preview_last_kind: CursorKind,
     blog_note: String,
-    blog_popup_offset: egui::Vec2,
+    blog_popup_pos: Option<egui::Pos2>,
     blog_popup_size: egui::Vec2,
     blog_sync_started: Option<Instant>,
     start_time: Instant,
@@ -60,9 +60,9 @@ impl SettingsApp {
             status_text: "已就绪".to_owned(),
             preview_kind: CursorKind::Normal,
             preview_renderer: {
-                let mut r = RigVectorRenderer::new(200, 200, theme_for_preview)
+                let mut r = RigVectorRenderer::new(320, 320, theme_for_preview)
                     .expect("failed to init preview renderer");
-                r.set_base_scale(2.6);
+                r.set_base_scale(4.16);
                 r
             },
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
@@ -72,7 +72,7 @@ impl SettingsApp {
             preview_scroll_returning: false,
             preview_last_kind: CursorKind::Normal,
             blog_note: String::new(),
-            blog_popup_offset: egui::vec2(0.0, 0.0),
+            blog_popup_pos: None,
             blog_popup_size: egui::vec2(228.0, 132.0),
             blog_sync_started: None,
             start_time: Instant::now(),
@@ -174,7 +174,8 @@ impl SettingsApp {
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
-        let force_upright = (tr.kind.is_resize() && self.config.resize_auto_upright)
+        let force_upright = tr.kind.is_radial()
+            || (tr.kind.is_resize() && self.config.resize_auto_upright)
             || (tr.kind == CursorKind::Text && self.config.text_auto_upright);
         if self.preview_kind != self.preview_last_kind {
             self.preview_last_kind = self.preview_kind;
@@ -245,8 +246,10 @@ impl SettingsApp {
                             let dy = ui.input(|i| i.raw_scroll_delta.y);
                             if dy.abs() > 0.1 {
                                 let delta = (dy / 40.0 * 120.0).round() as i32;
-                                self.preview_scroll_returning = false;
-                                self.preview_scroll.impulse(delta, &self.config.scroll);
+                                if !self.preview_kind.is_radial() {
+                                    self.preview_scroll_returning = false;
+                                    self.preview_scroll.impulse(delta, &self.config.scroll);
+                                }
                                 ui.ctx().request_repaint();
                             }
                         }
@@ -951,25 +954,30 @@ impl SettingsApp {
                                 .color(tokens.on_surface_variant),
                         );
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            let input_w = (ui.available_width() - 62.0).max(120.0);
-                            ui.add_sized(
-                                egui::vec2(input_w, 28.0),
-                                egui::TextEdit::singleline(&mut self.blog_note)
-                                    .hint_text("写下评论或建议…"),
-                            );
-                            let _ = ui
-                                .add_sized(
-                                    egui::vec2(54.0, 28.0),
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.blog_note)
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("写下问题或建议，点击下方按钮前往 GitHub 提交 Issue…"),
+                        );
+                        ui.add_space(6.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
                                     egui::Button::new(
-                                        egui::RichText::new("发布")
-                                            .size(11.5)
-                                            .color(tokens.on_surface_variant),
+                                        egui::RichText::new("提交 Issue ↗")
+                                            .size(12.0)
+                                            .color(tokens.on_primary),
                                     )
-                                    .fill(tokens.surface_container),
+                                    .fill(tokens.primary),
                                 )
-                                .on_hover_cursor(egui::CursorIcon::NotAllowed)
-                                .on_hover_text("演示输入框，尚未接入 GitHub Discussions");
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("在浏览器打开 GitHub Issues 页面")
+                                .clicked()
+                            {
+                                let base = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues";
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(base));
+                            }
                         });
                     });
                 },
@@ -1031,17 +1039,19 @@ impl SettingsApp {
         let min_sz = egui::vec2(204.0, 118.0);
         let max_sz = egui::vec2(380.0, 220.0);
         self.blog_popup_size = self.blog_popup_size.clamp(min_sz, max_sz);
-        let default_br = egui::pos2(
-            max_rect.right() - self.blog_popup_size.x - 22.0,
-            max_rect.bottom() - self.blog_popup_size.y - 20.0,
+        let bounds_min = egui::pos2(max_rect.left() + 184.0, max_rect.top() + 50.0);
+        let bounds_max = egui::pos2(
+            (max_rect.right() - self.blog_popup_size.x - 14.0).max(bounds_min.x),
+            (max_rect.bottom() - self.blog_popup_size.y - 14.0).max(bounds_min.y),
         );
-        let popup_pos = (default_br + self.blog_popup_offset).clamp(
-            egui::pos2(max_rect.left() + 184.0, max_rect.top() + 50.0),
+        let mut popup_pos = self.blog_popup_pos.unwrap_or_else(|| {
             egui::pos2(
-                (max_rect.right() - self.blog_popup_size.x - 16.0).max(184.0),
-                (max_rect.bottom() - self.blog_popup_size.y - 16.0).max(50.0),
-            ),
-        );
+                max_rect.right() - self.blog_popup_size.x - 22.0,
+                max_rect.bottom() - self.blog_popup_size.y - 20.0,
+            )
+        });
+        popup_pos = popup_pos.clamp(bounds_min, bounds_max);
+        self.blog_popup_pos = Some(popup_pos);
         let popup_rect = egui::Rect::from_min_size(popup_pos, self.blog_popup_size);
 
         egui::Area::new(egui::Id::new("blog_version_popup"))
@@ -1075,7 +1085,9 @@ impl SettingsApp {
                     .interact(title_r.shrink2(egui::vec2(10.0, 4.0)), egui::Id::new("popup_drag"), egui::Sense::drag())
                     .on_hover_cursor(egui::CursorIcon::Move);
                 if drag_resp.dragged() {
-                    self.blog_popup_offset += drag_resp.drag_delta();
+                    if let Some(p) = &mut self.blog_popup_pos {
+                        *p += drag_resp.drag_delta();
+                    }
                 }
 
                 // Body content with version details + crosshair spot.
@@ -1096,19 +1108,19 @@ impl SettingsApp {
                     tokens.on_surface_variant,
                 );
 
-                // Fake "同步版本" flow: Wait (0..1.2s) -> Progress spinner (1.2..3.2s) -> Not found.
+                // Demo button for testing Wait -> Progress cursor states without implying a real update check.
                 let (sync_label, sync_cursor, spinning) = match self.blog_sync_started {
-                    None => ("同步版本", egui::CursorIcon::PointingHand, false),
+                    None => ("演示加载态", egui::CursorIcon::PointingHand, false),
                     Some(started) => {
                         let elapsed = started.elapsed().as_secs_f32();
                         if elapsed < 1.2 {
                             ui.ctx().request_repaint();
-                            ("正在等待响应…", egui::CursorIcon::Wait, true)
+                            ("等待态 (Wait)…", egui::CursorIcon::Wait, true)
                         } else if elapsed < 3.2 {
                             ui.ctx().request_repaint();
-                            ("正在搜索更新…", egui::CursorIcon::Progress, true)
+                            ("后台态 (Progress)…", egui::CursorIcon::Progress, true)
                         } else {
-                            ("未发现新版本（重试）", egui::CursorIcon::PointingHand, false)
+                            ("演示完成（再试）", egui::CursorIcon::PointingHand, false)
                         }
                     }
                 };
@@ -1151,8 +1163,8 @@ impl SettingsApp {
                 painter.line_segment([egui::pos2(cc.x - 6.0, cc.y), egui::pos2(cc.x + 6.0, cc.y)], Stroke::new(1.2_f32, tokens.primary));
                 painter.line_segment([egui::pos2(cc.x, cc.y - 6.0), egui::pos2(cc.x, cc.y + 6.0)], Stroke::new(1.2_f32, tokens.primary));
 
-                // 4 corners + 4 edges resize hit zones.
-                let e = 7.0_f32;
+                // 4 corners + 4 edges resize hit zones (opposite edge stays pinned).
+                let e = 10.0_f32;
                 let handles = [
                     ("nw", egui::Rect::from_min_size(r.min, egui::vec2(e, e)), egui::CursorIcon::ResizeNwSe, -1.0, -1.0),
                     ("ne", egui::Rect::from_min_size(egui::pos2(r.right() - e, r.top()), egui::vec2(e, e)), egui::CursorIcon::ResizeNeSw, 1.0, -1.0),
@@ -1173,11 +1185,13 @@ impl SettingsApp {
                         let dh = d.y * dy_sign;
                         let next = (self.blog_popup_size + egui::vec2(dw, dh)).clamp(min_sz, max_sz);
                         let actual = next - self.blog_popup_size;
-                        if dx_sign < 0.0 {
-                            self.blog_popup_offset.x -= actual.x;
-                        }
-                        if dy_sign < 0.0 {
-                            self.blog_popup_offset.y -= actual.y;
+                        if let Some(p) = &mut self.blog_popup_pos {
+                            if dx_sign < 0.0 {
+                                p.x -= actual.x;
+                            }
+                            if dy_sign < 0.0 {
+                                p.y -= actual.y;
+                            }
                         }
                         self.blog_popup_size = next;
                     }

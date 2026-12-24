@@ -286,7 +286,7 @@ impl RigVectorRenderer {
                 to_rig.axis
             },
         };
-        let is_radial = from_kind.is_radial() && to_kind.is_radial();
+        let is_radial = from_kind.is_radial() || to_kind.is_radial();
 
         let (from_pts, from_style) = extract_primary_contour(from);
         let (to_pts_raw, to_style) = extract_primary_contour(to);
