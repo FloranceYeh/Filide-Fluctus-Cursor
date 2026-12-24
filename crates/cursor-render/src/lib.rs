@@ -2,10 +2,12 @@
 
 pub mod cache;
 pub mod d2d_backend;
+pub mod sw_backend;
 pub mod transform;
 
 pub use cache::GeometryCache;
 pub use d2d_backend::D2DRenderer;
+pub use sw_backend::SwSvgRenderer;
 pub use transform::FrameTransform;
 
 use cursor_core::CursorKind;

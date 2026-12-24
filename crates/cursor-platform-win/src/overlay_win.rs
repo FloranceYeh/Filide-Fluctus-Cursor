@@ -46,7 +46,6 @@ impl OverlayWindow {
         };
 
         // SAFETY: `wc` is fully initialized with a static null-terminated class name.
-        // Calling RegisterClassExW twice returns 0 if already registered, which is benign here.
         let _ = unsafe { RegisterClassExW(&wc) };
 
         let ex_style = WS_EX_TOPMOST
@@ -138,6 +137,113 @@ impl OverlayWindow {
         }
         .map_err(|err| PlatformError::Win32(format!("SetWindowPos(TOPMOST) failed: {err}")))
     }
+
+    /// Presents a premultiplied RGBA pixel buffer with per-pixel alpha via `UpdateLayeredWindow`.
+    /// Note: Windows DIB expects BGRA byte order, so R/B channels are swapped during copy.
+    pub fn present_rgba_premultiplied(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        dst_x: i32,
+        dst_y: i32,
+    ) -> Result<(), PlatformError> {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use windows::Win32::Foundation::{POINT, SIZE};
+        use windows::Win32::Graphics::Gdi::{
+            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
+            SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+            BLENDFUNCTION, DIB_RGB_COLORS,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
+
+        let expected = (width as usize) * (height as usize) * 4;
+        if pixels.len() < expected {
+            return Err(PlatformError::Win32("pixel buffer smaller than dimensions".to_owned()));
+        }
+
+        // SAFETY: Acquiring screen DC for creating a compatible memory DC.
+        let screen_dc = unsafe { GetDC(None) };
+        // SAFETY: Creating a memory DC compatible with the screen.
+        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32), // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        // SAFETY: Creates a 32-bit top-down DIB section owned by this call.
+        let hbmp = unsafe { CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) }
+            .map_err(|err| {
+                // SAFETY: Clean up DCs on failure.
+                unsafe {
+                    let _ = DeleteDC(mem_dc);
+                    ReleaseDC(None, screen_dc);
+                }
+                PlatformError::Win32(format!("CreateDIBSection failed: {err}"))
+            })?;
+
+        if !bits.is_null() {
+            // SAFETY: `bits` points to `expected` writable bytes allocated by CreateDIBSection.
+            let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), expected) };
+            for (d, s) in dst.chunks_exact_mut(4).zip(pixels[..expected].chunks_exact(4)) {
+                d[0] = s[2]; // B
+                d[1] = s[1]; // G
+                d[2] = s[0]; // R
+                d[3] = s[3]; // A
+            }
+        }
+
+        // SAFETY: Selecting our newly created DIB into `mem_dc`.
+        let old_obj = unsafe { SelectObject(mem_dc, hbmp) };
+        let dst_pt = POINT { x: dst_x, y: dst_y };
+        let src_pt = POINT { x: 0, y: 0 };
+        let size = SIZE {
+            cx: width as i32,
+            cy: height as i32,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+
+        // SAFETY: Updates the layered window with per-pixel alpha from `mem_dc`.
+        let result = unsafe {
+            UpdateLayeredWindow(
+                self.hwnd,
+                screen_dc,
+                Some(&dst_pt),
+                Some(&size),
+                mem_dc,
+                Some(&src_pt),
+                windows::Win32::Foundation::COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            )
+        };
+
+        // SAFETY: Restore old GDI object and free all temporary GDI resources.
+        unsafe {
+            let _ = SelectObject(mem_dc, old_obj);
+            let _ = DeleteObject(hbmp);
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(None, screen_dc);
+        }
+
+        result.map_err(|err| PlatformError::Win32(format!("UpdateLayeredWindow failed: {err}")))
+    }
 }
 
 #[cfg(windows)]
@@ -174,6 +280,17 @@ impl OverlayWindow {
     }
 
     pub fn ensure_topmost(&self) -> Result<(), PlatformError> {
+        Ok(())
+    }
+
+    pub fn present_rgba_premultiplied(
+        &self,
+        _width: u32,
+        _height: u32,
+        _pixels: &[u8],
+        _dst_x: i32,
+        _dst_y: i32,
+    ) -> Result<(), PlatformError> {
         Ok(())
     }
 }

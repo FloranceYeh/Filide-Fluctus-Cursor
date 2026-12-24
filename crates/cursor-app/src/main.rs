@@ -12,7 +12,12 @@ fn main() -> Result<()> {
     let config = settings::load_or_default("default-config.json")?;
     tracing::info!(?config.theme, max_fps = config.max_fps, "starting Filide-Fluctus-Cursor");
 
-    let mut rt = runtime::AppRuntime::new(config);
-    rt.step(0.0, 1.0 / 120.0)?;
+    let mut rt = runtime::AppRuntime::new(config)?;
+    let run_once = std::env::args().any(|arg| arg == "--once");
+    if run_once {
+        let _ = rt.step(0.0, 1.0 / 120.0)?;
+    } else {
+        rt.run_loop()?;
+    }
     Ok(())
 }
