@@ -7,7 +7,7 @@ use anyhow::Result;
 use cursor_core::{ButtonAction, Config, MotionCurve, MotionStyle, ThemeVariant};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
-    Md3Tokens, apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row,
+    Md3Tokens, apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row, semibold_family,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,7 @@ impl SettingsApp {
             ui.label(
                 egui::RichText::new("FIlide Cursor")
                     .size(15.5)
-                    .strong()
+                    .family(semibold_family())
                     .color(tokens.on_surface),
             );
             ui.label(
@@ -515,7 +515,7 @@ fn page_heading(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
     ui.label(
         egui::RichText::new(text)
             .size(21.0)
-            .strong()
+            .family(semibold_family())
             .color(tokens.on_surface),
     );
     ui.add_space(6.0);
@@ -525,7 +525,7 @@ fn field_label(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
     ui.label(
         egui::RichText::new(text)
             .size(13.5)
-            .strong()
+            .family(semibold_family())
             .color(tokens.on_surface),
     );
 }
@@ -635,7 +635,7 @@ fn button_anim_card(
             ui.label(
                 egui::RichText::new(title)
                     .size(14.0)
-                    .strong()
+                    .family(semibold_family())
                     .color(tokens.on_surface),
             );
             ui.label(

@@ -11,5 +11,9 @@ cursor-core.workspace = true
 eframe.workspace = true
 serde_json.workspace = true
 
+[build-dependencies]
+subsetter = "0.2"
+ttf-parser = "0.25"
+
 [lints]
 workspace = true

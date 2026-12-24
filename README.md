@@ -13,7 +13,7 @@
   - **左 / 中 / 右三键独立动画**：每个按键可分别配置动效种类（`轴向按压`、`中心收缩`、`侧翼内收`、`轻旋点按`、`无`）、响应曲线与独立强度（`0× ~ 2×`）。
   - **连续状态流光**：在 `Wait` 与 `Progress` 光标上保留并实时驱动极光绿 `stroke-dasharray` 扫掠动画。
 - **单可执行文件架构**：统一构建为单个 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui` 与 `--guard` 参数自拉起设置界面与崩溃恢复守护进程。
-- **独立托盘线程与 MD3 设置界面**：托盘图标运行在独立线程，右键菜单不阻塞光标渲染循环；设置面板采用 Material Design 3 极光绿风格，无原生边框标题栏与主窗口无缝衔接，内嵌裁剪版 `FilideFontSC` CJK 字体，支持浅/深双色模式与配置热重载。
+- **独立托盘线程与 MD3 设置界面**：托盘图标运行在独立线程，右键菜单不阻塞光标渲染循环；设置面板采用 Material Design 3 极光绿风格，无原生边框标题栏与主窗口无缝衔接，纯 Rust `build.rs` 构建期自动裁剪内嵌 `FilideFontSC`（`Regular` + `SemiBold` 双字重，含全部可打印 ASCII，零 Python 依赖），支持浅/深双色模式与配置热重载。
 
 ## 工作区结构
 
@@ -31,10 +31,6 @@ crates/
 ## 快速命令
 
 ```powershell
-# GUI 内嵌字体会在 build.rs 构建期自动从 assets/fonts/FilideFontSC-Regular.ttf 裁剪（含全部可打印 ASCII）
-# 如需手动预览裁剪结果：
-python scripts/subset_gui_font.py assets/fonts/FilideFontSC-Regular.ttf
-
 # 跨平台运行纯逻辑与光标包测试
 cargo test -p cursor-core -p cursor-pack
 
