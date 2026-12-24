@@ -891,29 +891,24 @@ def curve_sample(name: str, u: float) -> float:
     return 1.0 - math.exp(-4.8 * u) * math.cos(10.5 * u)
 
 
-def generate_click_showcase(pack: dict[str, Any]) -> None:
-    W, H = 1280, 560
+def generate_click_demo_gif(pack: dict[str, Any]) -> None:
+    W, H = 960, 440
     seed = (5, 150, 105)
     tok_l = resolve_palette_tokens(seed, "light")
     accent = (52, 211, 153)
 
-    bg = make_gradient_bg(W, H, (10, 17, 24), (8, 22, 20), (0.5, 0.28), seed, 0.26)
+    base_bg = make_gradient_bg(W, H, (10, 17, 24), (8, 22, 20), (0.5, 0.28), seed, 0.26)
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
+    d0 = ImageDraw.Draw(overlay)
 
-    f_title = load_font(FONT_SEMIBOLD, 32)
-    f_sub = load_font(FONT_REGULAR, 17)
-    f_card = load_font(FONT_SEMIBOLD, 19)
-    f_tag = load_font(FONT_SEMIBOLD, 12)
-    f_small = load_font(FONT_REGULAR, 13)
+    f_title = load_font(FONT_SEMIBOLD, 24)
+    f_sub = load_font(FONT_REGULAR, 14)
+    f_card = load_font(FONT_SEMIBOLD, 16)
+    f_tag = load_font(FONT_SEMIBOLD, 11)
+    f_small = load_font(FONT_REGULAR, 12)
 
-    draw.text((56, 36), "左 / 中 / 右三键独立点击动效", font=f_title, fill=(242, 248, 250))
-    draw.text(
-        (56, 80),
-        "每个按键可单独配置动效种类、响应曲线与强度（0× ~ 2×），虚线为静止轮廓，实线为按压瞬间",
-        font=f_sub,
-        fill=(164, 182, 196),
-    )
+    d0.text((34, 24), "左 / 中 / 右三键独立点击动效", font=f_title, fill=(242, 248, 250))
+    d0.text((34, 58), "虚线为静止轮廓，实时演示按压形变与 5 种响应曲线进度", font=f_sub, fill=(154, 174, 190))
 
     cur = pack["cursors"]["light"]["normal"]
     hx, hy = cur.get("hotspot", [10.0, 7.0])
@@ -922,132 +917,175 @@ def generate_click_showcase(pack: dict[str, Any]) -> None:
     ax, ay = (cx - hx) / ax_len, (cy - hy) / ax_len
     nx, ny = -ay, ax
 
-    def press_axial(x: float, y: float) -> tuple[float, float]:
-        rx, ry = x - hx, y - hy
-        along = rx * ax + ry * ay
-        across = rx * nx + ry * ny
-        along2 = along * 0.78
-        across2 = across * 1.12
-        return hx + along2 * ax + across2 * nx, hy + along2 * ay + across2 * ny
-
-    def press_shrink(x: float, y: float) -> tuple[float, float]:
-        return cx + (x - cx) * 0.78, cy + (y - cy) * 0.78
-
-    def press_squeeze(x: float, y: float) -> tuple[float, float]:
-        rx, ry = x - hx, y - hy
-        along = rx * ax + ry * ay
-        across = rx * nx + ry * ny
-        along2 = along * 1.08
-        across2 = across * 0.74
-        return hx + along2 * ax + across2 * nx, hy + along2 * ay + across2 * ny
-
-    def press_twist(x: float, y: float) -> tuple[float, float]:
-        ang = math.radians(-18.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        rx, ry = (x - hx) * 0.90, (y - hy) * 0.90
-        return hx + rx * ca - ry * sa, hy + rx * sa + ry * ca
+    def make_press_fn(kind: str, amount: float):
+        def fn(x: float, y: float) -> tuple[float, float]:
+            if kind == "axial":
+                rx, ry = x - hx, y - hy
+                along = rx * ax + ry * ay
+                across = rx * nx + ry * ny
+                along2 = along * (1.0 - 0.24 * amount)
+                across2 = across * (1.0 + 0.14 * amount)
+                return hx + along2 * ax + across2 * nx, hy + along2 * ay + across2 * ny
+            if kind == "shrink":
+                sc = 1.0 - 0.24 * amount
+                return cx + (x - cx) * sc, cy + (y - cy) * sc
+            if kind == "squeeze":
+                rx, ry = x - hx, y - hy
+                along = rx * ax + ry * ay
+                across = rx * nx + ry * ny
+                along2 = along * (1.0 + 0.09 * amount)
+                across2 = across * (1.0 - 0.28 * amount)
+                return hx + along2 * ax + across2 * nx, hy + along2 * ay + across2 * ny
+            # twist
+            ang = math.radians(-20.0 * amount)
+            ca, sa = math.cos(ang), math.sin(ang)
+            sc = 1.0 - 0.10 * amount
+            rx, ry = (x - hx) * sc, (y - hy) * sc
+            return hx + rx * ca - ry * sa, hy + rx * sa + ry * ca
+        return fn
 
     cards = [
-        ("轴向按压", "左键默认 · 沿中轴轻压", press_axial, "LEFT"),
-        ("中心收缩", "中键推荐 · 均匀向心收紧", press_shrink, "MIDDLE"),
-        ("侧翼内收", "右键推荐 · 法向轻巧挤压", press_squeeze, "RIGHT"),
-        ("轻旋点按", "可选动效 · 绕热点微旋", press_twist, "CUSTOM"),
+        ("轴向按压", "左键默认 · 沿中轴轻压", "axial", "LEFT", "清脆弹簧"),
+        ("中心收缩", "中键推荐 · 均匀向心收紧", "shrink", "MIDDLE", "EaseOut"),
+        ("侧翼内收", "右键推荐 · 法向轻巧挤压", "squeeze", "RIGHT", "EaseInOut"),
+        ("轻旋点按", "可选动效 · 绕热点微旋", "twist", "CUSTOM", "Q 弹过冲"),
     ]
 
-    cw, ch = 276, 268
-    gap = 21
-    sx = 56
-    sy = 128
+    cw, ch = 212, 224
+    gap = 15
+    sx, sy = 34, 92
 
-    for idx, (title, desc, fn, badge) in enumerate(cards):
+    for idx, (title, desc, _, badge, _) in enumerate(cards):
         x = sx + idx * (cw + gap)
         y = sy
-        draw.rounded_rectangle([x, y, x + cw, y + ch], radius=22, fill=(18, 28, 38, 224), outline=(52, 211, 153, 55), width=1)
-        draw.rounded_rectangle([x + 18, y + 18, x + cw - 18, y + 186], radius=16, fill=(244, 248, 247, 250))
-
-        # Badge
+        d0.rounded_rectangle([x, y, x + cw, y + ch], radius=18, fill=(18, 28, 38, 224), outline=(52, 211, 153, 55), width=1)
+        d0.rounded_rectangle([x + 14, y + 14, x + cw - 14, y + 150], radius=14, fill=(244, 248, 247, 250))
         draw_pill(
-            draw,
-            x + 28,
-            y + 28,
+            d0,
+            x + 22,
+            y + 22,
             badge,
             f_tag,
             bg=(6, 78, 59, 235),
             fg=(167, 243, 208),
             border=(52, 211, 153, 140),
-            pad_x=10,
+            pad_x=9,
             pad_y=3,
         )
-        draw.text((x + 22, y + 200), title, font=f_card, fill=(240, 246, 250))
-        draw.text((x + 22, y + 230), desc, font=f_small, fill=(154, 174, 190))
+        d0.text((x + 16, y + 162), title, font=f_card, fill=(240, 246, 250))
+        d0.text((x + 16, y + 188), desc, font=f_small, fill=(154, 174, 190))
 
-    # Bottom strip: 5 response curves
-    by = 418
-    bw = 1168
-    bh = 112
-    draw.rounded_rectangle([56, by, 56 + bw, by + bh], radius=20, fill=(18, 28, 38, 215), outline=(255, 255, 255, 30), width=1)
-    draw.text((82, by + 16), "5 种响应曲线 · 实时驱动按压与回弹节奏", font=f_small, fill=(168, 208, 194))
+    # Bottom strip: 5 live response curves
+    by, bw, bh = 332, 892, 88
+    d0.rounded_rectangle([34, by, 34 + bw, by + bh], radius=16, fill=(18, 28, 38, 215), outline=(255, 255, 255, 30), width=1)
 
     curve_names = ["线性", "EaseOut", "EaseInOut", "清脆弹簧", "Q 弹过冲"]
-    plot_w = 190
-    plot_h = 46
-    plot_gap = 38
+    plot_w, plot_h, plot_gap = 152, 42, 21
     for i, cname in enumerate(curve_names):
-        px = 82 + i * (plot_w + plot_gap)
-        py = by + 44
-        draw.rounded_rectangle([px, py, px + plot_w, py + plot_h - 6], radius=10, fill=(11, 18, 25, 240), outline=(255, 255, 255, 22), width=1)
-        draw.line([(px + 10, py + plot_h - 14), (px + plot_w - 10, py + plot_h - 14)], fill=(255, 255, 255, 28), width=1)
+        px = 56 + i * (plot_w + plot_gap)
+        py = by + 16
+        d0.rounded_rectangle([px, py, px + plot_w, py + plot_h], radius=8, fill=(11, 18, 25, 240), outline=(255, 255, 255, 22), width=1)
+        d0.line([(px + 8, py + plot_h - 10), (px + plot_w - 8, py + plot_h - 10)], fill=(255, 255, 255, 28), width=1)
         pts = []
-        steps = 40
-        for st in range(steps + 1):
-            u = st / steps
+        for st in range(36):
+            u = st / 35.0
             v = curve_sample(cname, u)
-            gx = px + 10 + u * (plot_w - 20)
-            gy = py + plot_h - 14 - max(-0.15, min(1.20, v)) * (plot_h - 28)
+            gx = px + 8 + u * (plot_w - 16)
+            gy = py + plot_h - 10 - max(-0.15, min(1.20, v)) * (plot_h - 20)
             pts.append((gx, gy))
-        draw.line(pts, fill=accent, width=3)
-        draw.text((px + 4, py + plot_h - 1), cname, font=f_tag, fill=(214, 228, 236))
+        d0.line(pts, fill=(52, 211, 153, 215), width=2)
+        d0.text((px + 4, py + plot_h + 6), cname, font=f_tag, fill=(214, 228, 236))
 
-    bg = Image.alpha_composite(bg, overlay)
+    base_bg = Image.alpha_composite(base_bg, overlay)
 
-    # Composite ghost rest contour + solid pressed vector onto each card
-    for idx, (_, _, fn, _) in enumerate(cards):
-        x = sx + idx * (cw + gap)
-        y = sy
-        sp_size = 148
-        gx = x + (cw - sp_size) // 2 + 8
-        gy = y + 18 + (168 - sp_size) // 2 + 6
+    # Pre-render static dashed ghost once
+    sp_size = 118
+    ghost = render_cursor_custom(
+        cur,
+        tok_l,
+        size_px=sp_size,
+        stroke_override=(5, 150, 105),
+        alpha_mul=0.52,
+        dash_override=[2.2, 2.2],
+    )
 
-        ghost = render_cursor_custom(
-            cur,
-            tok_l,
-            size_px=sp_size,
-            stroke_override=(5, 150, 105),
-            alpha_mul=0.58,
-            dash_override=[2.2, 2.2],
-        )
-        pressed = render_cursor_custom(
-            cur,
-            tok_l,
-            size_px=sp_size,
-            point_fn=fn,
-        )
-        paste_with_shadow(bg, pressed, (gx, gy), blur=6, alpha=0.20, offset=(0, 4))
-        bg.alpha_composite(ghost, (gx, gy))
+    n_frames = 56
+    frames: list[Image.Image] = []
+    for fi in range(n_frames):
+        phase = fi / n_frames
+        # Click cycle: 0..0.10 rest -> 0.10..0.42 press -> 0.42..0.58 hold -> 0.58..0.92 release -> 0.92..1.0 rest
+        if phase < 0.08:
+            u_curve = 0.0
+            pressing = False
+        elif phase < 0.44:
+            u_curve = (phase - 0.08) / 0.36
+            pressing = True
+        elif phase < 0.58:
+            u_curve = 1.0
+            pressing = False
+        elif phase < 0.92:
+            u_curve = 1.0 - (phase - 0.58) / 0.34
+            pressing = False
+        else:
+            u_curve = 0.0
+            pressing = False
 
-    out_path = OUT_DIR / "click-animation-showcase.png"
-    bg.convert("RGB").save(out_path, optimize=True)
+        frame = base_bg.copy()
+        df = ImageDraw.Draw(frame)
+
+        for idx, (_, _, kind, _, cname) in enumerate(cards):
+            x = sx + idx * (cw + gap)
+            y = sy
+            gx = x + (cw - sp_size) // 2 + 6
+            gy = y + 14 + (136 - sp_size) // 2 + 5
+
+            amt = curve_sample(cname, u_curve)
+            # Soft ripple ring on press down
+            if pressing and 0.02 < u_curve < 0.85:
+                rr = int(12 + u_curve * 42)
+                al = int((1.0 - u_curve / 0.85) * 145)
+                rcx = gx + sp_size // 2 - 12
+                rcy = gy + sp_size // 2 - 16
+                df.ellipse([rcx - rr, rcy - rr, rcx + rr, rcy + rr], outline=(5, 150, 105, al), width=2)
+
+            pressed = render_cursor_custom(
+                cur,
+                tok_l,
+                size_px=sp_size,
+                point_fn=make_press_fn(kind, amt),
+            )
+            paste_with_shadow(frame, pressed, (gx, gy), blur=5, alpha=0.20, offset=(0, 3))
+            frame.alpha_composite(ghost, (gx, gy))
+
+        # Live dot riding all 5 response curves
+        for i, cname in enumerate(curve_names):
+            px = 56 + i * (plot_w + plot_gap)
+            py = by + 16
+            v = curve_sample(cname, u_curve)
+            dx_p = px + 8 + u_curve * (plot_w - 16)
+            dy_p = py + plot_h - 10 - max(-0.15, min(1.20, v)) * (plot_h - 20)
+            df.ellipse([dx_p - 4.5, dy_p - 4.5, dx_p + 4.5, dy_p + 4.5], fill=(167, 243, 208), outline=(5, 150, 105), width=1)
+
+        frames.append(frame.convert("P", palette=Image.ADAPTIVE, colors=128))
+
+    out_path = OUT_DIR / "click-animation-demo.gif"
+    frames[0].save(
+        out_path,
+        save_all=True,
+        append_images=frames[1:],
+        duration=40,
+        loop=0,
+        optimize=True,
+    )
     print(f"wrote {out_path} ({out_path.stat().st_size} bytes)")
-
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     pack = load_pack()
     generate_hero_banner(pack)
-    generate_palette_showcase(pack)
     generate_motion_morph_gif(pack)
+    generate_click_demo_gif(pack)
     generate_seed_cycle_gif(pack)
-    generate_click_showcase(pack)
     print("ALL_PROMO_ASSETS_READY")
 
 
