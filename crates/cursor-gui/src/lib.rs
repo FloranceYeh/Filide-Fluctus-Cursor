@@ -2,7 +2,7 @@ mod md3_theme;
 mod seed_color_picker;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use std::time::Instant;
@@ -28,9 +28,21 @@ enum NavPage {
     Performance,
 }
 
+#[derive(Debug, Clone)]
+struct PackListEntry {
+    path: Option<PathBuf>,
+    name: String,
+    version: String,
+    supports_seed: bool,
+    error: Option<String>,
+}
+
 struct SettingsApp {
     config: Config,
     config_path: PathBuf,
+    packs_dir: PathBuf,
+    installed_packs: Vec<PackListEntry>,
+    import_path_input: String,
     page: NavPage,
     dirty: bool,
     status_text: String,
@@ -55,6 +67,13 @@ struct SettingsApp {
 impl SettingsApp {
     fn new(config_path: PathBuf) -> Result<Self, RenderError> {
         let config = load_config(&config_path).unwrap_or_default();
+        let packs_dir = config_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .join("packs");
+        let installed_packs = scan_packs_dir(&packs_dir);
+        let import_path_input = config.pack_path.clone().unwrap_or_default();
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
         apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
@@ -63,6 +82,9 @@ impl SettingsApp {
         Ok(Self {
             config,
             config_path,
+            packs_dir,
+            installed_packs,
+            import_path_input,
             page: NavPage::Appearance,
             dirty: false,
             status_text: "已就绪".to_owned(),
@@ -83,6 +105,25 @@ impl SettingsApp {
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
+    }
+
+    fn import_and_activate_pack(&mut self, source: &Path) {
+        match import_pack_file(source, &self.packs_dir) {
+            Ok((dest_path, pack)) => {
+                let dest_str = dest_path.to_string_lossy().into_owned();
+                let name = pack.name.clone();
+                let version = pack.version.clone();
+                self.preview_renderer.set_pack(pack);
+                self.config.pack_path = Some(dest_str.clone());
+                self.import_path_input = dest_str;
+                self.installed_packs = scan_packs_dir(&self.packs_dir);
+                self.status_text = format!("已导入并启用：{name} v{version}");
+                self.dirty = true;
+            }
+            Err(err) => {
+                self.status_text = format!("导入失败：{err}");
+            }
+        }
     }
 
     fn current_static_key(&self) -> (ThemeVariant, [u8; 3], u32) {
@@ -404,32 +445,114 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
-            field_label(ui, "光标包路径 (.ffcpack)", tokens);
-            let mut path_str = self.config.pack_path.clone().unwrap_or_default();
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut path_str)
-                        .desired_width(f32::INFINITY)
-                        .text_color(tokens.on_surface)
-                        .hint_text(
-                            egui::RichText::new("留空使用内置 FIlide Cursor (.ffcpack)")
-                                .color(tokens.on_surface_variant),
-                        ),
-                )
-                .changed()
-            {
-                self.config.pack_path = if path_str.trim().is_empty() {
-                    None
-                } else {
-                    Some(path_str)
-                };
-                let status = apply_pack_to_renderer(
-                    &mut self.preview_renderer,
-                    self.config.pack_path.as_deref(),
-                );
-                self.status_text = status;
-                self.dirty = true;
-            }
+            ui.horizontal(|ui| {
+                field_label(ui, "光标包 (.ffcpack)", tokens);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if chip_button(ui, false, "打开目录", tokens).clicked() {
+                        open_folder(&self.packs_dir);
+                    }
+                    if chip_button(ui, false, "刷新", tokens).clicked() {
+                        self.installed_packs = scan_packs_dir(&self.packs_dir);
+                        self.status_text = format!(
+                            "已刷新光标包列表（共 {} 个外部包）",
+                            self.installed_packs.len()
+                        );
+                    }
+                    if chip_button(ui, false, "导入光标包", tokens).clicked() {
+                        if let Some(selected) = pick_ffcpack_dialog() {
+                            self.import_and_activate_pack(&selected);
+                        } else {
+                            self.status_text =
+                                "请将 .ffcpack 放入光标包目录，或在下方粘贴路径后点击「导入并启用」"
+                                    .to_owned();
+                        }
+                    }
+                });
+            });
+
+            // Built-in pack + scanned packs from packs_dir
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let builtin_selected = self
+                    .config
+                    .pack_path
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none() || self.config.pack_path.as_deref().map(str::trim) == Some("");
+                if chip_button(ui, builtin_selected, "FIlide Cursor（内置）", tokens).clicked()
+                    && !builtin_selected
+                {
+                    self.config.pack_path = None;
+                    self.import_path_input.clear();
+                    self.status_text = apply_pack_to_renderer(&mut self.preview_renderer, None);
+                    self.dirty = true;
+                }
+
+                let packs_snapshot = self.installed_packs.clone();
+                for entry in packs_snapshot {
+                    let Some(entry_path) = entry.path else {
+                        continue;
+                    };
+                    let entry_path_str = entry_path.to_string_lossy().into_owned();
+                    let is_selected = self
+                        .config
+                        .pack_path
+                        .as_deref()
+                        .map(str::trim)
+                        .is_some_and(|p| p == entry_path_str);
+                    let label = if entry.error.is_some() {
+                        format!("{}（无效）", entry.name)
+                    } else {
+                        format!("{} v{}", entry.name, entry.version)
+                    };
+                    let btn = chip_button(ui, is_selected, &label, tokens);
+                    if let Some(err) = entry.error {
+                        btn.on_hover_text(format!("解析失败：{err}"));
+                    } else {
+                        let seed_tag = if entry.supports_seed {
+                            "支持种子色"
+                        } else {
+                            "固定配色"
+                        };
+                        if btn.on_hover_text(format!("{seed_tag}
+{entry_path_str}")).clicked()
+                            && !is_selected
+                        {
+                            self.config.pack_path = Some(entry_path_str.clone());
+                            self.import_path_input = entry_path_str;
+                            self.status_text = apply_pack_to_renderer(
+                                &mut self.preview_renderer,
+                                self.config.pack_path.as_deref(),
+                            );
+                            self.dirty = true;
+                        }
+                    }
+                }
+            });
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let edit = egui::TextEdit::singleline(&mut self.import_path_input)
+                    .desired_width((ui.available_width() - 96.0).max(120.0))
+                    .text_color(tokens.on_surface)
+                    .hint_text(
+                        egui::RichText::new("粘贴 .ffcpack 绝对路径导入并启用")
+                            .color(tokens.on_surface_variant),
+                    );
+                ui.add(edit);
+                if chip_button(ui, false, "导入并启用", tokens).clicked() {
+                    let trimmed = self.import_path_input.trim().to_owned();
+                    if trimmed.is_empty() {
+                        self.config.pack_path = None;
+                        self.status_text =
+                            apply_pack_to_renderer(&mut self.preview_renderer, None);
+                        self.dirty = true;
+                    } else {
+                        self.import_and_activate_pack(Path::new(&trimmed));
+                    }
+                }
+            });
+
             let active_pack = self.preview_renderer.active_pack();
             let seed_hint = if active_pack.palette.supports_seed {
                 "支持种子色"
@@ -438,8 +561,11 @@ impl SettingsApp {
             };
             ui.label(
                 egui::RichText::new(format!(
-                    "当前加载：{} v{}（{}）",
-                    active_pack.name, active_pack.version, seed_hint
+                    "当前加载：{} v{}（{}） · 扫描目录：{}",
+                    active_pack.name,
+                    active_pack.version,
+                    seed_hint,
+                    self.packs_dir.display()
                 ))
                 .size(11.5)
                 .color(tokens.on_surface_variant),
@@ -1805,5 +1931,136 @@ fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&s
             renderer.reset_default_pack();
             format!("光标包加载失败，已回退内置包：{err}")
         }
+    }
+}
+
+fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = read_dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"))
+        })
+        .collect();
+    paths.sort();
+
+    paths
+        .into_iter()
+        .map(|path| match cursor_core::CursorPack::from_file(&path) {
+            Ok(pack) => PackListEntry {
+                path: Some(path),
+                name: pack.name,
+                version: pack.version,
+                supports_seed: pack.palette.supports_seed,
+                error: None,
+            },
+            Err(err) => {
+                let fallback_name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("unknown")
+                    .to_owned();
+                PackListEntry {
+                    path: Some(path),
+                    name: fallback_name,
+                    version: String::new(),
+                    supports_seed: false,
+                    error: Some(err),
+                }
+            }
+        })
+        .collect()
+}
+
+fn import_pack_file(
+    source: &Path,
+    packs_dir: &Path,
+) -> Result<(PathBuf, cursor_core::CursorPack), String> {
+    let is_ffcpack = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"));
+    if !is_ffcpack {
+        return Err("仅支持导入 .ffcpack 光标包文件".to_owned());
+    }
+    let pack = cursor_core::CursorPack::from_file(source)?;
+    fs::create_dir_all(packs_dir).map_err(|err| format!("创建光标包目录失败：{err}"))?;
+    let file_name = source
+        .file_name()
+        .ok_or_else(|| "无效的文件名".to_owned())?;
+    let dest = packs_dir.join(file_name);
+    let same_file = fs::canonicalize(source).ok() == fs::canonicalize(&dest).ok();
+    if !same_file {
+        fs::copy(source, &dest).map_err(|err| format!("复制光标包失败：{err}"))?;
+    }
+    Ok((dest, pack))
+}
+
+fn open_folder(dir: &Path) {
+    let _ = fs::create_dir_all(dir);
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(dir).spawn();
+}
+
+#[cfg(windows)]
+fn pick_ffcpack_dialog() -> Option<PathBuf> {
+    let script = "Add-Type -AssemblyName System.Windows.Forms;                   $f = New-Object System.Windows.Forms.OpenFileDialog;                   $f.Filter = 'FIlide Cursor Pack (*.ffcpack)|*.ffcpack';                   $f.Title = '选择 .ffcpack 光标包';                   if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName }";
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path_str = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if path_str.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(path_str))
+    }
+}
+
+#[cfg(not(windows))]
+fn pick_ffcpack_dialog() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(test)]
+mod pack_ui_tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn import_and_scan_packs_dir_round_trip() {
+        let base = std::env::temp_dir().join(format!("ffc_pack_ui_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src_dir = base.join("src");
+        let packs_dir = base.join("packs");
+        fs::create_dir_all(&src_dir).expect("create src dir");
+
+        let src_file = src_dir.join("sample.ffcpack");
+        let sample_json = include_str!("../../../assets/packs/filide-cursor.ffcpack");
+        fs::write(&src_file, sample_json).expect("write sample pack");
+
+        let (dest, pack) = import_pack_file(&src_file, &packs_dir).expect("import succeeds");
+        assert_eq!(dest, packs_dir.join("sample.ffcpack"));
+        assert_eq!(pack.name, "FIlide Cursor");
+
+        let list = scan_packs_dir(&packs_dir);
+        assert_eq!(list.len(), 1);
+        assert!(list[0].error.is_none());
+        assert_eq!(list[0].name, "FIlide Cursor");
+        assert!(list[0].supports_seed);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
