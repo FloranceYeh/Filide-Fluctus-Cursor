@@ -1,3 +1,4 @@
+use cursor_core::MotionStyle;
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
@@ -5,6 +6,7 @@ use glam::Vec2;
 pub struct FrameTransform {
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
+    pub motion_style: MotionStyle,
     pub scale: f32,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
@@ -13,6 +15,8 @@ pub struct FrameTransform {
     pub squeeze_press: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Secondary`.
     pub secondary_press: f32,
+    /// Normalized [0..1+] press amount for `ButtonAction::RotateTap`.
+    pub rotate_tap_press: f32,
     /// Monotonic time in seconds (drives continuous aurora sweeps on `Wait`/`Progress`).
     pub time_sec: f64,
 }
@@ -22,11 +26,13 @@ impl Default for FrameTransform {
         Self {
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
+            motion_style: MotionStyle::AnchoredDrag,
             scale: 1.0,
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,
             secondary_press: 0.0,
+            rotate_tap_press: 0.0,
             time_sec: 0.0,
         }
     }

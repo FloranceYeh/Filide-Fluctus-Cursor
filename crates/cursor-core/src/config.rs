@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::EasingFn;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeVariant {
@@ -8,18 +10,98 @@ pub enum ThemeVariant {
     Dark,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Deformation style applied while the pointer is moving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MotionStyle {
+    /// Hotspot stays locked; tail trails behind with anti-collapse drag.
+    #[default]
+    AnchoredDrag,
+    /// Stronger spine bend and slight velocity stretch for an elastic feel.
+    ElasticBend,
+    /// Crisp, subtle rigid-body tilt aligned to movement direction.
+    GlideTilt,
+    /// Disable moving deformation (keeps exact static vector shape).
+    Off,
+}
+
+/// Response curve preset selectable for both moving inertia and click feedback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MotionCurve {
+    Linear,
+    #[default]
+    EaseOutCubic,
+    EaseInOutQuad,
+    SpringSnappy,
+    SpringBouncy,
+}
+
+impl MotionCurve {
+    pub const ALL: [Self; 5] = [
+        Self::Linear,
+        Self::EaseOutCubic,
+        Self::EaseInOutQuad,
+        Self::SpringSnappy,
+        Self::SpringBouncy,
+    ];
+
+    /// Maps the curve preset to an analytical `EasingFn`.
+    pub fn easing(self) -> EasingFn {
+        match self {
+            Self::Linear => EasingFn::Linear,
+            Self::EaseOutCubic => EasingFn::EaseOutCubic,
+            Self::EaseInOutQuad => EasingFn::EaseInOutQuad,
+            Self::SpringSnappy => EasingFn::Spring {
+                omega: 14.0,
+                damping: 0.78,
+            },
+            Self::SpringBouncy => EasingFn::Spring {
+                omega: 16.0,
+                damping: 0.45,
+            },
+        }
+    }
+
+    /// Maps the curve preset to `(omega_scale, damping_ratio)` for real-time springs.
+    pub fn spring_tuning(self) -> (f32, f32) {
+        match self {
+            Self::Linear => (0.85, 1.0),
+            Self::EaseOutCubic => (1.0, 0.88),
+            Self::EaseInOutQuad => (0.9, 0.76),
+            Self::SpringSnappy => (1.22, 0.62),
+            Self::SpringBouncy => (1.3, 0.38),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ButtonAction {
+    #[default]
     Primary,
     Squeeze,
     Secondary,
+    RotateTap,
     None,
 }
 
+impl ButtonAction {
+    pub const ALL: [Self; 5] = [
+        Self::Primary,
+        Self::Squeeze,
+        Self::Secondary,
+        Self::RotateTap,
+        Self::None,
+    ];
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct InertiaConfig {
     pub enabled: bool,
+    pub style: MotionStyle,
+    pub curve: MotionCurve,
     pub strength: f32,
     pub response_speed: f32,
     pub max_drag_px: f32,
@@ -29,6 +111,8 @@ impl Default for InertiaConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            style: MotionStyle::AnchoredDrag,
+            curve: MotionCurve::EaseOutCubic,
             strength: 1.0,
             response_speed: 22.0,
             max_drag_px: 12.0,
@@ -36,11 +120,25 @@ impl Default for InertiaConfig {
     }
 }
 
+fn default_button_strength() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ClickFeedbackConfig {
     pub left: ButtonAction,
     pub middle: ButtonAction,
     pub right: ButtonAction,
+    pub left_curve: MotionCurve,
+    pub middle_curve: MotionCurve,
+    pub right_curve: MotionCurve,
+    #[serde(default = "default_button_strength")]
+    pub left_strength: f32,
+    #[serde(default = "default_button_strength")]
+    pub middle_strength: f32,
+    #[serde(default = "default_button_strength")]
+    pub right_strength: f32,
     pub rebound_energy: f32,
 }
 
@@ -50,12 +148,19 @@ impl Default for ClickFeedbackConfig {
             left: ButtonAction::Primary,
             middle: ButtonAction::Squeeze,
             right: ButtonAction::Secondary,
+            left_curve: MotionCurve::SpringSnappy,
+            middle_curve: MotionCurve::EaseOutCubic,
+            right_curve: MotionCurve::SpringBouncy,
+            left_strength: 1.0,
+            middle_strength: 1.0,
+            right_strength: 1.0,
             rebound_energy: 1.0,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FinderConfig {
     pub enabled: bool,
     pub max_scale: f32,
@@ -75,6 +180,7 @@ impl Default for FinderConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     pub schema_version: u32,
     pub pack_path: Option<String>,
@@ -93,7 +199,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            schema_version: 1,
+            schema_version: 2,
             pack_path: None,
             theme: ThemeVariant::Light,
             hide_native_cursor: true,

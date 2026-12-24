@@ -1,4 +1,4 @@
-use cursor_core::ThemeVariant;
+use cursor_core::{MotionCurve, ThemeVariant};
 use eframe::egui::{self, Color32, CornerRadius, Margin, Stroke, Visuals};
 
 /// Material Design 3 (Material You) tonal tokens tailored to FIlide Cursor's
@@ -28,30 +28,31 @@ impl Md3Tokens {
                 on_primary_container: Color32::from_rgb(6, 78, 59),   // #064E3B
                 surface: Color32::from_rgb(246, 250, 248),            // tonal off-white
                 surface_container_low: Color32::from_rgb(255, 255, 255),
-                surface_container: Color32::from_rgb(236, 243, 240),
-                surface_container_high: Color32::from_rgb(225, 235, 231),
+                surface_container: Color32::from_rgb(233, 241, 237),
+                surface_container_high: Color32::from_rgb(218, 231, 225),
                 on_surface: Color32::from_rgb(15, 30, 50),            // #0F1E32
-                on_surface_variant: Color32::from_rgb(71, 85, 105),
-                outline_variant: Color32::from_rgb(203, 213, 225),
+                on_surface_variant: Color32::from_rgb(66, 82, 102),   // crisp secondary text
+                outline_variant: Color32::from_rgb(198, 211, 206),
             },
             ThemeVariant::Dark => Self {
                 primary: Color32::from_rgb(52, 211, 153),             // #34D399
-                on_primary: Color32::from_rgb(6, 78, 59),
+                on_primary: Color32::from_rgb(4, 47, 36),             // high contrast on mint
                 primary_container: Color32::from_rgb(6, 95, 70),      // #065F46
-                on_primary_container: Color32::from_rgb(209, 250, 229),
-                surface: Color32::from_rgb(15, 23, 32),
-                surface_container_low: Color32::from_rgb(22, 33, 45),
-                surface_container: Color32::from_rgb(28, 42, 56),
-                surface_container_high: Color32::from_rgb(36, 52, 69),
+                on_primary_container: Color32::from_rgb(220, 252, 237),
+                surface: Color32::from_rgb(17, 25, 35),
+                surface_container_low: Color32::from_rgb(24, 35, 48),
+                surface_container: Color32::from_rgb(13, 20, 28),
+                surface_container_high: Color32::from_rgb(35, 50, 67),
                 on_surface: Color32::from_rgb(241, 245, 249),
-                on_surface_variant: Color32::from_rgb(148, 163, 184),
-                outline_variant: Color32::from_rgb(51, 65, 85),
+                on_surface_variant: Color32::from_rgb(168, 184, 202),
+                outline_variant: Color32::from_rgb(48, 63, 81),
             },
         }
     }
 }
 
-/// Applies MD3 corner radii, spacing, and tonal colors to the egui context.
+/// Applies MD3 corner radii, spacing, and consistent foreground/background colors
+/// for both light and dark modes without globally forcing `override_text_color`.
 pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
     let t = Md3Tokens::for_theme(theme);
     let mut visuals = match theme {
@@ -61,33 +62,53 @@ pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
 
     visuals.panel_fill = t.surface;
     visuals.window_fill = t.surface_container_low;
+    visuals.window_stroke = Stroke::new(1.0, t.outline_variant);
     visuals.extreme_bg_color = t.surface_container;
-    visuals.override_text_color = Some(t.on_surface);
+    visuals.faint_bg_color = t.surface_container;
+    visuals.code_bg_color = t.surface_container;
+    visuals.hyperlink_color = t.primary;
+    visuals.override_text_color = None;
+    visuals.weak_text_alpha = 0.72;
     visuals.selection.bg_fill = t.primary_container;
     visuals.selection.stroke = Stroke::new(1.0, t.primary);
 
     visuals.widgets.noninteractive.bg_fill = t.surface_container_low;
+    visuals.widgets.noninteractive.weak_bg_fill = t.surface_container_low;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.outline_variant);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.on_surface);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(14);
 
     visuals.widgets.inactive.bg_fill = t.surface_container;
-    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(20);
+    visuals.widgets.inactive.weak_bg_fill = t.surface_container;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, t.outline_variant);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(18);
 
     visuals.widgets.hovered.bg_fill = t.surface_container_high;
+    visuals.widgets.hovered.weak_bg_fill = t.surface_container_high;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, t.primary);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(20);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(18);
 
     visuals.widgets.active.bg_fill = t.primary;
+    visuals.widgets.active.weak_bg_fill = t.primary;
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, t.primary);
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, t.on_primary);
-    visuals.widgets.active.corner_radius = CornerRadius::same(20);
+    visuals.widgets.active.corner_radius = CornerRadius::same(18);
+
+    visuals.widgets.open.bg_fill = t.surface_container_high;
+    visuals.widgets.open.weak_bg_fill = t.surface_container_high;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0, t.primary);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0, t.on_surface);
+    visuals.widgets.open.corner_radius = CornerRadius::same(18);
 
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(10.0, 10.0);
-    style.spacing.button_padding = egui::vec2(16.0, 8.0);
-    style.spacing.slider_width = 200.0;
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(14.0, 6.0);
+    style.spacing.slider_width = 210.0;
+    style.spacing.window_margin = Margin::same(0);
     ctx.set_style(style);
 
     t
@@ -98,14 +119,14 @@ pub fn md3_card(ui: &mut egui::Ui, tokens: Md3Tokens, add_contents: impl FnOnce(
     egui::Frame::new()
         .fill(tokens.surface_container_low)
         .stroke(Stroke::new(1.0, tokens.outline_variant))
-        .corner_radius(CornerRadius::same(20))
-        .inner_margin(Margin::same(18))
+        .corner_radius(CornerRadius::same(18))
+        .inner_margin(Margin::same(16))
         .show(ui, add_contents);
 }
 
 /// Renders an MD3 pill-shaped toggle switch.
 pub fn md3_switch(ui: &mut egui::Ui, value: &mut bool, tokens: Md3Tokens) -> egui::Response {
-    let desired_size = egui::vec2(48.0, 28.0);
+    let desired_size = egui::vec2(46.0, 26.0);
     let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
     if response.clicked() {
         *value = !*value;
@@ -125,18 +146,18 @@ pub fn md3_switch(ui: &mut egui::Ui, value: &mut bool, tokens: Md3Tokens) -> egu
     };
 
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(14), track_color);
+    painter.rect_filled(rect, CornerRadius::same(13), track_color);
     if !*value {
         painter.rect_stroke(
             rect,
-            CornerRadius::same(14),
-            Stroke::new(1.5, tokens.outline_variant),
+            CornerRadius::same(13),
+            Stroke::new(1.2, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
     }
 
-    let thumb_radius = egui::lerp(8.0..=10.5, t);
-    let thumb_x = egui::lerp((rect.left() + 14.0)..=(rect.right() - 14.0), t);
+    let thumb_radius = egui::lerp(7.5..=9.5, t);
+    let thumb_x = egui::lerp((rect.left() + 13.0)..=(rect.right() - 13.0), t);
     painter.circle_filled(egui::pos2(thumb_x, rect.center().y), thumb_radius, thumb_color);
 
     response
@@ -153,7 +174,12 @@ pub fn md3_switch_row(
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.label(egui::RichText::new(title).size(14.0).strong());
+            ui.label(
+                egui::RichText::new(title)
+                    .size(14.0)
+                    .strong()
+                    .color(tokens.on_surface),
+            );
             ui.label(
                 egui::RichText::new(subtitle)
                     .size(12.0)
@@ -167,6 +193,38 @@ pub fn md3_switch_row(
         });
     });
     changed
+}
+
+/// Compact live curve plot previewing how a `MotionCurve` responds over time.
+pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
+    let size = egui::vec2(64.0, 26.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let painter = ui.painter();
+
+    painter.rect_filled(rect, CornerRadius::same(8), tokens.surface_container);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(8),
+        Stroke::new(1.0, tokens.outline_variant),
+        egui::StrokeKind::Inside,
+    );
+
+    let pad_x = 6.0;
+    let pad_y = 6.0;
+    let inner_w = (rect.width() - pad_x * 2.0).max(1.0);
+    let inner_h = (rect.height() - pad_y * 2.0).max(1.0);
+    let easing = curve.easing();
+
+    let steps = 20;
+    let mut pts = Vec::with_capacity(steps + 1);
+    for i in 0..=steps {
+        let u = i as f32 / steps as f32;
+        let y = easing.sample(u).clamp(-0.2, 1.35);
+        let px = rect.left() + pad_x + u * inner_w;
+        let py = rect.bottom() - pad_y - y.clamp(0.0, 1.0) * inner_h * 0.88;
+        pts.push(egui::pos2(px, py));
+    }
+    painter.add(egui::Shape::line(pts, Stroke::new(1.8, tokens.primary)));
 }
 
 const FILIDE_GUI_FONT: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-GuiSubset.ttf");
