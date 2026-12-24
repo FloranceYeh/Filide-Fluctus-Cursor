@@ -1,6 +1,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=../../assets/app-icon.ico");
     println!("cargo:rerun-if-changed=../../assets/app.manifest");
+    println!("cargo:rerun-if-changed=../../assets/default-config.json");
     #[cfg(target_os = "windows")]
     {
         let mut res = winresource::WindowsResource::new();
