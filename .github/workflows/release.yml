@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p cursor-app -p cursor-guard
+      - run: cargo build --release -p cursor-app -p cursor-guard -p cursor-gui
       - name: Package zip and SHA-256
         shell: pwsh
         run: |
@@ -23,7 +23,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "target/release/cursor-app.exe" "$dist/Filide-Fluctus-Cursor.exe"
           Copy-Item "target/release/cursor-guard.exe" "$dist/cursor-guard.exe"
+          Copy-Item "target/release/cursor-gui.exe" "$dist/cursor-gui.exe"
           Copy-Item "assets/default-config.json" "$dist/default-config.json"
+          Copy-Item "scripts/fetch-filide-cursor.ps1" "$dist/fetch-filide-cursor.ps1"
           Copy-Item "LICENSE", "README.md" "$dist/"
           $zip = "dist/Filide-Fluctus-Cursor-$tag-windows-x64.zip"
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -Force

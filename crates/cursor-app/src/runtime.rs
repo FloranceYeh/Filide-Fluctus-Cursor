@@ -1,12 +1,12 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    Config, CursorDisplayMode, FramePacer, PaceMode, PointerFinder, Spring1D, VisualInertia,
-    resolve_display_mode,
+    Config, CursorDisplayMode, FramePacer, PaceMode, PointerFinder, Spring1D, ThemeVariant,
+    VisualInertia, resolve_display_mode,
 };
 use cursor_pack::PackManifest;
 use cursor_platform_win::overlay_win::OverlayWindow;
@@ -16,12 +16,14 @@ use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{CursorRenderer, FrameTransform, SwSvgRenderer};
 
-use crate::tray::TrayController;
+use crate::settings::{ConfigWatcher, save_config};
+use crate::tray::{TrayController, TrayEvent, spawn_settings_gui};
 
 const OVERLAY_SIZE: u32 = 256;
 
 pub struct AppRuntime {
     config: Config,
+    config_watcher: ConfigWatcher,
     tracker: CursorTracker,
     shell_guard: ShellGuard,
     overlay: OverlayWindow,
@@ -35,10 +37,11 @@ pub struct AppRuntime {
     tray: TrayController,
     last_mode: Option<CursorDisplayMode>,
     last_topmost_sec: f64,
+    last_config_poll_sec: f64,
 }
 
 impl AppRuntime {
-    pub fn new(config: Config) -> Result<Self> {
+    pub fn new(config: Config, config_path: PathBuf) -> Result<Self> {
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let finder = PointerFinder::new(
             config.finder.window_ms as f64 / 1000.0,
@@ -46,25 +49,7 @@ impl AppRuntime {
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         let mut renderer = SwSvgRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-
-        if let Some(pack_dir) = &config.pack_path {
-            let manifest_path = PathBuf::from(pack_dir).join("manifest.json");
-            if manifest_path.exists() {
-                let manifest = PackManifest::load_for_theme(&manifest_path, config.theme)?;
-                let loaded = renderer.load_pack_manifest(pack_dir, &manifest)?;
-                tracing::info!(
-                    pack = %manifest.name,
-                    theme = ?config.theme,
-                    loaded,
-                    "loaded cursor pack"
-                );
-            } else {
-                tracing::warn!(
-                    path = %manifest_path.display(),
-                    "cursor pack manifest not found; run scripts/fetch-filide-cursor.ps1 or configure pack_path"
-                );
-            }
-        }
+        load_pack_into_renderer(&config, &mut renderer)?;
 
         let backup_path = default_backup_path();
         let session_id = format!("pid-{}", std::process::id());
@@ -73,6 +58,7 @@ impl AppRuntime {
 
         Ok(Self {
             config,
+            config_watcher: ConfigWatcher::new(config_path),
             tracker: CursorTracker::new(),
             shell_guard: ShellGuard::new(),
             overlay,
@@ -83,13 +69,71 @@ impl AppRuntime {
             press_spring: Spring1D::new(1.0),
             finder,
             renderer,
-            tray: TrayController::default(),
+            tray: TrayController::new(),
             last_mode: None,
             last_topmost_sec: 0.0,
+            last_config_poll_sec: 0.0,
         })
     }
 
+    fn apply_config(&mut self, next: Config) -> Result<()> {
+        let pack_changed = next.pack_path != self.config.pack_path || next.theme != self.config.theme;
+        self.pacer = FramePacer::new(next.idle_sleep_after_ms);
+        self.finder = PointerFinder::new(
+            next.finder.window_ms as f64 / 1000.0,
+            next.finder.required_reversals,
+        );
+        self.config = next;
+        if pack_changed {
+            load_pack_into_renderer(&self.config, &mut self.renderer)?;
+        }
+        tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
+        Ok(())
+    }
+
+    fn handle_tray_events(&mut self) -> Result<bool> {
+        while let Some(ev) = self.tray.poll_event() {
+            match ev {
+                TrayEvent::TogglePause => {
+                    let paused = self.tray.toggle_pause();
+                    tracing::info!(paused, "toggled animation pause state");
+                    if paused {
+                        self.overlay.hide();
+                        let _ = self.cursor_lease.restore();
+                        self.last_mode = Some(CursorDisplayMode::StaticFallback);
+                    }
+                }
+                TrayEvent::ToggleTheme => {
+                    let mut next = self.config.clone();
+                    next.theme = match next.theme {
+                        ThemeVariant::Light => ThemeVariant::Dark,
+                        ThemeVariant::Dark => ThemeVariant::Light,
+                    };
+                    let _ = save_config(self.config_watcher.path(), &next);
+                    self.apply_config(next)?;
+                }
+                TrayEvent::OpenSettings => {
+                    spawn_settings_gui(self.config_watcher.path());
+                }
+                TrayEvent::Quit => {
+                    tracing::info!("quit requested from tray");
+                    self.overlay.hide();
+                    let _ = self.cursor_lease.restore();
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<PaceMode> {
+        if now_sec - self.last_config_poll_sec >= 0.5 {
+            self.last_config_poll_sec = now_sec;
+            if let Some(updated) = self.config_watcher.poll_reload() {
+                self.apply_config(updated)?;
+            }
+        }
+
         let snap = self.tracker.sample(now_sec)?;
         let mut ctx = self.shell_guard.inspect_under_pointer(!self.tray.is_paused());
         ctx.cursor_kind = snap.kind;
@@ -161,27 +205,54 @@ impl AppRuntime {
         Ok(pace)
     }
 
-    /// Runs the live sampling & rendering loop until terminated.
+    /// Runs the live sampling, tray polling, config hot-reload, and rendering loop.
     pub fn run_loop(&mut self) -> Result<()> {
         let start = Instant::now();
         let mut last = start;
-        let active_frame = Duration::from_secs_f64(1.0 / self.config.max_fps.max(30) as f64);
         let idle_poll = Duration::from_millis(16);
 
         loop {
+            if self.handle_tray_events()? {
+                break;
+            }
+
             let now = Instant::now();
             let now_sec = now.duration_since(start).as_secs_f64();
             let dt = now.duration_since(last).as_secs_f32();
             last = now;
 
             let pace = self.step(now_sec, dt)?;
+            let active_frame = Duration::from_secs_f64(1.0 / self.config.max_fps.max(30) as f64);
             match pace {
                 PaceMode::Active => thread::sleep(active_frame),
                 PaceMode::Idle => thread::sleep(idle_poll),
                 PaceMode::Paused => thread::sleep(Duration::from_millis(100)),
             }
         }
+        Ok(())
     }
+}
+
+fn load_pack_into_renderer(config: &Config, renderer: &mut SwSvgRenderer) -> Result<()> {
+    if let Some(pack_dir) = &config.pack_path {
+        let manifest_path = Path::new(pack_dir).join("manifest.json");
+        if manifest_path.exists() {
+            let manifest = PackManifest::load_for_theme(&manifest_path, config.theme)?;
+            let loaded = renderer.load_pack_manifest(pack_dir, &manifest)?;
+            tracing::info!(
+                pack = %manifest.name,
+                theme = ?config.theme,
+                loaded,
+                "loaded cursor pack"
+            );
+        } else {
+            tracing::warn!(
+                path = %manifest_path.display(),
+                "cursor pack manifest not found; run scripts/fetch-filide-cursor.ps1 or configure pack_path"
+            );
+        }
+    }
+    Ok(())
 }
 
 fn default_backup_path() -> PathBuf {
