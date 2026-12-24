@@ -181,6 +181,40 @@ impl Default for FinderConfig {
     }
 }
 
+
+/// Style used when morphing between different `CursorKind` shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TransitionStyle {
+    /// Flattens the outgoing cursor and expands the incoming cursor along its main axis.
+    #[default]
+    SquashMorph,
+    /// Quick shrink-and-pop cross transition.
+    ScalePop,
+    /// Instant swap with no transition animation.
+    Off,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TransitionConfig {
+    pub enabled: bool,
+    pub style: TransitionStyle,
+    pub curve: MotionCurve,
+    pub duration_ms: u32,
+}
+
+impl Default for TransitionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            style: TransitionStyle::SquashMorph,
+            curve: MotionCurve::SpringSnappy,
+            duration_ms: 190,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -196,6 +230,7 @@ pub struct Config {
     pub inertia: InertiaConfig,
     pub click_feedback: ClickFeedbackConfig,
     pub finder: FinderConfig,
+    pub transition: TransitionConfig,
 }
 
 impl Default for Config {
@@ -213,6 +248,7 @@ impl Default for Config {
             inertia: InertiaConfig::default(),
             click_feedback: ClickFeedbackConfig::default(),
             finder: FinderConfig::default(),
+            transition: TransitionConfig::default(),
         }
     }
 }

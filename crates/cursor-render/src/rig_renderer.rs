@@ -137,6 +137,12 @@ impl RigVectorRenderer {
             out = Self::rotate_around(scaled, rig.hotspot, angle);
         }
 
+        // 3. Anisotropic squash/stretch around visual center during cursor switching.
+        if (t.switch_scale - Vec2::ONE).length_squared() > 1e-6 {
+            let rel = out - rig.center;
+            out = rig.center + Vec2::new(rel.x * t.switch_scale.x, rel.y * t.switch_scale.y);
+        }
+
         out
     }
 }

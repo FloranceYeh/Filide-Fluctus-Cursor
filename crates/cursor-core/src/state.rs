@@ -24,6 +24,22 @@ pub enum CursorKind {
 }
 
 impl CursorKind {
+    pub const ALL_STANDARD: [Self; 13] = [
+        Self::Normal,
+        Self::Pointer,
+        Self::Text,
+        Self::Progress,
+        Self::Wait,
+        Self::Help,
+        Self::NotAllowed,
+        Self::Crosshair,
+        Self::Move,
+        Self::EwResize,
+        Self::NsResize,
+        Self::NwseResize,
+        Self::NeswResize,
+    ];
+
     /// Returns true for radially symmetric shapes that should stretch without rotating.
     #[inline]
     pub fn is_radial(self) -> bool {

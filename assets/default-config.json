@@ -33,5 +33,11 @@
     "max_scale": 4.0,
     "window_ms": 560,
     "required_reversals": 4
+  },
+  "transition": {
+    "enabled": true,
+    "style": "squash-morph",
+    "curve": "spring-snappy",
+    "duration_ms": 190
   }
 }

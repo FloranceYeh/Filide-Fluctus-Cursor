@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig, FramePacer, MotionStyle, PaceMode,
-    PointerFinder, Spring1D, ThemeVariant, VisualInertia, resolve_display_mode,
+    PointerFinder, Spring1D, ThemeVariant, TransitionAnimator, VisualInertia, resolve_display_mode,
 };
 use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
 use cursor_platform_win::shell_guard::ShellGuard;
@@ -36,6 +36,7 @@ pub struct AppRuntime {
     middle_spring: Spring1D,
     right_spring: Spring1D,
     finder: PointerFinder,
+    transition: TransitionAnimator,
     renderer: RigVectorRenderer,
     tray: TrayController,
     last_mode: Option<CursorDisplayMode>,
@@ -77,6 +78,7 @@ impl AppRuntime {
             middle_spring: Spring1D::new(0.0),
             right_spring: Spring1D::new(0.0),
             finder,
+            transition: TransitionAnimator::new(CursorKind::Normal),
             renderer,
             tray,
             last_mode: None,
@@ -261,8 +263,13 @@ impl AppRuntime {
             self.config.finder.enabled,
         );
 
-        let continuous_anim = matches!(snap.kind, CursorKind::Wait | CursorKind::Progress);
+        let tr = self
+            .transition
+            .update(snap.kind, dt, &self.config.transition);
+
+        let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
         let has_activity = continuous_anim
+            || tr.active
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
             || self.heading_angle.abs() > 0.008
@@ -281,6 +288,8 @@ impl AppRuntime {
                 heading_angle: self.heading_angle,
                 motion_style: self.config.inertia.style,
                 scale: finder_scale,
+                switch_scale: tr.scale_xy,
+                opacity: tr.opacity,
                 primary_press,
                 squeeze_press,
                 secondary_press,
@@ -288,7 +297,7 @@ impl AppRuntime {
                 time_sec: now_sec,
                 ..Default::default()
             };
-            self.renderer.render_frame(snap.kind, &transform)?;
+            self.renderer.render_frame(tr.kind, &transform)?;
             let (w, h) = self.renderer.frame_size();
             let dst_x = snap.position.x as i32 - (w as i32 / 2);
             let dst_y = snap.position.y as i32 - (h as i32 / 2);

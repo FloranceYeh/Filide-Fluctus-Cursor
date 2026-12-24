@@ -926,6 +926,7 @@ dependencies = [
  "allsorts",
  "anyhow",
  "cursor-core",
+ "cursor-render",
  "eframe",
  "serde_json",
 ]

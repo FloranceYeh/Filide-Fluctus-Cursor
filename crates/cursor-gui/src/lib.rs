@@ -4,7 +4,13 @@ use std::fs;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use cursor_core::{ButtonAction, Config, MotionCurve, MotionStyle, ThemeVariant};
+use std::time::Instant;
+
+use cursor_core::{
+    ButtonAction, Config, CursorKind, MotionCurve, MotionStyle, ThemeVariant, TransitionAnimator,
+    TransitionStyle,
+};
+use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
     Md3Tokens, apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row, semibold_family,
@@ -12,6 +18,7 @@ use md3_theme::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NavPage {
+    Preview,
     Appearance,
     Motion,
     Buttons,
@@ -24,17 +31,35 @@ struct SettingsApp {
     page: NavPage,
     dirty: bool,
     status_text: String,
+    preview_kind: CursorKind,
+    preview_renderer: RigVectorRenderer,
+    preview_transition: TransitionAnimator,
+    preview_texture: Option<egui::TextureHandle>,
+    start_time: Instant,
+    last_frame: Instant,
 }
 
 impl SettingsApp {
     fn new(config_path: PathBuf) -> Self {
         let config = load_config(&config_path).unwrap_or_default();
+        let theme_for_preview = config.theme;
         Self {
             config,
             config_path,
             page: NavPage::Appearance,
             dirty: false,
             status_text: "已就绪".to_owned(),
+            preview_kind: CursorKind::Normal,
+            preview_renderer: {
+                let mut r = RigVectorRenderer::new(160, 160, theme_for_preview)
+                    .expect("failed to init preview renderer");
+                r.set_base_scale(3.6);
+                r
+            },
+            preview_transition: TransitionAnimator::new(CursorKind::Normal),
+            preview_texture: None,
+            start_time: Instant::now(),
+            last_frame: Instant::now(),
         }
     }
 
@@ -67,6 +92,7 @@ impl SettingsApp {
             ui.add_space(16.0);
 
             let items = [
+                (NavPage::Preview, "光标预览"),
                 (NavPage::Appearance, "外观与光标包"),
                 (NavPage::Motion, "移动与曲线"),
                 (NavPage::Buttons, "按键动画"),
@@ -120,6 +146,141 @@ impl SettingsApp {
                     self.status_text = "已恢复默认设置".to_owned();
                 }
             });
+        });
+    }
+
+    fn render_preview(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
+        page_heading(ui, "光标预览与切换动画", tokens);
+
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.05);
+        self.last_frame = now;
+        let time_sec = now.duration_since(self.start_time).as_secs_f64();
+
+        self.preview_renderer.set_theme(self.config.theme);
+        let tr = self
+            .preview_transition
+            .update(self.preview_kind, dt, &self.config.transition);
+
+        let transform = FrameTransform {
+            scale: 1.0,
+            switch_scale: tr.scale_xy,
+            opacity: tr.opacity,
+            time_sec,
+            ..Default::default()
+        };
+        let _ = self.preview_renderer.render_frame(tr.kind, &transform);
+        let (w, h) = self.preview_renderer.frame_size();
+        let color_image = egui::ColorImage::from_rgba_premultiplied(
+            [w as usize, h as usize],
+            self.preview_renderer.frame_pixels(),
+        );
+        let tex = match &mut self.preview_texture {
+            Some(handle) => {
+                handle.set(color_image, egui::TextureOptions::LINEAR);
+                handle.clone()
+            }
+            None => {
+                let handle = ui
+                    .ctx()
+                    .load_texture("cursor_preview", color_image, egui::TextureOptions::LINEAR);
+                self.preview_texture = Some(handle.clone());
+                handle
+            }
+        };
+
+        if tr.active || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress) {
+            ui.ctx().request_repaint();
+        }
+
+        md3_card(ui, tokens, |ui| {
+            ui.horizontal(|ui| {
+                egui::Frame::new()
+                    .fill(tokens.surface_container)
+                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.image((tex.id(), egui::vec2(148.0, 148.0)));
+                    });
+
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    field_label(ui, "点击切换测试形态", tokens);
+                    ui.label(
+                        egui::RichText::new("切换时实时播放下方配置的形变过渡动画")
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
+                    );
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for kind in CursorKind::ALL_STANDARD {
+                            if chip_button(ui, self.preview_kind == kind, cursor_kind_label(kind), tokens)
+                                .clicked()
+                                && self.preview_kind != kind
+                            {
+                                self.preview_kind = kind;
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    });
+                });
+            });
+        });
+
+        ui.add_space(8.0);
+        md3_card(ui, tokens, |ui| {
+            if md3_switch_row(
+                ui,
+                "启用光标切换动画",
+                "例如切至横向调整时，先压扁旧光标再横向展开箭头",
+                &mut self.config.transition.enabled,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+
+            ui.add_space(8.0);
+            field_label(ui, "切换动画种类", tokens);
+            ui.horizontal_wrapped(|ui| {
+                for (style, label) in [
+                    (TransitionStyle::SquashMorph, "压扁形变"),
+                    (TransitionStyle::ScalePop, "缩放弹跳"),
+                    (TransitionStyle::Off, "关闭"),
+                ] {
+                    if chip_button(ui, self.config.transition.style == style, label, tokens)
+                        .clicked()
+                        && self.config.transition.style != style
+                    {
+                        self.config.transition.style = style;
+                        self.dirty = true;
+                    }
+                }
+            });
+
+            ui.add_space(8.0);
+            field_label(ui, "切换响应曲线", tokens);
+            ui.horizontal(|ui| {
+                self.dirty |= curve_selector(
+                    ui,
+                    "transition_curve",
+                    &mut self.config.transition.curve,
+                    tokens,
+                );
+                curve_preview(ui, self.config.transition.curve, tokens);
+            });
+
+            ui.add_space(6.0);
+            slider_label(ui, "过渡时长 (ms)", tokens);
+            if ui
+                .add(
+                    egui::Slider::new(&mut self.config.transition.duration_ms, 60..=450)
+                        .suffix(" ms"),
+                )
+                .changed()
+            {
+                self.dirty = true;
+            }
         });
     }
 
@@ -494,6 +655,7 @@ impl eframe::App for SettingsApp {
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
                         egui::ScrollArea::vertical().show(ui, |ui| match self.page {
+                            NavPage::Preview => self.render_preview(ui, tokens),
                             NavPage::Appearance => self.render_appearance(ui, tokens),
                             NavPage::Motion => self.render_motion(ui, tokens),
                             NavPage::Buttons => self.render_buttons(ui, tokens),
@@ -575,6 +737,25 @@ fn chip_button(
             .stroke(stroke)
             .corner_radius(CornerRadius::same(16)),
     )
+}
+
+fn cursor_kind_label(kind: CursorKind) -> &'static str {
+    match kind {
+        CursorKind::Normal => "常规",
+        CursorKind::Pointer => "链接",
+        CursorKind::Text => "文本",
+        CursorKind::Progress => "后台",
+        CursorKind::Wait => "等待",
+        CursorKind::Help => "帮助",
+        CursorKind::NotAllowed => "禁止",
+        CursorKind::Crosshair => "十字",
+        CursorKind::Move => "移动",
+        CursorKind::EwResize => "横向调整",
+        CursorKind::NsResize => "纵向调整",
+        CursorKind::NwseResize => "左上右下",
+        CursorKind::NeswResize => "右上左下",
+        CursorKind::UnknownCustom => "自定义",
+    }
 }
 
 fn curve_label(curve: MotionCurve) -> &'static str {
