@@ -22,9 +22,7 @@ impl ScrollSpinner {
     }
 
     pub fn is_settled(&self) -> bool {
-        self.angle_deg.abs() < 0.15
-            && self.target_deg.abs() < 0.15
-            && self.velocity_deg.abs() < 0.5
+        self.angle_deg.abs() < 0.15 && self.target_deg.abs() < 0.15 && self.velocity_deg.abs() < 0.5
     }
 
     /// True while the scroll spring is actively chasing its target (even when holding a non-zero angle).
@@ -87,8 +85,8 @@ impl ScrollSpinner {
 
         let (omega_scale, damping) = cfg.curve.spring_tuning();
         let omega = (20.0 * omega_scale).clamp(6.0, 34.0);
-        let accel =
-            (self.target_deg - self.angle_deg) * (omega * omega) - self.velocity_deg * (2.0 * damping * omega);
+        let accel = (self.target_deg - self.angle_deg) * (omega * omega)
+            - self.velocity_deg * (2.0 * damping * omega);
         self.velocity_deg += accel * delta;
         self.angle_deg += self.velocity_deg * delta;
 
@@ -98,6 +96,10 @@ impl ScrollSpinner {
         }
         self.angle_deg.to_radians()
     }
+}
+
+fn wrap_deg_180(deg: f32) -> f32 {
+    (deg + 180.0).rem_euclid(360.0) - 180.0
 }
 
 #[cfg(test)]
@@ -115,7 +117,10 @@ mod tests {
         let mut s2 = ScrollSpinner::default();
         s2.impulse(-120, &cfg);
         let a_ccw = s2.step(0.04, &cfg);
-        assert!(a_ccw < 0.0, "expected counter-clockwise negative angle, got {a_ccw}");
+        assert!(
+            a_ccw < 0.0,
+            "expected counter-clockwise negative angle, got {a_ccw}"
+        );
 
         for _ in 0..80 {
             s.step(0.02, &cfg);
@@ -177,14 +182,13 @@ mod tests {
             s.impulse(120, &cfg);
         }
         let a = s.step(0.02, &cfg).to_degrees();
-        assert!(a.abs() < 180.0, "expected shortest-arc wrap within 180 deg, got {a}");
+        assert!(
+            a.abs() < 180.0,
+            "expected shortest-arc wrap within 180 deg, got {a}"
+        );
         for _ in 0..100 {
             s.step(0.02, &cfg);
         }
         assert!(s.is_settled());
     }
-}
-
-fn wrap_deg_180(deg: f32) -> f32 {
-    (deg + 180.0).rem_euclid(360.0) - 180.0
 }

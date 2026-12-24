@@ -10,10 +10,11 @@ use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionStyle, ScrollSpinner, ThemeVariant,
     TransitionAnimator, TransitionStyle,
 };
-use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
+use cursor_render::{CursorRenderer, FrameTransform, RenderError, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
-    Md3Tokens, apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row, semibold_family,
+    apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row, semibold_family,
+    Md3Tokens,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,22 +50,19 @@ struct SettingsApp {
 }
 
 impl SettingsApp {
-    fn new(config_path: PathBuf) -> Self {
+    fn new(config_path: PathBuf) -> Result<Self, RenderError> {
         let config = load_config(&config_path).unwrap_or_default();
         let theme_for_preview = config.theme;
-        Self {
+        let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
+        preview_renderer.set_base_scale(4.16);
+        Ok(Self {
             config,
             config_path,
             page: NavPage::Appearance,
             dirty: false,
             status_text: "已就绪".to_owned(),
             preview_kind: CursorKind::Normal,
-            preview_renderer: {
-                let mut r = RigVectorRenderer::new(320, 320, theme_for_preview)
-                    .expect("failed to init preview renderer");
-                r.set_base_scale(4.16);
-                r
-            },
+            preview_renderer,
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
             preview_scroll: ScrollSpinner::default(),
             preview_texture: None,
@@ -77,7 +75,7 @@ impl SettingsApp {
             blog_sync_started: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
-        }
+        })
     }
 
     fn save(&mut self) {
@@ -123,11 +121,12 @@ impl SettingsApp {
                 } else {
                     tokens.on_surface_variant
                 };
-                let btn = egui::Button::new(egui::RichText::new(label).size(13.5).color(text_color))
-                    .fill(fill)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(18))
-                    .min_size(egui::vec2(148.0, 38.0));
+                let btn =
+                    egui::Button::new(egui::RichText::new(label).size(13.5).color(text_color))
+                        .fill(fill)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(18))
+                        .min_size(egui::vec2(148.0, 38.0));
                 if ui.add(btn).clicked() {
                     self.page = page;
                 }
@@ -215,15 +214,20 @@ impl SettingsApp {
                 handle.clone()
             }
             None => {
-                let handle = ui
-                    .ctx()
-                    .load_texture("cursor_preview", color_image, egui::TextureOptions::LINEAR);
+                let handle = ui.ctx().load_texture(
+                    "cursor_preview",
+                    color_image,
+                    egui::TextureOptions::LINEAR,
+                );
                 self.preview_texture = Some(handle.clone());
                 handle
             }
         };
 
-        if tr.active || !self.preview_scroll.is_settled() || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress) {
+        if tr.active
+            || !self.preview_scroll.is_settled()
+            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
+        {
             ui.ctx().request_repaint();
         }
 
@@ -274,8 +278,13 @@ impl SettingsApp {
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         for kind in CursorKind::ALL_STANDARD {
-                            if chip_button(ui, self.preview_kind == kind, cursor_kind_label(kind), tokens)
-                                .clicked()
+                            if chip_button(
+                                ui,
+                                self.preview_kind == kind,
+                                cursor_kind_label(kind),
+                                tokens,
+                            )
+                            .clicked()
                                 && self.preview_kind != kind
                             {
                                 self.preview_kind = kind;
@@ -482,12 +491,8 @@ impl SettingsApp {
             ui.add_space(10.0);
             field_label(ui, "移动响应曲线", tokens);
             ui.horizontal(|ui| {
-                self.dirty |= curve_selector(
-                    ui,
-                    "motion_curve",
-                    &mut self.config.inertia.curve,
-                    tokens,
-                );
+                self.dirty |=
+                    curve_selector(ui, "motion_curve", &mut self.config.inertia.curve, tokens);
                 curve_preview(ui, self.config.inertia.curve, tokens);
             });
 
@@ -689,8 +694,7 @@ impl SettingsApp {
             slider_label(ui, "静止休眠延迟", tokens);
             if ui
                 .add(
-                    egui::Slider::new(&mut self.config.idle_sleep_after_ms, 50..=500)
-                        .suffix(" ms"),
+                    egui::Slider::new(&mut self.config.idle_sleep_after_ms, 50..=500).suffix(" ms"),
                 )
                 .changed()
             {
@@ -742,10 +746,8 @@ impl eframe::App for SettingsApp {
                 ui.horizontal(|ui| {
                     // Exact button widths: 28 + 8 (spacing) + 28 + 8 (gap) = 72 px.
                     let drag_width = (ui.available_width() - 72.0).max(60.0);
-                    let (drag_rect, drag_resp) = ui.allocate_exact_size(
-                        egui::vec2(drag_width, 28.0),
-                        egui::Sense::drag(),
-                    );
+                    let (drag_rect, drag_resp) =
+                        ui.allocate_exact_size(egui::vec2(drag_width, 28.0), egui::Sense::drag());
                     if drag_resp.drag_started_by(egui::PointerButton::Primary) {
                         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
@@ -864,10 +866,22 @@ fn paint_hotspot_marker(painter: &egui::Painter, c: egui::Pos2) {
     let accent = egui::Color32::from_rgb(239, 68, 68);
     let halo = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 220);
     let s = 1.6_f32;
-    painter.line_segment([egui::pos2(c.x - 9.0, c.y), egui::pos2(c.x + 9.0, c.y)], Stroke::new(s + 1.4, halo));
-    painter.line_segment([egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y + 9.0)], Stroke::new(s + 1.4, halo));
-    painter.line_segment([egui::pos2(c.x - 9.0, c.y), egui::pos2(c.x + 9.0, c.y)], Stroke::new(s, accent));
-    painter.line_segment([egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y + 9.0)], Stroke::new(s, accent));
+    painter.line_segment(
+        [egui::pos2(c.x - 9.0, c.y), egui::pos2(c.x + 9.0, c.y)],
+        Stroke::new(s + 1.4, halo),
+    );
+    painter.line_segment(
+        [egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y + 9.0)],
+        Stroke::new(s + 1.4, halo),
+    );
+    painter.line_segment(
+        [egui::pos2(c.x - 9.0, c.y), egui::pos2(c.x + 9.0, c.y)],
+        Stroke::new(s, accent),
+    );
+    painter.line_segment(
+        [egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y + 9.0)],
+        Stroke::new(s, accent),
+    );
     painter.circle_filled(c, 2.8, halo);
     painter.circle_filled(c, 1.8, accent);
 }
@@ -1077,7 +1091,10 @@ impl SettingsApp {
                 // Titlebar drag strip (`Move` cursor).
                 let title_r = egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 28.0));
                 painter.line_segment(
-                    [egui::pos2(title_r.left() + 10.0, title_r.bottom()), egui::pos2(title_r.right() - 10.0, title_r.bottom())],
+                    [
+                        egui::pos2(title_r.left() + 10.0, title_r.bottom()),
+                        egui::pos2(title_r.right() - 10.0, title_r.bottom()),
+                    ],
                     Stroke::new(1.0_f32, tokens.outline_variant),
                 );
                 painter.text(
@@ -1088,7 +1105,11 @@ impl SettingsApp {
                     tokens.on_surface,
                 );
                 let drag_resp = ui
-                    .interact(title_r.shrink2(egui::vec2(10.0, 4.0)), egui::Id::new("popup_drag"), egui::Sense::drag())
+                    .interact(
+                        title_r.shrink2(egui::vec2(10.0, 4.0)),
+                        egui::Id::new("popup_drag"),
+                        egui::Sense::drag(),
+                    )
                     .on_hover_cursor(egui::CursorIcon::Move);
                 if drag_resp.dragged() {
                     if let Some(p) = &mut self.blog_popup_pos {
@@ -1135,13 +1156,21 @@ impl SettingsApp {
                     egui::vec2((body_r.width() - 34.0).max(96.0), 24.0),
                 );
                 let sync_resp = ui
-                    .interact(sync_rect, egui::Id::new("popup_sync_btn"), egui::Sense::click())
+                    .interact(
+                        sync_rect,
+                        egui::Id::new("popup_sync_btn"),
+                        egui::Sense::click(),
+                    )
                     .on_hover_cursor(sync_cursor)
                     .on_hover_text("点击演示：先进入等待光标，再切为后台转圈，最后提示未搜到");
                 painter.rect_filled(
                     sync_rect,
                     CornerRadius::same(12),
-                    if spinning { tokens.primary_container } else { tokens.surface_container_high },
+                    if spinning {
+                        tokens.primary_container
+                    } else {
+                        tokens.surface_container_high
+                    },
                 );
                 painter.text(
                     sync_rect.center(),
@@ -1166,20 +1195,95 @@ impl SettingsApp {
                     .on_hover_cursor(egui::CursorIcon::Crosshair)
                     .on_hover_text("精准十字光标测试点");
                 let cc = cross_resp.rect.center();
-                painter.line_segment([egui::pos2(cc.x - 6.0, cc.y), egui::pos2(cc.x + 6.0, cc.y)], Stroke::new(1.2_f32, tokens.primary));
-                painter.line_segment([egui::pos2(cc.x, cc.y - 6.0), egui::pos2(cc.x, cc.y + 6.0)], Stroke::new(1.2_f32, tokens.primary));
+                painter.line_segment(
+                    [egui::pos2(cc.x - 6.0, cc.y), egui::pos2(cc.x + 6.0, cc.y)],
+                    Stroke::new(1.2_f32, tokens.primary),
+                );
+                painter.line_segment(
+                    [egui::pos2(cc.x, cc.y - 6.0), egui::pos2(cc.x, cc.y + 6.0)],
+                    Stroke::new(1.2_f32, tokens.primary),
+                );
 
                 // 4 corners + 4 edges resize hit zones (opposite edge stays pinned).
                 let e = 10.0_f32;
                 let handles = [
-                    ("nw", egui::Rect::from_min_size(r.min, egui::vec2(e, e)), egui::CursorIcon::ResizeNwSe, -1.0, -1.0),
-                    ("ne", egui::Rect::from_min_size(egui::pos2(r.right() - e, r.top()), egui::vec2(e, e)), egui::CursorIcon::ResizeNeSw, 1.0, -1.0),
-                    ("sw", egui::Rect::from_min_size(egui::pos2(r.left(), r.bottom() - e), egui::vec2(e, e)), egui::CursorIcon::ResizeNeSw, -1.0, 1.0),
-                    ("se", egui::Rect::from_min_size(egui::pos2(r.right() - e, r.bottom() - e), egui::vec2(e, e)), egui::CursorIcon::ResizeNwSe, 1.0, 1.0),
-                    ("n", egui::Rect::from_min_max(egui::pos2(r.left() + e, r.top()), egui::pos2(r.right() - e, r.top() + e * 0.7)), egui::CursorIcon::ResizeVertical, 0.0, -1.0),
-                    ("s", egui::Rect::from_min_max(egui::pos2(r.left() + e, r.bottom() - e), egui::pos2(r.right() - e, r.bottom())), egui::CursorIcon::ResizeVertical, 0.0, 1.0),
-                    ("w", egui::Rect::from_min_max(egui::pos2(r.left(), r.top() + e), egui::pos2(r.left() + e, r.bottom() - e)), egui::CursorIcon::ResizeHorizontal, -1.0, 0.0),
-                    ("e", egui::Rect::from_min_max(egui::pos2(r.right() - e, r.top() + e), egui::pos2(r.right(), r.bottom() - e)), egui::CursorIcon::ResizeHorizontal, 1.0, 0.0),
+                    (
+                        "nw",
+                        egui::Rect::from_min_size(r.min, egui::vec2(e, e)),
+                        egui::CursorIcon::ResizeNwSe,
+                        -1.0,
+                        -1.0,
+                    ),
+                    (
+                        "ne",
+                        egui::Rect::from_min_size(
+                            egui::pos2(r.right() - e, r.top()),
+                            egui::vec2(e, e),
+                        ),
+                        egui::CursorIcon::ResizeNeSw,
+                        1.0,
+                        -1.0,
+                    ),
+                    (
+                        "sw",
+                        egui::Rect::from_min_size(
+                            egui::pos2(r.left(), r.bottom() - e),
+                            egui::vec2(e, e),
+                        ),
+                        egui::CursorIcon::ResizeNeSw,
+                        -1.0,
+                        1.0,
+                    ),
+                    (
+                        "se",
+                        egui::Rect::from_min_size(
+                            egui::pos2(r.right() - e, r.bottom() - e),
+                            egui::vec2(e, e),
+                        ),
+                        egui::CursorIcon::ResizeNwSe,
+                        1.0,
+                        1.0,
+                    ),
+                    (
+                        "n",
+                        egui::Rect::from_min_max(
+                            egui::pos2(r.left() + e, r.top()),
+                            egui::pos2(r.right() - e, r.top() + e * 0.7),
+                        ),
+                        egui::CursorIcon::ResizeVertical,
+                        0.0,
+                        -1.0,
+                    ),
+                    (
+                        "s",
+                        egui::Rect::from_min_max(
+                            egui::pos2(r.left() + e, r.bottom() - e),
+                            egui::pos2(r.right() - e, r.bottom()),
+                        ),
+                        egui::CursorIcon::ResizeVertical,
+                        0.0,
+                        1.0,
+                    ),
+                    (
+                        "w",
+                        egui::Rect::from_min_max(
+                            egui::pos2(r.left(), r.top() + e),
+                            egui::pos2(r.left() + e, r.bottom() - e),
+                        ),
+                        egui::CursorIcon::ResizeHorizontal,
+                        -1.0,
+                        0.0,
+                    ),
+                    (
+                        "e",
+                        egui::Rect::from_min_max(
+                            egui::pos2(r.right() - e, r.top() + e),
+                            egui::pos2(r.right(), r.bottom() - e),
+                        ),
+                        egui::CursorIcon::ResizeHorizontal,
+                        1.0,
+                        0.0,
+                    ),
                 ];
                 for (id, hr, icon, dx_sign, dy_sign) in handles {
                     let resp = ui
@@ -1189,7 +1293,8 @@ impl SettingsApp {
                         let d = resp.drag_delta();
                         let dw = d.x * dx_sign;
                         let dh = d.y * dy_sign;
-                        let next = (self.blog_popup_size + egui::vec2(dw, dh)).clamp(min_sz, max_sz);
+                        let next =
+                            (self.blog_popup_size + egui::vec2(dw, dh)).clamp(min_sz, max_sz);
                         let actual = next - self.blog_popup_size;
                         if let Some(p) = &mut self.blog_popup_pos {
                             if dx_sign < 0.0 {
@@ -1320,7 +1425,10 @@ fn curve_selector(
                     tokens.on_surface
                 };
                 if ui
-                    .selectable_label(selected, egui::RichText::new(curve_label(curve)).color(color))
+                    .selectable_label(
+                        selected,
+                        egui::RichText::new(curve_label(curve)).color(color),
+                    )
                     .clicked()
                     && !selected
                 {
@@ -1436,7 +1544,7 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
         Box::new(move |cc| {
             apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
-            Ok(Box::new(SettingsApp::new(config_path)))
+            Ok(Box::new(SettingsApp::new(config_path)?))
         }),
     )
 }

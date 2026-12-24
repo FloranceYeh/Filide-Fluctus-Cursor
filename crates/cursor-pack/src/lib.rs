@@ -8,7 +8,7 @@ pub mod svg_loader;
 
 pub use manifest::{CursorEntry, PackManifest};
 pub use rig::MotionRig;
-pub use svg_loader::{LoadedSvg, load_svg_file};
+pub use svg_loader::{load_svg_file, LoadedSvg};
 
 use thiserror::Error;
 

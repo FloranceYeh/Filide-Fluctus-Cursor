@@ -21,10 +21,10 @@ pub use config::{
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use pacer::{FramePacer, PaceMode};
-pub use policy::{CursorDisplayMode, VisibilityContext, resolve_display_mode};
+pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
+pub use scroll::ScrollSpinner;
 pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;
 pub use state::CursorKind;
 pub use transition::{TransitionAnimator, TransitionFrame};
-pub use scroll::ScrollSpinner;

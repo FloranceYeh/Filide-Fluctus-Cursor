@@ -13,9 +13,7 @@ unsafe extern "system" fn wheel_hook_proc(
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
     use std::sync::atomic::Ordering;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, MSLLHOOKSTRUCT, WM_MOUSEWHEEL,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, MSLLHOOKSTRUCT, WM_MOUSEWHEEL};
 
     if code >= 0 && wparam.0 as u32 == WM_MOUSEWHEEL {
         // SAFETY: For `code >= 0` on `WH_MOUSE_LL`, `lparam` points to `MSLLHOOKSTRUCT`.
@@ -43,7 +41,8 @@ impl Drop for CursorTracker {
         if self.wheel_hook != 0 {
             use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
             // SAFETY: Hook handle was installed by `SetWindowsHookExW` in `new()`.
-            let _ = unsafe { UnhookWindowsHookEx(HHOOK(self.wheel_hook as *mut core::ffi::c_void)) };
+            let _ =
+                unsafe { UnhookWindowsHookEx(HHOOK(self.wheel_hook as *mut core::ffi::c_void)) };
             self.wheel_hook = 0;
         }
     }

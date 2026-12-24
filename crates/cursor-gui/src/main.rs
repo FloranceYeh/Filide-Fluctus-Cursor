@@ -15,9 +15,7 @@ fn main() -> eframe::Result<()> {
             let base = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
                 .unwrap_or_else(std::env::temp_dir);
-            base
-                .join("FilideFluctusCursor")
-                .join("default-config.json")
+            base.join("FilideFluctusCursor").join("default-config.json")
         });
 
     if let Some(parent) = config_path.parent() {

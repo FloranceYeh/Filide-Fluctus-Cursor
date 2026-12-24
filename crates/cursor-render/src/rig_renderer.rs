@@ -1,10 +1,10 @@
-use cursor_core::{CursorPose, CursorKind, CursorRig, MotionStyle, ThemeVariant, VisualInertia};
+use cursor_core::{CursorKind, CursorPose, CursorRig, MotionStyle, ThemeVariant, VisualInertia};
 use glam::Vec2;
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
 };
 
-use crate::cursor_geometry::{GeneratedCursor, PathCmd, GeneratedShape, lookup_cursor};
+use crate::cursor_geometry::{lookup_cursor, GeneratedCursor, GeneratedShape, PathCmd};
 use crate::{CursorRenderer, FrameTransform, RenderError};
 
 const MORPH_SAMPLES: usize = 64;
@@ -74,8 +74,7 @@ impl RigVectorRenderer {
                     pt + t.drag_offset * 0.32
                 } else {
                     let amplified = t.drag_offset * 1.28;
-                    let bent =
-                        VisualInertia::apply_anchored_drag(pt, rig.hotspot, amplified, 14.5);
+                    let bent = VisualInertia::apply_anchored_drag(pt, rig.hotspot, amplified, 14.5);
                     let speed_norm = (t.drag_offset.length() / 16.0).clamp(0.0, 0.25);
                     let rel = bent - rig.hotspot;
                     rig.hotspot + rel * (1.0 + speed_norm * 0.22)
@@ -305,16 +304,23 @@ impl RigVectorRenderer {
         pb.close();
 
         if let Some(path) = pb.finish() {
-            let alpha_u8 = ((morph_alpha * transform.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let alpha_u8 =
+                ((morph_alpha * transform.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
             if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
                 let mut paint = Paint::default();
-                paint.set_color(Color::from_rgba8(fill_rgb[0], fill_rgb[1], fill_rgb[2], alpha_u8));
+                paint.set_color(Color::from_rgba8(
+                    fill_rgb[0],
+                    fill_rgb[1],
+                    fill_rgb[2],
+                    alpha_u8,
+                ));
                 paint.anti_alias = true;
                 self.pixmap
                     .fill_path(&path, &paint, FillRule::Winding, xf, None);
             }
             if let Some(stroke_rgb) = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc) {
-                let sw = from_style.stroke_width + (to_style.stroke_width - from_style.stroke_width) * tc;
+                let sw = from_style.stroke_width
+                    + (to_style.stroke_width - from_style.stroke_width) * tc;
                 let width = sw.max(1.2);
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(

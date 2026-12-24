@@ -1,6 +1,6 @@
+use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::process::Command;
 
 /// Events emitted by the system tray menu or global hotkey (`Ctrl+Alt+M`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,11 +33,11 @@ impl TrayController {
         let _ = thread::Builder::new()
             .name("ffc-tray".to_owned())
             .spawn(move || {
+                use cursor_platform_win::overlay_win::pump_messages;
                 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
                 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager};
                 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
                 use tray_icon::{Icon, TrayIconBuilder};
-                use cursor_platform_win::overlay_win::pump_messages;
 
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);

@@ -41,7 +41,11 @@ pub fn system_dpi() -> u32 {
             fn GetDpiForSystem() -> u32;
         }
         let dpi = unsafe { GetDpiForSystem() };
-        if dpi > 0 { dpi } else { 96 }
+        if dpi > 0 {
+            dpi
+        } else {
+            96
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {

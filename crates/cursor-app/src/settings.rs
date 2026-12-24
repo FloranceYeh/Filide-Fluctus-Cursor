@@ -11,9 +11,7 @@ pub fn default_config_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base
-        .join("FilideFluctusCursor")
-        .join("default-config.json")
+    base.join("FilideFluctusCursor").join("default-config.json")
 }
 
 pub fn ensure_default_config() -> Result<PathBuf> {

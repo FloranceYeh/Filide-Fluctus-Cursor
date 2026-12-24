@@ -240,7 +240,11 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
             last_err
         }));
     }
-    tracing::info!(replaced, total = STANDARD_CURSOR_IDS.len(), "replaced system cursors with blank");
+    tracing::info!(
+        replaced,
+        total = STANDARD_CURSOR_IDS.len(),
+        "replaced system cursors with blank"
+    );
     Ok(())
 }
 
@@ -259,7 +263,11 @@ fn reload_system_cursors() -> Result<(), PlatformError> {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
     }
-    .map_err(|err| PlatformError::Win32(format!("SystemParametersInfoW(SPI_SETCURSORS) failed: {err}")))
+    .map_err(|err| {
+        PlatformError::Win32(format!(
+            "SystemParametersInfoW(SPI_SETCURSORS) failed: {err}"
+        ))
+    })
 }
 
 #[cfg(windows)]

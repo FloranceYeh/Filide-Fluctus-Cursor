@@ -121,20 +121,23 @@ pub enum Pivot {
 }
 
 /// Easing / timing curve evaluated over normalized progress `t in [0, 1]`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum EasingFn {
     Linear,
+    #[default]
     EaseOutCubic,
     EaseInOutQuad,
-    Spring { omega: f32, damping: f32 },
-    CubicBezier { x1: f32, y1: f32, x2: f32, y2: f32 },
-}
-
-impl Default for EasingFn {
-    fn default() -> Self {
-        Self::EaseOutCubic
-    }
+    Spring {
+        omega: f32,
+        damping: f32,
+    },
+    CubicBezier {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+    },
 }
 
 impl EasingFn {

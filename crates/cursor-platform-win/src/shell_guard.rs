@@ -122,7 +122,10 @@ fn is_fullscreen_window(
     };
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
-    if matches!(root_class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+    if matches!(
+        root_class,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    ) {
         return false;
     }
 

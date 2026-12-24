@@ -183,7 +183,6 @@ impl Default for FinderConfig {
     }
 }
 
-
 /// Style used when morphing between different `CursorKind` shapes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -220,7 +219,6 @@ impl Default for TransitionConfig {
         }
     }
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
