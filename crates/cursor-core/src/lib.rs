@@ -8,6 +8,7 @@ pub mod inertia;
 pub mod pacer;
 pub mod policy;
 pub mod rig;
+pub mod scroll;
 pub mod snapshot;
 pub mod spring;
 pub mod state;
@@ -15,7 +16,7 @@ pub mod transition;
 
 pub use config::{
     ButtonAction, ClickFeedbackConfig, Config, FinderConfig, InertiaConfig, MotionCurve,
-    MotionStyle, ThemeVariant, TransitionConfig, TransitionStyle,
+    MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionConfig, TransitionStyle,
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
@@ -26,3 +27,4 @@ pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;
 pub use state::CursorKind;
 pub use transition::{TransitionAnimator, TransitionFrame};
+pub use scroll::ScrollSpinner;

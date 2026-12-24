@@ -29,6 +29,8 @@ pub struct CursorSnapshot {
     pub kind: CursorKind,
     /// Current button press states.
     pub buttons: ButtonMask,
+    /// Accumulated mouse wheel delta since the previous frame (`120` = one notch).
+    pub wheel_delta: i32,
     /// Monotonic timestamp in seconds.
     pub timestamp_sec: f64,
 }

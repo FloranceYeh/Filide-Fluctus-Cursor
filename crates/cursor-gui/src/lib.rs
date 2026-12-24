@@ -7,7 +7,7 @@ use anyhow::Result;
 use std::time::Instant;
 
 use cursor_core::{
-    ButtonAction, Config, CursorKind, MotionCurve, MotionStyle, ThemeVariant, TransitionAnimator,
+    ButtonAction, Config, CursorKind, MotionCurve, MotionStyle, ScrollSpinner, ThemeVariant, TransitionAnimator,
     TransitionStyle,
 };
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
@@ -34,6 +34,7 @@ struct SettingsApp {
     preview_kind: CursorKind,
     preview_renderer: RigVectorRenderer,
     preview_transition: TransitionAnimator,
+    preview_scroll: ScrollSpinner,
     preview_texture: Option<egui::TextureHandle>,
     start_time: Instant,
     last_frame: Instant,
@@ -57,6 +58,7 @@ impl SettingsApp {
                 r
             },
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
+            preview_scroll: ScrollSpinner::default(),
             preview_texture: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
@@ -161,9 +163,11 @@ impl SettingsApp {
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
+        let scroll_angle = self.preview_scroll.step(dt, &self.config.scroll);
 
         let transform = FrameTransform {
             scale: 1.0,
+            scroll_angle,
             switch_scale: tr.scale_xy,
             opacity: tr.opacity,
             time_sec,
@@ -189,7 +193,7 @@ impl SettingsApp {
             }
         };
 
-        if tr.active || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress) {
+        if tr.active || !self.preview_scroll.is_settled() || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress) {
             ui.ctx().request_repaint();
         }
 
@@ -201,14 +205,25 @@ impl SettingsApp {
                     .corner_radius(CornerRadius::same(16))
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
-                        ui.image((tex.id(), egui::vec2(148.0, 148.0)));
+                        let resp = ui.add(
+                            egui::Image::new((tex.id(), egui::vec2(148.0, 148.0)))
+                                .sense(egui::Sense::hover()),
+                        );
+                        if resp.hovered() {
+                            let dy = ui.input(|i| i.raw_scroll_delta.y);
+                            if dy.abs() > 0.1 {
+                                let delta = (dy / 40.0 * 120.0).round() as i32;
+                                self.preview_scroll.impulse(delta, &self.config.scroll);
+                                ui.ctx().request_repaint();
+                            }
+                        }
                     });
 
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
                     field_label(ui, "点击切换测试形态", tokens);
                     ui.label(
-                        egui::RichText::new("切换时实时播放下方配置的形变过渡动画")
+                        egui::RichText::new("切换播形变动画；悬停预览框滚轮可测旋转")
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                     );
@@ -473,6 +488,54 @@ impl SettingsApp {
                 )
                 .changed()
             {
+                self.dirty = true;
+            }
+        });
+
+        ui.add_space(8.0);
+        md3_card(ui, tokens, |ui| {
+            if md3_switch_row(
+                ui,
+                "滚轮旋转动画",
+                "滚轮上下滚动时让光标围绕热点顺/逆时针旋转并自动回正",
+                &mut self.config.scroll.enabled,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("曲线")
+                        .size(12.5)
+                        .color(tokens.on_surface_variant),
+                );
+                self.dirty |=
+                    curve_selector(ui, "scroll_curve", &mut self.config.scroll.curve, tokens);
+                curve_preview(ui, self.config.scroll.curve, tokens);
+            });
+            slider_label(ui, "每格旋转角度", tokens);
+            if ui
+                .add(egui::Slider::new(&mut self.config.scroll.step_deg, 5.0..=45.0).suffix("°"))
+                .changed()
+            {
+                self.dirty = true;
+            }
+            slider_label(ui, "最大累计角度", tokens);
+            if ui
+                .add(egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0).suffix("°"))
+                .changed()
+            {
+                self.dirty = true;
+            }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "反转旋转方向",
+                "开启后上滚逆时针、下滚顺时针",
+                &mut self.config.scroll.invert,
+                tokens,
+            ) {
                 self.dirty = true;
             }
         });

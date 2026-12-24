@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig, FramePacer, MotionStyle, PaceMode,
-    PointerFinder, Spring1D, ThemeVariant, TransitionAnimator, VisualInertia, resolve_display_mode,
+    PointerFinder, ScrollSpinner, Spring1D, ThemeVariant, TransitionAnimator, VisualInertia, resolve_display_mode,
 };
 use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
 use cursor_platform_win::shell_guard::ShellGuard;
@@ -37,6 +37,7 @@ pub struct AppRuntime {
     right_spring: Spring1D,
     finder: PointerFinder,
     transition: TransitionAnimator,
+    scroll_spinner: ScrollSpinner,
     renderer: RigVectorRenderer,
     tray: TrayController,
     last_mode: Option<CursorDisplayMode>,
@@ -79,6 +80,7 @@ impl AppRuntime {
             right_spring: Spring1D::new(0.0),
             finder,
             transition: TransitionAnimator::new(CursorKind::Normal),
+            scroll_spinner: ScrollSpinner::default(),
             renderer,
             tray,
             last_mode: None,
@@ -263,6 +265,9 @@ impl AppRuntime {
             self.config.finder.enabled,
         );
 
+        self.scroll_spinner.impulse(snap.wheel_delta, &self.config.scroll);
+        let scroll_angle = self.scroll_spinner.step(dt, &self.config.scroll);
+
         let tr = self
             .transition
             .update(snap.kind, dt, &self.config.transition);
@@ -270,6 +275,7 @@ impl AppRuntime {
         let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
         let has_activity = continuous_anim
             || tr.active
+            || !self.scroll_spinner.is_settled()
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
             || self.heading_angle.abs() > 0.008
@@ -286,6 +292,7 @@ impl AppRuntime {
             let transform = FrameTransform {
                 drag_offset,
                 heading_angle: self.heading_angle,
+                scroll_angle,
                 motion_style: self.config.inertia.style,
                 scale: finder_scale,
                 switch_scale: tr.scale_xy,

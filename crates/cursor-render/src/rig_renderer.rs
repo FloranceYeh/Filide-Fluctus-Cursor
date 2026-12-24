@@ -137,6 +137,11 @@ impl RigVectorRenderer {
             out = Self::rotate_around(scaled, rig.hotspot, angle);
         }
 
+        // 2b. Mouse wheel CW/CCW rotation around hotspot (keeps click anchor fixed).
+        if t.scroll_angle.abs() > 1e-4 {
+            out = Self::rotate_around(out, rig.hotspot, t.scroll_angle);
+        }
+
         // 3. Anisotropic squash/stretch around visual center during cursor switching.
         if (t.switch_scale - Vec2::ONE).length_squared() > 1e-6 {
             let rel = out - rig.center;
