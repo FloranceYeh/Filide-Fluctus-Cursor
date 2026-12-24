@@ -1,4 +1,5 @@
 mod md3_theme;
+mod seed_color_picker;
 
 use std::fs;
 use std::path::PathBuf;
@@ -55,6 +56,7 @@ impl SettingsApp {
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
         preview_renderer.set_base_scale(4.16);
+        preview_renderer.set_seed_color(config.cursor_seed_color);
         Ok(Self {
             config,
             config_path,
@@ -170,6 +172,8 @@ impl SettingsApp {
         let time_sec = now.duration_since(self.start_time).as_secs_f64();
 
         self.preview_renderer.set_theme(self.config.theme);
+        self.preview_renderer
+            .set_seed_color(self.config.cursor_seed_color);
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
@@ -418,6 +422,24 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label("光标主题色种子");
+                if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
+                    self.dirty = true;
+                }
+                let [red, green, blue] = self.config.cursor_seed_color;
+                ui.label(
+                    egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
+                        .monospace()
+                        .color(tokens.on_surface_variant),
+                );
+            });
+            ui.label(
+                egui::RichText::new("按种子色生成深浅色阶，红色警示色保持不变")
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+            );
         });
     }
 

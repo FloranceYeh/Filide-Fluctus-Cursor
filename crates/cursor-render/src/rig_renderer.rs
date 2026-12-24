@@ -4,6 +4,7 @@ use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
 };
 
+use crate::color_palette::colorize_cursor_color;
 use crate::cursor_geometry::{lookup_cursor, GeneratedCursor, GeneratedShape, PathCmd};
 use crate::{CursorRenderer, FrameTransform, RenderError};
 
@@ -22,6 +23,7 @@ const MORPH_SAMPLES: usize = 64;
 pub struct RigVectorRenderer {
     pixmap: Pixmap,
     theme: ThemeVariant,
+    seed_color: [u8; 3],
     base_scale: f32,
 }
 
@@ -32,12 +34,21 @@ impl RigVectorRenderer {
         Ok(Self {
             pixmap,
             theme,
+            seed_color: [5, 150, 105],
             base_scale: 1.0,
         })
     }
 
     pub fn set_theme(&mut self, theme: ThemeVariant) {
         self.theme = theme;
+    }
+
+    pub fn set_seed_color(&mut self, seed_color: [u8; 3]) {
+        self.seed_color = seed_color;
+    }
+
+    fn colorize(&self, color: [u8; 3]) -> [u8; 3] {
+        colorize_cursor_color(color, self.seed_color)
     }
 
     pub fn set_base_scale(&mut self, scale: f32) {
@@ -201,7 +212,8 @@ impl RigVectorRenderer {
             let alpha = (shape.opacity * transform.opacity * opacity_mul).clamp(0.0, 1.0);
             let alpha_u8 = (alpha * 255.0).round() as u8;
 
-            if let Some([r, g, b]) = shape.fill {
+            if let Some(color) = shape.fill.map(|color| self.colorize(color)) {
+                let [r, g, b] = color;
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
                 paint.anti_alias = true;
@@ -209,7 +221,8 @@ impl RigVectorRenderer {
                     .fill_path(&path, &paint, FillRule::Winding, xf, None);
             }
 
-            if let Some([r, g, b]) = shape.stroke {
+            if let Some(color) = shape.stroke.map(|color| self.colorize(color)) {
+                let [r, g, b] = color;
                 if shape.stroke_width > 0.0 {
                     let mut paint = Paint::default();
                     paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
@@ -306,7 +319,11 @@ impl RigVectorRenderer {
         if let Some(path) = pb.finish() {
             let alpha_u8 =
                 ((morph_alpha * transform.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
-            if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
+            if let Some(fill_rgb) = lerp_opt_rgb(
+                from_style.fill.map(|color| self.colorize(color)),
+                to_style.fill.map(|color| self.colorize(color)),
+                tc,
+            ) {
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(
                     fill_rgb[0],
@@ -318,7 +335,11 @@ impl RigVectorRenderer {
                 self.pixmap
                     .fill_path(&path, &paint, FillRule::Winding, xf, None);
             }
-            if let Some(stroke_rgb) = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc) {
+            if let Some(stroke_rgb) = lerp_opt_rgb(
+                from_style.stroke.map(|color| self.colorize(color)),
+                to_style.stroke.map(|color| self.colorize(color)),
+                tc,
+            ) {
                 let sw = from_style.stroke_width
                     + (to_style.stroke_width - from_style.stroke_width) * tc;
                 let width = sw.max(1.2);
