@@ -143,11 +143,11 @@ impl SystemCursorLease {
     pub fn hide_native(&mut self) -> Result<(), PlatformError> {
         let backup = CursorSchemeBackup::capture_current(self.session_id.clone())?;
         backup.write_to(&self.backup_path)?;
+        self.active = true;
 
         #[cfg(windows)]
         replace_standard_cursors_with_blank()?;
 
-        self.active = true;
         Ok(())
     }
 
@@ -157,9 +157,14 @@ impl SystemCursorLease {
             return Ok(());
         }
         tracing::info!(backup = %self.backup_path.display(), "restoring system cursor scheme");
-        let res = restore_from_backup_file(&self.backup_path, Some(&self.session_id));
+        let restored = restore_from_backup_file(&self.backup_path, Some(&self.session_id))?;
+        if !restored {
+            return Err(PlatformError::Win32(
+                "cursor backup was missing or belonged to another session".to_owned(),
+            ));
+        }
         self.active = false;
-        res.map(|_| ())
+        Ok(())
     }
 }
 
@@ -404,4 +409,24 @@ fn restore_registry_cursors(entries: &[(String, Option<String>)]) -> Result<(), 
     // SAFETY: `hkey` was opened by `RegOpenKeyExW`.
     let _ = unsafe { RegCloseKey(hkey) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_restore_keeps_cursor_lease_active() {
+        let backup_path = std::env::temp_dir().join(format!(
+            "filide-missing-cursor-backup-{}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&backup_path);
+        let mut lease = SystemCursorLease::new(backup_path, "test-session".to_owned());
+        lease.active = true;
+
+        assert!(lease.restore().is_err());
+        assert!(lease.is_hidden());
+        lease.active = false;
+    }
 }
