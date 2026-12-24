@@ -1,3 +1,5 @@
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
 use std::process::Command;
 
 /// Events emitted by the system tray menu or global hotkey (`Ctrl+Alt+M`).
@@ -10,22 +12,12 @@ pub enum TrayEvent {
 }
 
 /// System tray icon and global hotkey (`Ctrl+Alt+M`) controller.
+/// Runs on a dedicated thread so Win32's modal `TrackPopupMenu` loop NEVER blocks
+/// `AppRuntime::run_loop()` (preventing frozen overlays and invisible cursors when
+/// right-clicking our own tray icon).
 pub struct TrayController {
     paused: bool,
-    #[cfg(windows)]
-    _tray: Option<tray_icon::TrayIcon>,
-    #[cfg(windows)]
-    open_settings_id: Option<tray_icon::menu::MenuId>,
-    #[cfg(windows)]
-    toggle_pause_id: Option<tray_icon::menu::MenuId>,
-    #[cfg(windows)]
-    toggle_theme_id: Option<tray_icon::menu::MenuId>,
-    #[cfg(windows)]
-    quit_id: Option<tray_icon::menu::MenuId>,
-    #[cfg(windows)]
-    _hotkey_manager: Option<global_hotkey::GlobalHotKeyManager>,
-    #[cfg(windows)]
-    pause_hotkey_id: Option<u32>,
+    rx: Receiver<TrayEvent>,
 }
 
 impl Default for TrayController {
@@ -37,72 +29,108 @@ impl Default for TrayController {
 impl TrayController {
     #[cfg(windows)]
     pub fn new() -> Self {
-        use global_hotkey::hotkey::{Code, HotKey, Modifiers};
-        use global_hotkey::GlobalHotKeyManager;
-        use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
-        use tray_icon::{Icon, TrayIconBuilder};
+        let (tx, rx) = mpsc::channel();
+        let _ = thread::Builder::new()
+            .name("ffc-tray".to_owned())
+            .spawn(move || {
+                use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+                use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager};
+                use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+                use tray_icon::{Icon, TrayIconBuilder};
+                use cursor_platform_win::overlay_win::pump_messages;
 
-        let menu = Menu::new();
-        let open_settings = MenuItem::new("打开设置 (MD3)", true, None);
-        let toggle_pause = MenuItem::new("暂停 / 恢复 (Ctrl+Alt+M)", true, None);
-        let toggle_theme = MenuItem::new("切换明暗主题", true, None);
-        let quit = MenuItem::new("退出并还原光标", true, None);
+                let menu = Menu::new();
+                let open_settings = MenuItem::new("打开设置 (MD3)", true, None);
+                let toggle_pause = MenuItem::new("暂停 / 恢复 (Ctrl+Alt+M)", true, None);
+                let toggle_theme = MenuItem::new("切换明暗主题", true, None);
+                let quit = MenuItem::new("退出并还原光标", true, None);
 
-        let _ = menu.append(&open_settings);
-        let _ = menu.append(&toggle_pause);
-        let _ = menu.append(&toggle_theme);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&quit);
+                let open_settings_id = open_settings.id().clone();
+                let toggle_pause_id = toggle_pause.id().clone();
+                let toggle_theme_id = toggle_theme.id().clone();
+                let quit_id = quit.id().clone();
 
-        // Embedded 32x32 RGBA rendered from Filide-Cursor base (`normal.svg`) icon.
-        const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
-        let icon = match Icon::from_rgba(APP_ICON_RGBA.to_vec(), 32, 32) {
-            Ok(ic) => Some(ic),
-            Err(err) => {
-                tracing::warn!(?err, "failed to load embedded tray icon rgba");
-                None
-            }
-        };
+                let _ = menu.append(&open_settings);
+                let _ = menu.append(&toggle_pause);
+                let _ = menu.append(&toggle_theme);
+                let _ = menu.append(&PredefinedMenuItem::separator());
+                let _ = menu.append(&quit);
 
-        let mut builder = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_tooltip("Filide Fluctus Cursor");
-        if let Some(ic) = icon {
-            builder = builder.with_icon(ic);
-        }
-        let tray = match builder.build() {
-            Ok(t) => {
-                tracing::info!("system tray icon created");
-                Some(t)
-            }
-            Err(err) => {
-                tracing::error!(?err, "failed to create system tray icon");
-                None
-            }
-        };
+                const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
+                let icon = match Icon::from_rgba(APP_ICON_RGBA.to_vec(), 32, 32) {
+                    Ok(ic) => Some(ic),
+                    Err(err) => {
+                        tracing::warn!(?err, "failed to load embedded tray icon rgba");
+                        None
+                    }
+                };
 
-        let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
-        let hotkey_id = hotkey.id();
-        let manager = GlobalHotKeyManager::new().ok();
-        let registered = manager
-            .as_ref()
-            .is_some_and(|m| m.register(hotkey).is_ok());
+                let mut builder = TrayIconBuilder::new()
+                    .with_menu(Box::new(menu))
+                    .with_tooltip("Filide Fluctus Cursor");
+                if let Some(ic) = icon {
+                    builder = builder.with_icon(ic);
+                }
+                let _tray = match builder.build() {
+                    Ok(t) => {
+                        tracing::info!("system tray icon created on dedicated thread");
+                        Some(t)
+                    }
+                    Err(err) => {
+                        tracing::error!(?err, "failed to create system tray icon");
+                        None
+                    }
+                };
 
-        Self {
-            paused: false,
-            _tray: tray,
-            open_settings_id: Some(open_settings.id().clone()),
-            toggle_pause_id: Some(toggle_pause.id().clone()),
-            toggle_theme_id: Some(toggle_theme.id().clone()),
-            quit_id: Some(quit.id().clone()),
-            _hotkey_manager: manager,
-            pause_hotkey_id: registered.then_some(hotkey_id),
-        }
+                let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
+                let hotkey_id = hotkey.id();
+                let _hotkey_manager = GlobalHotKeyManager::new().ok();
+                let pause_hotkey_id = _hotkey_manager
+                    .as_ref()
+                    .is_some_and(|m| m.register(hotkey).is_ok())
+                    .then_some(hotkey_id);
+
+                loop {
+                    if !pump_messages() {
+                        let _ = tx.send(TrayEvent::Quit);
+                        break;
+                    }
+                    while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
+                        if Some(event.id) == pause_hotkey_id {
+                            let _ = tx.send(TrayEvent::TogglePause);
+                        }
+                    }
+                    while let Ok(event) = MenuEvent::receiver().try_recv() {
+                        let ev = if event.id == open_settings_id {
+                            Some(TrayEvent::OpenSettings)
+                        } else if event.id == toggle_pause_id {
+                            Some(TrayEvent::TogglePause)
+                        } else if event.id == toggle_theme_id {
+                            Some(TrayEvent::ToggleTheme)
+                        } else if event.id == quit_id {
+                            Some(TrayEvent::Quit)
+                        } else {
+                            None
+                        };
+                        if let Some(e) = ev {
+                            let is_quit = e == TrayEvent::Quit;
+                            let _ = tx.send(e);
+                            if is_quit {
+                                return;
+                            }
+                        }
+                    }
+                    thread::sleep(std::time::Duration::from_millis(12));
+                }
+            });
+
+        Self { paused: false, rx }
     }
 
     #[cfg(not(windows))]
     pub fn new() -> Self {
-        Self { paused: false }
+        let (_tx, rx) = mpsc::channel();
+        Self { paused: false, rx }
     }
 
     pub fn is_paused(&self) -> bool {
@@ -114,38 +142,13 @@ impl TrayController {
         self.paused
     }
 
-    /// Non-blocking poll for tray menu clicks and `Ctrl+Alt+M` hotkey presses.
-    #[cfg(windows)]
+    /// Non-blocking poll for events forwarded from the dedicated tray thread.
     pub fn poll_event(&self) -> Option<TrayEvent> {
-        if let Ok(event) = global_hotkey::GlobalHotKeyEvent::receiver().try_recv() {
-            if Some(event.id) == self.pause_hotkey_id {
-                return Some(TrayEvent::TogglePause);
-            }
-        }
-        if let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
-            if self.open_settings_id.as_ref() == Some(&event.id) {
-                return Some(TrayEvent::OpenSettings);
-            }
-            if self.toggle_pause_id.as_ref() == Some(&event.id) {
-                return Some(TrayEvent::TogglePause);
-            }
-            if self.toggle_theme_id.as_ref() == Some(&event.id) {
-                return Some(TrayEvent::ToggleTheme);
-            }
-            if self.quit_id.as_ref() == Some(&event.id) {
-                return Some(TrayEvent::Quit);
-            }
-        }
-        None
-    }
-
-    #[cfg(not(windows))]
-    pub fn poll_event(&self) -> Option<TrayEvent> {
-        None
+        self.rx.try_recv().ok()
     }
 }
 
-/// Launches the companion `cursor-gui` MD3 settings window alongside the current executable.
+/// Launches the companion MD3 settings GUI via the unified executable (`--gui`).
 pub fn spawn_settings_gui(config_path: &std::path::Path) {
     let Ok(exe) = std::env::current_exe() else {
         return;
