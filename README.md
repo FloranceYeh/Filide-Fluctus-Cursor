@@ -103,8 +103,6 @@ Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
 默认配置会嵌入可执行文件。首次启动时会将其展开到上述配置路径；后续启动不会覆盖已有配置，并始终优先读取该文件。
 如需使用外部配置，可通过 `--config "C:\path\to\config.json"` 启动。
 
-如遇异常崩溃导致系统光标未即时恢复，重新启动一次主程序或守护进程会自动根据备份文件完成还原。更多设计细节参见 [docs/architecture.md](docs/architecture.md) 与 [docs/recovery-protocol.md](docs/recovery-protocol.md)。
-
 ## 开源许可
 
 本项目采用 [GPLv3](LICENSE) 开源；字体与光标资产的许可条款请分别参阅 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 与 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 仓库说明。
