@@ -226,7 +226,7 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
     painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
 }
 
-const FILIDE_GUI_FONT: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-GuiSubset.ttf");
+const FILIDE_GUI_FONT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/FilideFontSC-GuiSubset.ttf"));
 
 /// Registers the subsetted FilideFontSC font so CJK text renders cleanly in egui.
 pub fn install_filide_font(ctx: &egui::Context) {

@@ -40,6 +40,7 @@ def main() -> None:
         sys.exit(1)
 
     src = pathlib.Path(sys.argv[1])
+    out_ttf = pathlib.Path(sys.argv[2]) if len(sys.argv) >= 3 else OUT_TTF
     if src.suffix.lower() == ".zip":
         tmp_ttf = pathlib.Path("/tmp/FilideFontSC-Regular.ttf")
         with zipfile.ZipFile(src) as zf:
@@ -47,7 +48,7 @@ def main() -> None:
         src = tmp_ttf
 
     text = collect_text()
-    OUT_TTF.parent.mkdir(parents=True, exist_ok=True)
+    out_ttf.parent.mkdir(parents=True, exist_ok=True)
 
     options = subset.Options()
     options.layout_features = ["kern", "liga", "calt"]
@@ -57,8 +58,8 @@ def main() -> None:
     subsetter = subset.Subsetter(options=options)
     subsetter.populate(text=text)
     subsetter.subset(font)
-    subset.save_font(font, str(OUT_TTF), options)
-    print(f"Subsetted {len(text)} chars -> {OUT_TTF} ({OUT_TTF.stat().st_size} bytes)")
+    subset.save_font(font, str(out_ttf), options)
+    print(f"Subsetted {len(text)} chars -> {out_ttf} ({out_ttf.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":

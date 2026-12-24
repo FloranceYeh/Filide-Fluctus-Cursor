@@ -6,7 +6,7 @@
 
 ## 核心特性
 
-- **原版 SVG 构建期代码生成（1:1 还原）**：通过 `scripts/codegen_cursor_paths.py` 将 **FIlide Cursor** 原版 `svg/{light,dark}/*.svg`（13 种光标 × 双主题）直接编译为 `crates/cursor-render/src/generated_paths.rs` 的精确贝塞尔控制点常量表，由 `RigVectorRenderer`（`tiny-skia`）零运行时解析渲染。
+- **原版 SVG 构建期代码生成（1:1 还原）**：内置 **FIlide Cursor** 13 种光标 × 浅/深双主题的精确贝塞尔几何表（`crates/cursor-render/src/cursor_geometry.rs`），由 `RigVectorRenderer`（`tiny-skia`）零运行时解析渲染。
 - **动态与曲线可定制**：
   - **移动动效种类**：支持 `锚定拖拽`（热点固定、尾部阻尼滞后）、`弹性弯折`（增强弯折与速度拉伸）、`轻盈倾侧`（刚性轻倾）、`转向跟随`（围绕热点实时旋转指向移动方向，停止后平滑回正）与 `关闭`。
   - **响应曲线**：支持 `线性`、`EaseOut`、`EaseInOut`、`清脆弹簧`、`Q 弹过冲`，并在 GUI 内实时预览曲线形态。
@@ -31,11 +31,9 @@ crates/
 ## 快速命令
 
 ```powershell
-# 更新原版 SVG 后重新生成贝塞尔控制点常量表
-python scripts/codegen_cursor_paths.py
-
-# 修改 GUI 中文文案后重新裁剪内嵌字体（需先准备 FilideFontSC-Regular.ttf）
-python scripts/subset_gui_font.py
+# GUI 内嵌字体会在 build.rs 构建期自动从 assets/fonts/FilideFontSC-Regular.ttf 裁剪（含全部可打印 ASCII）
+# 如需手动预览裁剪结果：
+python scripts/subset_gui_font.py assets/fonts/FilideFontSC-Regular.ttf
 
 # 跨平台运行纯逻辑与光标包测试
 cargo test -p cursor-core -p cursor-pack

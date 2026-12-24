@@ -4,7 +4,7 @@ use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
 };
 
-use crate::generated_paths::{PathCmd, lookup_cursor};
+use crate::cursor_geometry::{PathCmd, lookup_cursor};
 use crate::{CursorRenderer, FrameTransform, RenderError};
 
 /// Hybrid exact + dynamic renderer powered by code-generated Bézier control points
