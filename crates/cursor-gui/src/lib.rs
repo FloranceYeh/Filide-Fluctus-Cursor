@@ -81,15 +81,10 @@ impl SettingsApp {
         ui.vertical(|ui| {
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new("FIlide Cursor")
-                    .size(15.5)
+                egui::RichText::new("Fluctus Dashboard")
+                    .size(15.0)
                     .family(semibold_family())
                     .color(tokens.on_surface),
-            );
-            ui.label(
-                egui::RichText::new("动态光标控制台")
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
             );
             ui.add_space(16.0);
 
@@ -623,6 +618,10 @@ impl SettingsApp {
 }
 
 impl eframe::App for SettingsApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        egui::Rgba::TRANSPARENT.to_array()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let tokens = apply_md3_theme(ctx, self.config.theme);
 
@@ -634,6 +633,12 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.surface_container)
+                    .corner_radius(CornerRadius {
+                        nw: 16,
+                        ne: 16,
+                        sw: 0,
+                        se: 0,
+                    })
                     .inner_margin(Margin {
                         left: 16,
                         right: 12,
@@ -702,6 +707,12 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.surface_container)
+                    .corner_radius(CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        sw: 16,
+                        se: 0,
+                    })
                     .inner_margin(Margin {
                         left: 14,
                         right: 12,
@@ -718,6 +729,12 @@ impl eframe::App for SettingsApp {
             .frame(
                 egui::Frame::new()
                     .fill(tokens.surface_container)
+                    .corner_radius(CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        sw: 0,
+                        se: 16,
+                    })
                     .inner_margin(Margin::same(0)),
             )
             .show(ctx, |ui| {
@@ -728,7 +745,7 @@ impl eframe::App for SettingsApp {
                         nw: 18,
                         ne: 0,
                         sw: 0,
-                        se: 0,
+                        se: 16,
                     })
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
@@ -751,7 +768,7 @@ impl eframe::App for SettingsApp {
         ))
         .rect_stroke(
             screen_rect,
-            CornerRadius::ZERO,
+            CornerRadius::same(16),
             Stroke::new(1.0_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
@@ -982,6 +999,7 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
             .with_min_inner_size([640.0, 480.0])
             .with_icon(std::sync::Arc::new(icon))
             .with_decorations(false)
+            .with_transparent(true)
             .with_title("Filide Fluctus Cursor"),
         ..Default::default()
     };
