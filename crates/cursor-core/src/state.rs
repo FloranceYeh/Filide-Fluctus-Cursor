@@ -42,6 +42,14 @@ impl CursorKind {
 
     /// Returns true for radially symmetric shapes that should stretch without rotating.
     #[inline]
+    /// Returns `true` for the four directional window-resize arrows.
+    pub fn is_resize(self) -> bool {
+        matches!(
+            self,
+            Self::EwResize | Self::NsResize | Self::NwseResize | Self::NeswResize
+        )
+    }
+
     pub fn is_radial(self) -> bool {
         matches!(self, Self::Crosshair | Self::Wait | Self::NotAllowed)
     }

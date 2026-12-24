@@ -264,6 +264,8 @@ pub struct Config {
     pub theme: ThemeVariant,
     pub hide_native_cursor: bool,
     pub shell_cursor_fallback: bool,
+    /// Smoothly straighten the 4 resize arrows (`Ew/Ns/Nwse/Nesw`) back to upright even if hold/no-auto-return is enabled.
+    pub resize_auto_upright: bool,
     pub yield_on_fullscreen: bool,
     pub yield_on_elevated: bool,
     pub max_fps: u32,
@@ -283,6 +285,7 @@ impl Default for Config {
             theme: ThemeVariant::Light,
             hide_native_cursor: true,
             shell_cursor_fallback: true,
+            resize_auto_upright: true,
             yield_on_fullscreen: true,
             yield_on_elevated: true,
             max_fps: 144,

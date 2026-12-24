@@ -194,11 +194,14 @@ impl AppRuntime {
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
         // Base pose (`self.heading_angle`): owned exclusively by `MotionStyle::FollowHeading`.
+        let force_upright = snap.kind.is_resize() && self.config.resize_auto_upright;
         let follow_enabled =
             self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading;
         if follow_enabled {
             let speed = snap.velocity.length();
-            let target_angle = if speed > 28.0 && !snap.kind.is_radial() {
+            let target_angle = if force_upright {
+                0.0
+            } else if speed > 28.0 && !snap.kind.is_radial() {
                 let rig = CursorRig::for_kind(snap.kind);
                 let front = -rig.axis;
                 let rest_ang = front.y.atan2(front.x);
@@ -222,9 +225,15 @@ impl AppRuntime {
         }
 
         // Additive layer (`scroll_offset`): owned exclusively by `ScrollSpinner`.
-        self.scroll_spinner
-            .impulse(snap.wheel_delta, &self.config.scroll);
-        let scroll_offset = self.scroll_spinner.step(dt, &self.config.scroll);
+        if !force_upright {
+            self.scroll_spinner
+                .impulse(snap.wheel_delta, &self.config.scroll);
+        }
+        let scroll_offset = self.scroll_spinner.step_with_return(
+            dt,
+            &self.config.scroll,
+            self.config.scroll.auto_return || force_upright,
+        );
         let pose_angle = self.heading_angle + scroll_offset;
 
         let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;

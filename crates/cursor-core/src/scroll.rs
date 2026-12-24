@@ -52,6 +52,11 @@ impl ScrollSpinner {
 
     /// Advances the spring and exponentially relaxes `target_deg` back to `0`.
     pub fn step(&mut self, dt: f32, cfg: &ScrollAnimConfig) -> f32 {
+        self.step_with_return(dt, cfg, cfg.auto_return)
+    }
+
+    /// Same as `step`, but allows callers (e.g. `resize_auto_upright`) to force returning to `0°`.
+    pub fn step_with_return(&mut self, dt: f32, cfg: &ScrollAnimConfig, auto_return: bool) -> f32 {
         let delta = dt.clamp(0.0, 0.05);
         if delta <= 0.0 {
             return self.angle_deg.to_radians();
@@ -63,7 +68,7 @@ impl ScrollSpinner {
                 self.angle_deg = wrap_deg_180(self.angle_deg);
             }
             self.target_deg = 0.0;
-        } else if cfg.auto_return {
+        } else if auto_return {
             // Return smoothly to upright after scrolling stops.
             if !cfg.unwind_turns {
                 if self.target_deg.abs() > 180.0 {
