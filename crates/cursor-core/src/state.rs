@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 /// Semantic cursor roles mapped from OS cursor handles or cursor pack manifests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum CursorKind {
     #[default]
