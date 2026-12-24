@@ -11,7 +11,7 @@ use cursor_core::{
 };
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
 use cursor_platform_win::shell_guard::ShellGuard;
-use cursor_platform_win::system_cursor::SystemCursorLease;
+use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorLease};
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
@@ -48,6 +48,7 @@ pub struct AppRuntime {
     last_mode: Option<CursorDisplayMode>,
     last_topmost_sec: f64,
     last_config_poll_sec: f64,
+    static_cursor_cache: Option<((ThemeVariant, [u8; 3], u32), Vec<StaticCursorImage>)>,
 }
 
 impl AppRuntime {
@@ -99,6 +100,7 @@ impl AppRuntime {
             last_mode: None,
             last_topmost_sec: 0.0,
             last_config_poll_sec: 0.0,
+            static_cursor_cache: None,
         })
     }
 
@@ -112,7 +114,14 @@ impl AppRuntime {
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer
             .set_base_scale(self.dpi_scale * next.cursor_size_scale);
+        let appearance_changed = self.config.theme != next.theme
+            || self.config.cursor_seed_color != next.cursor_seed_color
+            || (self.config.cursor_size_scale - next.cursor_size_scale).abs() > 1e-4
+            || self.config.sync_static_cursor != next.sync_static_cursor;
         self.config = next;
+        if appearance_changed {
+            self.last_mode = None;
+        }
         self.tray.set_autostart(self.config.launch_on_startup);
         sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
@@ -203,7 +212,22 @@ impl AppRuntime {
                         self.overlay.show();
                     }
                 }
-                CursorDisplayMode::StaticFallback | CursorDisplayMode::YieldToNative => {
+                CursorDisplayMode::StaticFallback => {
+                    self.overlay.hide();
+                    if self.config.sync_static_cursor && !self.tray.is_paused() {
+                        if let Err(err) = self.apply_synced_static_cursors() {
+                            tracing::error!(?err, "failed to sync static fallback cursors; restoring native");
+                            if let Err(rerr) = self.cursor_lease.restore() {
+                                tracing::error!(?rerr, "failed to restore native cursor; will retry");
+                                mode_applied = false;
+                            }
+                        }
+                    } else if let Err(err) = self.cursor_lease.restore() {
+                        tracing::error!(?err, "failed to restore native cursor; will retry");
+                        mode_applied = false;
+                    }
+                }
+                CursorDisplayMode::YieldToNative => {
                     self.overlay.hide();
                     if let Err(err) = self.cursor_lease.restore() {
                         tracing::error!(?err, "failed to restore native cursor; will retry");
@@ -446,6 +470,43 @@ impl AppRuntime {
                 PaceMode::Idle => thread::sleep(idle_poll),
                 PaceMode::Paused => thread::sleep(idle_poll),
             }
+        }
+        Ok(())
+    }
+
+    fn apply_synced_static_cursors(&mut self) -> Result<()> {
+        let scale = (self.dpi_scale * self.config.cursor_size_scale).clamp(0.5, 4.0);
+        let key = (
+            self.config.theme,
+            self.config.cursor_seed_color,
+            (scale * 100.0).round() as u32,
+        );
+        let needs_rebuild = self
+            .static_cursor_cache
+            .as_ref()
+            .is_none_or(|(cached_key, _)| *cached_key != key);
+        if needs_rebuild {
+            let size = ((48.0 * scale).round() as u32).clamp(32, 160);
+            let mut static_renderer = RigVectorRenderer::new(size, size, self.config.theme)?;
+            static_renderer.set_seed_color(self.config.cursor_seed_color);
+            static_renderer.set_base_scale(scale);
+            let rest = FrameTransform::default();
+            let mut images = Vec::with_capacity(CursorKind::ALL_STANDARD.len());
+            for kind in CursorKind::ALL_STANDARD {
+                static_renderer.render_frame(kind, &rest)?;
+                images.push(StaticCursorImage {
+                    kind,
+                    width: size,
+                    height: size,
+                    hotspot_x: size / 2,
+                    hotspot_y: size / 2,
+                    rgba: static_renderer.frame_pixels().to_vec(),
+                });
+            }
+            self.static_cursor_cache = Some((key, images));
+        }
+        if let Some((_, images)) = &self.static_cursor_cache {
+            self.cursor_lease.apply_static_cursors(images)?;
         }
         Ok(())
     }

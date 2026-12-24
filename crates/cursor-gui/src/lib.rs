@@ -46,6 +46,7 @@ struct SettingsApp {
     blog_popup_pos: Option<egui::Pos2>,
     blog_popup_size: egui::Vec2,
     blog_sync_started: Option<Instant>,
+    static_sync_prompt_visible: bool,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -74,6 +75,7 @@ impl SettingsApp {
             blog_note: String::new(),
             blog_popup_pos: None,
             blog_popup_size: egui::vec2(228.0, 132.0),
+            static_sync_prompt_visible: false,
             blog_sync_started: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
@@ -435,12 +437,18 @@ impl SettingsApp {
                 .changed()
             {
                 self.dirty = true;
+                if !self.config.sync_static_cursor {
+                    self.static_sync_prompt_visible = true;
+                }
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label("光标主题色种子");
                 if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
                     self.dirty = true;
+                    if !self.config.sync_static_cursor {
+                        self.static_sync_prompt_visible = true;
+                    }
                 }
                 let [red, green, blue] = self.config.cursor_seed_color;
                 ui.label(
@@ -453,6 +461,9 @@ impl SettingsApp {
                     if self.config.cursor_seed_color != default_seed {
                         self.config.cursor_seed_color = default_seed;
                         self.dirty = true;
+                        if !self.config.sync_static_cursor {
+                            self.static_sync_prompt_visible = true;
+                        }
                     }
                 }
             });
@@ -461,6 +472,19 @@ impl SettingsApp {
                     .size(11.5)
                     .color(tokens.on_surface_variant),
             );
+            ui.add_space(6.0);
+            if md3_switch_row(
+                ui,
+                "同步静态回退光标",
+                "在任务栏、开始菜单等静态回退时保持自定义颜色与大小（暂停或退出仍还原系统原光标）",
+                &mut self.config.sync_static_cursor,
+                tokens,
+            ) {
+                self.dirty = true;
+                if self.config.sync_static_cursor {
+                    self.static_sync_prompt_visible = false;
+                }
+            }
         });
     }
 
@@ -895,6 +919,59 @@ impl eframe::App for SettingsApp {
                         });
                     });
             });
+
+        if self.static_sync_prompt_visible {
+            egui::Area::new(egui::Id::new("static_sync_toast"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(tokens.surface_container_low)
+                        .stroke(Stroke::new(1.0_f32, tokens.primary))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_max_width(290.0);
+                            ui.label(
+                                egui::RichText::new("同步到静态回退光标？")
+                                    .family(semibold_family())
+                                    .size(13.0)
+                                    .color(tokens.on_surface),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "已修改种子色或光标大小。开启后在任务栏等静态回退场景也会保持一致。",
+                                )
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                            );
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new("立即同步")
+                                                .size(12.0)
+                                                .color(tokens.on_primary),
+                                        )
+                                        .fill(tokens.primary)
+                                        .corner_radius(CornerRadius::same(14)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.config.sync_static_cursor = true;
+                                    self.static_sync_prompt_visible = false;
+                                    self.dirty = true;
+                                    self.save();
+                                }
+                                if chip_button(ui, false, "暂不", tokens).clicked() {
+                                    self.static_sync_prompt_visible = false;
+                                }
+                            });
+                        });
+                });
+        }
 
         // Subtle outer border around the frameless window so edges stay crisp on any wallpaper.
         let screen_rect = ctx.screen_rect();
