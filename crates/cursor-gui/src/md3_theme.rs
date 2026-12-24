@@ -1,0 +1,170 @@
+use cursor_core::ThemeVariant;
+use eframe::egui::{self, Color32, CornerRadius, Margin, Stroke, Visuals};
+
+/// Material Design 3 (Material You) tonal tokens tailored to FIlide Cursor's
+/// aurora-green accent palette.
+#[derive(Debug, Clone, Copy)]
+pub struct Md3Tokens {
+    pub primary: Color32,
+    pub on_primary: Color32,
+    pub primary_container: Color32,
+    pub on_primary_container: Color32,
+    pub surface: Color32,
+    pub surface_container_low: Color32,
+    pub surface_container: Color32,
+    pub surface_container_high: Color32,
+    pub on_surface: Color32,
+    pub on_surface_variant: Color32,
+    pub outline_variant: Color32,
+}
+
+impl Md3Tokens {
+    pub fn for_theme(theme: ThemeVariant) -> Self {
+        match theme {
+            ThemeVariant::Light => Self {
+                primary: Color32::from_rgb(5, 150, 105),              // #059669
+                on_primary: Color32::WHITE,
+                primary_container: Color32::from_rgb(209, 250, 229),  // #D1FAE5
+                on_primary_container: Color32::from_rgb(6, 78, 59),   // #064E3B
+                surface: Color32::from_rgb(246, 250, 248),            // tonal off-white
+                surface_container_low: Color32::from_rgb(255, 255, 255),
+                surface_container: Color32::from_rgb(236, 243, 240),
+                surface_container_high: Color32::from_rgb(225, 235, 231),
+                on_surface: Color32::from_rgb(15, 30, 50),            // #0F1E32
+                on_surface_variant: Color32::from_rgb(71, 85, 105),
+                outline_variant: Color32::from_rgb(203, 213, 225),
+            },
+            ThemeVariant::Dark => Self {
+                primary: Color32::from_rgb(52, 211, 153),             // #34D399
+                on_primary: Color32::from_rgb(6, 78, 59),
+                primary_container: Color32::from_rgb(6, 95, 70),      // #065F46
+                on_primary_container: Color32::from_rgb(209, 250, 229),
+                surface: Color32::from_rgb(15, 23, 32),
+                surface_container_low: Color32::from_rgb(22, 33, 45),
+                surface_container: Color32::from_rgb(28, 42, 56),
+                surface_container_high: Color32::from_rgb(36, 52, 69),
+                on_surface: Color32::from_rgb(241, 245, 249),
+                on_surface_variant: Color32::from_rgb(148, 163, 184),
+                outline_variant: Color32::from_rgb(51, 65, 85),
+            },
+        }
+    }
+}
+
+/// Applies MD3 corner radii, spacing, and tonal colors to the egui context.
+pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant) -> Md3Tokens {
+    let t = Md3Tokens::for_theme(theme);
+    let mut visuals = match theme {
+        ThemeVariant::Light => Visuals::light(),
+        ThemeVariant::Dark => Visuals::dark(),
+    };
+
+    visuals.panel_fill = t.surface;
+    visuals.window_fill = t.surface_container_low;
+    visuals.extreme_bg_color = t.surface_container;
+    visuals.override_text_color = Some(t.on_surface);
+    visuals.selection.bg_fill = t.primary_container;
+    visuals.selection.stroke = Stroke::new(1.0, t.primary);
+
+    visuals.widgets.noninteractive.bg_fill = t.surface_container_low;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.outline_variant);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(14);
+
+    visuals.widgets.inactive.bg_fill = t.surface_container;
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(20);
+
+    visuals.widgets.hovered.bg_fill = t.surface_container_high;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, t.primary);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(20);
+
+    visuals.widgets.active.bg_fill = t.primary;
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, t.on_primary);
+    visuals.widgets.active.corner_radius = CornerRadius::same(20);
+
+    ctx.set_visuals(visuals);
+
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+    style.spacing.button_padding = egui::vec2(16.0, 8.0);
+    style.spacing.slider_width = 200.0;
+    ctx.set_style(style);
+
+    t
+}
+
+/// Renders an MD3 tonal card container.
+pub fn md3_card(ui: &mut egui::Ui, tokens: Md3Tokens, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(tokens.surface_container_low)
+        .stroke(Stroke::new(1.0, tokens.outline_variant))
+        .corner_radius(CornerRadius::same(20))
+        .inner_margin(Margin::same(18))
+        .show(ui, add_contents);
+}
+
+/// Renders an MD3 pill-shaped toggle switch.
+pub fn md3_switch(ui: &mut egui::Ui, value: &mut bool, tokens: Md3Tokens) -> egui::Response {
+    let desired_size = egui::vec2(48.0, 28.0);
+    let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+
+    let t = ui.ctx().animate_bool(response.id, *value);
+    let track_color = if *value {
+        tokens.primary
+    } else {
+        tokens.surface_container_high
+    };
+    let thumb_color = if *value {
+        tokens.on_primary
+    } else {
+        tokens.on_surface_variant
+    };
+
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(14), track_color);
+    if !*value {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(14),
+            Stroke::new(1.5, tokens.outline_variant),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    let thumb_radius = egui::lerp(8.0..=10.5, t);
+    let thumb_x = egui::lerp((rect.left() + 14.0)..=(rect.right() - 14.0), t);
+    painter.circle_filled(egui::pos2(thumb_x, rect.center().y), thumb_radius, thumb_color);
+
+    response
+}
+
+/// Renders a single labeled row with an MD3 switch aligned to the right.
+pub fn md3_switch_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    value: &mut bool,
+    tokens: Md3Tokens,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(title).size(14.0).strong());
+            ui.label(
+                egui::RichText::new(subtitle)
+                    .size(12.0)
+                    .color(tokens.on_surface_variant),
+            );
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if md3_switch(ui, value, tokens).changed() {
+                changed = true;
+            }
+        });
+    });
+    changed
+}
