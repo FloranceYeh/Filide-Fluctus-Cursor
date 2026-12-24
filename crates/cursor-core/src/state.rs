@@ -1,0 +1,30 @@
+use serde::{Deserialize, Serialize};
+
+/// Semantic cursor roles mapped from OS cursor handles or cursor pack manifests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CursorKind {
+    #[default]
+    Normal,
+    Pointer,
+    Text,
+    Progress,
+    Wait,
+    Help,
+    NotAllowed,
+    Crosshair,
+    Move,
+    EwResize,
+    NsResize,
+    NwseResize,
+    NeswResize,
+    UnknownCustom,
+}
+
+impl CursorKind {
+    /// Returns true for radially symmetric shapes that should stretch without rotating.
+    #[inline]
+    pub fn is_radial(self) -> bool {
+        matches!(self, Self::Crosshair | Self::Wait | Self::NotAllowed)
+    }
+}

@@ -1,0 +1,23 @@
+#![forbid(unsafe_code)]
+
+//! OS-agnostic simulation, policy, and configuration types for Filide-Fluctus-Cursor.
+
+pub mod config;
+pub mod finder;
+pub mod inertia;
+pub mod pacer;
+pub mod policy;
+pub mod snapshot;
+pub mod spring;
+pub mod state;
+
+pub use config::{
+    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, InertiaConfig, ThemeVariant,
+};
+pub use finder::PointerFinder;
+pub use inertia::VisualInertia;
+pub use pacer::{FramePacer, PaceMode};
+pub use policy::{CursorDisplayMode, VisibilityContext, resolve_display_mode};
+pub use snapshot::{ButtonMask, CursorSnapshot};
+pub use spring::Spring1D;
+pub use state::CursorKind;

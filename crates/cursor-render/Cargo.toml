@@ -1,0 +1,15 @@
+[package]
+name = "cursor-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+cursor-core.workspace = true
+cursor-pack.workspace = true
+glam.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "pack_path": null,
+  "theme": "light",
+  "hide_native_cursor": true,
+  "shell_cursor_fallback": true,
+  "yield_on_fullscreen": true,
+  "yield_on_elevated": true,
+  "max_fps": 144,
+  "idle_sleep_after_ms": 120,
+  "inertia": {
+    "enabled": true,
+    "strength": 1.0,
+    "response_speed": 22.0,
+    "max_drag_px": 12.0
+  },
+  "click_feedback": {
+    "left": "primary",
+    "middle": "squeeze",
+    "right": "secondary",
+    "rebound_energy": 1.0
+  },
+  "finder": {
+    "enabled": true,
+    "max_scale": 4.0,
+    "window_ms": 560,
+    "required_reversals": 4
+  }
+}
