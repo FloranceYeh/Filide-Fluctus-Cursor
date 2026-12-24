@@ -403,7 +403,8 @@ impl eframe::App for SettingsApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let drag_width = (ui.available_width() - 68.0).max(60.0);
+                    // Exact button widths: 28 + 8 (spacing) + 28 + 8 (gap) = 72 px.
+                    let drag_width = (ui.available_width() - 72.0).max(60.0);
                     let (drag_rect, drag_resp) = ui.allocate_exact_size(
                         egui::vec2(drag_width, 28.0),
                         egui::Sense::drag(),
@@ -420,14 +421,20 @@ impl eframe::App for SettingsApp {
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Zero horizontal button_padding so icon buttons stay exact 28x26 pills
+                        // instead of inheriting the global 14px text-button padding.
+                        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
                         let close_btn = egui::Button::new(
                             egui::RichText::new("×").size(14.5).color(tokens.on_surface),
                         )
                         .fill(tokens.surface_container_high)
                         .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(13))
-                        .min_size(egui::vec2(28.0, 26.0));
-                        if ui.add(close_btn).on_hover_text("关闭").clicked() {
+                        .corner_radius(CornerRadius::same(13));
+                        if ui
+                            .add_sized(egui::vec2(28.0, 26.0), close_btn)
+                            .on_hover_text("关闭")
+                            .clicked()
+                        {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
 
@@ -436,9 +443,12 @@ impl eframe::App for SettingsApp {
                         )
                         .fill(tokens.surface_container_high)
                         .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(13))
-                        .min_size(egui::vec2(28.0, 26.0));
-                        if ui.add(min_btn).on_hover_text("最小化").clicked() {
+                        .corner_radius(CornerRadius::same(13));
+                        if ui
+                            .add_sized(egui::vec2(28.0, 26.0), min_btn)
+                            .on_hover_text("最小化")
+                            .clicked()
+                        {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
                     });
