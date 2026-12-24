@@ -174,17 +174,20 @@ impl AppRuntime {
             self.last_mode = Some(mode);
         }
 
-        let lag = if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off {
+        let lag = {
             let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
+            let vel = if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off
+            {
+                snap.velocity
+            } else {
+                Default::default()
+            };
             self.inertia.step_tuned(
-                snap.velocity,
+                vel,
                 dt,
                 self.config.inertia.response_speed * omega_scale,
                 damping,
             )
-        } else {
-            self.inertia.reset();
-            Default::default()
         };
         let drag_offset = self
             .inertia
