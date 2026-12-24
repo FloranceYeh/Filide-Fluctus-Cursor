@@ -54,23 +54,9 @@ impl TrayController {
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&quit);
 
-        // 16x16 aurora-green dot fallback icon so no external .ico file is required to start.
-        let mut rgba = Vec::with_capacity(16 * 16 * 4);
-        for y in 0..16i32 {
-            for x in 0..16i32 {
-                let dx = x as f32 - 7.5;
-                let dy = y as f32 - 7.5;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist <= 5.5 {
-                    rgba.extend_from_slice(&[5, 150, 105, 255]); // #059669
-                } else if dist <= 7.0 {
-                    rgba.extend_from_slice(&[15, 30, 50, 255]); // #0F1E32 ring
-                } else {
-                    rgba.extend_from_slice(&[0, 0, 0, 0]);
-                }
-            }
-        }
-        let icon = Icon::from_rgba(rgba, 16, 16).ok();
+        // Embedded 32x32 RGBA rendered from Filide-Cursor base (`normal.svg`) icon.
+        const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
+        let icon = Icon::from_rgba(APP_ICON_RGBA.to_vec(), 32, 32).ok();
 
         let mut builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
