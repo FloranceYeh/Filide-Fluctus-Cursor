@@ -22,6 +22,8 @@ pub struct FrameTransform {
     pub morph_from: Option<CursorKind>,
     /// Morph progress in [0..1] (may briefly overshoot on spring curves).
     pub morph_t: f32,
+    /// Morph around visual centers first, then glide to the destination hotspot.
+    pub morph_by_center: bool,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
     pub primary_press: f32,
@@ -48,6 +50,7 @@ impl Default for FrameTransform {
             switch_scale: Vec2::ONE,
             morph_from: None,
             morph_t: 1.0,
+            morph_by_center: false,
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,

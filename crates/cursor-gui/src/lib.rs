@@ -216,6 +216,7 @@ impl SettingsApp {
             switch_scale: tr.scale_xy,
             morph_from: tr.morph_from,
             morph_t: tr.morph_t,
+            morph_by_center: self.config.transition.morph_by_center,
             opacity: tr.opacity,
             time_sec,
             ..Default::default()
@@ -367,6 +368,16 @@ impl SettingsApp {
                 )
                 .changed()
             {
+                self.dirty = true;
+            }
+            ui.add_space(6.0);
+            if md3_switch_row(
+                ui,
+                "按光标中心变形再归位热点",
+                "轮廓变形时先围绕视觉中心完成形变，最后平滑滑动到目标热点位置",
+                &mut self.config.transition.morph_by_center,
+                tokens,
+            ) {
                 self.dirty = true;
             }
         });

@@ -43,7 +43,8 @@
     "enabled": true,
     "style": "path-morph",
     "curve": "spring-snappy",
-    "duration_ms": 220
+    "duration_ms": 220,
+    "morph_by_center": false
   },
   "scroll": {
     "enabled": true,

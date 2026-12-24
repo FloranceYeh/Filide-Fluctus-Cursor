@@ -207,6 +207,9 @@ pub struct TransitionConfig {
     pub style: TransitionStyle,
     pub curve: MotionCurve,
     pub duration_ms: u32,
+    /// When enabled, `PathMorph` first morphs around each cursor's visual center,
+    /// then smoothly slides the finished shape to the destination hotspot.
+    pub morph_by_center: bool,
 }
 
 impl Default for TransitionConfig {
@@ -216,6 +219,7 @@ impl Default for TransitionConfig {
             style: TransitionStyle::PathMorph,
             curve: MotionCurve::SpringSnappy,
             duration_ms: 220,
+            morph_by_center: false,
         }
     }
 }
