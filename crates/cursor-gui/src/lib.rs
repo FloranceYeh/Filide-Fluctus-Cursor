@@ -294,7 +294,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "启用光标切换动画",
-                "支持 GSAP MorphSVG 式轮廓无缝变形，或压扁再长出箭头",
+                "支持 GSAP MorphSVG 式轮廓无缝变形，或沿中轴线/垂直方向展缩",
                 &mut self.config.transition.enabled,
                 tokens,
             ) {
@@ -306,7 +306,8 @@ impl SettingsApp {
             ui.horizontal_wrapped(|ui| {
                 for (style, label) in [
                     (TransitionStyle::PathMorph, "轮廓变形"),
-                    (TransitionStyle::SquashMorph, "压扁形变"),
+                    (TransitionStyle::AxialSquash, "轴向展缩"),
+                    (TransitionStyle::PerpSquash, "垂直展缩"),
                     (TransitionStyle::ScalePop, "缩放弹跳"),
                     (TransitionStyle::Off, "关闭"),
                 ] {
