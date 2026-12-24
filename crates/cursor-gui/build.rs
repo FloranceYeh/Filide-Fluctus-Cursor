@@ -3,8 +3,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use subsetter::GlyphRemapper;
-use ttf_parser::Face;
+use allsorts::binary::read::ReadScope;
+use allsorts::font_data::FontData;
+use allsorts::subset::{CmapTarget, SubsetProfile, subset};
+use allsorts::tables::cmap::CmapSubtable;
+use allsorts::tables::{FontTableProvider, OpenTypeFont};
+use allsorts::tag;
 
 const EXTRA_PUNCT: &str = "×—–·•…、。，．！？：；（）【】「」『』《》“”‘’~±";
 
@@ -40,19 +44,42 @@ fn subset_font(src_path: &Path, dst_path: &Path, chars: &BTreeSet<char>) {
     let data = fs::read(src_path).unwrap_or_else(|e| {
         panic!("failed to read source font {}: {e}", src_path.display());
     });
-    let face = Face::parse(&data, 0).unwrap_or_else(|e| {
-        panic!("failed to parse font {}: {e}", src_path.display());
-    });
 
-    let mut remapper = GlyphRemapper::new();
-    remapper.remap(0); // Always preserve .notdef (GID 0).
-    for &ch in chars {
-        if let Some(gid) = face.glyph_index(ch) {
-            remapper.remap(gid.0);
+    let res = (|| -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        let scope = ReadScope::new(&data);
+        let font_file = scope.read::<FontData<'_>>()?;
+        let provider = font_file.table_provider(0)?;
+        let cmap_data = provider.read_table_data(tag::CMAP)?;
+        let cmap = ReadScope::new(&cmap_data).read::<allsorts::tables::cmap::Cmap<'_>>()?;
+        let encoding_record = cmap
+            .find_subtable_for_platform(allsorts::tables::cmap::PlatformId::UNICODE)
+            .or_else(|| cmap.find_subtable_for_platform(allsorts::tables::cmap::PlatformId::WINDOWS))
+            .ok_or("no unicode cmap subtable")?;
+        let subtable = cmap
+            .scope
+            .offset(usize::try_from(encoding_record.offset)?)
+            .read::<CmapSubtable<'_>>()?;
+
+        let mut glyph_ids = BTreeSet::new();
+        glyph_ids.insert(0u16); // Always keep .notdef
+        for &ch in chars {
+            if let Ok(Some(gid)) = subtable.map_glyph(ch as u32) {
+                glyph_ids.insert(gid);
+            }
         }
-    }
+        let gid_vec: Vec<u16> = glyph_ids.into_iter().collect();
+        let bytes = subset(
+            &provider,
+            &gid_vec,
+            &SubsetProfile::Minimal,
+            CmapTarget::Unicode,
+        )?;
+        // Silence unused import lint on OpenTypeFont if not needed directly.
+        let _ = std::marker::PhantomData::<OpenTypeFont<'_>>;
+        Ok(bytes)
+    })();
 
-    match subsetter::subset(&data, 0, &remapper) {
+    match res {
         Ok(subset_bytes) => {
             fs::write(dst_path, subset_bytes).unwrap_or_else(|e| {
                 panic!("failed to write subset font {}: {e}", dst_path.display());
@@ -60,7 +87,7 @@ fn subset_font(src_path: &Path, dst_path: &Path, chars: &BTreeSet<char>) {
         }
         Err(err) => {
             println!(
-                "cargo:warning=subsetter failed for {} ({err:?}); embedding full font",
+                "cargo:warning=allsorts subset failed for {} ({err}); embedding full font",
                 src_path.display()
             );
             fs::write(dst_path, &data).unwrap_or_else(|e| {
