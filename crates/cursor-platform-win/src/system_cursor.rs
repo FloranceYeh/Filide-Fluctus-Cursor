@@ -1,9 +1,29 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::PlatformError;
+
+/// Standard Windows registry cursor value names persisted in `CursorSchemeBackup`.
+pub const REGISTRY_CURSOR_NAMES: &[&str] = &[
+    "Arrow",
+    "Help",
+    "AppStarting",
+    "Wait",
+    "Crosshair",
+    "IBeam",
+    "NWPen",
+    "No",
+    "SizeNS",
+    "SizeWE",
+    "SizeNWSE",
+    "SizeNESW",
+    "SizeAll",
+    "UpArrow",
+    "Hand",
+];
 
 /// Persisted snapshot of the user's original Windows cursor scheme for crash recovery.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,9 +34,33 @@ pub struct CursorSchemeBackup {
 }
 
 impl CursorSchemeBackup {
+    pub fn capture_current(session_id: String) -> Result<Self, PlatformError> {
+        let saved_at_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        #[cfg(windows)]
+        let registry_entries = capture_registry_cursors()?;
+        #[cfg(not(windows))]
+        let registry_entries = Vec::new();
+
+        Ok(Self {
+            session_id,
+            saved_at_unix,
+            registry_entries,
+        })
+    }
+
     pub fn write_to(&self, path: impl AsRef<Path>) -> Result<(), PlatformError> {
+        let p = path.as_ref();
+        if let Some(parent) = p.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
         let json = serde_json::to_string_pretty(self)?;
-        fs::write(path, json)?;
+        fs::write(p, json)?;
         Ok(())
     }
 
@@ -24,41 +68,311 @@ impl CursorSchemeBackup {
         let raw = fs::read_to_string(path)?;
         Ok(serde_json::from_str(&raw)?)
     }
+
+    /// Restores saved registry entries (if any) and asks Windows to reload system cursors.
+    pub fn apply_restore(&self) -> Result<(), PlatformError> {
+        #[cfg(windows)]
+        {
+            restore_registry_cursors(&self.registry_entries)?;
+            reload_system_cursors()?;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(())
+        }
+    }
+}
+
+/// Convenience helper used by `cursor-guard` to restore and clean up a backup file.
+pub fn restore_from_backup_file(
+    path: impl AsRef<Path>,
+    expected_session: Option<&str>,
+) -> Result<bool, PlatformError> {
+    let p = path.as_ref();
+    if !p.exists() {
+        return Ok(false);
+    }
+    let backup = CursorSchemeBackup::read_from(p)?;
+    if let Some(expected) = expected_session {
+        if backup.session_id != expected {
+            tracing::warn!(
+                expected,
+                actual = %backup.session_id,
+                "skipping restore because backup belongs to a different session"
+            );
+            return Ok(false);
+        }
+    }
+    backup.apply_restore()?;
+    let _ = fs::remove_file(p);
+    Ok(true)
 }
 
 /// RAII handle that restores original OS cursors on normal drop.
 #[derive(Debug)]
 pub struct SystemCursorLease {
     backup_path: PathBuf,
+    session_id: String,
     active: bool,
 }
 
 impl SystemCursorLease {
-    pub fn new(backup_path: PathBuf) -> Self {
+    pub fn new(backup_path: PathBuf, session_id: String) -> Self {
         Self {
             backup_path,
+            session_id,
             active: false,
         }
     }
 
-    /// TODO(win32): Call `SetSystemCursor` after writing `CursorSchemeBackup` and starting `cursor-guard`.
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub fn backup_path(&self) -> &Path {
+        &self.backup_path
+    }
+
+    /// Saves the current cursor scheme backup to disk, then replaces standard system cursors
+    /// with a 1x1-hotspot transparent 32x32 cursor.
     pub fn hide_native(&mut self) -> Result<(), PlatformError> {
+        let backup = CursorSchemeBackup::capture_current(self.session_id.clone())?;
+        backup.write_to(&self.backup_path)?;
+
+        #[cfg(windows)]
+        replace_standard_cursors_with_blank()?;
+
         self.active = true;
         Ok(())
     }
 
-    /// TODO(win32): Restore original scheme from backup and remove backup file.
+    /// Restores the original Windows cursor scheme from backup and removes the backup file.
     pub fn restore(&mut self) -> Result<(), PlatformError> {
-        if self.active {
-            tracing::info!(backup = %self.backup_path.display(), "restoring system cursor scheme");
-            self.active = false;
+        if !self.active {
+            return Ok(());
         }
-        Ok(())
+        tracing::info!(backup = %self.backup_path.display(), "restoring system cursor scheme");
+        let res = restore_from_backup_file(&self.backup_path, Some(&self.session_id));
+        self.active = false;
+        res.map(|_| ())
     }
 }
 
 impl Drop for SystemCursorLease {
     fn drop(&mut self) {
-        let _ = self.restore();
+        if let Err(err) = self.restore() {
+            tracing::error!(?err, "failed to restore system cursor scheme on drop");
+        }
     }
+}
+
+#[cfg(windows)]
+const STANDARD_CURSOR_IDS: &[u32] = &[
+    32512, // OCR_NORMAL
+    32513, // OCR_IBEAM
+    32514, // OCR_WAIT
+    32515, // OCR_CROSS
+    32516, // OCR_UP
+    32642, // OCR_SIZENWSE
+    32643, // OCR_SIZENESW
+    32644, // OCR_SIZEWE
+    32645, // OCR_SIZENS
+    32646, // OCR_SIZEALL
+    32648, // OCR_NO
+    32649, // OCR_HAND
+    32650, // OCR_APPSTARTING
+    32651, // OCR_HELP
+];
+
+#[cfg(windows)]
+fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateCursor, DestroyCursor, SetSystemCursor, SYSTEM_CURSOR_ID,
+    };
+
+    // 32x32 1bpp masks: AND = all 1s, XOR = all 0s => fully transparent cursor.
+    let and_mask = [0xFFu8; 128];
+    let xor_mask = [0x00u8; 128];
+
+    for &cursor_id in STANDARD_CURSOR_IDS {
+        // SAFETY: Both masks are 32x32/8 = 128 bytes and valid for the duration of `CreateCursor`.
+        let cursor = unsafe {
+            CreateCursor(
+                None,
+                0,
+                0,
+                32,
+                32,
+                and_mask.as_ptr().cast(),
+                xor_mask.as_ptr().cast(),
+            )
+        }
+        .map_err(|err| PlatformError::Win32(format!("CreateCursor failed: {err}")))?;
+
+        // SAFETY: `SetSystemCursor` takes ownership of `cursor` on success.
+        if let Err(err) = unsafe { SetSystemCursor(cursor, SYSTEM_CURSOR_ID(cursor_id)) } {
+            // SAFETY: Only destroy if `SetSystemCursor` did not take ownership.
+            let _ = unsafe { DestroyCursor(cursor) };
+            return Err(PlatformError::Win32(format!(
+                "SetSystemCursor({cursor_id}) failed: {err}"
+            )));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(windows)]
+fn reload_system_cursors() -> Result<(), PlatformError> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+
+    // SAFETY: `SPI_SETCURSORS` requires `uiParam = 0` and `pvParam = None`.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETCURSORS,
+            0,
+            None,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .map_err(|err| PlatformError::Win32(format!("SystemParametersInfoW(SPI_SETCURSORS) failed: {err}")))
+}
+
+#[cfg(windows)]
+fn capture_registry_cursors() -> Result<Vec<(String, Option<String>)>, PlatformError> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    };
+
+    let mut hkey = HKEY::default();
+    // SAFETY: Opening HKCU\Control Panel\Cursors with read-only access.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Control Panel\\Cursors"),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+    };
+    if status.is_err() {
+        return Ok(Vec::new());
+    }
+
+    let mut entries = Vec::with_capacity(REGISTRY_CURSOR_NAMES.len());
+    for &name in REGISTRY_CURSOR_NAMES {
+        let value = read_reg_string(hkey, name);
+        entries.push((name.to_owned(), value));
+    }
+
+    // SAFETY: `hkey` was successfully opened by `RegOpenKeyExW`.
+    let _ = unsafe { RegCloseKey(hkey) };
+    Ok(entries)
+}
+
+#[cfg(windows)]
+fn read_reg_string(hkey: windows::Win32::System::Registry::HKEY, name: &str) -> Option<String> {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Registry::{RegQueryValueExW, REG_VALUE_TYPE};
+
+    let value_name = HSTRING::from(name);
+    let mut reg_type = REG_VALUE_TYPE::default();
+    let mut byte_len: u32 = 0;
+
+    // SAFETY: First call queries the required buffer size.
+    let status = unsafe {
+        RegQueryValueExW(
+            hkey,
+            &value_name,
+            None,
+            Some(&mut reg_type),
+            None,
+            Some(&mut byte_len),
+        )
+    };
+    if status.is_err() || byte_len == 0 {
+        return None;
+    }
+
+    let mut buf = vec![0u8; byte_len as usize];
+    // SAFETY: `buf` is allocated to exactly `byte_len` bytes.
+    let status = unsafe {
+        RegQueryValueExW(
+            hkey,
+            &value_name,
+            None,
+            Some(&mut reg_type),
+            Some(buf.as_mut_ptr()),
+            Some(&mut byte_len),
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+
+    let u16_slice: Vec<u16> = buf
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|&ch| ch != 0)
+        .collect();
+    Some(String::from_utf16_lossy(&u16_slice))
+}
+
+#[cfg(windows)]
+fn restore_registry_cursors(entries: &[(String, Option<String>)]) -> Result<(), PlatformError> {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_EXPAND_SZ,
+    };
+
+    if entries.is_empty() {
+        return Ok(());
+    }
+
+    let mut hkey = HKEY::default();
+    // SAFETY: Opening HKCU\Control Panel\Cursors to restore backed-up values.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Control Panel\\Cursors"),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+    };
+    if status.is_err() {
+        return Err(PlatformError::Win32(format!(
+            "RegOpenKeyExW(KEY_SET_VALUE) failed: {status:?}"
+        )));
+    }
+
+    for (name, val) in entries {
+        let value_name = HSTRING::from(name.as_str());
+        match val {
+            Some(s) => {
+                let mut wide: Vec<u16> = s.encode_utf16().collect();
+                wide.push(0);
+                let byte_slice: &[u8] =
+                    // SAFETY: Reinterpreting initialized `u16` slice as bytes with matching length.
+                    unsafe { std::slice::from_raw_parts(wide.as_ptr().cast(), wide.len() * 2) };
+                // SAFETY: `hkey` is open with KEY_SET_VALUE and `byte_slice` is null-terminated UTF-16.
+                let _ = unsafe {
+                    RegSetValueExW(hkey, &value_name, 0, REG_EXPAND_SZ, Some(byte_slice))
+                };
+            }
+            None => {
+                // SAFETY: Removing value only if it did not exist in the original backup.
+                let _ = unsafe { RegDeleteValueW(hkey, &value_name) };
+            }
+        }
+    }
+
+    // SAFETY: `hkey` was opened by `RegOpenKeyExW`.
+    let _ = unsafe { RegCloseKey(hkey) };
+    Ok(())
 }
