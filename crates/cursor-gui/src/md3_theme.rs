@@ -20,67 +20,22 @@ pub struct Md3Tokens {
 
 impl Md3Tokens {
     pub fn for_theme(theme: ThemeVariant, seed_color: [u8; 3]) -> Self {
-        let seed = Color32::from_rgb(seed_color[0], seed_color[1], seed_color[2]);
-        let seed_hsva = egui::ecolor::HsvaGamma::from(seed);
-        let light_primary = with_hsv_tone(seed, 1.0, seed_hsva.v.clamp(0.38, 0.68));
-        let dark_primary = with_hsv_tone(seed, 0.75, seed_hsva.v.clamp(0.82, 0.96));
+        let c = cursor_render::color_palette::resolve_md3_ui_colors(seed_color, theme);
+        let to_c32 = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
 
-        match theme {
-            ThemeVariant::Light => Self {
-                primary: light_primary,
-                on_primary: contrasting_text(light_primary),
-                primary_container: with_hsv_tone(seed, 0.20, 0.98),
-                on_primary_container: with_hsv_tone(seed, 0.85, 0.34),
-                surface: Color32::from_rgb(246, 250, 248), // tonal off-white
-                surface_container_low: Color32::from_rgb(255, 255, 255),
-                surface_container: Color32::from_rgb(233, 241, 237),
-                surface_container_high: Color32::from_rgb(218, 231, 225),
-                on_surface: Color32::from_rgb(15, 30, 50), // #0F1E32
-                on_surface_variant: Color32::from_rgb(66, 82, 102), // crisp secondary text
-                outline_variant: Color32::from_rgb(198, 211, 206),
-            },
-            ThemeVariant::Dark => Self {
-                primary: dark_primary,
-                on_primary: contrasting_text(dark_primary),
-                primary_container: with_hsv_tone(seed, 0.75, 0.38),
-                on_primary_container: with_hsv_tone(seed, 0.20, 0.98),
-                surface: Color32::from_rgb(17, 25, 35),
-                surface_container_low: Color32::from_rgb(24, 35, 48),
-                surface_container: Color32::from_rgb(13, 20, 28),
-                surface_container_high: Color32::from_rgb(35, 50, 67),
-                on_surface: Color32::from_rgb(241, 245, 249),
-                on_surface_variant: Color32::from_rgb(168, 184, 202),
-                outline_variant: Color32::from_rgb(48, 63, 81),
-            },
+        Self {
+            primary: to_c32(c.primary),
+            on_primary: to_c32(c.on_primary),
+            primary_container: to_c32(c.primary_container),
+            on_primary_container: to_c32(c.on_primary_container),
+            surface: to_c32(c.surface),
+            surface_container_low: to_c32(c.surface_container_low),
+            surface_container: to_c32(c.surface_container),
+            surface_container_high: to_c32(c.surface_container_high),
+            on_surface: to_c32(c.on_surface),
+            on_surface_variant: to_c32(c.on_surface_variant),
+            outline_variant: to_c32(c.outline_variant),
         }
-    }
-}
-
-fn with_hsv_tone(seed: Color32, saturation_scale: f32, value: f32) -> Color32 {
-    let mut hsva = egui::ecolor::HsvaGamma::from(seed);
-    hsva.s = (hsva.s * saturation_scale).clamp(0.0, 1.0);
-    hsva.v = value.clamp(0.0, 1.0);
-    hsva.a = 1.0;
-    hsva.into()
-}
-
-fn contrasting_text(color: Color32) -> Color32 {
-    let linear_channel = |channel: u8| {
-        let channel = channel as f32 / 255.0;
-        if channel <= 0.04045 {
-            channel / 12.92
-        } else {
-            ((channel + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let luminance = 0.2126 * linear_channel(color.r())
-        + 0.7152 * linear_channel(color.g())
-        + 0.0722 * linear_channel(color.b());
-
-    if luminance > 0.179 {
-        Color32::BLACK
-    } else {
-        Color32::WHITE
     }
 }
 
@@ -319,7 +274,7 @@ mod tests {
     use cursor_core::ThemeVariant;
 
     #[test]
-    fn selected_seed_updates_light_and_dark_accents_without_recoloring_surfaces() {
+    fn selected_seed_updates_material_colors_scheme_in_light_and_dark() {
         let default_seed = [5, 150, 105];
         let selected_seed = [210, 48, 112];
 
@@ -329,11 +284,7 @@ mod tests {
 
             assert_ne!(default.primary, selected.primary);
             assert_ne!(default.primary_container, selected.primary_container);
-            assert_eq!(default.surface, selected.surface);
-            assert_eq!(
-                default.surface_container_low,
-                selected.surface_container_low
-            );
+            assert_ne!(default.on_primary_container, selected.on_primary_container);
         }
     }
 }

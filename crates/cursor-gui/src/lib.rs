@@ -57,6 +57,7 @@ impl SettingsApp {
         let config = load_config(&config_path).unwrap_or_default();
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
+        apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         Ok(Self {
@@ -403,7 +404,7 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
-            field_label(ui, "光标包路径 (Filide-Cursor)", tokens);
+            field_label(ui, "光标包路径 (.ffcpack)", tokens);
             let mut path_str = self.config.pack_path.clone().unwrap_or_default();
             if ui
                 .add(
@@ -411,7 +412,7 @@ impl SettingsApp {
                         .desired_width(f32::INFINITY)
                         .text_color(tokens.on_surface)
                         .hint_text(
-                            egui::RichText::new("留空使用内置原版矢量")
+                            egui::RichText::new("留空使用内置 FIlide Cursor (.ffcpack)")
                                 .color(tokens.on_surface_variant),
                         ),
                 )
@@ -422,8 +423,27 @@ impl SettingsApp {
                 } else {
                     Some(path_str)
                 };
+                let status = apply_pack_to_renderer(
+                    &mut self.preview_renderer,
+                    self.config.pack_path.as_deref(),
+                );
+                self.status_text = status;
                 self.dirty = true;
             }
+            let active_pack = self.preview_renderer.active_pack();
+            let seed_hint = if active_pack.palette.supports_seed {
+                "支持种子色"
+            } else {
+                "固定配色"
+            };
+            ui.label(
+                egui::RichText::new(format!(
+                    "当前加载：{} v{}（{}）",
+                    active_pack.name, active_pack.version, seed_hint
+                ))
+                .size(11.5)
+                .color(tokens.on_surface_variant),
+            );
         });
 
         ui.add_space(8.0);
@@ -474,7 +494,7 @@ impl SettingsApp {
                         .color(tokens.on_surface_variant),
                 );
                 if chip_button(ui, false, "恢复默认", tokens).clicked() {
-                    let default_seed = Config::default().cursor_seed_color;
+                    let default_seed = self.preview_renderer.pack_default_seed();
                     if self.config.cursor_seed_color != default_seed {
                         self.config.cursor_seed_color = default_seed;
                         self.dirty = true;
@@ -1769,3 +1789,21 @@ fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
 
 #[cfg(not(target_os = "windows"))]
 fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {}
+
+fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) -> String {
+    let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
+        renderer.reset_default_pack();
+        return "已切换到内置 FIlide Cursor 光标包".to_owned();
+    };
+    match cursor_core::CursorPack::from_file(raw) {
+        Ok(pack) => {
+            let msg = format!("已加载光标包：{} v{}", pack.name, pack.version);
+            renderer.set_pack(pack);
+            msg
+        }
+        Err(err) => {
+            renderer.reset_default_pack();
+            format!("光标包加载失败，已回退内置包：{err}")
+        }
+    }
+}

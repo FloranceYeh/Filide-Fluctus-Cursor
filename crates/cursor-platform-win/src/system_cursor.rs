@@ -473,15 +473,16 @@ fn cursor_kind_to_ocr_id(kind: CursorKind) -> Option<u32> {
         CursorKind::Text => 32513,     // OCR_IBEAM
         CursorKind::Wait => 32514,     // OCR_WAIT
         CursorKind::Crosshair => 32515,// OCR_CROSS
-        CursorKind::ResizeNwSe => 32642,// OCR_SIZENWSE
-        CursorKind::ResizeNeSw => 32643,// OCR_SIZENESW
-        CursorKind::ResizeEw => 32644, // OCR_SIZEWE
-        CursorKind::ResizeNs => 32645, // OCR_SIZENS
+        CursorKind::NwseResize => 32642,// OCR_SIZENWSE
+        CursorKind::NeswResize => 32643,// OCR_SIZENESW
+        CursorKind::EwResize => 32644, // OCR_SIZEWE
+        CursorKind::NsResize => 32645, // OCR_SIZENS
         CursorKind::Move => 32646,     // OCR_SIZEALL
         CursorKind::NotAllowed => 32648,// OCR_NO
         CursorKind::Pointer => 32649,  // OCR_HAND
         CursorKind::Progress => 32650, // OCR_APPSTARTING
         CursorKind::Help => 32651,     // OCR_HELP
+        CursorKind::UnknownCustom => return None,
     })
 }
 

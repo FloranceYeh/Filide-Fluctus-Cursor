@@ -6,6 +6,7 @@ pub mod config;
 pub mod finder;
 pub mod inertia;
 pub mod pacer;
+pub mod pack;
 pub mod policy;
 pub mod rig;
 pub mod scroll;
@@ -21,6 +22,7 @@ pub use config::{
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use pacer::{FramePacer, PaceMode};
+pub use pack::{ColorRef, CursorPack, MaterialRole, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette, PackShape, PackThemes};
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
 pub use scroll::ScrollSpinner;

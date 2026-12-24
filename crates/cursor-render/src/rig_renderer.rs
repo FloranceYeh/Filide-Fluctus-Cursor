@@ -1,11 +1,12 @@
-use cursor_core::{CursorKind, CursorPose, CursorRig, MotionStyle, ThemeVariant, VisualInertia};
+use cursor_core::{ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionStyle, PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia};
 use glam::Vec2;
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
 };
 
-use crate::color_palette::colorize_cursor_color;
-use crate::cursor_geometry::{lookup_cursor, GeneratedCursor, GeneratedShape, PathCmd};
+use crate::color_palette::resolve_pack_color;
+
+const DEFAULT_PACK_JSON: &str = include_str!("../../../assets/packs/filide-cursor.ffcpack");
 use crate::{CursorRenderer, FrameTransform, RenderError};
 
 const MORPH_SAMPLES: usize = 64;
@@ -25,17 +26,23 @@ pub struct RigVectorRenderer {
     theme: ThemeVariant,
     seed_color: [u8; 3],
     base_scale: f32,
+    default_pack: CursorPack,
+    active_pack: Option<CursorPack>,
 }
 
 impl RigVectorRenderer {
     pub fn new(width: u32, height: u32, theme: ThemeVariant) -> Result<Self, RenderError> {
         let pixmap = Pixmap::new(width.max(1), height.max(1))
             .ok_or_else(|| RenderError::Backend("failed to allocate pixmap".to_owned()))?;
+        let default_pack = CursorPack::from_json_str(DEFAULT_PACK_JSON)
+            .map_err(|err| RenderError::Backend(format!("failed to parse built-in .ffcpack: {err}")))?;
         Ok(Self {
             pixmap,
             theme,
-            seed_color: [5, 150, 105],
+            seed_color: default_pack.palette.default_seed,
             base_scale: 1.0,
+            default_pack,
+            active_pack: None,
         })
     }
 
@@ -47,8 +54,41 @@ impl RigVectorRenderer {
         self.seed_color = seed_color;
     }
 
-    fn colorize(&self, color: [u8; 3]) -> [u8; 3] {
-        colorize_cursor_color(color, self.seed_color)
+    /// Loads a custom `.ffcpack` cursor pack; any missing cursor falls back to the built-in pack.
+    pub fn set_pack(&mut self, pack: CursorPack) {
+        self.active_pack = Some(pack);
+    }
+
+    /// Restores the built-in FIlide Cursor `.ffcpack` template.
+    pub fn reset_default_pack(&mut self) {
+        self.active_pack = None;
+    }
+
+    pub fn active_pack(&self) -> &CursorPack {
+        self.active_pack.as_ref().unwrap_or(&self.default_pack)
+    }
+
+    pub fn pack_supports_seed(&self) -> bool {
+        self.active_pack().palette.supports_seed
+    }
+
+    pub fn pack_default_seed(&self) -> [u8; 3] {
+        self.active_pack().palette.default_seed
+    }
+
+    fn lookup_pack_cursor(&self, kind: CursorKind) -> Option<(&PackCursor, &PackPalette)> {
+        if let Some(pack) = &self.active_pack {
+            if let Some(c) = pack.lookup(self.theme, kind) {
+                return Some((c, &pack.palette));
+            }
+        }
+        self.default_pack
+            .lookup(self.theme, kind)
+            .map(|c| (c, &self.default_pack.palette))
+    }
+
+    fn resolve_color(&self, color_ref: &ColorRef, palette: &PackPalette, recolorable: bool) -> [u8; 3] {
+        resolve_pack_color(color_ref, palette, self.seed_color, self.theme, recolorable)
     }
 
     pub fn set_base_scale(&mut self, scale: f32) {
@@ -167,9 +207,12 @@ impl RigVectorRenderer {
         pose.rotate_point(out)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_cursor_shapes(
-        &mut self,
-        cursor: &GeneratedCursor,
+        &self,
+        pixmap: &mut Pixmap,
+        cursor: &PackCursor,
+        palette: &PackPalette,
         rig: CursorRig,
         is_radial: bool,
         transform: &FrameTransform,
@@ -179,30 +222,30 @@ impl RigVectorRenderer {
         if opacity_mul <= 0.01 {
             return;
         }
-        for shape in cursor.shapes {
+        for shape in &cursor.shapes {
             let mut pb = PathBuilder::new();
-            for &cmd in shape.cmds {
+            for &cmd in &shape.cmds {
                 match cmd {
-                    PathCmd::MoveTo(x, y) => {
+                    PackCmd::MoveTo { p: [x, y] } => {
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
                         pb.move_to(p.x, p.y);
                     }
-                    PathCmd::LineTo(x, y) => {
+                    PackCmd::LineTo { p: [x, y] } => {
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
                         pb.line_to(p.x, p.y);
                     }
-                    PathCmd::QuadTo(qx, qy, x, y) => {
+                    PackCmd::QuadTo { c: [qx, qy], p: [x, y] } => {
                         let qc = Self::deform_pt(Vec2::new(qx, qy), rig, transform, is_radial);
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
                         pb.quad_to(qc.x, qc.y, p.x, p.y);
                     }
-                    PathCmd::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+                    PackCmd::CubicTo { c1: [c1x, c1y], c2: [c2x, c2y], p: [x, y] } => {
                         let c1 = Self::deform_pt(Vec2::new(c1x, c1y), rig, transform, is_radial);
                         let c2 = Self::deform_pt(Vec2::new(c2x, c2y), rig, transform, is_radial);
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
                         pb.cubic_to(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
                     }
-                    PathCmd::Close => pb.close(),
+                    PackCmd::Close => pb.close(),
                 }
             }
 
@@ -212,17 +255,16 @@ impl RigVectorRenderer {
             let alpha = (shape.opacity * transform.opacity * opacity_mul).clamp(0.0, 1.0);
             let alpha_u8 = (alpha * 255.0).round() as u8;
 
-            if let Some(color) = shape.fill.map(|color| self.colorize(color)) {
-                let [r, g, b] = color;
+            if let Some(color_ref) = &shape.fill {
+                let [r, g, b] = self.resolve_color(color_ref, palette, shape.recolorable);
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
                 paint.anti_alias = true;
-                self.pixmap
-                    .fill_path(&path, &paint, FillRule::Winding, xf, None);
+                pixmap.fill_path(&path, &paint, FillRule::Winding, xf, None);
             }
 
-            if let Some(color) = shape.stroke.map(|color| self.colorize(color)) {
-                let [r, g, b] = color;
+            if let Some(color_ref) = &shape.stroke {
+                let [r, g, b] = self.resolve_color(color_ref, palette, shape.recolorable);
                 if shape.stroke_width > 0.0 {
                     let mut paint = Paint::default();
                     paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
@@ -242,28 +284,32 @@ impl RigVectorRenderer {
                         dash,
                         ..Default::default()
                     };
-                    self.pixmap.stroke_path(&path, &paint, &stroke, xf, None);
+                    pixmap.stroke_path(&path, &paint, &stroke, xf, None);
                 }
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_path_morph(
-        &mut self,
-        from: &GeneratedCursor,
-        to: &GeneratedCursor,
+        &self,
+        pixmap: &mut Pixmap,
+        from: &PackCursor,
+        from_palette: &PackPalette,
+        to: &PackCursor,
+        to_palette: &PackPalette,
         from_kind: CursorKind,
         to_kind: CursorKind,
         transform: &FrameTransform,
     ) {
         let t = transform.morph_t;
         let tc = t.clamp(0.0, 1.0);
-        let cx = self.pixmap.width() as f32 * 0.5;
-        let cy = self.pixmap.height() as f32 * 0.5;
+        let cx = pixmap.width() as f32 * 0.5;
+        let cy = pixmap.height() as f32 * 0.5;
         let s = (transform.scale * self.base_scale).max(0.05);
 
-        let hx = from.hotspot.0 + (to.hotspot.0 - from.hotspot.0) * tc;
-        let hy = from.hotspot.1 + (to.hotspot.1 - from.hotspot.1) * tc;
+        let hx = from.hotspot[0] + (to.hotspot[0] - from.hotspot[0]) * tc;
+        let hy = from.hotspot[1] + (to.hotspot[1] - from.hotspot[1]) * tc;
         let xf = Transform::from_translate(-hx, -hy)
             .post_scale(s, s)
             .post_translate(cx, cy);
@@ -273,11 +319,15 @@ impl RigVectorRenderer {
         let to_alpha = ((tc - 0.72) / 0.28).clamp(0.0, 1.0);
         let morph_alpha = (1.0 - from_alpha.max(to_alpha) * 0.85).clamp(0.15, 1.0);
 
+        let from_rig = from.resolved_rig();
+        let to_rig = to.resolved_rig();
         if from_alpha > 0.01 {
             self.draw_cursor_shapes(
+                pixmap,
                 from,
-                CursorRig::for_kind(from_kind),
-                from_kind.is_radial(),
+                from_palette,
+                from_rig,
+                from.is_radial(from_kind),
                 transform,
                 xf,
                 from_alpha,
@@ -286,8 +336,6 @@ impl RigVectorRenderer {
 
         // Primary silhouette vertex-by-vertex interpolation (GSAP MorphSVG-style),
         // deformed through the exact same unified `CursorPose` so zero unrotated ghost appears.
-        let from_rig = CursorRig::for_kind(from_kind);
-        let to_rig = CursorRig::for_kind(to_kind);
         let morphed_axis = from_rig.axis.lerp(to_rig.axis, tc);
         let morphed_rig = CursorRig {
             hotspot: from_rig.hotspot.lerp(to_rig.hotspot, tc),
@@ -298,10 +346,10 @@ impl RigVectorRenderer {
                 to_rig.axis
             },
         };
-        let is_radial = from_kind.is_radial() || to_kind.is_radial();
+        let is_radial = from.is_radial(from_kind) || to.is_radial(to_kind);
 
-        let (from_pts, from_style) = extract_primary_contour(from);
-        let (to_pts_raw, to_style) = extract_primary_contour(to);
+        let (from_pts, from_style) = extract_primary_contour(from, from_palette, self.seed_color, self.theme);
+        let (to_pts_raw, to_style) = extract_primary_contour(to, to_palette, self.seed_color, self.theme);
         let to_pts = align_cyclic(&from_pts, &to_pts_raw);
 
         let (shape_t, center_slide_t) = if transform.morph_by_center {
@@ -337,11 +385,7 @@ impl RigVectorRenderer {
         if let Some(path) = pb.finish() {
             let alpha_u8 =
                 ((morph_alpha * transform.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
-            if let Some(fill_rgb) = lerp_opt_rgb(
-                from_style.fill.map(|color| self.colorize(color)),
-                to_style.fill.map(|color| self.colorize(color)),
-                tc,
-            ) {
+            if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(
                     fill_rgb[0],
@@ -350,14 +394,9 @@ impl RigVectorRenderer {
                     alpha_u8,
                 ));
                 paint.anti_alias = true;
-                self.pixmap
-                    .fill_path(&path, &paint, FillRule::Winding, xf, None);
+                pixmap.fill_path(&path, &paint, FillRule::Winding, xf, None);
             }
-            if let Some(stroke_rgb) = lerp_opt_rgb(
-                from_style.stroke.map(|color| self.colorize(color)),
-                to_style.stroke.map(|color| self.colorize(color)),
-                tc,
-            ) {
+            if let Some(stroke_rgb) = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc) {
                 let sw = from_style.stroke_width
                     + (to_style.stroke_width - from_style.stroke_width) * tc;
                 let width = sw.max(1.2);
@@ -375,15 +414,17 @@ impl RigVectorRenderer {
                     line_join: LineJoin::Round,
                     ..Default::default()
                 };
-                self.pixmap.stroke_path(&path, &paint, &stroke, xf, None);
+                pixmap.stroke_path(&path, &paint, &stroke, xf, None);
             }
         }
 
         if to_alpha > 0.01 {
             self.draw_cursor_shapes(
+                pixmap,
                 to,
-                CursorRig::for_kind(to_kind),
-                to_kind.is_radial(),
+                to_palette,
+                to_rig,
+                to.is_radial(to_kind),
                 transform,
                 xf,
                 to_alpha,
@@ -411,13 +452,13 @@ fn lerp_opt_rgb(a: Option<[u8; 3]>, b: Option<[u8; 3]>, t: f32) -> Option<[u8; 3
     }
 }
 
-fn extract_primary_contour(cursor: &GeneratedCursor) -> (Vec<Vec2>, ContourStyle) {
+fn extract_primary_contour(cursor: &PackCursor, palette: &PackPalette, seed: [u8; 3], theme: ThemeVariant) -> (Vec<Vec2>, ContourStyle) {
     let mut best_pts: Vec<Vec2> = Vec::new();
     let mut best_len: f32 = -1.0;
-    let mut best_shape: Option<&GeneratedShape> = None;
+    let mut best_shape: Option<&PackShape> = None;
 
-    for shape in cursor.shapes {
-        let pts = flatten_shape_cmds(shape.cmds);
+    for shape in &cursor.shapes {
+        let pts = flatten_shape_cmds(&shape.cmds);
         let len = polyline_length(&pts);
         if len > best_len && pts.len() >= 2 {
             best_len = len;
@@ -440,8 +481,8 @@ fn extract_primary_contour(cursor: &GeneratedCursor) -> (Vec<Vec2>, ContourStyle
     let resampled = resample_closed(&best_pts, MORPH_SAMPLES);
     let style = match best_shape {
         Some(s) => ContourStyle {
-            fill: s.fill,
-            stroke: s.stroke,
+            fill: s.fill.as_ref().map(|c| resolve_pack_color(c, palette, seed, theme, s.recolorable)),
+            stroke: s.stroke.as_ref().map(|c| resolve_pack_color(c, palette, seed, theme, s.recolorable)),
             stroke_width: s.stroke_width,
         },
         None => ContourStyle {
@@ -453,22 +494,22 @@ fn extract_primary_contour(cursor: &GeneratedCursor) -> (Vec<Vec2>, ContourStyle
     (resampled, style)
 }
 
-fn flatten_shape_cmds(cmds: &[PathCmd]) -> Vec<Vec2> {
+fn flatten_shape_cmds(cmds: &[PackCmd]) -> Vec<Vec2> {
     let mut pts = Vec::new();
     let mut cur = Vec2::ZERO;
     let mut start = Vec2::ZERO;
     for &cmd in cmds {
         match cmd {
-            PathCmd::MoveTo(x, y) => {
+            PackCmd::MoveTo { p: [x, y] } => {
                 cur = Vec2::new(x, y);
                 start = cur;
                 pts.push(cur);
             }
-            PathCmd::LineTo(x, y) => {
+            PackCmd::LineTo { p: [x, y] } => {
                 cur = Vec2::new(x, y);
                 pts.push(cur);
             }
-            PathCmd::QuadTo(qx, qy, x, y) => {
+            PackCmd::QuadTo { c: [qx, qy], p: [x, y] } => {
                 let p0 = cur;
                 let p1 = Vec2::new(qx, qy);
                 let p2 = Vec2::new(x, y);
@@ -479,7 +520,7 @@ fn flatten_shape_cmds(cmds: &[PathCmd]) -> Vec<Vec2> {
                 }
                 cur = p2;
             }
-            PathCmd::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+            PackCmd::CubicTo { c1: [c1x, c1y], c2: [c2x, c2y], p: [x, y] } => {
                 let p0 = cur;
                 let p1 = Vec2::new(c1x, c1y);
                 let p2 = Vec2::new(c2x, c2y);
@@ -496,7 +537,7 @@ fn flatten_shape_cmds(cmds: &[PathCmd]) -> Vec<Vec2> {
                 }
                 cur = p3;
             }
-            PathCmd::Close => {
+            PackCmd::Close => {
                 pts.push(start);
                 cur = start;
             }
@@ -573,32 +614,62 @@ impl CursorRenderer for RigVectorRenderer {
     ) -> Result<(), RenderError> {
         self.pixmap.fill(Color::TRANSPARENT);
 
-        let Some(cursor) = lookup_cursor(self.theme, kind)
-            .or_else(|| lookup_cursor(self.theme, CursorKind::Normal))
+        let Some((cursor_ref, palette_ref)) = self
+            .lookup_pack_cursor(kind)
+            .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
         else {
             return Ok(());
         };
+        let cursor = cursor_ref.clone();
+        let palette = palette_ref.clone();
+
+        let mut pixmap = std::mem::replace(
+            &mut self.pixmap,
+            Pixmap::new(1, 1).ok_or_else(|| RenderError::Backend("alloc".to_owned()))?,
+        );
 
         if let Some(from_kind) = transform.morph_from {
             if from_kind != kind {
-                if let Some(from_cursor) = lookup_cursor(self.theme, from_kind) {
-                    self.render_path_morph(&from_cursor, &cursor, from_kind, kind, transform);
+                if let Some((from_c, from_p)) = self.lookup_pack_cursor(from_kind) {
+                    let from_cursor = from_c.clone();
+                    let from_palette = from_p.clone();
+                    self.render_path_morph(
+                        &mut pixmap,
+                        &from_cursor,
+                        &from_palette,
+                        &cursor,
+                        &palette,
+                        from_kind,
+                        kind,
+                        transform,
+                    );
+                    self.pixmap = pixmap;
                     return Ok(());
                 }
             }
         }
 
-        let rig = CursorRig::for_kind(kind);
-        let is_radial = kind.is_radial();
-        let (hx, hy) = cursor.hotspot;
-        let cx = self.pixmap.width() as f32 * 0.5;
-        let cy = self.pixmap.height() as f32 * 0.5;
+        let rig = cursor.resolved_rig();
+        let is_radial = cursor.is_radial(kind);
+        let [hx, hy] = cursor.hotspot;
+        let cx = pixmap.width() as f32 * 0.5;
+        let cy = pixmap.height() as f32 * 0.5;
         let s = (transform.scale * self.base_scale).max(0.05);
         let xf = Transform::from_translate(-hx, -hy)
             .post_scale(s, s)
             .post_translate(cx, cy);
 
-        self.draw_cursor_shapes(&cursor, rig, is_radial, transform, xf, 1.0);
+        self.draw_cursor_shapes(
+            &mut pixmap,
+            &cursor,
+            &palette,
+            rig,
+            is_radial,
+            transform,
+            xf,
+            1.0,
+        );
+        self.pixmap = pixmap;
         Ok(())
     }
 }

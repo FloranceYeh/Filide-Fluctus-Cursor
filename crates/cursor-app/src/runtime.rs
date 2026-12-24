@@ -62,6 +62,7 @@ impl AppRuntime {
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
+        apply_pack_to_renderer(&mut renderer, config.pack_path.as_deref());
         renderer.set_seed_color(config.cursor_seed_color);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         renderer.set_base_scale(dpi_scale * config.cursor_size_scale);
@@ -112,6 +113,9 @@ impl AppRuntime {
             next.finder.window_ms as f64 / 1000.0,
             next.finder.required_reversals,
         );
+        if self.config.pack_path != next.pack_path {
+            apply_pack_to_renderer(&mut self.renderer, next.pack_path.as_deref());
+        }
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer
@@ -575,4 +579,21 @@ fn wrap_angle(angle: f32) -> f32 {
         a += 2.0 * pi;
     }
     a
+}
+
+fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) {
+    let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
+        renderer.reset_default_pack();
+        return;
+    };
+    match cursor_core::CursorPack::from_file(raw) {
+        Ok(pack) => {
+            tracing::info!(name = %pack.name, version = %pack.version, path = %raw, "loaded .ffcpack cursor pack");
+            renderer.set_pack(pack);
+        }
+        Err(err) => {
+            tracing::warn!(?err, path = %raw, "failed to load .ffcpack cursor pack, falling back to built-in pack");
+            renderer.reset_default_pack();
+        }
+    }
 }
