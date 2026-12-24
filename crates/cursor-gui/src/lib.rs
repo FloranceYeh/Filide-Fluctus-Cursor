@@ -403,10 +403,18 @@ fn save_config(path: &PathBuf, config: &Config) -> Result<()> {
 }
 
 pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
+    const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
+    let icon = egui::IconData {
+        rgba: APP_ICON_RGBA.to_vec(),
+        width: 32,
+        height: 32,
+    };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([720.0, 520.0])
             .with_min_inner_size([600.0, 440.0])
+            .with_icon(std::sync::Arc::new(icon))
             .with_title("Filide Fluctus Cursor"),
         ..Default::default()
     };
