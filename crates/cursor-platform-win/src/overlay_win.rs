@@ -294,3 +294,30 @@ impl OverlayWindow {
         Ok(())
     }
 }
+
+/// Pumps pending Win32 messages on the calling thread without blocking.
+/// Returns `false` if `WM_QUIT` was received.
+#[cfg(windows)]
+pub fn pump_messages() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, WM_QUIT,
+    };
+
+    let mut msg = MSG::default();
+    // SAFETY: Standard non-blocking Win32 message pump on the UI/tray owner thread.
+    while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+        if msg.message == WM_QUIT {
+            return false;
+        }
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    true
+}
+
+#[cfg(not(windows))]
+pub fn pump_messages() -> bool {
+    true
+}
