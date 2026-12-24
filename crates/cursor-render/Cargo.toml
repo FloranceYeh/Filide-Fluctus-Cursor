@@ -9,7 +9,9 @@ rust-version.workspace = true
 cursor-core.workspace = true
 cursor-pack.workspace = true
 glam.workspace = true
+resvg.workspace = true
 thiserror.workspace = true
+tiny-skia.workspace = true
 
 [lints]
 workspace = true

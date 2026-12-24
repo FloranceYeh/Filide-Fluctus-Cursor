@@ -1,54 +1,105 @@
+use std::path::PathBuf;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
 use anyhow::Result;
 use cursor_core::{
     Config, CursorDisplayMode, FramePacer, PaceMode, PointerFinder, Spring1D, VisualInertia,
     resolve_display_mode,
 };
+use cursor_pack::PackManifest;
+use cursor_platform_win::overlay_win::OverlayWindow;
 use cursor_platform_win::shell_guard::ShellGuard;
+use cursor_platform_win::system_cursor::SystemCursorLease;
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{CursorRenderer, D2DRenderer, FrameTransform};
+use cursor_render::{CursorRenderer, FrameTransform, SwSvgRenderer};
 
 use crate::tray::TrayController;
+
+const OVERLAY_SIZE: u32 = 256;
 
 pub struct AppRuntime {
     config: Config,
     tracker: CursorTracker,
     shell_guard: ShellGuard,
+    overlay: OverlayWindow,
+    cursor_lease: SystemCursorLease,
     timer: HighResTimerGuard,
     pacer: FramePacer,
     inertia: VisualInertia,
     press_spring: Spring1D,
     finder: PointerFinder,
-    renderer: D2DRenderer,
+    renderer: SwSvgRenderer,
     tray: TrayController,
+    last_mode: Option<CursorDisplayMode>,
+    last_topmost_sec: f64,
 }
 
 impl AppRuntime {
-    pub fn new(config: Config) -> Self {
+    pub fn new(config: Config) -> Result<Self> {
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let finder = PointerFinder::new(
             config.finder.window_ms as f64 / 1000.0,
             config.finder.required_reversals,
         );
-        Self {
+        let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        let mut renderer = SwSvgRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+
+        if let Some(pack_dir) = &config.pack_path {
+            let manifest_path = PathBuf::from(pack_dir).join("manifest.json");
+            if manifest_path.exists() {
+                let manifest = PackManifest::load_from_path(&manifest_path)?;
+                let loaded = renderer.load_pack_manifest(pack_dir, &manifest)?;
+                tracing::info!(pack = %manifest.name, loaded, "loaded cursor pack");
+            }
+        }
+
+        let backup_path = default_backup_path();
+        let session_id = format!("pid-{}", std::process::id());
+        spawn_recovery_guard(&backup_path, &session_id);
+        let cursor_lease = SystemCursorLease::new(backup_path, session_id);
+
+        Ok(Self {
             config,
             tracker: CursorTracker::new(),
             shell_guard: ShellGuard::new(),
+            overlay,
+            cursor_lease,
             timer: HighResTimerGuard::default(),
             pacer,
             inertia: VisualInertia::default(),
             press_spring: Spring1D::new(1.0),
             finder,
-            renderer: D2DRenderer::new(),
+            renderer,
             tray: TrayController::default(),
-        }
+            last_mode: None,
+            last_topmost_sec: 0.0,
+        })
     }
 
-    pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<()> {
+    pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<PaceMode> {
         let snap = self.tracker.sample(now_sec)?;
         let mut ctx = self.shell_guard.inspect_under_pointer(!self.tray.is_paused());
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
+
+        if self.last_mode != Some(mode) {
+            match mode {
+                CursorDisplayMode::DynamicOverlay => {
+                    if self.config.hide_native_cursor {
+                        let _ = self.cursor_lease.hide_native();
+                    }
+                    self.overlay.show();
+                }
+                CursorDisplayMode::StaticFallback | CursorDisplayMode::YieldToNative => {
+                    self.overlay.hide();
+                    let _ = self.cursor_lease.restore();
+                }
+            }
+            self.last_mode = Some(mode);
+        }
 
         let lag = if self.config.inertia.enabled {
             self.inertia
@@ -78,15 +129,81 @@ impl AppRuntime {
         let pace = self.pacer.update(now_sec, has_activity, self.tray.is_paused());
         self.timer.set_active(pace == PaceMode::Active);
 
-        if mode == CursorDisplayMode::DynamicOverlay && pace != PaceMode::Paused {
+        if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let transform = FrameTransform {
                 drag_offset,
                 scale: press_scale * finder_scale,
                 ..Default::default()
             };
             self.renderer.render_frame(snap.kind, &transform)?;
+            let (w, h) = self.renderer.frame_size();
+            let dst_x = snap.position.x as i32 - (w as i32 / 2);
+            let dst_y = snap.position.y as i32 - (h as i32 / 2);
+            self.overlay
+                .present_rgba_premultiplied(w, h, self.renderer.frame_pixels(), dst_x, dst_y)?;
+
+            if now_sec - self.last_topmost_sec >= 0.05 {
+                let _ = self.overlay.ensure_topmost();
+                self.last_topmost_sec = now_sec;
+            }
         }
 
-        Ok(())
+        Ok(pace)
     }
+
+    /// Runs the live sampling & rendering loop until terminated.
+    pub fn run_loop(&mut self) -> Result<()> {
+        let start = Instant::now();
+        let mut last = start;
+        let active_frame = Duration::from_secs_f64(1.0 / self.config.max_fps.max(30) as f64);
+        let idle_poll = Duration::from_millis(16);
+
+        loop {
+            let now = Instant::now();
+            let now_sec = now.duration_since(start).as_secs_f64();
+            let dt = now.duration_since(last).as_secs_f32();
+            last = now;
+
+            let pace = self.step(now_sec, dt)?;
+            match pace {
+                PaceMode::Active => thread::sleep(active_frame),
+                PaceMode::Idle => thread::sleep(idle_poll),
+                PaceMode::Paused => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+}
+
+fn default_backup_path() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("FilideFluctusCursor")
+        .join("cursor-scheme-backup.json")
+}
+
+fn spawn_recovery_guard(backup_path: &PathBuf, session_id: &str) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let guard_name = if cfg!(windows) {
+        "cursor-guard.exe"
+    } else {
+        "cursor-guard"
+    };
+    let Some(guard_path) = exe.parent().map(|d| d.join(guard_name)) else {
+        return;
+    };
+    if !guard_path.exists() {
+        return;
+    }
+
+    let _ = Command::new(guard_path)
+        .arg("--pid")
+        .arg(std::process::id().to_string())
+        .arg("--session")
+        .arg(session_id)
+        .arg("--backup")
+        .arg(backup_path)
+        .spawn();
 }
