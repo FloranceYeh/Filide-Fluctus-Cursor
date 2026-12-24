@@ -262,7 +262,8 @@ pub struct Config {
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
     pub cursor_size_scale: f32,
-    pub sync_static_cursor: bool,
+    /// Incremented each time the user explicitly clicks the "sync static cursor" button.
+    pub static_sync_revision: u64,
     pub hide_native_cursor: bool,
     pub shell_cursor_fallback: bool,
     /// Smoothly straighten the 4 resize arrows (`Ew/Ns/Nwse/Nesw`) back to upright even if hold/no-auto-return is enabled.
@@ -289,7 +290,7 @@ impl Default for Config {
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
             cursor_size_scale: 1.0,
-            sync_static_cursor: false,
+            static_sync_revision: 0,
             hide_native_cursor: true,
             shell_cursor_fallback: true,
             resize_auto_upright: true,
