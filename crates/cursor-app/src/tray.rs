@@ -35,7 +35,7 @@ impl TrayController {
             .spawn(move || {
                 use cursor_platform_win::overlay_win::pump_messages;
                 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
-                use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager};
+                use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
                 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
                 use tray_icon::{Icon, TrayIconBuilder};
 
@@ -84,21 +84,43 @@ impl TrayController {
 
                 let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
                 let hotkey_id = hotkey.id();
-                let _hotkey_manager = GlobalHotKeyManager::new().ok();
-                let pause_hotkey_id = _hotkey_manager
-                    .as_ref()
-                    .is_some_and(|m| m.register(hotkey).is_ok())
-                    .then_some(hotkey_id);
+                let hotkey_manager = match GlobalHotKeyManager::new() {
+                    Ok(manager) => Some(manager),
+                    Err(err) => {
+                        tracing::error!(?err, "failed to create global hotkey manager");
+                        None
+                    }
+                };
+                let pause_hotkey_id =
+                    hotkey_manager
+                        .as_ref()
+                        .and_then(|manager| match manager.register(hotkey) {
+                            Ok(()) => {
+                                tracing::info!("registered global pause hotkey Ctrl+Alt+M");
+                                Some(hotkey_id)
+                            }
+                            Err(err) => {
+                                tracing::error!(
+                                    ?err,
+                                    "failed to register global pause hotkey Ctrl+Alt+M"
+                                );
+                                None
+                            }
+                        });
+
+                if let Some(pause_hotkey_id) = pause_hotkey_id {
+                    let hotkey_tx = tx.clone();
+                    GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+                        if event.id == pause_hotkey_id && event.state == HotKeyState::Pressed {
+                            let _ = hotkey_tx.send(TrayEvent::TogglePause);
+                        }
+                    }));
+                }
 
                 loop {
                     if !pump_messages() {
                         let _ = tx.send(TrayEvent::Quit);
                         break;
-                    }
-                    while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
-                        if Some(event.id) == pause_hotkey_id {
-                            let _ = tx.send(TrayEvent::TogglePause);
-                        }
                     }
                     while let Ok(event) = MenuEvent::receiver().try_recv() {
                         let ev = if event.id == open_settings_id {
