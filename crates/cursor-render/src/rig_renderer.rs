@@ -304,9 +304,27 @@ impl RigVectorRenderer {
         let (to_pts_raw, to_style) = extract_primary_contour(to);
         let to_pts = align_cyclic(&from_pts, &to_pts_raw);
 
+        let (shape_t, center_slide_t) = if transform.morph_by_center {
+            let st = (tc / 0.68).clamp(0.0, 1.0);
+            let u = ((tc - 0.62) / 0.38).clamp(0.0, 1.0);
+            let slide = u * u * (3.0 - 2.0 * u);
+            (st, slide)
+        } else {
+            (t, tc)
+        };
+        let from_center_off = from_rig.center - from_rig.hotspot;
+        let to_center_off = to_rig.center - to_rig.hotspot;
+        let center_offset = from_center_off.lerp(to_center_off, center_slide_t);
+
         let mut pb = PathBuilder::new();
         for i in 0..MORPH_SAMPLES {
-            let raw_p = from_pts[i].lerp(to_pts[i], t);
+            let raw_p = if transform.morph_by_center {
+                let from_rel = from_pts[i] - from_rig.center;
+                let to_rel = to_pts[i] - to_rig.center;
+                morphed_rig.hotspot + center_offset + from_rel.lerp(to_rel, shape_t)
+            } else {
+                from_pts[i].lerp(to_pts[i], t)
+            };
             let p = Self::deform_pt(raw_p, morphed_rig, transform, is_radial);
             if i == 0 {
                 pb.move_to(p.x, p.y);

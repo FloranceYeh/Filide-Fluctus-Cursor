@@ -421,6 +421,7 @@ impl AppRuntime {
                 switch_scale: tr.scale_xy,
                 morph_from: tr.morph_from,
                 morph_t: tr.morph_t,
+                morph_by_center: self.config.transition.morph_by_center,
                 opacity: tr.opacity,
                 primary_press,
                 squeeze_press,
