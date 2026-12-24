@@ -50,9 +50,19 @@ impl AppRuntime {
         if let Some(pack_dir) = &config.pack_path {
             let manifest_path = PathBuf::from(pack_dir).join("manifest.json");
             if manifest_path.exists() {
-                let manifest = PackManifest::load_from_path(&manifest_path)?;
+                let manifest = PackManifest::load_for_theme(&manifest_path, config.theme)?;
                 let loaded = renderer.load_pack_manifest(pack_dir, &manifest)?;
-                tracing::info!(pack = %manifest.name, loaded, "loaded cursor pack");
+                tracing::info!(
+                    pack = %manifest.name,
+                    theme = ?config.theme,
+                    loaded,
+                    "loaded cursor pack"
+                );
+            } else {
+                tracing::warn!(
+                    path = %manifest_path.display(),
+                    "cursor pack manifest not found; run scripts/fetch-filide-cursor.ps1 or configure pack_path"
+                );
             }
         }
 
