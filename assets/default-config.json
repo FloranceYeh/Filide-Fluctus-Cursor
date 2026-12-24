@@ -14,7 +14,8 @@
     "curve": "ease-out-cubic",
     "strength": 1.0,
     "response_speed": 22.0,
-    "max_drag_px": 12.0
+    "max_drag_px": 12.0,
+    "heading_hold": false
   },
   "click_feedback": {
     "left": "primary",
@@ -36,9 +37,9 @@
   },
   "transition": {
     "enabled": true,
-    "style": "squash-morph",
+    "style": "path-morph",
     "curve": "spring-snappy",
-    "duration_ms": 190
+    "duration_ms": 220
   },
   "scroll": {
     "enabled": true,

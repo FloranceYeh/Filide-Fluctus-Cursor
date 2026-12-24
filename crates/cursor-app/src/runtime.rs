@@ -202,6 +202,8 @@ impl AppRuntime {
                 let rest_ang = front.y.atan2(front.x);
                 let move_ang = snap.velocity.y.atan2(snap.velocity.x);
                 wrap_angle(move_ang - rest_ang)
+            } else if self.config.inertia.heading_hold {
+                self.heading_angle
             } else {
                 0.0
             };
@@ -299,6 +301,8 @@ impl AppRuntime {
                 motion_style: self.config.inertia.style,
                 scale: finder_scale,
                 switch_scale: tr.scale_xy,
+                morph_from: tr.morph_from,
+                morph_t: tr.morph_t,
                 opacity: tr.opacity,
                 primary_press,
                 squeeze_press,

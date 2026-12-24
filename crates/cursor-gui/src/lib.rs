@@ -169,6 +169,8 @@ impl SettingsApp {
             scale: 1.0,
             scroll_angle,
             switch_scale: tr.scale_xy,
+            morph_from: tr.morph_from,
+            morph_t: tr.morph_t,
             opacity: tr.opacity,
             time_sec,
             ..Default::default()
@@ -248,7 +250,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "启用光标切换动画",
-                "例如切至横向调整时，先压扁旧光标再横向展开箭头",
+                "支持 GSAP MorphSVG 式轮廓无缝变形，或压扁再长出箭头",
                 &mut self.config.transition.enabled,
                 tokens,
             ) {
@@ -259,6 +261,7 @@ impl SettingsApp {
             field_label(ui, "切换动画种类", tokens);
             ui.horizontal_wrapped(|ui| {
                 for (style, label) in [
+                    (TransitionStyle::PathMorph, "轮廓变形"),
                     (TransitionStyle::SquashMorph, "压扁形变"),
                     (TransitionStyle::ScalePop, "缩放弹跳"),
                     (TransitionStyle::Off, "关闭"),
@@ -398,6 +401,19 @@ impl SettingsApp {
                     }
                 }
             });
+
+            if self.config.inertia.style == MotionStyle::FollowHeading {
+                ui.add_space(8.0);
+                if md3_switch_row(
+                    ui,
+                    "转向跟随不自动回正",
+                    "开启后停止移动时保持当前朝向，不再回转到正位",
+                    &mut self.config.inertia.heading_hold,
+                    tokens,
+                ) {
+                    self.dirty = true;
+                }
+            }
 
             ui.add_space(10.0);
             field_label(ui, "移动响应曲线", tokens);

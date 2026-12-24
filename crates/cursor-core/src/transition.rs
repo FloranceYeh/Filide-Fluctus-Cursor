@@ -6,6 +6,9 @@ use crate::{CursorKind, MotionCurve, TransitionConfig, TransitionStyle};
 #[derive(Debug, Clone, Copy)]
 pub struct TransitionFrame {
     pub kind: CursorKind,
+    /// When `Some`, render a true contour morph from `morph_from` into `kind` at `morph_t in [0, 1]`.
+    pub morph_from: Option<CursorKind>,
+    pub morph_t: f32,
     pub scale_xy: Vec2,
     pub opacity: f32,
     pub active: bool,
@@ -77,6 +80,8 @@ impl TransitionAnimator {
             }
             return TransitionFrame {
                 kind: target,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: self.current_scale_xy,
                 opacity: self.current_opacity,
                 active: self.active,
@@ -96,6 +101,8 @@ impl TransitionAnimator {
         if !self.active {
             return TransitionFrame {
                 kind: self.to_kind,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: Vec2::ONE,
                 opacity: 1.0,
                 active: false,
@@ -116,6 +123,8 @@ impl TransitionAnimator {
             self.start_opacity = 1.0;
             return TransitionFrame {
                 kind: self.to_kind,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: Vec2::ONE,
                 opacity: 1.0,
                 active: false,
@@ -127,6 +136,8 @@ impl TransitionAnimator {
             let k = cfg.curve.easing().sample(t).clamp(0.0, 1.2);
             TransitionFrame {
                 kind: self.to_kind,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: self
                     .start_scale_xy
                     .lerp(Vec2::ONE, k)
@@ -137,6 +148,14 @@ impl TransitionAnimator {
         } else {
             match cfg.style {
                 TransitionStyle::Off => unreachable!("handled above"),
+                TransitionStyle::PathMorph => TransitionFrame {
+                    kind: self.to_kind,
+                    morph_from: Some(self.from_kind),
+                    morph_t: cfg.curve.easing().sample(t).clamp(0.0, 1.18),
+                    scale_xy: Vec2::ONE,
+                    opacity: 1.0,
+                    active: true,
+                },
                 TransitionStyle::ScalePop => Self::eval_scale_pop(
                     self.from_kind,
                     self.to_kind,
@@ -178,6 +197,8 @@ impl TransitionAnimator {
             let opacity = start_opacity + (0.3 - start_opacity) * u;
             TransitionFrame {
                 kind: from,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.2), Vec2::splat(1.35)),
                 opacity: opacity.clamp(0.25, 1.0),
                 active: true,
@@ -188,6 +209,8 @@ impl TransitionAnimator {
             let scale_xy = Vec2::splat(0.32).lerp(Vec2::ONE, k);
             TransitionFrame {
                 kind: to,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.25), Vec2::splat(1.28)),
                 opacity: (0.3 + 0.7 * u).clamp(0.3, 1.0),
                 active: true,
@@ -224,6 +247,8 @@ impl TransitionAnimator {
             let opacity = start_opacity + (0.35 - start_opacity) * u;
             TransitionFrame {
                 kind: from,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.1), Vec2::splat(1.5)),
                 opacity: opacity.clamp(0.3, 1.0),
                 active: true,
@@ -234,6 +259,8 @@ impl TransitionAnimator {
             let scale_xy = in_from.lerp(Vec2::ONE, k);
             TransitionFrame {
                 kind: to,
+                morph_from: None,
+                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.1), Vec2::splat(1.5)),
                 opacity: (0.35 + 0.65 * u).clamp(0.35, 1.0),
                 active: true,
@@ -248,7 +275,7 @@ mod tests {
 
     #[test]
     fn ew_resize_transition_squashes_then_completes() {
-        let cfg = TransitionConfig::default();
+        let cfg = TransitionConfig { style: TransitionStyle::SquashMorph, duration_ms: 180, ..TransitionConfig::default() };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid_out = anim.update(CursorKind::EwResize, 0.04, &cfg);
         assert!(mid_out.active);
@@ -270,7 +297,7 @@ mod tests {
 
     #[test]
     fn interrupted_transition_blends_without_snapping() {
-        let cfg = TransitionConfig::default();
+        let cfg = TransitionConfig { style: TransitionStyle::SquashMorph, ..TransitionConfig::default() };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let first = anim.update(CursorKind::EwResize, 0.05, &cfg);
         assert!(first.active);
@@ -286,8 +313,26 @@ mod tests {
     }
 
     #[test]
-    fn reversing_mid_flight_smoothly_returns_to_origin() {
+    fn path_morph_emits_from_and_progress_then_settles() {
         let cfg = TransitionConfig::default();
+        assert_eq!(cfg.style, TransitionStyle::PathMorph);
+        let mut anim = TransitionAnimator::new(CursorKind::Normal);
+        let mid = anim.update(CursorKind::Pointer, 0.05, &cfg);
+        assert!(mid.active);
+        assert_eq!(mid.morph_from, Some(CursorKind::Normal));
+        assert_eq!(mid.kind, CursorKind::Pointer);
+        assert!(mid.morph_t > 0.0);
+        for _ in 0..8 {
+            anim.update(CursorKind::Pointer, 0.04, &cfg);
+        }
+        let done = anim.update(CursorKind::Pointer, 0.04, &cfg);
+        assert!(!done.active);
+        assert_eq!(done.morph_from, None);
+    }
+
+    #[test]
+    fn reversing_mid_flight_smoothly_returns_to_origin() {
+        let cfg = TransitionConfig { style: TransitionStyle::SquashMorph, ..TransitionConfig::default() };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid = anim.update(CursorKind::EwResize, 0.04, &cfg);
         assert_eq!(mid.kind, CursorKind::Normal);
