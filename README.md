@@ -4,19 +4,6 @@
 
 > *Fluctus*（波动 / 流动）：在不注入目标进程的前提下，静止时 1:1 还原 **FIlide Cursor** 原版矢量形状，运动时围绕统一的 `CursorPose` / `CursorRig`（热点、中心、中轴、旋转角）驱动热点锚定惯性变形、切换过渡动画、滚轮旋转与独立三键点击动效。
 
-## 素材与设计来源
-
-### 光标来源
-- **项目仓库**：[FloranceYeh/Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor)
-- **品牌名称**：**FIlide Cursor**
-- **集成方式**：将 13 种光标 × 浅/深双主题的精确贝塞尔几何路径预生成为静态表（`crates/cursor-render/src/cursor_geometry.rs`），由 `RigVectorRenderer`（`tiny-skia`）在零运行时 SVG 解析下按物理像素实时光栅化渲染。
-- **应用图标**：`assets/app-icon.{png,ico}` 与 `assets/app-icon-32.rgba` 均由 **FIlide Cursor** 默认箭头（`LIGHT_NORMAL`）贝塞尔轮廓以 `1024×1024` 超采样生成（高占比 `71.3% × 90.0%`），并包含 `16 / 24 / 32 / 48 / 64 / 128 / 256` 全尺寸 ICO。
-
-### 字体来源
-- **项目仓库**：[FloranceYeh/Filide-Font](https://github.com/FloranceYeh/Filide-Font)
-- **内嵌字体**：`assets/fonts/FilideFontSC-Regular.ttf` 与 `assets/fonts/FilideFontSC-SemiBold.ttf`
-- **集成方式**：在 `cursor-gui` 中通过 `include_bytes!` 直接完整内嵌双字重字体，支持任意中文与 ASCII 输入（无需 Python 或构建期裁剪脚本）。
-
 ## 核心特性
 
 - **Per-Monitor DPI V2 与清晰渲染**：进程启动即启用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 并嵌入 `assets/app.manifest`，悬浮层按 `system_dpi() / 96.0` 以物理像素 1:1 缩放渲染；GUI 预览框使用 `320×320`（`2×` 超采样）输出到 `160×160` 区域。
@@ -44,6 +31,16 @@
 - **全局暂停 / 恢复**：`Ctrl + Alt + M`（暂停时自动隐藏覆盖层并还原原生系统光标）
 - **托盘菜单**：打开设置、暂停 / 恢复、切换明暗主题、退出并还原光标
 - **调试辅助**：设置中可开启红色热点准星（`show_hotspot`），方便核对光标热点对齐情况
+
+## 素材与设计来源
+
+### 光标来源
+- **项目仓库**：[FloranceYeh/Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor)
+- **品牌名称**：**FIlide Cursor**
+
+### 字体来源
+- **项目仓库**：[FloranceYeh/Filide-Font](https://github.com/FloranceYeh/Filide-Font)
+- **内嵌字体**：`assets/fonts/FilideFontSC-Regular.ttf` 与 `assets/fonts/FilideFontSC-SemiBold.ttf`
 
 ## 工作区结构
 
@@ -76,6 +73,9 @@ Filide-Fluctus-Cursor/
 - **工具链**：Rust（`rust-toolchain.toml` 指定版本，含 Cargo）。
 
 ```powershell
+# 重新构建主程序（增量构建）
+cargo build --release -p cursor-app
+
 # 跨平台运行核心与渲染测试
 cargo test -p cursor-core -p cursor-pack -p cursor-render
 
@@ -86,26 +86,23 @@ cargo check -p cursor-gui
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Windows 单文件 Release 构建（输出 target/release/Filide-Fluctus-Cursor.exe）
+# 完全清理后重新构建主程序
+cargo clean
 cargo build --release -p cursor-app
 ```
 
-> 若单独拉取了不含字体的精简源码包，请在构建前将 `FilideFontSC-Regular.ttf` 与 `FilideFontSC-SemiBold.ttf` 放入 `assets/fonts/` 目录。
+Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
 
 ## 数据、日志与备份路径
 
+- 配置文件：`%LOCALAPPDATA%\FilideFluctusCursor\default-config.json`
 - 运行日志：`%LOCALAPPDATA%\FilideFluctusCursor\app.log`
 - 原生光标方案备份：`%LOCALAPPDATA%\FilideFluctusCursor\cursor-scheme-backup.json`
 
+默认配置会嵌入可执行文件。首次启动时会将其展开到上述配置路径；后续启动不会覆盖已有配置，并始终优先读取该文件。
+如需使用外部配置，可通过 `--config "C:\path\to\config.json"` 启动。
+
 如遇异常崩溃导致系统光标未即时恢复，重新启动一次主程序或守护进程会自动根据备份文件完成还原。更多设计细节参见 [docs/architecture.md](docs/architecture.md) 与 [docs/recovery-protocol.md](docs/recovery-protocol.md)。
-
-## 相关链接与反馈
-
-- **作者主页**：[github.com/FloranceYeh](https://github.com/FloranceYeh)
-- **项目仓库**：[github.com/FloranceYeh/Filide-Fluctus-Cursor](https://github.com/FloranceYeh/Filide-Fluctus-Cursor)
-- **问题反馈与建议**：[GitHub Issues](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues)
-- **配套字体**：[github.com/FloranceYeh/Filide-Font](https://github.com/FloranceYeh/Filide-Font)
-- **配套光标**：[github.com/FloranceYeh/Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor)
 
 ## 开源许可
 

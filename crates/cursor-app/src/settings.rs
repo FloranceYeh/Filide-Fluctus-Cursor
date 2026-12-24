@@ -5,13 +5,49 @@ use std::time::SystemTime;
 use anyhow::Result;
 use cursor_core::Config;
 
+const EMBEDDED_DEFAULT_CONFIG: &str = include_str!("../../../assets/default-config.json");
+
+pub fn default_config_path() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base
+        .join("FilideFluctusCursor")
+        .join("default-config.json")
+}
+
+pub fn ensure_default_config() -> Result<PathBuf> {
+    let path = default_config_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if !path.exists() {
+        fs::write(&path, EMBEDDED_DEFAULT_CONFIG)?;
+        tracing::info!(config = %path.display(), "created default configuration");
+    }
+    Ok(path)
+}
+
 pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     let p = path.as_ref();
     if !p.exists() {
-        return Ok(Config::default());
+        tracing::warn!(config = %p.display(), "configuration file not found; using embedded defaults");
+        return Ok(serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?);
     }
-    let raw = fs::read_to_string(p)?;
-    Ok(serde_json::from_str(&raw)?)
+    let raw = match fs::read_to_string(p) {
+        Ok(raw) => raw,
+        Err(err) => {
+            tracing::warn!(?err, config = %p.display(), "failed to read configuration; using embedded defaults");
+            return Ok(serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?);
+        }
+    };
+    match serde_json::from_str(&raw) {
+        Ok(config) => Ok(config),
+        Err(err) => {
+            tracing::warn!(?err, config = %p.display(), "invalid configuration; using embedded defaults");
+            Ok(serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?)
+        }
+    }
 }
 
 pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {

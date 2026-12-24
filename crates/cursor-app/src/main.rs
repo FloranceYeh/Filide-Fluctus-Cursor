@@ -20,26 +20,10 @@ fn resolve_config_path(explicit: Option<String>) -> PathBuf {
     if let Some(arg) = explicit {
         return PathBuf::from(arg);
     }
-    for c in ["default-config.json", "assets/default-config.json"] {
-        let p = PathBuf::from(c);
-        if p.exists() {
-            return p;
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent();
-        for _ in 0..5 {
-            let Some(d) = dir else { break };
-            for rel in ["default-config.json", "assets/default-config.json"] {
-                let p = d.join(rel);
-                if p.exists() {
-                    return p;
-                }
-            }
-            dir = d.parent();
-        }
-    }
-    PathBuf::from("default-config.json")
+    settings::ensure_default_config().unwrap_or_else(|err| {
+        tracing::error!(?err, "failed to create default configuration file");
+        settings::default_config_path()
+    })
 }
 
 fn run_guard_mode(args: &[String]) -> Result<()> {
