@@ -313,6 +313,56 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let tokens = apply_md3_theme(ctx, self.config.theme);
 
+        // Custom frameless MD3 title bar (replaces OS native decorations).
+        egui::TopBottomPanel::top("md3_titlebar")
+            .exact_height(40.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(tokens.surface_container)
+                    .inner_margin(egui::Margin::symmetric(14, 6)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let drag_width = (ui.available_width() - 72.0).max(60.0);
+                    let (drag_rect, drag_resp) = ui.allocate_exact_size(
+                        egui::vec2(drag_width, 28.0),
+                        egui::Sense::drag(),
+                    );
+                    if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    ui.painter().text(
+                        egui::pos2(drag_rect.left() + 4.0, drag_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        "Filide Fluctus Cursor",
+                        egui::FontId::proportional(13.5),
+                        tokens.on_surface,
+                    );
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let close_btn = egui::Button::new(
+                            egui::RichText::new("×").size(14.0).color(tokens.on_surface),
+                        )
+                        .fill(tokens.surface_container_high)
+                        .corner_radius(egui::CornerRadius::same(14))
+                        .min_size(egui::vec2(28.0, 26.0));
+                        if ui.add(close_btn).on_hover_text("关闭").clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+
+                        let min_btn = egui::Button::new(
+                            egui::RichText::new("—").size(12.0).color(tokens.on_surface),
+                        )
+                        .fill(tokens.surface_container_high)
+                        .corner_radius(egui::CornerRadius::same(14))
+                        .min_size(egui::vec2(28.0, 26.0));
+                        if ui.add(min_btn).on_hover_text("最小化").clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                    });
+                });
+            });
+
         egui::SidePanel::left("md3_nav_rail")
             .resizable(false)
             .exact_width(176.0)
@@ -415,6 +465,7 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
             .with_inner_size([720.0, 520.0])
             .with_min_inner_size([600.0, 440.0])
             .with_icon(std::sync::Arc::new(icon))
+            .with_decorations(false)
             .with_title("Filide Fluctus Cursor"),
         ..Default::default()
     };
