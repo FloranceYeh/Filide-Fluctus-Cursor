@@ -6,7 +6,7 @@
 
 ## 核心特性
 
-- **原版 SVG 构建期代码生成（1:1 还原）**：通过 `scripts/codegen_cursor_paths.py` 将 `assets/packs/Filide-Cursor/svg/{light,dark}/*.svg`（13 种光标 × 双主题）直接编译为 `crates/cursor-render/src/generated_paths.rs` 的精确贝塞尔控制点常量表，由 `RigVectorRenderer`（`tiny-skia`）零运行时解析渲染。
+- **原版 SVG 构建期代码生成（1:1 还原）**：通过 `scripts/codegen_cursor_paths.py` 将 **FIlide Cursor** 原版 `svg/{light,dark}/*.svg`（13 种光标 × 双主题）直接编译为 `crates/cursor-render/src/generated_paths.rs` 的精确贝塞尔控制点常量表，由 `RigVectorRenderer`（`tiny-skia`）零运行时解析渲染。
 - **动态与曲线可定制**：
   - **移动动效种类**：支持 `锚定拖拽`（热点固定、尾部阻尼滞后）、`弹性弯折`（增强弯折与速度拉伸）、`轻盈倾侧`（刚性轻倾）、`转向跟随`（围绕热点实时旋转指向移动方向，停止后平滑回正）与 `关闭`。
   - **响应曲线**：支持 `线性`、`EaseOut`、`EaseInOut`、`清脆弹簧`、`Q 弹过冲`，并在 GUI 内实时预览曲线形态。

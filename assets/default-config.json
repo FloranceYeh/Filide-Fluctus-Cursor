@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "pack_path": "assets/packs/Filide-Cursor",
+  "pack_path": null,
   "theme": "light",
   "hide_native_cursor": true,
   "shell_cursor_fallback": true,
