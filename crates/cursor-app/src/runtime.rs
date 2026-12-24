@@ -42,6 +42,7 @@ pub struct AppRuntime {
     scroll_return_pending: bool,
     last_kind: CursorKind,
     renderer: RigVectorRenderer,
+    dpi_scale: f32,
     tray: TrayController,
     gui_children: Vec<std::process::Child>,
     last_mode: Option<CursorDisplayMode>,
@@ -61,7 +62,7 @@ impl AppRuntime {
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
         renderer.set_seed_color(config.cursor_seed_color);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
-        renderer.set_base_scale(dpi_scale);
+        renderer.set_base_scale(dpi_scale * config.cursor_size_scale);
         tracing::info!(theme = ?config.theme, "initialized exact code-generated RigVectorRenderer");
 
         let backup_path = default_backup_path();
@@ -92,6 +93,7 @@ impl AppRuntime {
             scroll_return_pending: false,
             last_kind: CursorKind::Normal,
             renderer,
+            dpi_scale,
             tray,
             gui_children: Vec::new(),
             last_mode: None,
@@ -108,6 +110,8 @@ impl AppRuntime {
         );
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
+        self.renderer
+            .set_base_scale(self.dpi_scale * next.cursor_size_scale);
         self.config = next;
         self.tray.set_autostart(self.config.launch_on_startup);
         sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());

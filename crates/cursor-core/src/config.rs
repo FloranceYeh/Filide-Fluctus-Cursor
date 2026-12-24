@@ -261,6 +261,7 @@ pub struct Config {
     pub pack_path: Option<String>,
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
+    pub cursor_size_scale: f32,
     pub hide_native_cursor: bool,
     pub shell_cursor_fallback: bool,
     /// Smoothly straighten the 4 resize arrows (`Ew/Ns/Nwse/Nesw`) back to upright even if hold/no-auto-return is enabled.
@@ -286,6 +287,7 @@ impl Default for Config {
             pack_path: None,
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
+            cursor_size_scale: 1.0,
             hide_native_cursor: true,
             shell_cursor_fallback: true,
             resize_auto_upright: true,
@@ -314,6 +316,7 @@ mod tests {
             serde_json::from_str::<Config>(r#"{"schema_version":2}"#),
             Ok(Config {
                 launch_on_startup: false,
+                cursor_size_scale: 1.0,
                 ..
             })
         ));
