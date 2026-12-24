@@ -485,20 +485,20 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
     draw.text((lx, 142), "Filide-Fluctus-Cursor", font=f_title, fill=(244, 248, 251))
     draw.text(
         (lx, 214),
-        "静止 1:1 还原 FIlide Cursor 原版矢量形状",
+        "给 Windows 光标注入丝滑物理动画与灵动反馈",
         font=f_sub,
-        fill=(196, 212, 224),
+        fill=(214, 228, 238),
     )
     draw.text(
         (lx, 246),
-        "运动时围绕热点流畅变形、轮廓过渡、滚轮旋转与按键反馈",
+        "纯 Rust 引擎 · 不开 GUI 常驻内存仅约 5 MB · 静止自动休眠",
         font=f_sub,
-        fill=(152, 174, 190),
+        fill=(128, 218, 188),
     )
 
     cx = lx
     cy = 318
-    for label in [".ffcpack 光标包", "material-colors HCT", "PathMorph 轮廓变形"]:
+    for label in ["丝滑 PathMorph 变形", "惯性拖拽 & 滚轮旋转", "常驻仅约 5 MB"]:
         cx = draw_pill(
             draw,
             cx,
@@ -514,7 +514,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
 
     cx = lx
     cy = 368
-    for label in ["多包一键热切换", "Per-Monitor DPI V2", "单文件 EXE 架构"]:
+    for label in [".ffcpack 多包热切换", "material-colors HCT", "三键独立动效"]:
         cx = draw_pill(
             draw,
             cx,
@@ -528,7 +528,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
             pad_y=7,
         ) + 12
 
-    draw.text((lx, 464), "FIlide Cursor · FilideFontSC · Rust + tiny-skia + egui", font=f_small, fill=(120, 142, 158))
+    draw.text((lx, 464), "不注入目标进程 · Per-Monitor DPI V2 · 单文件 EXE 架构", font=f_small, fill=(120, 142, 158))
 
     # Right showcase glass card (alpha-composited properly)
     card = [726, 62, 1222, 478]
