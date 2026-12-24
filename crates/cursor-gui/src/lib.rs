@@ -1411,10 +1411,14 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn apply_native_window_rounding(cc: &eframe::CreationContext<'_>) {
-    use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle};
+fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWCP_ROUND: i32 = 2;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> isize;
+    }
 
     #[link(name = "dwmapi")]
     extern "system" {
@@ -1426,19 +1430,18 @@ fn apply_native_window_rounding(cc: &eframe::CreationContext<'_>) {
         ) -> i32;
     }
 
-    if let Ok(handle) = cc.window_handle() {
-        if let RawWindowHandle::Win32(win32) = handle.as_raw() {
-            let hwnd = win32.hwnd.get();
+    let title: Vec<u16> = "Filide Fluctus Cursor\0".encode_utf16().collect();
+    // SAFETY: `title` is null-terminated UTF-16; `pref` is a valid 4-byte i32 for DWM.
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if hwnd != 0 {
             let pref = DWMWCP_ROUND;
-            // SAFETY: `hwnd` is a live window handle owned by eframe and `pref` is a valid 4-byte i32.
-            unsafe {
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_WINDOW_CORNER_PREFERENCE,
-                    (&pref as *const i32).cast(),
-                    std::mem::size_of::<i32>() as u32,
-                );
-            }
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&pref as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            );
         }
     }
 }
