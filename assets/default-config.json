@@ -50,5 +50,6 @@
     "auto_return": true,
     "unlimited": false,
     "unwind_turns": true
-  }
+  },
+  "resize_auto_upright": true
 }

@@ -195,7 +195,12 @@ impl SettingsApp {
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
-        let scroll_angle = self.preview_scroll.step(dt, &self.config.scroll);
+        let force_upright = tr.kind.is_resize() && self.config.resize_auto_upright;
+        let scroll_angle = self.preview_scroll.step_with_return(
+            dt,
+            &self.config.scroll,
+            self.config.scroll.auto_return || force_upright,
+        );
 
         let transform = FrameTransform {
             scale: 1.0,
@@ -458,6 +463,17 @@ impl SettingsApp {
                 ) {
                     self.dirty = true;
                 }
+            }
+
+            ui.add_space(8.0);
+            if md3_switch_row(
+                ui,
+                "调整光标自动回正",
+                "切换到横向/纵向/斜向四个调整光标时，自动平滑回正到标准角度",
+                &mut self.config.resize_auto_upright,
+                tokens,
+            ) {
+                self.dirty = true;
             }
 
             ui.add_space(10.0);
@@ -1004,11 +1020,14 @@ impl SettingsApp {
                 .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
         // Base pose angle (`FollowHeading`).
+        let force_upright = self.pg_kind.is_resize() && self.config.resize_auto_upright;
         let follow_enabled =
             self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading;
         if follow_enabled {
             let speed = vel.length();
-            let target_ang = if speed > 28.0 && !self.pg_kind.is_radial() {
+            let target_ang = if force_upright {
+                0.0
+            } else if speed > 28.0 && !self.pg_kind.is_radial() {
                 let rig = CursorRig::for_kind(self.pg_kind);
                 let front = -rig.axis;
                 wrap_angle_rad(vel.y.atan2(vel.x) - front.y.atan2(front.x))
@@ -1029,10 +1048,14 @@ impl SettingsApp {
         }
 
         // Additive scroll layer.
-        if wheel_delta != 0 {
+        if wheel_delta != 0 && !force_upright {
             self.pg_scroll.impulse(wheel_delta, &self.config.scroll);
         }
-        let scroll_offset = self.pg_scroll.step(dt, &self.config.scroll);
+        let scroll_offset = self.pg_scroll.step_with_return(
+            dt,
+            &self.config.scroll,
+            self.config.scroll.auto_return || force_upright,
+        );
         let pose_angle = self.pg_heading_angle + scroll_offset;
 
         // Independent L/M/R button springs.
