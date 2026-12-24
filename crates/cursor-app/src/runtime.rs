@@ -320,23 +320,8 @@ fn spawn_recovery_guard(backup_path: &Path, session_id: &str) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let guard_name = if cfg!(windows) {
-        "cursor-guard.exe"
-    } else {
-        "cursor-guard"
-    };
-    let Some(guard_path) = exe.parent().map(|d| d.join(guard_name)) else {
-        return;
-    };
-    if !guard_path.exists() {
-        tracing::warn!(
-            path = %guard_path.display(),
-            "cursor-guard binary not found; build with `cargo build --release --workspace` for crash recovery"
-        );
-        return;
-    }
-
-    let _ = Command::new(guard_path)
+    let _ = Command::new(exe)
+        .arg("--guard")
         .arg("--pid")
         .arg(std::process::id().to_string())
         .arg("--session")

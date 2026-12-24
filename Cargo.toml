@@ -34,6 +34,7 @@ usvg = "0.45"
 
 # Local workspace crates
 cursor-core = { path = "crates/cursor-core" }
+cursor-gui = { path = "crates/cursor-gui" }
 cursor-pack = { path = "crates/cursor-pack" }
 cursor-platform-win = { path = "crates/cursor-platform-win" }
 cursor-render = { path = "crates/cursor-render" }

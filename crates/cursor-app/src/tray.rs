@@ -149,17 +149,9 @@ pub fn spawn_settings_gui(config_path: &std::path::Path) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let gui_name = if cfg!(windows) {
-        "cursor-gui.exe"
-    } else {
-        "cursor-gui"
-    };
-    let Some(gui_path) = exe.parent().map(|d| d.join(gui_name)) else {
-        return;
-    };
-    if !gui_path.exists() {
-        tracing::warn!(path = %gui_path.display(), "cursor-gui binary not found next to cursor-app");
-        return;
-    }
-    let _ = Command::new(gui_path).arg(config_path).spawn();
+    let _ = Command::new(exe)
+        .arg("--gui")
+        .arg("--config")
+        .arg(config_path)
+        .spawn();
 }
