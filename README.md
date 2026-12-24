@@ -6,19 +6,21 @@
 
 ## 核心特性
 
+- **统一 `.ffcpack` 矢量光标包与多包热切换**：内置 **FIlide Cursor** 已抽离为 `assets/packs/filide-cursor.ffcpack` 模板，自定义光标包与内置包共享同一套原生矢量与语义色协议；设置界面支持自动扫描 `packs/` 目录、导入 `.ffcpack` 与一键热切换，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
+- **`material-colors`（HCT / MD3）动态色板**：用户选择种子色后，由 `material-colors` 统一驱动光标语义色令牌与设置界面（Fluctus Dashboard）的浅/深色 MD3 主题；固定色（如警示红）与 `recolorable: false` 局部保持不变，点击「恢复默认」可重置为当前光标包的 `default_seed`。
 - **Per-Monitor DPI V2 与清晰渲染**：进程启动即启用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 并嵌入 `assets/app.manifest`，悬浮层按 `system_dpi() / 96.0` 以物理像素 1:1 缩放渲染；GUI 预览框使用 `320×320`（`2×` 超采样）输出到 `160×160` 区域。
 - **统一姿态层（`CursorPose`）与叠加式旋转**：基础姿态（如 `转向跟随`）与叠加层（`滚轮旋转`）互不覆盖，保证动画衔接顺滑不突跳。
 - **丰富的移动与响应曲线**：
   - **移动动效种类**：`锚定拖拽`（热点固定、尾部阻尼滞后）、`弹性弯折`（增强弯折与速度拉伸）、`轻盈倾侧`（刚性轻倾）、`转向跟随`（围绕热点旋转指向移动方向，支持「转向跟随不自动回正」）与 `关闭`。
   - **响应曲线**：`线性`、`EaseOut`、`EaseInOut`、`清脆弹簧`、`Q 弹过冲`，GUI 内提供实时曲线预览。
-- **光标切换过渡动画**：默认启用 **`轮廓变形`（`PathMorph`）**（均匀弧长重采样与顶点/描边插值，默认 `220 ms`），同时支持 `轴向展缩`、`垂直展缩`、`缩放弹跳` 与 `关闭`。
+- **光标切换过渡动画**：默认启用 **`轮廓变形`（`PathMorph`）**（均匀弧长重采样与顶点/描边插值，默认 `220 ms`），支持 `morph_by_center` 先围绕中心变形再滑向目标热点，同时提供 `轴向展缩`、`垂直展缩`、`缩放弹跳` 与 `关闭`。
 - **滚轮旋转（`ScrollSpinner`）**：
   - 通过低级鼠标钩子监听滚轮顺/逆时针滚动，驱动当前光标旋转（`Wait` 保持径向对称不旋转；`NotAllowed` 与 `Crosshair` 可自由旋转）。
   - 支持「切换状态时自动回正」（静止持续滚动不回正，切换光标类型或移动鼠标后才回正）、「回正时原路倒转卸圈」与无限多圈旋转。
   - 提供「调整光标自动回正」与「文本光标自动回正」独立开关。
 - **左 / 中 / 右三键独立动画**：每个按键可分别设置动效种类（`轴向按压`、`中心收缩`、`侧翼内收`、`轻旋点按`、`无`）、响应曲线与独立强度（`0× ~ 2×`）。
-- **连续状态流光**：在 `Wait` 与 `Progress` 光标上实时驱动极光绿 `stroke-dasharray` 扫掠动效。
-- **可调光标外观**：用户可设置光标大小、选择种子色生成光标配色并同步调整设置界面的主题强调色，也可一键恢复默认种子色；红色警示色保持语义不变。
+- **连续状态流光**：在 `Wait` 与 `Progress` 光标上实时驱动 `dash`（`stroke-dasharray`）扫掠动效。
+- **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前颜色与大小将渲染结果写入静态回退光标；暂停或退出仍自动还原系统原光标。
 - **单可执行文件架构与托盘联动**：
   - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui` 与 `--guard` 分发设置界面与崩溃恢复守护进程。
   - 托盘运行在独立线程，右键菜单不阻塞覆盖层渲染；托盘退出时会同步关闭已打开的设置 GUI 窗口并自动还原系统光标。
@@ -52,19 +54,22 @@ Filide-Fluctus-Cursor/
 │   ├── app-icon.png / app-icon.ico / app-icon-32.rgba
 │   ├── app.manifest
 │   ├── default-config.json
-│   └── fonts/
-│       ├── FilideFontSC-Regular.ttf
-│       └── FilideFontSC-SemiBold.ttf
+│   ├── fonts/
+│   │   ├── FilideFontSC-Regular.ttf
+│   │   └── FilideFontSC-SemiBold.ttf
+│   └── packs/
+│       └── filide-cursor.ffcpack   # 内置 FIlide Cursor 原生矢量光标包模板
 ├── crates/
-│   ├── cursor-core/          # 纯算法、配置、CursorPose / CursorRig、ScrollSpinner 与状态机（#![forbid(unsafe_code)]）
-│   ├── cursor-pack/          # 光标包 manifest 加载器
+│   ├── cursor-core/          # 纯算法、配置、.ffcpack 模型、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
+│   ├── cursor-pack/          # 传统光标包 manifest 加载器
 │   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、备份恢复、UIPI 避让）
-│   ├── cursor-render/        # RigVectorRenderer、代码生成贝塞尔表与渲染抽象
-│   ├── cursor-gui/           # eframe / egui MD3 设置界面（完整内嵌 FilideFontSC）
+│   ├── cursor-render/        # RigVectorRenderer、material-colors 色板解析与渲染抽象
+│   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包热切换、完整内嵌 FilideFontSC）
 │   ├── cursor-guard/         # 独立崩溃恢复守护进程
 │   └── cursor-app/           # 统一入口（主循环、托盘线程、--gui / --guard 分发、build.rs 图标嵌入）
 └── docs/
     ├── architecture.md
+    ├── cursor-pack-guide.md  # .ffcpack 光标包格式规范与制作指南
     └── recovery-protocol.md
 ```
 
@@ -78,15 +83,12 @@ Filide-Fluctus-Cursor/
 # 重新构建主程序（增量构建）
 cargo build --release -p cursor-app
 
-# 跨平台运行核心与渲染测试
-cargo test -p cursor-core -p cursor-pack -p cursor-render
-
-# GUI 静态检查
-cargo check -p cursor-gui
+# 跨平台运行核心、渲染与 GUI 测试
+cargo test -p cursor-core -p cursor-render -p cursor-gui
 
 # 格式与静态检查
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p cursor-core -p cursor-render -p cursor-gui --all-targets -- -D warnings
 
 # 完全清理后重新构建主程序
 cargo clean
@@ -98,6 +100,7 @@ Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
 ## 数据、日志与备份路径
 
 - 配置文件：`%LOCALAPPDATA%\FilideFluctusCursor\default-config.json`
+- 外部光标包目录：`%LOCALAPPDATA%\FilideFluctusCursor\packs\`
 - 运行日志：`%LOCALAPPDATA%\FilideFluctusCursor\app.log`
 - 原生光标方案备份：`%LOCALAPPDATA%\FilideFluctusCursor\cursor-scheme-backup.json`
 
