@@ -215,6 +215,7 @@ impl SettingsApp {
                     (MotionStyle::AnchoredDrag, "锚定拖拽"),
                     (MotionStyle::ElasticBend, "弹性弯折"),
                     (MotionStyle::GlideTilt, "轻盈倾侧"),
+                    (MotionStyle::FollowHeading, "转向跟随"),
                     (MotionStyle::Off, "关闭"),
                 ] {
                     if chip_button(ui, self.config.inertia.style == style, label, tokens).clicked()

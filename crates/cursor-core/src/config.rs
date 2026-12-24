@@ -21,6 +21,8 @@ pub enum MotionStyle {
     ElasticBend,
     /// Crisp, subtle rigid-body tilt aligned to movement direction.
     GlideTilt,
+    /// Rotates the cursor around its hotspot to point along the movement vector.
+    FollowHeading,
     /// Disable moving deformation (keeps exact static vector shape).
     Off,
 }

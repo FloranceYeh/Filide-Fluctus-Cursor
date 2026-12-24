@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    ButtonAction, Config, CursorDisplayMode, CursorKind, FramePacer, MotionStyle, PaceMode,
+    ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig, FramePacer, MotionStyle, PaceMode,
     PointerFinder, Spring1D, ThemeVariant, VisualInertia, resolve_display_mode,
 };
 use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
@@ -30,6 +30,8 @@ pub struct AppRuntime {
     timer: HighResTimerGuard,
     pacer: FramePacer,
     inertia: VisualInertia,
+    heading_angle: f32,
+    heading_vel: f32,
     left_spring: Spring1D,
     middle_spring: Spring1D,
     right_spring: Spring1D,
@@ -69,6 +71,8 @@ impl AppRuntime {
             timer: HighResTimerGuard::default(),
             pacer,
             inertia: VisualInertia::default(),
+            heading_angle: 0.0,
+            heading_vel: 0.0,
             left_spring: Spring1D::new(0.0),
             middle_spring: Spring1D::new(0.0),
             right_spring: Spring1D::new(0.0),
@@ -182,6 +186,30 @@ impl AppRuntime {
             .inertia
             .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
 
+        // Shortest-arc angular spring for `MotionStyle::FollowHeading`.
+        if self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading {
+            let speed = snap.velocity.length();
+            let target_angle = if speed > 28.0 && !snap.kind.is_radial() {
+                let rig = CursorRig::for_kind(snap.kind);
+                let front = -rig.axis;
+                let rest_ang = front.y.atan2(front.x);
+                let move_ang = snap.velocity.y.atan2(snap.velocity.x);
+                wrap_angle(move_ang - rest_ang)
+            } else {
+                0.0
+            };
+            let delta_ang = wrap_angle(target_angle - self.heading_angle);
+            let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
+            let omega = (self.config.inertia.response_speed * omega_scale).clamp(4.0, 32.0);
+            let dt_c = dt.clamp(0.0, 0.05);
+            let accel = delta_ang * (omega * omega) - self.heading_vel * (2.0 * damping * omega);
+            self.heading_vel += accel * dt_c;
+            self.heading_angle = wrap_angle(self.heading_angle + self.heading_vel * dt_c);
+        } else {
+            self.heading_angle = 0.0;
+            self.heading_vel = 0.0;
+        }
+
         let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;
 
         let (left_omega, left_base_damp) = self.config.click_feedback.left_curve.spring_tuning();
@@ -237,6 +265,8 @@ impl AppRuntime {
         let has_activity = continuous_anim
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
+            || self.heading_angle.abs() > 0.008
+            || self.heading_vel.abs() > 0.02
             || !self.left_spring.is_settled(0.0, 0.005)
             || !self.middle_spring.is_settled(0.0, 0.005)
             || !self.right_spring.is_settled(0.0, 0.005)
@@ -248,6 +278,7 @@ impl AppRuntime {
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let transform = FrameTransform {
                 drag_offset,
+                heading_angle: self.heading_angle,
                 motion_style: self.config.inertia.style,
                 scale: finder_scale,
                 primary_press,
@@ -327,4 +358,16 @@ fn spawn_recovery_guard(backup_path: &Path, session_id: &str) {
         .arg("--backup")
         .arg(backup_path)
         .spawn();
+}
+
+fn wrap_angle(angle: f32) -> f32 {
+    let pi = std::f32::consts::PI;
+    let mut a = angle;
+    while a > pi {
+        a -= 2.0 * pi;
+    }
+    while a < -pi {
+        a += 2.0 * pi;
+    }
+    a
 }

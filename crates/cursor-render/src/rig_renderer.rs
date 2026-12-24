@@ -91,6 +91,13 @@ impl RigVectorRenderer {
                     )
                 }
             }
+            MotionStyle::FollowHeading => {
+                if is_radial {
+                    pt
+                } else {
+                    Self::rotate_around(pt, rig.hotspot, t.heading_angle)
+                }
+            }
         };
 
         // 2. Rig-local coordinates decomposed along/across `rig.axis`.
