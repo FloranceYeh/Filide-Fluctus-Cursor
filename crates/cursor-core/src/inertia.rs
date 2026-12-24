@@ -46,7 +46,8 @@ impl VisualInertia {
 
         let omega = response_speed.clamp(1.0, 38.0);
         let damping = damping_ratio.clamp(0.28, 1.2);
-        let accel = (target - self.amount) * (omega * omega) - self.velocity * (2.0 * damping * omega);
+        let accel =
+            (target - self.amount) * (omega * omega) - self.velocity * (2.0 * damping * omega);
         self.velocity += accel * delta;
         self.amount += self.velocity * delta;
 
@@ -70,7 +71,12 @@ impl VisualInertia {
     }
 
     /// Applies anti-collapse vertex deformation keeping `anchor` strictly fixed.
-    pub fn apply_anchored_drag(point: Vec2, anchor: Vec2, drag_offset: Vec2, lever_length: f32) -> Vec2 {
+    pub fn apply_anchored_drag(
+        point: Vec2,
+        anchor: Vec2,
+        drag_offset: Vec2,
+        lever_length: f32,
+    ) -> Vec2 {
         let local = point - anchor;
         let distance = local.length();
         if distance < 1e-4 || drag_offset.length_squared() < 1e-6 {

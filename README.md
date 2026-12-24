@@ -72,7 +72,7 @@ Filide-Fluctus-Cursor/
 - **运行环境**：Windows 10 / 11（64 位）；原生圆角窗口特性需要 Windows 11。
 - **工具链**：Rust（`rust-toolchain.toml` 指定版本，含 Cargo）。
 
-```powershell
+```shell
 # 重新构建主程序（增量构建）
 cargo build --release -p cursor-app
 

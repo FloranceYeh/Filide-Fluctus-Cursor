@@ -1,8 +1,8 @@
 //! Rendering backend abstraction and frame transform pipeline.
 
 pub mod cache;
-pub mod d2d_backend;
 pub mod cursor_geometry;
+pub mod d2d_backend;
 pub mod rig_renderer;
 pub mod transform;
 

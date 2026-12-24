@@ -64,10 +64,7 @@ fn map_filide_id(id: &str) -> Option<CursorKind> {
 impl PackManifest {
     /// Loads either the generic `PackManifest` format or the native `Filide-Cursor`
     /// `manifest.json` format (resolving SVG paths under `svg/{light|dark}/{id}.svg`).
-    pub fn load_for_theme(
-        path: impl AsRef<Path>,
-        theme: ThemeVariant,
-    ) -> Result<Self, PackError> {
+    pub fn load_for_theme(path: impl AsRef<Path>, theme: ThemeVariant) -> Result<Self, PackError> {
         let raw = fs::read_to_string(path)?;
         let value: serde_json::Value = serde_json::from_str(&raw)?;
 
@@ -111,7 +108,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_filide_cursor_manifest_schema() {
+    fn parses_filide_cursor_manifest_schema() -> Result<(), PackError> {
         let raw = r#"{
             "name": "FIlide Cursor",
             "version": "1.0.0",
@@ -122,14 +119,21 @@ mod tests {
             ]
         }"#;
         let dir = std::env::temp_dir().join("ffc_manifest_test.json");
-        fs::write(&dir, raw).expect("write temp manifest");
-        let manifest = PackManifest::load_for_theme(&dir, ThemeVariant::Dark).expect("parse");
+        fs::write(&dir, raw)?;
+        let manifest = PackManifest::load_for_theme(&dir, ThemeVariant::Dark)?;
         let _ = fs::remove_file(&dir);
 
         assert_eq!(manifest.name, "FIlide Cursor");
-        let normal = manifest.cursors.get(&CursorKind::Normal).expect("normal");
-        assert_eq!(normal.file, "svg/dark/normal.svg");
-        assert_eq!(normal.hotspot_x, 10.0);
-        assert_eq!(normal.hotspot_y, 7.0);
+        if let Some(normal) = manifest.cursors.get(&CursorKind::Normal) {
+            assert_eq!(normal.file, "svg/dark/normal.svg");
+            assert_eq!(normal.hotspot_x, 10.0);
+            assert_eq!(normal.hotspot_y, 7.0);
+        } else {
+            return Err(PackError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "normal cursor missing",
+            )));
+        }
+        Ok(())
     }
 }

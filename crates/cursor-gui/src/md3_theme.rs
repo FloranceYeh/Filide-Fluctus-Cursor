@@ -22,22 +22,22 @@ impl Md3Tokens {
     pub fn for_theme(theme: ThemeVariant) -> Self {
         match theme {
             ThemeVariant::Light => Self {
-                primary: Color32::from_rgb(5, 150, 105),              // #059669
+                primary: Color32::from_rgb(5, 150, 105), // #059669
                 on_primary: Color32::WHITE,
-                primary_container: Color32::from_rgb(209, 250, 229),  // #D1FAE5
-                on_primary_container: Color32::from_rgb(6, 78, 59),   // #064E3B
-                surface: Color32::from_rgb(246, 250, 248),            // tonal off-white
+                primary_container: Color32::from_rgb(209, 250, 229), // #D1FAE5
+                on_primary_container: Color32::from_rgb(6, 78, 59),  // #064E3B
+                surface: Color32::from_rgb(246, 250, 248),           // tonal off-white
                 surface_container_low: Color32::from_rgb(255, 255, 255),
                 surface_container: Color32::from_rgb(233, 241, 237),
                 surface_container_high: Color32::from_rgb(218, 231, 225),
-                on_surface: Color32::from_rgb(15, 30, 50),            // #0F1E32
-                on_surface_variant: Color32::from_rgb(66, 82, 102),   // crisp secondary text
+                on_surface: Color32::from_rgb(15, 30, 50), // #0F1E32
+                on_surface_variant: Color32::from_rgb(66, 82, 102), // crisp secondary text
                 outline_variant: Color32::from_rgb(198, 211, 206),
             },
             ThemeVariant::Dark => Self {
-                primary: Color32::from_rgb(52, 211, 153),             // #34D399
-                on_primary: Color32::from_rgb(4, 47, 36),             // high contrast on mint
-                primary_container: Color32::from_rgb(6, 95, 70),      // #065F46
+                primary: Color32::from_rgb(52, 211, 153),        // #34D399
+                on_primary: Color32::from_rgb(4, 47, 36),        // high contrast on mint
+                primary_container: Color32::from_rgb(6, 95, 70), // #065F46
                 on_primary_container: Color32::from_rgb(220, 252, 237),
                 surface: Color32::from_rgb(17, 25, 35),
                 surface_container_low: Color32::from_rgb(24, 35, 48),
@@ -172,7 +172,11 @@ pub fn md3_switch(ui: &mut egui::Ui, value: &mut bool, tokens: Md3Tokens) -> egu
 
     let thumb_radius = egui::lerp(7.5..=9.5, t);
     let thumb_x = egui::lerp((rect.left() + 13.0)..=(rect.right() - 13.0), t);
-    painter.circle_filled(egui::pos2(thumb_x, rect.center().y), thumb_radius, thumb_color);
+    painter.circle_filled(
+        egui::pos2(thumb_x, rect.center().y),
+        thumb_radius,
+        thumb_color,
+    );
 
     response
 }
@@ -243,10 +247,8 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
     painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
 }
 
-const FILIDE_SC_REGULAR: &[u8] =
-    include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
-const FILIDE_SC_SEMIBOLD: &[u8] =
-    include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
+const FILIDE_SC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
+const FILIDE_SC_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
 
 /// Font family backed by the real `FilideFontSC-SemiBold` static weight.
 pub fn semibold_family() -> egui::FontFamily {

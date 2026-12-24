@@ -282,7 +282,11 @@ mod tests {
 
     #[test]
     fn ew_resize_transition_squashes_then_completes() {
-        let cfg = TransitionConfig { style: TransitionStyle::PerpSquash, duration_ms: 180, ..TransitionConfig::default() };
+        let cfg = TransitionConfig {
+            style: TransitionStyle::PerpSquash,
+            duration_ms: 180,
+            ..TransitionConfig::default()
+        };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid_out = anim.update(CursorKind::EwResize, 0.04, &cfg);
         assert!(mid_out.active);
@@ -304,7 +308,10 @@ mod tests {
 
     #[test]
     fn interrupted_transition_blends_without_snapping() {
-        let cfg = TransitionConfig { style: TransitionStyle::AxialSquash, ..TransitionConfig::default() };
+        let cfg = TransitionConfig {
+            style: TransitionStyle::AxialSquash,
+            ..TransitionConfig::default()
+        };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let first = anim.update(CursorKind::EwResize, 0.05, &cfg);
         assert!(first.active);
@@ -339,7 +346,10 @@ mod tests {
 
     #[test]
     fn reversing_mid_flight_smoothly_returns_to_origin() {
-        let cfg = TransitionConfig { style: TransitionStyle::AxialSquash, ..TransitionConfig::default() };
+        let cfg = TransitionConfig {
+            style: TransitionStyle::AxialSquash,
+            ..TransitionConfig::default()
+        };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid = anim.update(CursorKind::EwResize, 0.04, &cfg);
         assert_eq!(mid.kind, CursorKind::Normal);
@@ -363,7 +373,15 @@ mod tests {
         };
         let mut anim = TransitionAnimator::new(CursorKind::Normal);
         let mid = anim.update(CursorKind::Pointer, 0.04, &cfg);
-        assert!(mid.scale_xy.x < 0.9, "expected axial compression, got {:?}", mid.scale_xy);
-        assert!(mid.scale_xy.y > 1.0, "expected perpendicular compensation, got {:?}", mid.scale_xy);
+        assert!(
+            mid.scale_xy.x < 0.9,
+            "expected axial compression, got {:?}",
+            mid.scale_xy
+        );
+        assert!(
+            mid.scale_xy.y > 1.0,
+            "expected perpendicular compensation, got {:?}",
+            mid.scale_xy
+        );
     }
 }

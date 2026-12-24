@@ -5,18 +5,19 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig, FramePacer, MotionStyle, PaceMode,
-    PointerFinder, ScrollSpinner, Spring1D, ThemeVariant, TransitionAnimator, VisualInertia, resolve_display_mode,
+    resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig,
+    FramePacer, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D, ThemeVariant,
+    TransitionAnimator, VisualInertia,
 };
-use cursor_platform_win::overlay_win::{OverlayWindow, pump_messages};
+use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
 use cursor_platform_win::shell_guard::ShellGuard;
 use cursor_platform_win::system_cursor::SystemCursorLease;
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
 
-use crate::settings::{ConfigWatcher, save_config};
-use crate::tray::{TrayController, TrayEvent, spawn_settings_gui};
+use crate::settings::{save_config, ConfigWatcher};
+use crate::tray::{spawn_settings_gui, TrayController, TrayEvent};
 
 const OVERLAY_SIZE: u32 = 256;
 
@@ -159,7 +160,9 @@ impl AppRuntime {
         }
 
         let snap = self.tracker.sample(now_sec)?;
-        let mut ctx = self.shell_guard.inspect_under_pointer(!self.tray.is_paused());
+        let mut ctx = self
+            .shell_guard
+            .inspect_under_pointer(!self.tray.is_paused());
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
 
@@ -190,12 +193,12 @@ impl AppRuntime {
 
         let lag = {
             let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
-            let vel = if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off
-            {
-                snap.velocity
-            } else {
-                Default::default()
-            };
+            let vel =
+                if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off {
+                    snap.velocity
+                } else {
+                    Default::default()
+                };
             self.inertia.step_tuned(
                 vel,
                 dt,
@@ -203,9 +206,10 @@ impl AppRuntime {
                 damping,
             )
         };
-        let drag_offset = self
-            .inertia
-            .resolve_drag_offset(self.config.inertia.strength, self.config.inertia.max_drag_px);
+        let drag_offset = self.inertia.resolve_drag_offset(
+            self.config.inertia.strength,
+            self.config.inertia.max_drag_px,
+        );
 
         // Base pose (`self.heading_angle`): owned exclusively by `MotionStyle::FollowHeading`.
         let force_upright = snap.kind.is_radial()
@@ -325,14 +329,18 @@ impl AppRuntime {
             || self.scroll_spinner.is_moving()
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
-            || (follow_enabled && !self.config.inertia.heading_hold && self.heading_angle.abs() > 0.008)
+            || (follow_enabled
+                && !self.config.inertia.heading_hold
+                && self.heading_angle.abs() > 0.008)
             || self.heading_vel.abs() > 0.02
             || !self.left_spring.is_settled(0.0, 0.005)
             || !self.middle_spring.is_settled(0.0, 0.005)
             || !self.right_spring.is_settled(0.0, 0.005)
             || finder_scale > 1.01;
 
-        let pace = self.pacer.update(now_sec, has_activity, self.tray.is_paused());
+        let pace = self
+            .pacer
+            .update(now_sec, has_activity, self.tray.is_paused());
         self.timer.set_active(pace == PaceMode::Active);
 
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
@@ -358,8 +366,13 @@ impl AppRuntime {
             let (w, h) = self.renderer.frame_size();
             let dst_x = snap.position.x as i32 - (w as i32 / 2);
             let dst_y = snap.position.y as i32 - (h as i32 / 2);
-            self.overlay
-                .present_rgba_premultiplied(w, h, self.renderer.frame_pixels(), dst_x, dst_y)?;
+            self.overlay.present_rgba_premultiplied(
+                w,
+                h,
+                self.renderer.frame_pixels(),
+                dst_x,
+                dst_y,
+            )?;
 
             if now_sec - self.last_topmost_sec >= 0.05 {
                 let _ = self.overlay.ensure_topmost();

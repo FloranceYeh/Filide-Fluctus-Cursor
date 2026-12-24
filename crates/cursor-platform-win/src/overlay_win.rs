@@ -48,11 +48,8 @@ impl OverlayWindow {
         // SAFETY: `wc` is fully initialized with a static null-terminated class name.
         let _ = unsafe { RegisterClassExW(&wc) };
 
-        let ex_style = WS_EX_TOPMOST
-            | WS_EX_LAYERED
-            | WS_EX_TRANSPARENT
-            | WS_EX_NOACTIVATE
-            | WS_EX_TOOLWINDOW;
+        let ex_style =
+            WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
 
         // SAFETY: Creating a popup layered click-through window owned by this process.
         let hwnd = unsafe {
@@ -160,7 +157,9 @@ impl OverlayWindow {
 
         let expected = (width as usize) * (height as usize) * 4;
         if pixels.len() < expected {
-            return Err(PlatformError::Win32("pixel buffer smaller than dimensions".to_owned()));
+            return Err(PlatformError::Win32(
+                "pixel buffer smaller than dimensions".to_owned(),
+            ));
         }
 
         // SAFETY: Acquiring screen DC for creating a compatible memory DC.
@@ -196,7 +195,10 @@ impl OverlayWindow {
         if !bits.is_null() {
             // SAFETY: `bits` points to `expected` writable bytes allocated by CreateDIBSection.
             let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), expected) };
-            for (d, s) in dst.chunks_exact_mut(4).zip(pixels[..expected].chunks_exact(4)) {
+            for (d, s) in dst
+                .chunks_exact_mut(4)
+                .zip(pixels[..expected].chunks_exact(4))
+            {
                 d[0] = s[2]; // B
                 d[1] = s[1]; // G
                 d[2] = s[0]; // R
@@ -260,7 +262,10 @@ impl Drop for OverlayWindow {
 #[cfg(not(windows))]
 impl OverlayWindow {
     pub fn new(width_px: u32, height_px: u32) -> Result<Self, PlatformError> {
-        Ok(Self { width_px, height_px })
+        Ok(Self {
+            width_px,
+            height_px,
+        })
     }
 
     pub fn hwnd_raw(&self) -> isize {
