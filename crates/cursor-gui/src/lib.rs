@@ -47,6 +47,7 @@ struct SettingsApp {
     blog_popup_size: egui::Vec2,
     blog_sync_started: Option<Instant>,
     static_sync_prompt_visible: bool,
+    last_synced_static: Option<(ThemeVariant, [u8; 3], u32)>,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -76,10 +77,19 @@ impl SettingsApp {
             blog_popup_pos: None,
             blog_popup_size: egui::vec2(228.0, 132.0),
             static_sync_prompt_visible: false,
+            last_synced_static: None,
             blog_sync_started: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
+    }
+
+    fn current_static_key(&self) -> (ThemeVariant, [u8; 3], u32) {
+        (
+            self.config.theme,
+            self.config.cursor_seed_color,
+            (self.config.cursor_size_scale * 100.0).round() as u32,
+        )
     }
 
     fn save(&mut self) {
@@ -437,18 +447,14 @@ impl SettingsApp {
                 .changed()
             {
                 self.dirty = true;
-                if !self.config.sync_static_cursor {
-                    self.static_sync_prompt_visible = true;
-                }
+                self.static_sync_prompt_visible = true;
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label("光标主题色种子");
                 if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
                     self.dirty = true;
-                    if !self.config.sync_static_cursor {
-                        self.static_sync_prompt_visible = true;
-                    }
+                    self.static_sync_prompt_visible = true;
                 }
                 let [red, green, blue] = self.config.cursor_seed_color;
                 ui.label(
@@ -461,9 +467,7 @@ impl SettingsApp {
                     if self.config.cursor_seed_color != default_seed {
                         self.config.cursor_seed_color = default_seed;
                         self.dirty = true;
-                        if !self.config.sync_static_cursor {
-                            self.static_sync_prompt_visible = true;
-                        }
+                        self.static_sync_prompt_visible = true;
                     }
                 }
             });
@@ -473,18 +477,52 @@ impl SettingsApp {
                     .color(tokens.on_surface_variant),
             );
             ui.add_space(6.0);
-            if md3_switch_row(
-                ui,
-                "同步静态回退光标",
-                "在任务栏、开始菜单等静态回退时保持自定义颜色与大小（暂停或退出仍还原系统原光标）",
-                &mut self.config.sync_static_cursor,
-                tokens,
-            ) {
-                self.dirty = true;
-                if self.config.sync_static_cursor {
-                    self.static_sync_prompt_visible = false;
-                }
-            }
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new("同步静态回退光标")
+                            .size(13.5)
+                            .color(tokens.on_surface),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "仅在点击时将当前颜色与大小同步到静态回退光标（暂停或退出仍还原系统原光标）",
+                        )
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
+                    );
+                });
+                let is_synced = self.last_synced_static == Some(self.current_static_key());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("同步静态光标")
+                                    .size(12.0)
+                                    .color(tokens.on_primary),
+                            )
+                            .fill(tokens.primary)
+                            .corner_radius(CornerRadius::same(16)),
+                        )
+                        .clicked()
+                    {
+                        self.config.static_sync_revision =
+                            self.config.static_sync_revision.wrapping_add(1);
+                        self.last_synced_static = Some(self.current_static_key());
+                        self.static_sync_prompt_visible = false;
+                        self.dirty = true;
+                        self.save();
+                        self.status_text = "已同步静态回退光标".to_owned();
+                    }
+                    ui.add_space(4.0);
+                    let (status_label, status_color) = if is_synced {
+                        ("● 已同步", tokens.primary)
+                    } else {
+                        ("● 未同步", tokens.on_surface_variant)
+                    };
+                    ui.label(egui::RichText::new(status_label).size(11.5).color(status_color));
+                });
+            });
         });
     }
 
@@ -941,7 +979,7 @@ impl eframe::App for SettingsApp {
                             ui.add_space(2.0);
                             ui.label(
                                 egui::RichText::new(
-                                    "已修改种子色或光标大小。开启后在任务栏等静态回退场景也会保持一致。",
+                                    "已修改种子色或光标大小，点击立即同步到静态回退光标。",
                                 )
                                 .size(11.5)
                                 .color(tokens.on_surface_variant),
@@ -960,10 +998,13 @@ impl eframe::App for SettingsApp {
                                     )
                                     .clicked()
                                 {
-                                    self.config.sync_static_cursor = true;
+                                    self.config.static_sync_revision =
+                                        self.config.static_sync_revision.wrapping_add(1);
+                                    self.last_synced_static = Some(self.current_static_key());
                                     self.static_sync_prompt_visible = false;
                                     self.dirty = true;
                                     self.save();
+                                    self.status_text = "已同步静态回退光标".to_owned();
                                 }
                                 if chip_button(ui, false, "暂不", tokens).clicked() {
                                     self.static_sync_prompt_visible = false;
