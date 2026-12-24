@@ -28,9 +28,62 @@ OUT_DIR = ROOT / "assets" / "promo"
 
 Rgb = tuple[int, int, int]
 
+PROMO_SCALE = 2  # Render all promo images and GIFs at native 2x Retina resolution
+
+
+def _sc(val: int | float) -> int:
+    return int(round(val * PROMO_SCALE))
+
+
+class _ScaledDraw:
+    """Thin wrapper around ImageDraw.ImageDraw that scales geometry by PROMO_SCALE."""
+
+    def __init__(self, img: Image.Image) -> None:
+        self._d = ImageDraw.Draw(img)
+
+    def _p(self, v):
+        if isinstance(v, (int, float)):
+            return v * PROMO_SCALE
+        return tuple(self._p(x) for x in v)
+
+    def text(self, xy, text, font=None, fill=None, **kw):
+        return self._d.text(self._p(xy), text, font=font, fill=fill, **kw)
+
+    def textbbox(self, xy, text, font=None, **kw):
+        return self._d.textbbox(self._p(xy), text, font=font, **kw)
+
+    def rounded_rectangle(self, xy, radius=0, fill=None, outline=None, width=1):
+        return self._d.rounded_rectangle(
+            self._p(xy),
+            radius=radius * PROMO_SCALE,
+            fill=fill,
+            outline=outline,
+            width=max(1, int(round(width * PROMO_SCALE))) if width else 0,
+        )
+
+    def ellipse(self, xy, fill=None, outline=None, width=1):
+        return self._d.ellipse(
+            self._p(xy),
+            fill=fill,
+            outline=outline,
+            width=max(1, int(round(width * PROMO_SCALE))) if width else 0,
+        )
+
+    def line(self, xy, fill=None, width=1, **kw):
+        return self._d.line(
+            self._p(xy),
+            fill=fill,
+            width=max(1, int(round(width * PROMO_SCALE))) if width else 0,
+            **kw,
+        )
+
+
+def _new_rgba(w: int, h: int) -> Image.Image:
+    return Image.new("RGBA", (_sc(w), _sc(h)), (0, 0, 0, 0))
+
 
 def load_font(path: Path, size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(path), size=size)
+    return ImageFont.truetype(str(path), size=_sc(size))
 
 
 def load_pack() -> dict[str, Any]:
@@ -184,12 +237,13 @@ def render_cursor_rgba(
     opacity_mul: float = 1.0,
 ) -> Image.Image:
     """Renders a single .ffcpack cursor with native anti-aliased Bezier curves."""
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size_px, size_px)
+    sz = _sc(size_px)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
     ctx = cairo.Context(surf)
     ctx.set_antialias(cairo.ANTIALIAS_BEST)
 
-    base_scale = (size_px / 38.0) * scale_mul
-    ctx.translate(size_px * 0.5, size_px * 0.5)
+    base_scale = (sz / 38.0) * scale_mul
+    ctx.translate(sz * 0.5, sz * 0.5)
     ctx.rotate(math.radians(angle_deg))
     ctx.scale(base_scale, base_scale)
     ctx.translate(-16.0, -16.0)
@@ -379,11 +433,12 @@ def render_morph_frame(
     pts_b, fill_b, stroke_b, sw_b = extract_primary_contour(cur_b, tokens)
     pts_b = align_cyclic(pts_a, pts_b)
 
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size_px, size_px)
+    sz = _sc(size_px)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
     ctx = cairo.Context(surf)
     ctx.set_antialias(cairo.ANTIALIAS_BEST)
-    scale = size_px / 38.0
-    ctx.translate(size_px * 0.5, size_px * 0.5)
+    scale = sz / 38.0
+    ctx.translate(sz * 0.5, sz * 0.5)
     ctx.scale(scale, scale)
     ctx.translate(-16.0, -16.0)
 
@@ -411,6 +466,7 @@ def render_morph_frame(
 # ---- Visual helpers ----
 
 def make_gradient_bg(w: int, h: int, c_tl: Rgb, c_br: Rgb, glow_pos: tuple[float, float], glow_rgb: Rgb, glow_alpha: float = 0.28) -> Image.Image:
+    w, h = _sc(w), _sc(h)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     t = np.clip((xx / w) * 0.65 + (yy / h) * 0.35, 0.0, 1.0)
     arr = np.zeros((h, w, 3), dtype=np.float32)
@@ -438,17 +494,21 @@ def paste_with_shadow(base: Image.Image, sprite: Image.Image, pos: tuple[int, in
     sh = Image.new("RGBA", sprite.size, (0, 0, 0, 0))
     a = sprite.split()[3].point(lambda v: int(v * alpha))
     sh.paste((0, 0, 0, 255), mask=a)
-    sh = sh.filter(ImageFilter.GaussianBlur(blur))
-    base.alpha_composite(sh, (pos[0] + offset[0], pos[1] + offset[1]))
-    base.alpha_composite(sprite, pos)
+    sh = sh.filter(ImageFilter.GaussianBlur(blur * PROMO_SCALE))
+    px, py = _sc(pos[0]), _sc(pos[1])
+    ox, oy = _sc(offset[0]), _sc(offset[1])
+    base.alpha_composite(sh, (px + ox, py + oy))
+    base.alpha_composite(sprite, (px, py))
 
 
-def draw_pill(draw: ImageDraw.ImageDraw, x: int, y: int, text: str, font: ImageFont.FreeTypeFont, bg: tuple[int, int, int, int], fg: Rgb, border: tuple[int, int, int, int] | None = None, pad_x: int = 14, pad_y: int = 7) -> int:
+def draw_pill(draw: _ScaledDraw, x: int, y: int, text: str, font: ImageFont.FreeTypeFont, bg: tuple[int, int, int, int], fg: Rgb, border: tuple[int, int, int, int] | None = None, pad_x: int = 14, pad_y: int = 7) -> int:
     bb = draw.textbbox((0, 0), text, font=font)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    # textbbox returns physical px; convert back to logical coords for _ScaledDraw
+    b0, b1, b2, b3 = (v / PROMO_SCALE for v in bb)
+    tw, th = b2 - b0, b3 - b1
     pw, ph = tw + pad_x * 2, th + pad_y * 2 + 2
-    draw.rounded_rectangle([x, y, x + pw, y + ph], radius=ph // 2, fill=bg, outline=border, width=1 if border else 0)
-    draw.text((x + pad_x - bb[0], y + pad_y - bb[1] + 1), text, font=font, fill=fg)
+    draw.rounded_rectangle([x, y, x + pw, y + ph], radius=ph / 2, fill=bg, outline=border, width=1 if border else 0)
+    draw.text((x + pad_x - b0, y + pad_y - b1 + 1), text, font=font, fill=fg)
     return x + pw
 
 
@@ -459,8 +519,8 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
     tokens_dark = resolve_palette_tokens(seed, "dark")
 
     bg = make_gradient_bg(W, H, (10, 17, 24), (8, 22, 20), (0.76, 0.48), seed, 0.34)
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
+    overlay = _new_rgba(W, H)
+    draw = _ScaledDraw(overlay)
 
     f_badge = load_font(FONT_SEMIBOLD, 13)
     f_title = load_font(FONT_SEMIBOLD, 46)
@@ -658,7 +718,7 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
     f_small = load_font(FONT_REGULAR, 13)
 
     base_bg = make_gradient_bg(W, H, (11, 18, 25), (8, 20, 18), (0.5, 0.5), seed, 0.22)
-    d0 = ImageDraw.Draw(base_bg)
+    d0 = _ScaledDraw(base_bg)
     d0.text((34, 24), "Filide-Fluctus-Cursor 动态演示", font=f_title, fill=(242, 248, 250))
     d0.text((640, 30), "PathMorph · 流光扫掠 · 惯性拖拽与滚轮旋转", font=f_small, fill=(136, 202, 180))
 
@@ -679,7 +739,7 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
 
     for fi in range(n_frames):
         frame = base_bg.copy()
-        d = ImageDraw.Draw(frame)
+        d = _ScaledDraw(frame)
 
         # Panel 1: PathMorph
         seg_f = (fi / n_frames) * (len(seq) - 1)
@@ -777,7 +837,7 @@ def generate_seed_cycle_gif(pack: dict[str, Any]) -> None:
         tok_d = resolve_palette_tokens(seed, "dark")
 
         bg = make_gradient_bg(W, H, (12, 18, 26), (10, 16, 22), (0.5, 0.52), seed, 0.28)
-        d = ImageDraw.Draw(bg)
+        d = _ScaledDraw(bg)
 
         d.text((34, 24), "实时种子色切换 · .ffcpack + material-colors", font=f_title, fill=(242, 247, 250))
 
@@ -837,12 +897,13 @@ def render_cursor_custom(
     alpha_mul: float = 1.0,
     dash_override: list[float] | None = None,
 ) -> Image.Image:
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size_px, size_px)
+    sz = _sc(size_px)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
     ctx = cairo.Context(surf)
     ctx.set_antialias(cairo.ANTIALIAS_BEST)
 
-    base_scale = size_px / 38.0
-    ctx.translate(size_px * 0.5, size_px * 0.5)
+    base_scale = sz / 38.0
+    ctx.translate(sz * 0.5, sz * 0.5)
     ctx.scale(base_scale, base_scale)
     ctx.translate(-16.0, -16.0)
 
@@ -898,8 +959,8 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
     accent = (52, 211, 153)
 
     base_bg = make_gradient_bg(W, H, (10, 17, 24), (8, 22, 20), (0.5, 0.28), seed, 0.26)
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d0 = ImageDraw.Draw(overlay)
+    overlay = _new_rgba(W, H)
+    d0 = _ScaledDraw(overlay)
 
     f_title = load_font(FONT_SEMIBOLD, 24)
     f_sub = load_font(FONT_REGULAR, 14)
@@ -1031,7 +1092,7 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
             pressing = False
 
         frame = base_bg.copy()
-        df = ImageDraw.Draw(frame)
+        df = _ScaledDraw(frame)
 
         for idx, (_, _, kind, _, cname) in enumerate(cards):
             x = sx + idx * (cw + gap)
@@ -1055,7 +1116,7 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
                 point_fn=make_press_fn(kind, amt),
             )
             paste_with_shadow(frame, pressed, (gx, gy), blur=5, alpha=0.20, offset=(0, 3))
-            frame.alpha_composite(ghost, (gx, gy))
+            frame.alpha_composite(ghost, (_sc(gx), _sc(gy)))
 
         # Live dot riding all 5 response curves
         for i, cname in enumerate(curve_names):
