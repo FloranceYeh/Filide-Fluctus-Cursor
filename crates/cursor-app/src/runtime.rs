@@ -270,7 +270,14 @@ impl AppRuntime {
             self.config.finder.enabled,
         );
 
-        self.scroll_spinner.impulse(snap.wheel_delta, &self.config.scroll);
+        if snap.wheel_delta != 0 && self.config.scroll.enabled {
+            // Always start wheel rotation from the cursor's current authoritative angle.
+            self.scroll_spinner
+                .sync_angle_rad(self.heading_angle + self.scroll_spinner.angle_rad());
+            self.scroll_spinner.impulse(snap.wheel_delta, &self.config.scroll);
+            self.heading_angle = 0.0;
+            self.heading_vel = 0.0;
+        }
         let scroll_angle = self.scroll_spinner.step(dt, &self.config.scroll);
 
         let tr = self
@@ -296,6 +303,7 @@ impl AppRuntime {
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let transform = FrameTransform {
                 drag_offset,
+                angle_rad: self.heading_angle + scroll_angle,
                 heading_angle: self.heading_angle,
                 scroll_angle,
                 motion_style: self.config.inertia.style,

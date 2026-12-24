@@ -162,6 +162,7 @@ impl SettingsApp {
 
         let transform = FrameTransform {
             scale: 1.0,
+            angle_rad: scroll_angle,
             scroll_angle,
             switch_scale: tr.scale_xy,
             morph_from: tr.morph_from,
@@ -534,7 +535,10 @@ impl SettingsApp {
             }
             slider_label(ui, "最大累计角度", tokens);
             if ui
-                .add(egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0).suffix("°"))
+                .add_enabled(
+                    !self.config.scroll.unlimited,
+                    egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0).suffix("°"),
+                )
                 .changed()
             {
                 self.dirty = true;
@@ -555,6 +559,16 @@ impl SettingsApp {
                 "停止滚动时自动回正",
                 "关闭后保持当前旋转角度，不再自动回正",
                 &mut self.config.scroll.auto_return,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "无限旋转度数",
+                "开启后取消最大角度限制，可连续多圈旋转",
+                &mut self.config.scroll.unlimited,
                 tokens,
             ) {
                 self.dirty = true;

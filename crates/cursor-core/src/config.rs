@@ -233,6 +233,8 @@ pub struct ScrollAnimConfig {
     pub invert: bool,
     /// Automatically relax back to 0 degrees after scrolling stops.
     pub auto_return: bool,
+    /// Allow unbounded multi-turn wheel rotation instead of clamping to `max_deg`.
+    pub unlimited: bool,
 }
 
 impl Default for ScrollAnimConfig {
@@ -244,6 +246,7 @@ impl Default for ScrollAnimConfig {
             max_deg: 48.0,
             invert: false,
             auto_return: true,
+            unlimited: false,
         }
     }
 }
