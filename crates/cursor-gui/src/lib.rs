@@ -1494,7 +1494,7 @@ impl SettingsApp {
                     for (idx, entry) in self.fp_config.custom.iter_mut().enumerate() {
                         md3_card(ui, tokens, |ui| {
                             ui.horizontal(|ui| {
-                                paint_fingerprint_preview(ui, &entry.silhouette, 40.0, tokens);
+                                paint_fingerprint_preview(ui, &entry.silhouette, &entry.luma_mask, 40.0, tokens);
                                 ui.add_space(4.0);
                                 ui.vertical(|ui| {
                                     ui.horizontal_wrapped(|ui| {
@@ -1618,6 +1618,7 @@ impl SettingsApp {
                             paint_fingerprint_preview(
                                 ui,
                                 &def.fingerprint.silhouette,
+                                &def.fingerprint.luma_mask,
                                 40.0,
                                 tokens,
                             );
@@ -2970,7 +2971,8 @@ fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key) -> Option<
 
 fn paint_fingerprint_preview(
     ui: &mut egui::Ui,
-    silhouette: &[u64; 4],
+    silhouette: &[u64; cursor_platform_win::fingerprint::SILHOUETTE_WORDS],
+    luma_mask: &[u64; cursor_platform_win::fingerprint::SILHOUETTE_WORDS],
     size: f32,
     tokens: Md3Tokens,
 ) {
@@ -2983,19 +2985,27 @@ fn paint_fingerprint_preview(
         Stroke::new(1.0_f32, tokens.outline_variant),
         egui::StrokeKind::Inside,
     );
+    let dim = cursor_platform_win::fingerprint::FINGERPRINT_DIM;
     let pad = 4.0;
     let inner = (size - pad * 2.0).max(1.0);
-    let cell = inner / 16.0;
-    for gy in 0..16 {
-        for gx in 0..16 {
-            let bit = gy * 16 + gx;
+    let cell = inner / dim as f32;
+    let has_luma = luma_mask.iter().any(|&w| w != 0);
+    for gy in 0..dim {
+        for gx in 0..dim {
+            let bit = gy * dim + gx;
             if (silhouette[bit / 64] & (1u64 << (bit % 64))) != 0 {
+                let is_dark = (luma_mask[bit / 64] & (1u64 << (bit % 64))) != 0;
+                let color = if has_luma && !is_dark {
+                    tokens.primary.linear_multiply(0.32)
+                } else {
+                    tokens.primary
+                };
                 let p0 = egui::pos2(
                     rect.left() + pad + gx as f32 * cell,
                     rect.top() + pad + gy as f32 * cell,
                 );
                 let px = egui::Rect::from_min_size(p0, egui::vec2(cell, cell));
-                painter.rect_filled(px, CornerRadius::ZERO, tokens.primary);
+                painter.rect_filled(px, CornerRadius::ZERO, color);
             }
         }
     }

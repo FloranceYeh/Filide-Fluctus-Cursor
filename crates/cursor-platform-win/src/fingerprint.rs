@@ -2,7 +2,7 @@
 //!
 //! Non-standard cursors created at runtime by browsers, editors, or shell tools
 //! (e.g. `grab`, `col-resize`, `zoom-in`) have no standard `IDC_*` handle ID.
-//! This module extracts a compact 16×16 normalized silhouette bitmask + exact
+//! This module extracts a compact 32×32 normalized silhouette bitmask + exact
 //! FNV-1a hash so `CursorTracker` can match them cheaply and cache the result
 //! per `HCURSOR` handle.
 
@@ -10,8 +10,11 @@ use std::collections::HashMap;
 
 use cursor_core::CursorKind;
 
-/// Side length of the normalized silhouette grid (`16 × 16 = 256` bits).
-pub const FINGERPRINT_DIM: usize = 16;
+/// Side length of the normalized silhouette grid (`32 × 32 = 1024` bits).
+pub const FINGERPRINT_DIM: usize = 32;
+
+/// Number of `u64` words required to store `FINGERPRINT_DIM * FINGERPRINT_DIM` bits.
+pub const SILHOUETTE_WORDS: usize = (FINGERPRINT_DIM * FINGERPRINT_DIM) / 64;
 
 /// Default minimum Jaccard (IoU) similarity required to accept a fuzzy match.
 pub const DEFAULT_MIN_SIMILARITY: f32 = 0.86;
@@ -25,10 +28,12 @@ const ALPHA_THRESHOLD: u8 = 96;
 /// Compact, DPI-tolerant fingerprint of a cursor's visible silhouette.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CursorFingerprint {
-    /// FNV-1a hash of the normalized 16×16 silhouette and quantized aspect ratio.
+    /// FNV-1a hash of the normalized 32×32 silhouette, dark-pixel `luma_mask`, and quantized aspect ratio.
     pub exact_hash: u64,
-    /// Row-major 16×16 binary mask packed into 4 × `u64` (256 bits).
-    pub silhouette: [u64; 4],
+    /// Row-major 32×32 binary mask packed into 16 × `u64` (1024 bits).
+    pub silhouette: [u64; SILHOUETTE_WORDS],
+    /// Row-major 32×32 dark-pixel mask inside `silhouette` (distinguishes opaque `+` vs `-` zoom cursors).
+    pub luma_mask: [u64; SILHOUETTE_WORDS],
     /// Number of foreground bits set in `silhouette`.
     pub active_bits: u32,
     /// Tight bounding-box aspect ratio (`width / height`).
@@ -44,6 +49,20 @@ impl CursorFingerprint {
     pub fn from_alpha_grid(
         width: usize,
         height: usize,
+        alpha: &[u8],
+        hotspot: (u32, u32),
+    ) -> Option<Self> {
+        Self::from_bgra_grid(width, height, None, alpha, hotspot)
+    }
+
+    /// Builds a normalized 32×32 fingerprint from a row-major 8-bit alpha plane and optional
+    /// BGRA color buffer. When `bgra` is provided, also extracts a dark-pixel `luma_mask`
+    /// so solid-filled cursors with identical alpha (e.g. `zoom-in` `+` vs `zoom-out` `-`)
+    /// get distinct hashes and silhouettes.
+    pub fn from_bgra_grid(
+        width: usize,
+        height: usize,
+        bgra: Option<&[u8]>,
         alpha: &[u8],
         hotspot: (u32, u32),
     ) -> Option<Self> {
@@ -78,7 +97,7 @@ impl CursorFingerprint {
         let bh = max_y - min_y + 1;
         let aspect_ratio = bw as f32 / bh as f32;
 
-        let mut silhouette = [0u64; 4];
+        let mut silhouette = [0u64; SILHOUETTE_WORDS];
         let mut active_bits = 0u32;
 
         for gy in 0..FINGERPRINT_DIM {
@@ -145,13 +164,70 @@ impl CursorFingerprint {
             }
         }
 
+        let mut luma_mask = [0u64; SILHOUETTE_WORDS];
+        if let Some(buf) = bgra.filter(|b| b.len() >= width * height * 4) {
+            let mut cell_lumas = vec![f32::NAN; FINGERPRINT_DIM * FINGERPRINT_DIM];
+            let mut sum_luma = 0.0f32;
+            let mut min_luma = f32::INFINITY;
+            let mut max_luma = f32::NEG_INFINITY;
+            let mut count_luma = 0u32;
+
+            for gy in 0..FINGERPRINT_DIM {
+                let sy0 = min_y + (gy * bh) / FINGERPRINT_DIM;
+                let sy1 = (min_y + ((gy + 1) * bh) / FINGERPRINT_DIM)
+                    .max(sy0 + 1)
+                    .min(height);
+                for gx in 0..FINGERPRINT_DIM {
+                    let bit = gy * FINGERPRINT_DIM + gx;
+                    if (silhouette[bit / 64] & (1u64 << (bit % 64))) == 0 {
+                        continue;
+                    }
+                    let sx0 = min_x + (gx * bw) / FINGERPRINT_DIM;
+                    let sx1 = (min_x + ((gx + 1) * bw) / FINGERPRINT_DIM)
+                        .max(sx0 + 1)
+                        .min(width);
+                    let mut csum = 0.0f32;
+                    let mut ccnt = 0u32;
+                    for y in sy0..sy1 {
+                        let row = &alpha[y * width..(y + 1) * width];
+                        for x in sx0..sx1 {
+                            if row[x] >= ALPHA_THRESHOLD {
+                                let p = &buf[(y * width + x) * 4..(y * width + x) * 4 + 4];
+                                let l = 0.114 * p[0] as f32 + 0.587 * p[1] as f32 + 0.299 * p[2] as f32;
+                                csum += l;
+                                ccnt += 1;
+                            }
+                        }
+                    }
+                    if ccnt > 0 {
+                        let cl = csum / ccnt as f32;
+                        cell_lumas[bit] = cl;
+                        sum_luma += cl;
+                        min_luma = min_luma.min(cl);
+                        max_luma = max_luma.max(cl);
+                        count_luma += 1;
+                    }
+                }
+            }
+
+            if count_luma > 0 && (max_luma - min_luma) >= 24.0 {
+                let threshold = sum_luma / count_luma as f32;
+                for (bit, &cl) in cell_lumas.iter().enumerate() {
+                    if !cl.is_nan() && cl < threshold {
+                        luma_mask[bit / 64] |= 1u64 << (bit % 64);
+                    }
+                }
+            }
+        }
+
         let hx = ((hotspot.0 as f32 - min_x as f32) / bw as f32).clamp(0.0, 1.0);
         let hy = ((hotspot.1 as f32 - min_y as f32) / bh as f32).clamp(0.0, 1.0);
-        let exact_hash = compute_hash(&silhouette, aspect_ratio);
+        let exact_hash = compute_hash(&silhouette, &luma_mask, aspect_ratio);
 
         Some(Self {
             exact_hash,
             silhouette,
+            luma_mask,
             active_bits,
             aspect_ratio,
             hotspot_norm: (hx, hy),
@@ -160,28 +236,44 @@ impl CursorFingerprint {
 
     /// Computes Jaccard (IoU) similarity between two silhouettes in `0.0..=1.0`.
     pub fn similarity(&self, other: &Self) -> f32 {
-        let mut intersection = 0u32;
-        let mut union = 0u32;
-        for i in 0..4 {
-            intersection += (self.silhouette[i] & other.silhouette[i]).count_ones();
-            union += (self.silhouette[i] | other.silhouette[i]).count_ones();
+        let mut sil_inter = 0u32;
+        let mut sil_union = 0u32;
+        let mut lum_inter = 0u32;
+        let mut lum_union = 0u32;
+        for i in 0..SILHOUETTE_WORDS {
+            sil_inter += (self.silhouette[i] & other.silhouette[i]).count_ones();
+            sil_union += (self.silhouette[i] | other.silhouette[i]).count_ones();
+            lum_inter += (self.luma_mask[i] & other.luma_mask[i]).count_ones();
+            lum_union += (self.luma_mask[i] | other.luma_mask[i]).count_ones();
         }
-        if union == 0 {
+        let sil_iou = if sil_union == 0 {
             0.0
         } else {
-            intersection as f32 / union as f32
+            sil_inter as f32 / sil_union as f32
+        };
+        if lum_union == 0 {
+            sil_iou
+        } else {
+            let lum_iou = lum_inter as f32 / lum_union as f32;
+            sil_iou * 0.5 + lum_iou * 0.5
         }
     }
 
     /// Formats this fingerprint as a copy-pasteable Rust literal for built-in templates.
     pub fn format_rust_literal(&self, label: &str) -> String {
+        let mut sil = String::new();
+        for word in &self.silhouette {
+            sil.push_str(&format!("        0x{word:016x},\n"));
+        }
+        let mut lum = String::new();
+        for word in &self.luma_mask {
+            lum.push_str(&format!("        0x{word:016x},\n"));
+        }
         format!(
-            "// {label}\nCursorFingerprint {{\n    exact_hash: 0x{hash:016x},\n    silhouette: [\n        0x{s0:016x},\n        0x{s1:016x},\n        0x{s2:016x},\n        0x{s3:016x},\n    ],\n    active_bits: {bits},\n    aspect_ratio: {ar:.4},\n    hotspot_norm: ({hx:.4}, {hy:.4}),\n}}",
+            "// {label}\nCursorFingerprint {{\n    exact_hash: 0x{hash:016x},\n    silhouette: [\n{sil}    ],\n    luma_mask: [\n{lum}    ],\n    active_bits: {bits},\n    aspect_ratio: {ar:.4},\n    hotspot_norm: ({hx:.4}, {hy:.4}),\n}}",
             hash = self.exact_hash,
-            s0 = self.silhouette[0],
-            s1 = self.silhouette[1],
-            s2 = self.silhouette[2],
-            s3 = self.silhouette[3],
+            sil = sil,
+            lum = lum,
             bits = self.active_bits,
             ar = self.aspect_ratio,
             hx = self.hotspot_norm.0,
@@ -313,12 +405,22 @@ impl FingerprintRegistry {
     }
 }
 
-fn compute_hash(silhouette: &[u64; 4], aspect_ratio: f32) -> u64 {
+fn compute_hash(
+    silhouette: &[u64; SILHOUETTE_WORDS],
+    luma_mask: &[u64; SILHOUETTE_WORDS],
+    aspect_ratio: f32,
+) -> u64 {
     const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
     let mut hash = FNV_OFFSET;
     for word in silhouette {
+        for b in word.to_le_bytes() {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+    }
+    for word in luma_mask {
         for b in word.to_le_bytes() {
             hash ^= u64::from(b);
             hash = hash.wrapping_mul(FNV_PRIME);
@@ -547,7 +649,7 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
             ..Default::default()
         };
 
-        let read_mask_alpha = |hdc, mask_bmp, w: usize, h: usize| -> Option<Vec<u8>> {
+        let read_mask_alpha = |hdc, mask_bmp, w: usize, h: usize| -> Option<(Vec<u8>, Vec<u8>)> {
             let mut mask_bm = BITMAP::default();
             // SAFETY: Query dimensions of `hbmMask` returned by `GetIconInfo`.
             if unsafe {
@@ -593,25 +695,34 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
                 return None;
             }
             let has_xor = mask_full_h >= h * 2;
-            let mut out = vec![0u8; w * h];
+            let mut out_alpha = vec![0u8; w * h];
+            let mut out_bgra = vec![0u8; w * h * 4];
             for y in 0..h {
                 for x in 0..w {
-                    let and_idx = (y * w + x) * 4;
-                    let and_val = mask_buf[and_idx];
+                    let px_idx = y * w + x;
+                    let and_val = mask_buf[px_idx * 4];
                     let xor_val = if has_xor {
-                        let xor_idx = ((y + h) * w + x) * 4;
-                        mask_buf[xor_idx]
+                        mask_buf[((y + h) * w + x) * 4]
                     } else {
                         0
                     };
-                    // Monochrome cursors draw a pixel if AND=0 (opaque black/white)
-                    // OR XOR!=0 (inverted screen pixel, common on col/row-resize).
-                    if and_val < 128 || xor_val >= 128 {
-                        out[y * w + x] = 255;
+                    // Standard Win32 monochrome cursor truth table:
+                    //   AND=0, XOR=0 => opaque black
+                    //   AND=0, XOR=1 => opaque white
+                    //   AND=1, XOR=1 => inverted screen pixel (common on col/row-resize)
+                    //   AND=1, XOR=0 => transparent
+                    if and_val < 128 {
+                        out_alpha[px_idx] = 255;
+                        let shade = if xor_val >= 128 { 255u8 } else { 0u8 };
+                        out_bgra[px_idx * 4..px_idx * 4 + 4]
+                            .copy_from_slice(&[shade, shade, shade, 255]);
+                    } else if xor_val >= 128 {
+                        out_alpha[px_idx] = 255;
+                        out_bgra[px_idx * 4..px_idx * 4 + 4].copy_from_slice(&[40, 40, 40, 255]);
                     }
                 }
             }
-            Some(out)
+            Some((out_alpha, out_bgra))
         };
 
         let mut buf = vec![0u8; width * height * 4];
@@ -644,21 +755,28 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
                     .map(|px| if px[0] | px[1] | px[2] != 0 { 255 } else { 0 })
                     .collect();
                 if !info.hbmMask.is_invalid() {
-                    if let Some(mask_a) = read_mask_alpha(hdc, info.hbmMask, width, height) {
-                        for (dst, m) in a.iter_mut().zip(mask_a) {
-                            *dst = (*dst).max(m);
+                    if let Some((mask_a, mask_bgra)) =
+                        read_mask_alpha(hdc, info.hbmMask, width, height)
+                    {
+                        for (i, (&m, dst)) in mask_a.iter().zip(a.iter_mut()).enumerate() {
+                            if m > *dst {
+                                *dst = m;
+                                buf[i * 4..i * 4 + 4]
+                                    .copy_from_slice(&mask_bgra[i * 4..i * 4 + 4]);
+                            }
                         }
                     }
                 }
                 a
             }
         } else {
-            let Some(mask_a) = read_mask_alpha(hdc, info.hbmMask, width, height) else {
+            let Some((mask_a, mask_bgra)) = read_mask_alpha(hdc, info.hbmMask, width, height) else {
                 unsafe {
                     let _ = DeleteDC(hdc);
                 }
                 return None;
             };
+            buf = mask_bgra;
             mask_a
         };
 
@@ -667,17 +785,15 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
             let _ = DeleteDC(hdc);
         }
 
-        let fingerprint = CursorFingerprint::from_alpha_grid(
+        let fingerprint = CursorFingerprint::from_bgra_grid(
             width,
             height,
+            Some(buf.as_slice()),
             &alpha,
             (info.xHotspot, info.yHotspot),
         )?;
-        let zoom_hint = if !info.hbmColor.is_invalid() {
-            classify_zoom_from_bgra(width, height, &buf, &alpha, (info.xHotspot, info.yHotspot))
-        } else {
-            None
-        };
+        let zoom_hint =
+            classify_zoom_from_bgra(width, height, &buf, &alpha, (info.xHotspot, info.yHotspot));
         Some(CapturedCursor {
             fingerprint,
             zoom_hint,
@@ -812,7 +928,7 @@ mod tests {
     #[test]
     fn builtin_templates_self_match() {
         let reg = FingerprintRegistry::with_builtin_templates();
-        assert_eq!(reg.len(), 9);
+        assert_eq!(reg.len(), crate::cursor_mappings::BUILTIN_FINGERPRINTS.len());
         for tpl in &reg.templates {
             assert_eq!(
                 reg.match_fingerprint(&tpl.fingerprint),
@@ -857,6 +973,45 @@ mod tests {
         let fp = CursorFingerprint::from_alpha_grid(w, h, &alpha, (16, 16))
             .expect("1px vertical line should produce a fingerprint");
         assert!(fp.active_bits > 0);
+    }
+
+    #[test]
+    fn solid_zoom_plus_and_minus_have_distinct_luma_masks_and_hashes() {
+        let w = 32usize;
+        let h = 32usize;
+        let cx = 15isize;
+        let cy = 15isize;
+        let mut alpha = vec![0u8; w * h];
+        let mut bgra_plus = vec![0u8; w * h * 4];
+        let mut bgra_minus = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let dx = x as isize - cx;
+                let dy = y as isize - cy;
+                if dx * dx + dy * dy <= 10 * 10 {
+                    let i = y * w + x;
+                    alpha[i] = 255;
+                    bgra_plus[i * 4..i * 4 + 4].copy_from_slice(&[245, 245, 245, 255]);
+                    bgra_minus[i * 4..i * 4 + 4].copy_from_slice(&[245, 245, 245, 255]);
+                }
+            }
+        }
+        // Horizontal bar on both
+        for x in (cx - 5)..=(cx + 5) {
+            let i = (cy as usize) * w + (x as usize);
+            bgra_plus[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+            bgra_minus[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+        }
+        // Vertical bar on plus only
+        for y in (cy - 5)..=(cy + 5) {
+            let i = (y as usize) * w + (cx as usize);
+            bgra_plus[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+        }
+        let fp_plus = CursorFingerprint::from_bgra_grid(w, h, Some(&bgra_plus), &alpha, (15, 15)).unwrap();
+        let fp_minus = CursorFingerprint::from_bgra_grid(w, h, Some(&bgra_minus), &alpha, (15, 15)).unwrap();
+        assert_eq!(fp_plus.silhouette, fp_minus.silhouette);
+        assert_ne!(fp_plus.luma_mask, fp_minus.luma_mask);
+        assert_ne!(fp_plus.exact_hash, fp_minus.exact_hash);
     }
 
     #[test]
