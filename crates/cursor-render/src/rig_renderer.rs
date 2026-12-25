@@ -272,8 +272,9 @@ impl RigVectorRenderer {
 
                     let dash = shape.dash.and_then(|d| {
                         let total = d.on + d.off;
-                        let phase =
-                            ((transform.time_sec as f32 / d.period_sec.max(0.1)) % 1.0) * total;
+                        let phase = (transform.time_sec as f32 / d.period_sec.max(0.1))
+                            .rem_euclid(1.0)
+                            * total;
                         StrokeDash::new(vec![d.on, d.off], phase)
                     });
 
@@ -671,5 +672,37 @@ impl CursorRenderer for RigVectorRenderer {
         );
         self.pixmap = pixmap;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pack_invariant_tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn builtin_pack_uses_semantic_tokens_and_matching_dash_perimeters() {
+        let pack = CursorPack::from_json_str(DEFAULT_PACK_JSON).expect("valid built-in .ffcpack");
+        for (theme_name, map) in [("light", &pack.cursors.light), ("dark", &pack.cursors.dark)] {
+            for (kind, cur) in map {
+                for (i, sh) in cur.shapes.iter().enumerate() {
+                    if let Some(ColorRef::Rgb(rgb)) = &sh.fill {
+                        panic!("{theme_name}.{kind:?}[{i}] fill uses raw RGB literal {rgb:?}");
+                    }
+                    if let Some(ColorRef::Rgb(rgb)) = &sh.stroke {
+                        panic!("{theme_name}.{kind:?}[{i}] stroke uses raw RGB literal {rgb:?}");
+                    }
+                    if let Some(dash) = sh.dash {
+                        let pts = flatten_shape_cmds(&sh.cmds);
+                        let perim = polyline_length(&pts);
+                        let total = dash.on + dash.off;
+                        assert!(
+                            (total - perim).abs() < 0.25,
+                            "{theme_name}.{kind:?}[{i}] dash total {total:.3} != perimeter {perim:.3}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

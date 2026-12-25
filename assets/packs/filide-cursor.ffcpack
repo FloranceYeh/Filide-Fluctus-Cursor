@@ -656,8 +656,8 @@
             "opacity": 1.0,
             "recolorable": true,
             "dash": {
-              "on": 22.0,
-              "off": 40.0,
+              "on": 20.0,
+              "off": 29.01,
               "period_sec": 1.35
             }
           },
@@ -745,8 +745,8 @@
             "opacity": 1.0,
             "recolorable": true,
             "dash": {
-              "on": 12.0,
-              "off": 50.0,
+              "on": 11.0,
+              "off": 38.01,
               "period_sec": 1.35
             }
           }
@@ -1001,7 +1001,7 @@
             "recolorable": true,
             "dash": {
               "on": 28.0,
-              "off": 26.0,
+              "off": 26.042,
               "period_sec": 1.15
             }
           },
@@ -1085,7 +1085,7 @@
             "recolorable": true,
             "dash": {
               "on": 15.0,
-              "off": 39.0,
+              "off": 39.042,
               "period_sec": 1.15
             }
           }
@@ -1712,7 +1712,7 @@
             "stroke": "danger",
             "stroke_width": 2.4,
             "opacity": 1.0,
-            "recolorable": true
+            "recolorable": false
           },
           {
             "cmds": [
@@ -1735,7 +1735,7 @@
             "stroke": "danger",
             "stroke_width": 2.4,
             "opacity": 1.0,
-            "recolorable": true
+            "recolorable": false
           }
         ]
       },
@@ -3713,8 +3713,8 @@
             "opacity": 1.0,
             "recolorable": true,
             "dash": {
-              "on": 22.0,
-              "off": 40.0,
+              "on": 20.0,
+              "off": 29.01,
               "period_sec": 1.35
             }
           },
@@ -3802,8 +3802,8 @@
             "opacity": 1.0,
             "recolorable": true,
             "dash": {
-              "on": 12.0,
-              "off": 50.0,
+              "on": 11.0,
+              "off": 38.01,
               "period_sec": 1.35
             }
           }
@@ -4058,7 +4058,7 @@
             "recolorable": true,
             "dash": {
               "on": 28.0,
-              "off": 26.0,
+              "off": 26.042,
               "period_sec": 1.15
             }
           },
@@ -4142,7 +4142,7 @@
             "recolorable": true,
             "dash": {
               "on": 15.0,
-              "off": 39.0,
+              "off": 39.042,
               "period_sec": 1.15
             }
           }
@@ -4766,14 +4766,10 @@
               }
             ],
             "fill": null,
-            "stroke": [
-              248,
-              113,
-              113
-            ],
+            "stroke": "danger",
             "stroke_width": 2.4,
             "opacity": 1.0,
-            "recolorable": true
+            "recolorable": false
           },
           {
             "cmds": [
@@ -4793,14 +4789,10 @@
               }
             ],
             "fill": null,
-            "stroke": [
-              248,
-              113,
-              113
-            ],
+            "stroke": "danger",
             "stroke_width": 2.4,
             "opacity": 1.0,
-            "recolorable": true
+            "recolorable": false
           }
         ]
       },
