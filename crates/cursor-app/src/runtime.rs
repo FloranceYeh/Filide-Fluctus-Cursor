@@ -204,6 +204,8 @@ impl AppRuntime {
         let mut ctx = self
             .shell_guard
             .inspect_under_pointer(!self.tray.is_paused());
+        ctx.fullscreen_app &= self.config.yield_on_fullscreen;
+        ctx.elevated_window &= self.config.yield_on_elevated;
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
 
