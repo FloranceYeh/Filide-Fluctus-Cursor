@@ -1441,21 +1441,27 @@ impl eframe::App for SettingsApp {
                         sw: 0,
                         se: 0,
                     })
-                    .inner_margin(Margin::same(22))
+                    .inner_margin(Margin::same(0))
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
                         egui::ScrollArea::vertical()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                match self.page {
-                                    NavPage::Preview => self.render_preview(ui, tokens),
-                                    NavPage::Playground => self.render_playground(ui, tokens),
-                                    NavPage::Appearance => self.render_appearance(ui, tokens),
-                                    NavPage::Motion => self.render_motion(ui, tokens),
-                                    NavPage::Buttons => self.render_buttons(ui, tokens),
-                                    NavPage::Performance => self.render_performance(ui, tokens),
-                                }
-                                ui.add_space(10.0);
+                                egui::Frame::new()
+                                    .inner_margin(Margin {
+                                        left: 22,
+                                        right: 18,
+                                        top: 22,
+                                        bottom: 22,
+                                    })
+                                    .show(ui, |ui| match self.page {
+                                        NavPage::Preview => self.render_preview(ui, tokens),
+                                        NavPage::Playground => self.render_playground(ui, tokens),
+                                        NavPage::Appearance => self.render_appearance(ui, tokens),
+                                        NavPage::Motion => self.render_motion(ui, tokens),
+                                        NavPage::Buttons => self.render_buttons(ui, tokens),
+                                        NavPage::Performance => self.render_performance(ui, tokens),
+                                    });
                             });
                     });
             });
@@ -1699,9 +1705,9 @@ impl SettingsApp {
                             ("Filide-Font 字体 ↗", "https://github.com/FloranceYeh/Filide-Font", "开源圆体字体仓库"),
                             ("Filide-Cursor 光标 ↗", "https://github.com/FloranceYeh/Filide-Cursor", "静态矢量光标包仓库"),
                             (
-                                "Filide-Fluctus\nCursor ↗",
+                                "Filide-Fluctus-Cursor ↗",
                                 "https://github.com/FloranceYeh/Filide-Fluctus-Cursor",
-                                "本动态光标引擎仓库（预留地址，待 push）",
+                                "打开 Filide-Fluctus-Cursor 仓库",
                             ),
                         ] {
                             let btn = egui::Button::new(
@@ -1723,7 +1729,27 @@ impl SettingsApp {
                             ui.add_space(4.0);
                         }
 
-
+                        ui.add_space(4.0);
+                        let star_btn = egui::Button::new(
+                            egui::RichText::new("★ 给仓库点个 Star")
+                                .size(12.0)
+                                .family(semibold_family())
+                                .color(tokens.on_primary),
+                        )
+                        .fill(tokens.primary)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(16))
+                        .min_size(egui::vec2(ui.available_width(), 32.0));
+                        if ui
+                            .add(star_btn)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("喜欢这个项目的话，欢迎在 GitHub 点个 Star 支持")
+                            .clicked()
+                        {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                "https://github.com/FloranceYeh/Filide-Fluctus-Cursor",
+                            ));
+                        }
                     });
                 },
             );
@@ -1731,7 +1757,7 @@ impl SettingsApp {
 
         // Bottom-right draggable & 4-corner/4-edge resizable floating Version Info card.
         let max_rect = ui.ctx().screen_rect();
-        let min_sz = egui::vec2(204.0, 118.0);
+        let min_sz = egui::vec2(236.0, 128.0);
         let max_sz = egui::vec2(380.0, 220.0);
         self.blog_popup_size = self.blog_popup_size.clamp(min_sz, max_sz);
         let bounds_min = egui::pos2(max_rect.left() + 184.0, max_rect.top() + 50.0);
@@ -1772,10 +1798,11 @@ impl SettingsApp {
                     ],
                     Stroke::new(1.0_f32, tokens.outline_variant),
                 );
-                painter.text(
+                let title_clip = title_r.shrink2(egui::vec2(10.0, 2.0));
+                painter.with_clip_rect(title_clip).text(
                     egui::pos2(title_r.left() + 12.0, title_r.center().y),
                     egui::Align2::LEFT_CENTER,
-                    "版本信息（可拖拽 / 四角调整）",
+                    "版本信息（可拖拽 / 缩放）",
                     egui::FontId::proportional(11.5),
                     tokens.on_surface,
                 );
@@ -1797,16 +1824,27 @@ impl SettingsApp {
                     egui::pos2(r.left() + 12.0, title_r.bottom() + 8.0),
                     egui::pos2(r.right() - 12.0, r.bottom() - 10.0),
                 );
-                painter.text(
+                let body_text_r = egui::Rect::from_min_max(
                     body_r.left_top(),
-                    egui::Align2::LEFT_TOP,
+                    egui::pos2(
+                        body_r.right(),
+                        (body_r.bottom() - 28.0).max(body_r.top() + 16.0),
+                    ),
+                );
+                let body_galley = painter.layout(
                     format!(
-                        "Filide Fluctus Cursor v{}\n主题: {:?}  ·  切换: {:?}",
+                        "Filide Fluctus Cursor v{}\n主题: {:?} · 切换: {:?}",
                         env!("CARGO_PKG_VERSION"),
                         self.config.theme,
                         self.config.transition.style
                     ),
                     egui::FontId::proportional(11.0),
+                    tokens.on_surface_variant,
+                    body_text_r.width().max(40.0),
+                );
+                painter.with_clip_rect(body_text_r).galley(
+                    body_text_r.left_top(),
+                    body_galley,
                     tokens.on_surface_variant,
                 );
 
