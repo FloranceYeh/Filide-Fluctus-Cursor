@@ -86,7 +86,6 @@ Filide-Fluctus-Cursor/
 │   └── generate_promo_assets.py    # 宣传图 / 动图生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack 模型、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
-│   ├── cursor-pack/          # 传统光标包 manifest 加载器
 │   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、备份恢复、UIPI 避让、HKCU 文件关联与命名管道 IPC）
 │   ├── cursor-render/        # RigVectorRenderer、material-colors 色板解析与渲染抽象
 │   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包热切换、完整内嵌 FilideFontSC）
