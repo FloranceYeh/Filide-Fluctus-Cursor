@@ -121,6 +121,7 @@ struct SettingsApp {
     fp_tab: FingerprintTab,
     fp_path: PathBuf,
     fp_config: FingerprintConfigFile,
+    std_tracker: CursorTracker,
     fp_dirty: bool,
     fp_capture: Option<CaptureMode>,
     recording_hotkey: Option<HotkeySlot>,
@@ -182,6 +183,7 @@ impl SettingsApp {
             fp_tab: FingerprintTab::Custom,
             fp_path,
             fp_config,
+            std_tracker: CursorTracker::new_without_hook(),
             fp_dirty: false,
             fp_capture: None,
             recording_hotkey: None,
@@ -1292,6 +1294,9 @@ impl SettingsApp {
                     if raw == 0 {
                         self.status_text =
                             "未读取到当前系统光标句柄（需在 Windows 下运行）".to_owned();
+                    } else if self.std_tracker.is_known_standard_handle(raw) {
+                        self.status_text =
+                            "当前光标是系统标准光标（已由软件接管），无需采集".to_owned();
                     } else if let Some(fp) = capture_hcursor_fingerprint(raw) {
                         if self.fp_config.contains_hash(fp.exact_hash) {
                             self.status_text =
@@ -1329,7 +1334,9 @@ impl SettingsApp {
                     let raw = CursorTracker::current_hcursor();
                     if raw != 0 && raw != last_raw {
                         last_raw = raw;
-                        if let Some(fp) = capture_hcursor_fingerprint(raw) {
+                        if self.std_tracker.is_known_standard_handle(raw) {
+                            // Standard OS cursor is already handled natively by the engine.
+                        } else if let Some(fp) = capture_hcursor_fingerprint(raw) {
                             if !self.fp_config.contains_hash(fp.exact_hash) {
                                 let idx = self.fp_config.custom.len() + 1;
                                 self.fp_config

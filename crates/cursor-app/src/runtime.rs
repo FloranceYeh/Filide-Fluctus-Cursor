@@ -179,6 +179,19 @@ impl AppRuntime {
                 }
                 TrayEvent::CaptureFingerprint => {
                     let mut raw = CursorTracker::current_hcursor();
+                    if raw != 0 && self.tracker.is_known_standard_handle(raw) {
+                        tracing::info!(
+                            hcursor = format!("0x{raw:x}"),
+                            "capture hotkey skipped known standard OS cursor"
+                        );
+                        let signal =
+                            cursor_gui::capture_status_signal_path(self.config_watcher.path());
+                        let _ = std::fs::write(
+                            &signal,
+                            "当前光标是系统标准光标（已由软件接管），无需采集",
+                        );
+                        continue;
+                    }
                     let mut captured = if raw != 0 {
                         capture_hcursor_fingerprint(raw)
                     } else {
@@ -191,7 +204,7 @@ impl AppRuntime {
                     {
                         if self.cursor_lease.restore().is_ok() {
                             raw = CursorTracker::current_hcursor();
-                            if raw != 0 {
+                            if raw != 0 && !self.tracker.is_known_standard_handle(raw) {
                                 captured = capture_hcursor_fingerprint(raw);
                             }
                             if let Err(err) = self.cursor_lease.hide_native() {
@@ -203,7 +216,13 @@ impl AppRuntime {
                             self.last_mode = None;
                         }
                     }
-                    let status_msg = if raw == 0 {
+                    let status_msg = if raw != 0 && self.tracker.is_known_standard_handle(raw) {
+                        tracing::info!(
+                            hcursor = format!("0x{raw:x}"),
+                            "capture hotkey skipped known standard OS cursor"
+                        );
+                        "当前光标是系统标准光标（已由软件接管），无需采集".to_owned()
+                    } else if raw == 0 {
                         tracing::warn!("capture hotkey pressed but current HCURSOR is 0");
                         "未读取到当前系统光标句柄".to_owned()
                     } else if let Some(fp) = captured {
