@@ -166,7 +166,7 @@ impl CursorFingerprint {
 
         let mut luma_mask = [0u64; SILHOUETTE_WORDS];
         if let Some(buf) = bgra.filter(|b| b.len() >= width * height * 4) {
-            let mut cell_lumas = vec![f32::NAN; FINGERPRINT_DIM * FINGERPRINT_DIM];
+            let mut cell_lumas = [f32::NAN; FINGERPRINT_DIM * FINGERPRINT_DIM];
             let mut sum_luma = 0.0f32;
             let mut min_luma = f32::INFINITY;
             let mut max_luma = f32::NEG_INFINITY;
@@ -434,151 +434,11 @@ fn compute_hash(
     hash
 }
 
-/// Captured cursor fingerprint plus optional interior disambiguation hints.
-#[derive(Debug, Clone, Copy)]
-pub struct CapturedCursor {
-    pub fingerprint: CursorFingerprint,
-    /// When the cursor has a magnifying-glass interior, distinguishes `+` vs `-`.
-    pub zoom_hint: Option<CursorKind>,
-}
-
-/// Distinguishes `zoom-in` (`+`) from `zoom-out` (`-`) by comparing vertical vs.
-/// horizontal stroke contrast inside the lens around `hotspot`.
-///
-/// Works for both light-lens and dark-lens cursors and scales with bounding box size.
-pub fn classify_zoom_from_bgra(
-    width: usize,
-    height: usize,
-    bgra: &[u8],
-    alpha: &[u8],
-    hotspot: (u32, u32),
-) -> Option<CursorKind> {
-    if width == 0 || height == 0 || bgra.len() < width * height * 4 || alpha.len() < width * height
-    {
-        return None;
-    }
-
-    let mut min_x = width;
-    let mut min_y = height;
-    let mut max_x = 0usize;
-    let mut max_y = 0usize;
-    let mut found = false;
-    for y in 0..height {
-        let row = &alpha[y * width..(y + 1) * width];
-        for (x, &a) in row.iter().enumerate() {
-            if a >= ALPHA_THRESHOLD {
-                found = true;
-                min_x = min_x.min(x);
-                min_y = min_y.min(y);
-                max_x = max_x.max(x);
-                max_y = max_y.max(y);
-            }
-        }
-    }
-    if !found {
-        return None;
-    }
-
-    let bw = (max_x - min_x + 1) as f32;
-    let bh = (max_y - min_y + 1) as f32;
-    let lens_size = bw.min(bh);
-    if lens_size < 10.0 {
-        return None;
-    }
-
-    let cx = hotspot.0 as isize;
-    let cy = hotspot.1 as isize;
-    let arm_min = (lens_size * 0.08).round().max(1.0) as isize;
-    let arm_max = (lens_size * 0.19).round().max(arm_min as f32) as isize;
-    let diag_d = (lens_size * 0.14).round().max(2.0) as isize;
-
-    // Composite each BGRA sample onto a white backdrop so transparent/hollow lens
-    // interiors still yield clean luminance contrast against dark `+` / `-` strokes.
-    let sample_luma_on_white = |x: isize, y: isize| -> Option<f32> {
-        if x < 0 || y < 0 || x >= width as isize || y >= height as isize {
-            return None;
-        }
-        let idx = (y as usize) * width + (x as usize);
-        let px = &bgra[idx * 4..idx * 4 + 4];
-        let a = alpha[idx] as f32 / 255.0;
-        let luma = 0.114 * px[0] as f32 + 0.587 * px[1] as f32 + 0.299 * px[2] as f32;
-        Some(luma * a + 255.0 * (1.0 - a))
-    };
-
-    // Use the median of the 4 inner diagonal samples as lens background so a single
-    // corner grazing the rim or handle cannot skew the baseline.
-    let bg = {
-        let diag_pts = [
-            (cx - diag_d, cy - diag_d),
-            (cx + diag_d, cy - diag_d),
-            (cx - diag_d, cy + diag_d),
-            (cx + diag_d, cy + diag_d),
-        ];
-        let mut vals = Vec::with_capacity(4);
-        for &(x, y) in &diag_pts {
-            if let Some(l) = sample_luma_on_white(x, y) {
-                vals.push(l);
-            }
-        }
-        if vals.is_empty() {
-            return None;
-        }
-        vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let mid = vals.len() / 2;
-        if vals.len() % 2 == 1 {
-            vals[mid]
-        } else {
-            (vals[mid - 1] + vals[mid]) * 0.5
-        }
-    };
-
-    // Require BOTH symmetric arms to carry mean stroke contrast (not a single peak pixel).
-    // That prevents the circular lens rim or shadow above/below a `-` cursor from falsely
-    // registering as a `+` vertical bar, while allowing a ±1px hotspot offset.
-    let mean_arm = |dx: isize, dy: isize, off_x: isize, off_y: isize| -> f32 {
-        let mut sum = 0.0f32;
-        let mut cnt = 0u32;
-        for r in arm_min..=arm_max {
-            if let Some(l) = sample_luma_on_white(cx + dx * r + off_x, cy + dy * r + off_y) {
-                sum += (l - bg).abs();
-                cnt += 1;
-            }
-        }
-        if cnt == 0 {
-            0.0
-        } else {
-            sum / cnt as f32
-        }
-    };
-
-    let mut horiz_contrast = 0.0f32;
-    let mut vert_contrast = 0.0f32;
-    for off in -1isize..=1isize {
-        let left = mean_arm(-1, 0, 0, off);
-        let right = mean_arm(1, 0, 0, off);
-        horiz_contrast = horiz_contrast.max(left.min(right));
-
-        let top = mean_arm(0, -1, off, 0);
-        let bottom = mean_arm(0, 1, off, 0);
-        vert_contrast = vert_contrast.max(top.min(bottom));
-    }
-
-    if horiz_contrast < 18.0 {
-        return None;
-    }
-
-    if vert_contrast >= horiz_contrast * 0.5 {
-        Some(CursorKind::ZoomIn)
-    } else {
-        Some(CursorKind::ZoomOut)
-    }
-}
-
 /// Captures a normalized [`CursorFingerprint`] directly from a live Win32 `HCURSOR`.
 ///
 /// Uses `GetIconInfo` + `GetDIBits` and releases temporary GDI bitmaps before returning.
 #[cfg(windows)]
-pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
+pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
     use std::ffi::c_void;
     use std::mem::size_of;
     use windows::Win32::Graphics::Gdi::{
@@ -785,19 +645,13 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
             let _ = DeleteDC(hdc);
         }
 
-        let fingerprint = CursorFingerprint::from_bgra_grid(
+        CursorFingerprint::from_bgra_grid(
             width,
             height,
             Some(buf.as_slice()),
             &alpha,
             (info.xHotspot, info.yHotspot),
-        )?;
-        let zoom_hint =
-            classify_zoom_from_bgra(width, height, &buf, &alpha, (info.xHotspot, info.yHotspot));
-        Some(CapturedCursor {
-            fingerprint,
-            zoom_hint,
-        })
+        )
     })();
 
     // SAFETY: `GetIconInfo` creates bitmap copies that the caller must delete.
@@ -811,17 +665,6 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
     }
 
     result
-}
-
-/// Captures only the silhouette fingerprint (convenience wrapper over [`capture_hcursor_with_hints`]).
-#[cfg(windows)]
-pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
-    capture_hcursor_with_hints(raw).map(|c| c.fingerprint)
-}
-
-#[cfg(not(windows))]
-pub fn capture_hcursor_with_hints(_raw: isize) -> Option<CapturedCursor> {
-    None
 }
 
 #[cfg(not(windows))]
@@ -937,31 +780,6 @@ mod tests {
         }
     }
 
-    fn make_zoom_bgra(plus: bool, dark_lens: bool) -> (Vec<u8>, Vec<u8>) {
-        let size = 32usize;
-        let bg = if dark_lens { 24u8 } else { 245u8 };
-        let fg = if dark_lens { 245u8 } else { 24u8 };
-        let mut bgra = vec![0u8; size * size * 4];
-        let mut alpha = vec![0u8; size * size];
-        let cx = 12i32;
-        let cy = 12i32;
-        for y in 0..size {
-            for x in 0..size {
-                let dx = x as i32 - cx;
-                let dy = y as i32 - cy;
-                if dx * dx + dy * dy <= 10 * 10 {
-                    let is_h = dy.abs() <= 1 && dx.abs() <= 5;
-                    let is_v = plus && dx.abs() <= 1 && dy.abs() <= 5;
-                    let lum = if is_h || is_v { fg } else { bg };
-                    let idx = y * size + x;
-                    alpha[idx] = 255;
-                    bgra[idx * 4..idx * 4 + 4].copy_from_slice(&[lum, lum, lum, 255]);
-                }
-            }
-        }
-        (bgra, alpha)
-    }
-
     #[test]
     fn thin_one_pixel_col_resize_extracts_non_empty_fingerprint() {
         let (w, h) = (32usize, 32usize);
@@ -1014,110 +832,4 @@ mod tests {
         assert_ne!(fp_plus.exact_hash, fp_minus.exact_hash);
     }
 
-    #[test]
-    fn zoom_out_with_top_rim_pixel_is_not_misclassified_as_zoom_in() {
-        let w = 28usize;
-        let h = 28usize;
-        let cx = 12usize;
-        let cy = 12usize;
-        let mut bgra = vec![0u8; w * h * 4];
-        let mut alpha = vec![0u8; w * h];
-        // Opaque dark circular lens rim centered slightly high so top edge hits r=4..5.
-        for y in 0..h {
-            for x in 0..w {
-                let dx = x as f32 - cx as f32;
-                let dy = y as f32 - (cy as f32 + 1.5);
-                let dist = (dx * dx + dy * dy).sqrt();
-                if (5.2..=7.2).contains(&dist) {
-                    let i = y * w + x;
-                    bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
-                    alpha[i] = 255;
-                } else if dist < 5.2 {
-                    let i = y * w + x;
-                    bgra[i * 4..i * 4 + 4].copy_from_slice(&[250, 250, 250, 255]);
-                    alpha[i] = 255;
-                }
-            }
-        }
-        // Horizontal minus bar only.
-        for x in (cx - 4)..=(cx + 4) {
-            let i = cy * w + x;
-            bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
-            alpha[i] = 255;
-        }
-        assert_eq!(
-            classify_zoom_from_bgra(w, h, &bgra, &alpha, (cx as u32, cy as u32)),
-            Some(CursorKind::ZoomOut)
-        );
-    }
-
-    #[test]
-    fn zoom_interior_distinguishes_hollow_transparent_plus_and_minus() {
-        let (w, h) = (32usize, 32usize);
-        let make = |is_plus: bool| {
-            let mut bgra = vec![0u8; w * h * 4];
-            let mut alpha = vec![0u8; w * h];
-            let cx = 12i32;
-            let cy = 12i32;
-            // Opaque dark lens ring with completely transparent interior (alpha = 0).
-            for y in 0..h as i32 {
-                for x in 0..w as i32 {
-                    let d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-                    if (64..=100).contains(&d2) {
-                        let i = y as usize * w + x as usize;
-                        alpha[i] = 255;
-                        bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
-                    }
-                }
-            }
-            // Horizontal dark bar '-'
-            for dx in -5..=5 {
-                let i = cy as usize * w + (cx + dx) as usize;
-                alpha[i] = 255;
-                bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
-            }
-            if is_plus {
-                for dy in -5..=5 {
-                    let i = (cy + dy) as usize * w + cx as usize;
-                    alpha[i] = 255;
-                    bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
-                }
-            }
-            (bgra, alpha)
-        };
-        let (p_bgra, p_a) = make(true);
-        let (m_bgra, m_a) = make(false);
-        assert_eq!(
-            classify_zoom_from_bgra(w, h, &p_bgra, &p_a, (12, 12)),
-            Some(CursorKind::ZoomIn)
-        );
-        assert_eq!(
-            classify_zoom_from_bgra(w, h, &m_bgra, &m_a, (12, 12)),
-            Some(CursorKind::ZoomOut)
-        );
-    }
-
-    #[test]
-    fn zoom_interior_distinguishes_plus_and_minus_in_both_themes() {
-        let (bgra_lp, a_lp) = make_zoom_bgra(true, false);
-        assert_eq!(
-            classify_zoom_from_bgra(32, 32, &bgra_lp, &a_lp, (12, 12)),
-            Some(CursorKind::ZoomIn)
-        );
-        let (bgra_lm, a_lm) = make_zoom_bgra(false, false);
-        assert_eq!(
-            classify_zoom_from_bgra(32, 32, &bgra_lm, &a_lm, (12, 12)),
-            Some(CursorKind::ZoomOut)
-        );
-        let (bgra_dp, a_dp) = make_zoom_bgra(true, true);
-        assert_eq!(
-            classify_zoom_from_bgra(32, 32, &bgra_dp, &a_dp, (12, 12)),
-            Some(CursorKind::ZoomIn)
-        );
-        let (bgra_dm, a_dm) = make_zoom_bgra(false, true);
-        assert_eq!(
-            classify_zoom_from_bgra(32, 32, &bgra_dm, &a_dm, (12, 12)),
-            Some(CursorKind::ZoomOut)
-        );
-    }
 }

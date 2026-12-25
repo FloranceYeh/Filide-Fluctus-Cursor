@@ -30,10 +30,6 @@ fn default_true() -> bool {
     true
 }
 
-fn default_luma_mask() -> [u64; SILHOUETTE_WORDS] {
-    [0u64; SILHOUETTE_WORDS]
-}
-
 /// A user-captured silhouette rule mapped to a [`CursorKind::id`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CustomFingerprintEntry {
@@ -41,7 +37,7 @@ pub struct CustomFingerprintEntry {
     pub target_kind: String,
     pub exact_hash: u64,
     pub silhouette: [u64; SILHOUETTE_WORDS],
-    #[serde(default = "default_luma_mask")]
+    #[serde(default)]
     pub luma_mask: [u64; SILHOUETTE_WORDS],
     pub active_bits: u32,
     pub aspect_ratio: f32,
