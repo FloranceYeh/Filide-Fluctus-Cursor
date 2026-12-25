@@ -558,6 +558,7 @@ impl AppRuntime {
         let scale = (self.dpi_scale * self.config.cursor_size_scale).clamp(0.5, 4.0);
         let size = ((48.0 * scale).round() as u32).clamp(32, 160);
         let mut static_renderer = RigVectorRenderer::new(size, size, self.config.theme)?;
+        apply_pack_to_renderer(&mut static_renderer, self.config.pack_path.as_deref());
         static_renderer.set_seed_color(self.config.cursor_seed_color);
         static_renderer.set_base_scale(scale);
         let rest = FrameTransform::default();
