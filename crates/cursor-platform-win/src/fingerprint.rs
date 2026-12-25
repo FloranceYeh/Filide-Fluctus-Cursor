@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn builtin_templates_self_match() {
         let reg = FingerprintRegistry::with_builtin_templates();
-        assert_eq!(reg.len(), 6);
+        assert_eq!(reg.len(), 9);
         for tpl in &reg.templates {
             assert_eq!(
                 reg.match_fingerprint(&tpl.fingerprint),
