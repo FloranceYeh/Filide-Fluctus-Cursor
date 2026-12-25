@@ -14,6 +14,10 @@
 
 ![实时种子色切换演示](assets/promo/seed-cycle-demo.gif)
 
+![拖拽 .ffcpack 光标包一键导入热切换](assets/promo/ffcpack-import-demo.gif)
+
+![32×32 指纹映射演示](assets/promo/fingerprint-mapping-demo.gif)
+
 以上素材均由项目内置脚本直接从 `assets/packs/filide-cursor.ffcpack` 与 `FilideFontSC` 实时渲染生成，重新生成命令：
 
 ```shell
@@ -82,7 +86,9 @@ Filide-Fluctus-Cursor/
 │       ├── hero-banner.png
 │       ├── motion-morph-demo.gif
 │       ├── click-animation-demo.gif
-│       └── seed-cycle-demo.gif
+│       ├── seed-cycle-demo.gif
+│       ├── ffcpack-import-demo.gif
+│       └── fingerprint-mapping-demo.gif
 ├── scripts/
 │   └── generate_promo_assets.py    # 宣传图 / 动图生成脚本
 ├── crates/
