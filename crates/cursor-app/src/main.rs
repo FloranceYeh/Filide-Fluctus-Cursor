@@ -85,6 +85,13 @@ fn main() -> Result<()> {
     }
 
     logging::init();
+    // When relaunching with UAC elevation, wait for the previous instance to release
+    // the single-instance mutex and cursor lease first.
+    if let Some(wait_pid_str) = parse_arg(&args, "--wait-pid") {
+        if let Ok(wait_pid) = wait_pid_str.parse::<u32>() {
+            let _ = wait_for_process_exit(wait_pid);
+        }
+    }
     let _instance = match SingleInstanceGuard::acquire("Local\\FilideFluctusCursor") {
         Ok(guard) => guard,
         Err(PlatformError::AlreadyRunning) => {

@@ -163,6 +163,11 @@ impl AppRuntime {
                         self.apply_config(next)?;
                     }
                 }
+                TrayEvent::ToggleElevation => {
+                    if self.request_elevated_relaunch() {
+                        return Ok(true);
+                    }
+                }
                 TrayEvent::ToggleTheme => {
                     let mut next = self.config.clone();
                     next.theme = match next.theme {
@@ -190,6 +195,48 @@ impl AppRuntime {
             }
         }
         Ok(false)
+    }
+
+    fn poll_elevate_signal(&mut self) -> bool {
+        let signal = cursor_gui::elevate_request_signal_path(self.config_watcher.path());
+        if !signal.exists() {
+            return false;
+        }
+        let _ = std::fs::remove_file(&signal);
+        self.request_elevated_relaunch()
+    }
+
+    fn request_elevated_relaunch(&mut self) -> bool {
+        if cursor_platform_win::elevation::is_current_process_elevated() {
+            tracing::info!(
+                "already running elevated; user must exit and relaunch normally to de-elevate"
+            );
+            self.tray.set_elevated(true);
+            return false;
+        }
+        let args = vec![
+            "--config".to_owned(),
+            self.config_watcher.path().display().to_string(),
+            "--wait-pid".to_owned(),
+            std::process::id().to_string(),
+        ];
+        match cursor_platform_win::elevation::relaunch_elevated(&args) {
+            Ok(()) => {
+                tracing::info!("relaunched elevated instance; shutting down current process");
+                self.terminate_gui_children();
+                self.overlay.hide();
+                let _ = self.cursor_lease.restore();
+                true
+            }
+            Err(err) => {
+                tracing::warn!(
+                    ?err,
+                    "failed to relaunch elevated (UAC cancelled or unsupported)"
+                );
+                self.tray.set_elevated(false);
+                false
+            }
+        }
     }
 
     pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<PaceMode> {
@@ -487,7 +534,7 @@ impl AppRuntime {
             while let Some(import_path) = self.import_ipc.try_poll() {
                 self.handle_import_request(&import_path);
             }
-            if self.handle_tray_events()? {
+            if self.handle_tray_events()? || self.poll_elevate_signal() {
                 break;
             }
 
