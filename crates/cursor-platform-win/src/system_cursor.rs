@@ -24,6 +24,8 @@ pub const REGISTRY_CURSOR_NAMES: &[&str] = &[
     "SizeAll",
     "UpArrow",
     "Hand",
+    "Pin",
+    "Person",
 ];
 
 /// Persisted snapshot of the user's original Windows cursor scheme for crash recovery.
@@ -216,6 +218,8 @@ const STANDARD_CURSOR_IDS: &[u32] = &[
     32649, // OCR_HAND
     32650, // OCR_APPSTARTING
     32651, // OCR_HELP
+    32671, // OCR_PIN
+    32672, // OCR_PERSON
 ];
 
 #[cfg(windows)]
@@ -462,7 +466,11 @@ fn cursor_kind_to_ocr_id(kind: CursorKind) -> Option<u32> {
         CursorKind::Pointer => 32649,    // OCR_HAND
         CursorKind::Progress => 32650,   // OCR_APPSTARTING
         CursorKind::Help => 32651,       // OCR_HELP
-        CursorKind::UnknownCustom => return None,
+        CursorKind::Alternate => 32516,  // OCR_UP
+        CursorKind::Location => 32671,   // OCR_PIN
+        CursorKind::Person => 32672,     // OCR_PERSON
+        // Win32 has no public OCR_NWPEN constant for SetSystemCursor.
+        CursorKind::Pen | CursorKind::UnknownCustom => return None,
     })
 }
 

@@ -1118,6 +1118,268 @@ const DARK_NESW_RESIZE: &[GeneratedShape] = &[GeneratedShape {
     dash: None,
 }];
 
+const LIGHT_ALTERNATE: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(14.500, 10.800),
+        PathCmd::QuadTo(16.000, 8.200, 17.500, 10.800),
+        PathCmd::LineTo(22.100, 18.800),
+        PathCmd::QuadTo(23.600, 21.400, 20.600, 21.400),
+        PathCmd::LineTo(11.400, 21.400),
+        PathCmd::QuadTo(8.400, 21.400, 9.900, 18.800),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.350,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const LIGHT_PEN: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(7.400, 7.400),
+        PathCmd::CubicTo(10.800, 7.000, 13.800, 9.200, 15.600, 11.400),
+        PathCmd::LineTo(24.200, 21.400),
+        PathCmd::CubicTo(25.600, 23.000, 23.000, 25.600, 21.400, 24.200),
+        PathCmd::LineTo(11.400, 15.600),
+        PathCmd::CubicTo(9.200, 13.800, 7.000, 10.800, 7.400, 7.400),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.250,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const LIGHT_LOCATION: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(11.600, 13.800),
+        PathCmd::LineTo(11.600, 6.600),
+        PathCmd::CubicTo(11.600, 3.600, 16.400, 3.600, 16.400, 6.600),
+        PathCmd::LineTo(16.400, 11.400),
+        PathCmd::CubicTo(19.800, 11.400, 23.600, 12.600, 23.600, 16.600),
+        PathCmd::CubicTo(23.600, 21.800, 20.200, 24.600, 15.800, 24.600),
+        PathCmd::CubicTo(12.400, 24.600, 10.000, 23.000, 8.400, 20.200),
+        PathCmd::LineTo(6.800, 17.400),
+        PathCmd::CubicTo(5.200, 14.800, 7.600, 12.000, 10.200, 13.600),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.350,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(12.200, 15.800),
+        PathCmd::CubicTo(8.600, 15.800, 6.400, 18.400, 6.400, 21.600),
+        PathCmd::CubicTo(6.400, 25.200, 12.200, 29.000, 12.200, 29.000),
+        PathCmd::CubicTo(12.200, 29.000, 18.000, 25.200, 18.000, 21.600),
+        PathCmd::CubicTo(18.000, 18.400, 15.800, 15.800, 12.200, 15.800),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.200,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(14.000, 21.200),
+        PathCmd::CubicTo(14.000, 22.194, 13.194, 23.000, 12.200, 23.000),
+        PathCmd::CubicTo(11.206, 23.000, 10.400, 22.194, 10.400, 21.200),
+        PathCmd::CubicTo(10.400, 20.206, 11.206, 19.400, 12.200, 19.400),
+        PathCmd::CubicTo(13.194, 19.400, 14.000, 20.206, 14.000, 21.200),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: None,
+    stroke_width: 0.000,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const LIGHT_PERSON: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(11.600, 13.800),
+        PathCmd::LineTo(11.600, 6.600),
+        PathCmd::CubicTo(11.600, 3.600, 16.400, 3.600, 16.400, 6.600),
+        PathCmd::LineTo(16.400, 11.400),
+        PathCmd::CubicTo(19.800, 11.400, 23.600, 12.600, 23.600, 16.600),
+        PathCmd::CubicTo(23.600, 21.800, 20.200, 24.600, 15.800, 24.600),
+        PathCmd::CubicTo(12.400, 24.600, 10.000, 23.000, 8.400, 20.200),
+        PathCmd::LineTo(6.800, 17.400),
+        PathCmd::CubicTo(5.200, 14.800, 7.600, 12.000, 10.200, 13.600),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.350,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(12.200, 22.800),
+        PathCmd::CubicTo(8.000, 22.800, 6.200, 25.400, 6.200, 28.200),
+        PathCmd::CubicTo(6.200, 28.900, 6.800, 29.200, 7.500, 29.200),
+        PathCmd::LineTo(16.900, 29.200),
+        PathCmd::CubicTo(17.600, 29.200, 18.200, 28.900, 18.200, 28.200),
+        PathCmd::CubicTo(18.200, 25.400, 16.400, 22.800, 12.200, 22.800),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.200,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(15.300, 19.100),
+        PathCmd::CubicTo(15.300, 20.812, 13.912, 22.200, 12.200, 22.200),
+        PathCmd::CubicTo(10.488, 22.200, 9.100, 20.812, 9.100, 19.100),
+        PathCmd::CubicTo(9.100, 17.388, 10.488, 16.000, 12.200, 16.000),
+        PathCmd::CubicTo(13.912, 16.000, 15.300, 17.388, 15.300, 19.100),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: Some([15, 30, 50]),
+    stroke_width: 2.200,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const DARK_ALTERNATE: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(14.500, 10.800),
+        PathCmd::QuadTo(16.000, 8.200, 17.500, 10.800),
+        PathCmd::LineTo(22.100, 18.800),
+        PathCmd::QuadTo(23.600, 21.400, 20.600, 21.400),
+        PathCmd::LineTo(11.400, 21.400),
+        PathCmd::QuadTo(8.400, 21.400, 9.900, 18.800),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.350,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const DARK_PEN: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(7.400, 7.400),
+        PathCmd::CubicTo(10.800, 7.000, 13.800, 9.200, 15.600, 11.400),
+        PathCmd::LineTo(24.200, 21.400),
+        PathCmd::CubicTo(25.600, 23.000, 23.000, 25.600, 21.400, 24.200),
+        PathCmd::LineTo(11.400, 15.600),
+        PathCmd::CubicTo(9.200, 13.800, 7.000, 10.800, 7.400, 7.400),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.250,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const DARK_LOCATION: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(11.600, 13.800),
+        PathCmd::LineTo(11.600, 6.600),
+        PathCmd::CubicTo(11.600, 3.600, 16.400, 3.600, 16.400, 6.600),
+        PathCmd::LineTo(16.400, 11.400),
+        PathCmd::CubicTo(19.800, 11.400, 23.600, 12.600, 23.600, 16.600),
+        PathCmd::CubicTo(23.600, 21.800, 20.200, 24.600, 15.800, 24.600),
+        PathCmd::CubicTo(12.400, 24.600, 10.000, 23.000, 8.400, 20.200),
+        PathCmd::LineTo(6.800, 17.400),
+        PathCmd::CubicTo(5.200, 14.800, 7.600, 12.000, 10.200, 13.600),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.350,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(12.200, 15.800),
+        PathCmd::CubicTo(8.600, 15.800, 6.400, 18.400, 6.400, 21.600),
+        PathCmd::CubicTo(6.400, 25.200, 12.200, 29.000, 12.200, 29.000),
+        PathCmd::CubicTo(12.200, 29.000, 18.000, 25.200, 18.000, 21.600),
+        PathCmd::CubicTo(18.000, 18.400, 15.800, 15.800, 12.200, 15.800),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.200,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(14.000, 21.200),
+        PathCmd::CubicTo(14.000, 22.194, 13.194, 23.000, 12.200, 23.000),
+        PathCmd::CubicTo(11.206, 23.000, 10.400, 22.194, 10.400, 21.200),
+        PathCmd::CubicTo(10.400, 20.206, 11.206, 19.400, 12.200, 19.400),
+        PathCmd::CubicTo(13.194, 19.400, 14.000, 20.206, 14.000, 21.200),
+        PathCmd::Close,
+    ],
+    fill: Some([255, 255, 255]),
+    stroke: None,
+    stroke_width: 0.000,
+    opacity: 1.000,
+    dash: None,
+}];
+
+const DARK_PERSON: &[GeneratedShape] = &[GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(11.600, 13.800),
+        PathCmd::LineTo(11.600, 6.600),
+        PathCmd::CubicTo(11.600, 3.600, 16.400, 3.600, 16.400, 6.600),
+        PathCmd::LineTo(16.400, 11.400),
+        PathCmd::CubicTo(19.800, 11.400, 23.600, 12.600, 23.600, 16.600),
+        PathCmd::CubicTo(23.600, 21.800, 20.200, 24.600, 15.800, 24.600),
+        PathCmd::CubicTo(12.400, 24.600, 10.000, 23.000, 8.400, 20.200),
+        PathCmd::LineTo(6.800, 17.400),
+        PathCmd::CubicTo(5.200, 14.800, 7.600, 12.000, 10.200, 13.600),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.350,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(12.200, 22.800),
+        PathCmd::CubicTo(8.000, 22.800, 6.200, 25.400, 6.200, 28.200),
+        PathCmd::CubicTo(6.200, 28.900, 6.800, 29.200, 7.500, 29.200),
+        PathCmd::LineTo(16.900, 29.200),
+        PathCmd::CubicTo(17.600, 29.200, 18.200, 28.900, 18.200, 28.200),
+        PathCmd::CubicTo(18.200, 25.400, 16.400, 22.800, 12.200, 22.800),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.200,
+    opacity: 1.000,
+    dash: None,
+}, GeneratedShape {
+    cmds: &[
+        PathCmd::MoveTo(15.300, 19.100),
+        PathCmd::CubicTo(15.300, 20.812, 13.912, 22.200, 12.200, 22.200),
+        PathCmd::CubicTo(10.488, 22.200, 9.100, 20.812, 9.100, 19.100),
+        PathCmd::CubicTo(9.100, 17.388, 10.488, 16.000, 12.200, 16.000),
+        PathCmd::CubicTo(13.912, 16.000, 15.300, 17.388, 15.300, 19.100),
+        PathCmd::Close,
+    ],
+    fill: Some([15, 30, 50]),
+    stroke: Some([255, 255, 255]),
+    stroke_width: 2.200,
+    opacity: 1.000,
+    dash: None,
+}];
+
 pub fn lookup_cursor(theme: ThemeVariant, kind: CursorKind) -> Option<GeneratedCursor> {
     match (theme, kind) {
         (ThemeVariant::Light, CursorKind::Normal) => Some(GeneratedCursor {
@@ -1172,6 +1434,22 @@ pub fn lookup_cursor(theme: ThemeVariant, kind: CursorKind) -> Option<GeneratedC
             hotspot: (16.0, 16.0),
             shapes: LIGHT_NESW_RESIZE,
         }),
+        (ThemeVariant::Light, CursorKind::Alternate) => Some(GeneratedCursor {
+            hotspot: (16.0, 10.0),
+            shapes: LIGHT_ALTERNATE,
+        }),
+        (ThemeVariant::Light, CursorKind::Pen) => Some(GeneratedCursor {
+            hotspot: (7.0, 7.0),
+            shapes: LIGHT_PEN,
+        }),
+        (ThemeVariant::Light, CursorKind::Location) => Some(GeneratedCursor {
+            hotspot: (14.0, 4.0),
+            shapes: LIGHT_LOCATION,
+        }),
+        (ThemeVariant::Light, CursorKind::Person) => Some(GeneratedCursor {
+            hotspot: (14.0, 4.0),
+            shapes: LIGHT_PERSON,
+        }),
         (ThemeVariant::Dark, CursorKind::Normal) => Some(GeneratedCursor {
             hotspot: (10.0, 7.0),
             shapes: DARK_NORMAL,
@@ -1223,6 +1501,22 @@ pub fn lookup_cursor(theme: ThemeVariant, kind: CursorKind) -> Option<GeneratedC
         (ThemeVariant::Dark, CursorKind::NeswResize) => Some(GeneratedCursor {
             hotspot: (16.0, 16.0),
             shapes: DARK_NESW_RESIZE,
+        }),
+        (ThemeVariant::Dark, CursorKind::Alternate) => Some(GeneratedCursor {
+            hotspot: (16.0, 10.0),
+            shapes: DARK_ALTERNATE,
+        }),
+        (ThemeVariant::Dark, CursorKind::Pen) => Some(GeneratedCursor {
+            hotspot: (7.0, 7.0),
+            shapes: DARK_PEN,
+        }),
+        (ThemeVariant::Dark, CursorKind::Location) => Some(GeneratedCursor {
+            hotspot: (14.0, 4.0),
+            shapes: DARK_LOCATION,
+        }),
+        (ThemeVariant::Dark, CursorKind::Person) => Some(GeneratedCursor {
+            hotspot: (14.0, 4.0),
+            shapes: DARK_PERSON,
         }),
         _ => None,
     }

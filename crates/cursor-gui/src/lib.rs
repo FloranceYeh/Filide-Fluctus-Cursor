@@ -1982,6 +1982,10 @@ fn cursor_kind_label(kind: CursorKind) -> &'static str {
         CursorKind::NsResize => "纵向调整",
         CursorKind::NwseResize => "左上右下",
         CursorKind::NeswResize => "右上左下",
+        CursorKind::Alternate => "备用选择",
+        CursorKind::Pen => "笔",
+        CursorKind::Location => "位置选择",
+        CursorKind::Person => "个人选择",
         CursorKind::UnknownCustom => "自定义",
     }
 }

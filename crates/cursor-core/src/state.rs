@@ -20,11 +20,15 @@ pub enum CursorKind {
     NsResize,
     NwseResize,
     NeswResize,
+    Alternate,
+    Pen,
+    Location,
+    Person,
     UnknownCustom,
 }
 
 impl CursorKind {
-    pub const ALL_STANDARD: [Self; 13] = [
+    pub const ALL_STANDARD: [Self; 17] = [
         Self::Normal,
         Self::Pointer,
         Self::Text,
@@ -38,6 +42,10 @@ impl CursorKind {
         Self::NsResize,
         Self::NwseResize,
         Self::NeswResize,
+        Self::Alternate,
+        Self::Pen,
+        Self::Location,
+        Self::Person,
     ];
 
     /// Returns true for radially symmetric shapes that should stretch without rotating.

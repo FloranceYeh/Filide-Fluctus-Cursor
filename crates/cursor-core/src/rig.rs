@@ -38,6 +38,11 @@ impl CursorRig {
             | CursorKind::Help
             | CursorKind::NotAllowed => Self::new(Vec2::new(9.57, 7.8), Vec2::new(15.5, 17.5)),
             CursorKind::Pointer => Self::new(Vec2::new(14.0, 6.0), Vec2::new(15.2, 17.5)),
+            CursorKind::Alternate => Self::new(Vec2::new(16.0, 10.0), Vec2::new(16.0, 17.6)),
+            CursorKind::Pen => Self::new(Vec2::new(7.0, 7.0), Vec2::new(16.0, 16.0)),
+            CursorKind::Location | CursorKind::Person => {
+                Self::new(Vec2::new(14.0, 4.0), Vec2::new(15.2, 17.5))
+            }
             _ => Self::new(Vec2::new(16.0, 16.0), Vec2::new(16.0, 16.0)),
         }
     }
