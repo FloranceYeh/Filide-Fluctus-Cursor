@@ -113,7 +113,36 @@ impl CursorFingerprint {
         }
 
         if active_bits == 0 {
-            return None;
+            // Very thin 1px cursors (e.g. col-resize / row-resize) can miss the 50%
+            // cell-coverage cutoff; retry with any-hit coverage so they aren't dropped.
+            for gy in 0..FINGERPRINT_DIM {
+                let sy0 = min_y + (gy * bh) / FINGERPRINT_DIM;
+                let sy1 = (min_y + ((gy + 1) * bh) / FINGERPRINT_DIM)
+                    .max(sy0 + 1)
+                    .min(height);
+                for gx in 0..FINGERPRINT_DIM {
+                    let sx0 = min_x + (gx * bw) / FINGERPRINT_DIM;
+                    let sx1 = (min_x + ((gx + 1) * bw) / FINGERPRINT_DIM)
+                        .max(sx0 + 1)
+                        .min(width);
+                    let mut hit = false;
+                    for y in sy0..sy1 {
+                        let row = &alpha[y * width..(y + 1) * width];
+                        if row[sx0..sx1].iter().any(|&a| a >= ALPHA_THRESHOLD) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if hit {
+                        let bit = gy * FINGERPRINT_DIM + gx;
+                        silhouette[bit / 64] |= 1u64 << (bit % 64);
+                        active_bits += 1;
+                    }
+                }
+            }
+            if active_bits == 0 {
+                return None;
+            }
         }
 
         let hx = ((hotspot.0 as f32 - min_x as f32) / bw as f32).clamp(0.0, 1.0);
@@ -357,47 +386,64 @@ pub fn classify_zoom_from_bgra(
 
     let cx = hotspot.0 as isize;
     let cy = hotspot.1 as isize;
-    let arm_d = (lens_size * 0.16).round().max(2.0) as isize;
-    let diag_d = (lens_size * 0.15).round().max(2.0) as isize;
+    let arm_min = (lens_size * 0.11).round().max(1.0) as isize;
+    let arm_max = (lens_size * 0.24).round().max(arm_min as f32) as isize;
+    let diag_d = (lens_size * 0.17).round().max(2.0) as isize;
 
-    let sample_luma = |x: isize, y: isize| -> Option<f32> {
+    // Composite each BGRA sample onto a white backdrop so transparent/hollow lens
+    // interiors still yield clean luminance contrast against dark `+` / `-` strokes.
+    let sample_luma_on_white = |x: isize, y: isize| -> Option<f32> {
         if x < 0 || y < 0 || x >= width as isize || y >= height as isize {
             return None;
         }
         let idx = (y as usize) * width + (x as usize);
-        if alpha[idx] < ALPHA_THRESHOLD {
-            return None;
-        }
         let px = &bgra[idx * 4..idx * 4 + 4];
-        // Rec. 601 approximate luminance from BGRA.
-        Some(0.114 * px[0] as f32 + 0.587 * px[1] as f32 + 0.299 * px[2] as f32)
+        let a = alpha[idx] as f32 / 255.0;
+        let luma = 0.114 * px[0] as f32 + 0.587 * px[1] as f32 + 0.299 * px[2] as f32;
+        Some(luma * a + 255.0 * (1.0 - a))
     };
 
-    let avg = |pts: &[(isize, isize)]| -> Option<f32> {
+    let bg = {
+        let diag_pts = [
+            (cx - diag_d, cy - diag_d),
+            (cx + diag_d, cy - diag_d),
+            (cx - diag_d, cy + diag_d),
+            (cx + diag_d, cy + diag_d),
+        ];
         let mut sum = 0.0f32;
         let mut cnt = 0u32;
-        for &(x, y) in pts {
-            if let Some(l) = sample_luma(x, y) {
+        for &(x, y) in &diag_pts {
+            if let Some(l) = sample_luma_on_white(x, y) {
                 sum += l;
                 cnt += 1;
             }
         }
-        (cnt > 0).then(|| sum / cnt as f32)
+        if cnt == 0 {
+            return None;
+        }
+        sum / cnt as f32
     };
 
-    // Sample a small band on each vertical/horizontal arm to tolerate 1px offsets.
-    let horiz = avg(&[(cx - arm_d, cy), (cx + arm_d, cy)])?;
-    let vert = avg(&[(cx, cy - arm_d), (cx, cy + arm_d)])?;
-    let diag = avg(&[
-        (cx - diag_d, cy - diag_d),
-        (cx + diag_d, cy - diag_d),
-        (cx - diag_d, cy + diag_d),
-        (cx + diag_d, cy + diag_d),
-    ])?;
+    // For each arm direction, measure the peak contrast from the lens background
+    // across a 3px-wide radial strip to tolerate 1px hotspot / AA offsets.
+    let mut horiz_contrast = 0.0f32;
+    let mut vert_contrast = 0.0f32;
+    for r in arm_min..=arm_max {
+        for off in -1isize..=1isize {
+            for &(x, y) in &[(cx - r, cy + off), (cx + r, cy + off)] {
+                if let Some(l) = sample_luma_on_white(x, y) {
+                    horiz_contrast = horiz_contrast.max((l - bg).abs());
+                }
+            }
+            for &(x, y) in &[(cx + off, cy - r), (cx + off, cy + r)] {
+                if let Some(l) = sample_luma_on_white(x, y) {
+                    vert_contrast = vert_contrast.max((l - bg).abs());
+                }
+            }
+        }
+    }
 
-    let horiz_contrast = (horiz - diag).abs();
-    let vert_contrast = (vert - diag).abs();
-    if horiz_contrast < 15.0 {
+    if horiz_contrast < 18.0 {
         return None;
     }
 
@@ -483,10 +529,77 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
             ..Default::default()
         };
 
+        let read_mask_alpha = |hdc, mask_bmp, w: usize, h: usize| -> Option<Vec<u8>> {
+            let mut mask_bm = BITMAP::default();
+            // SAFETY: Query dimensions of `hbmMask` returned by `GetIconInfo`.
+            if unsafe {
+                GetObjectW(
+                    mask_bmp,
+                    size_of::<BITMAP>() as i32,
+                    Some(&mut mask_bm as *mut _ as *mut c_void),
+                )
+            } == 0
+            {
+                return None;
+            }
+            let mask_full_h = mask_bm.bmHeight.max(0) as usize;
+            if mask_full_h < h || mask_full_h > 1024 {
+                return None;
+            }
+            let mut mask_bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(mask_full_h as i32), // top-down full height (AND above XOR)
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut mask_buf = vec![0u8; w * mask_full_h * 4];
+            // SAFETY: `mask_buf` holds `w * mask_full_h` 32bpp pixels.
+            let got = unsafe {
+                GetDIBits(
+                    hdc,
+                    mask_bmp,
+                    0,
+                    mask_full_h as u32,
+                    Some(mask_buf.as_mut_ptr().cast()),
+                    &mut mask_bmi,
+                    DIB_RGB_COLORS,
+                )
+            };
+            if got == 0 {
+                return None;
+            }
+            let has_xor = mask_full_h >= h * 2;
+            let mut out = vec![0u8; w * h];
+            for y in 0..h {
+                for x in 0..w {
+                    let and_idx = (y * w + x) * 4;
+                    let and_val = mask_buf[and_idx];
+                    let xor_val = if has_xor {
+                        let xor_idx = ((y + h) * w + x) * 4;
+                        mask_buf[xor_idx]
+                    } else {
+                        0
+                    };
+                    // Monochrome cursors draw a pixel if AND=0 (opaque black/white)
+                    // OR XOR!=0 (inverted screen pixel, common on col/row-resize).
+                    if and_val < 128 || xor_val >= 128 {
+                        out[y * w + x] = 255;
+                    }
+                }
+            }
+            Some(out)
+        };
+
         let mut buf = vec![0u8; width * height * 4];
-        let rows = if !info.hbmColor.is_invalid() {
+        let alpha: Vec<u8> = if !info.hbmColor.is_invalid() {
             // SAFETY: `buf` holds `width * height` 32bpp pixels.
-            unsafe {
+            let rows = unsafe {
                 GetDIBits(
                     hdc,
                     info.hbmColor,
@@ -496,47 +609,45 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
                     &mut bmi,
                     DIB_RGB_COLORS,
                 )
+            };
+            if rows == 0 {
+                unsafe {
+                    let _ = DeleteDC(hdc);
+                }
+                return None;
+            }
+            let has_alpha = buf.chunks_exact(4).any(|px| px[3] != 0);
+            if has_alpha {
+                buf.chunks_exact(4).map(|px| px[3]).collect()
+            } else {
+                // Legacy 32bpp color cursor without alpha channel: combine non-black RGB with hbmMask.
+                let mut a: Vec<u8> = buf
+                    .chunks_exact(4)
+                    .map(|px| if px[0] | px[1] | px[2] != 0 { 255 } else { 0 })
+                    .collect();
+                if !info.hbmMask.is_invalid() {
+                    if let Some(mask_a) = read_mask_alpha(hdc, info.hbmMask, width, height) {
+                        for (dst, m) in a.iter_mut().zip(mask_a) {
+                            *dst = (*dst).max(m);
+                        }
+                    }
+                }
+                a
             }
         } else {
-            // SAFETY: Extract the AND mask top half as opaque/transparent luminance.
-            unsafe {
-                GetDIBits(
-                    hdc,
-                    info.hbmMask,
-                    0,
-                    height as u32,
-                    Some(buf.as_mut_ptr().cast()),
-                    &mut bmi,
-                    DIB_RGB_COLORS,
-                )
-            }
+            let Some(mask_a) = read_mask_alpha(hdc, info.hbmMask, width, height) else {
+                unsafe {
+                    let _ = DeleteDC(hdc);
+                }
+                return None;
+            };
+            mask_a
         };
 
         // SAFETY: Releasing temporary DC.
         unsafe {
             let _ = DeleteDC(hdc);
         }
-
-        if rows == 0 {
-            return None;
-        }
-
-        let alpha: Vec<u8> = if !info.hbmColor.is_invalid() {
-            let has_alpha = buf.chunks_exact(4).any(|px| px[3] != 0);
-            if has_alpha {
-                buf.chunks_exact(4).map(|px| px[3]).collect()
-            } else {
-                // Legacy 32bpp color cursor without alpha channel: fall back to non-black.
-                buf.chunks_exact(4)
-                    .map(|px| if px[0] | px[1] | px[2] != 0 { 255 } else { 0 })
-                    .collect()
-            }
-        } else {
-            // In monochrome AND masks, 0 = opaque pixel, 255 = transparent.
-            buf.chunks_exact(4)
-                .map(|px| 255u8.saturating_sub(px[0]))
-                .collect()
-        };
 
         let fingerprint = CursorFingerprint::from_alpha_grid(
             width,
@@ -715,6 +826,65 @@ mod tests {
             }
         }
         (bgra, alpha)
+    }
+
+    #[test]
+    fn thin_one_pixel_col_resize_extracts_non_empty_fingerprint() {
+        let (w, h) = (32usize, 32usize);
+        let mut alpha = vec![0u8; w * h];
+        // Vertical 1px bar at x = 16
+        for y in 4..28 {
+            alpha[y * w + 16] = 255;
+        }
+        let fp = CursorFingerprint::from_alpha_grid(w, h, &alpha, (16, 16))
+            .expect("1px vertical line should produce a fingerprint");
+        assert!(fp.active_bits > 0);
+    }
+
+    #[test]
+    fn zoom_interior_distinguishes_hollow_transparent_plus_and_minus() {
+        let (w, h) = (32usize, 32usize);
+        let make = |is_plus: bool| {
+            let mut bgra = vec![0u8; w * h * 4];
+            let mut alpha = vec![0u8; w * h];
+            let cx = 12i32;
+            let cy = 12i32;
+            // Opaque dark lens ring with completely transparent interior (alpha = 0).
+            for y in 0..h as i32 {
+                for x in 0..w as i32 {
+                    let d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                    if (64..=100).contains(&d2) {
+                        let i = y as usize * w + x as usize;
+                        alpha[i] = 255;
+                        bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+                    }
+                }
+            }
+            // Horizontal dark bar '-'
+            for dx in -5..=5 {
+                let i = cy as usize * w + (cx + dx) as usize;
+                alpha[i] = 255;
+                bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+            }
+            if is_plus {
+                for dy in -5..=5 {
+                    let i = (cy + dy) as usize * w + cx as usize;
+                    alpha[i] = 255;
+                    bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+                }
+            }
+            (bgra, alpha)
+        };
+        let (p_bgra, p_a) = make(true);
+        let (m_bgra, m_a) = make(false);
+        assert_eq!(
+            classify_zoom_from_bgra(w, h, &p_bgra, &p_a, (12, 12)),
+            Some(CursorKind::ZoomIn)
+        );
+        assert_eq!(
+            classify_zoom_from_bgra(w, h, &m_bgra, &m_a, (12, 12)),
+            Some(CursorKind::ZoomOut)
+        );
     }
 
     #[test]
