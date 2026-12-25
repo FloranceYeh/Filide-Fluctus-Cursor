@@ -8,11 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-12-25
 
 ### Added
+- Full **30/30** parity with **FIlide Cursor** in the built-in `assets/packs/filide-cursor.ffcpack` and `cursor_geometry.rs` (light & dark themes):
+  - Windows standard / Control Panel slots: `alternate` (`up` / `OCR_UP`), `pen` (`nwpen`, pack/preview only — no public `OCR_NWPEN`), `location` (`pin` / `OCR_PIN`), and `person` (`person` / `OCR_PERSON`).
+  - Extended app-defined cursors: `grab`, `grabbing`, `copy`, `alias`, `context-menu`, `vertical-text`, `cell`, `zoom-in`, `zoom-out`, `col-resize`, `row-resize`, `all-scroll`, and `right-ptr`.
+- Canonical `CursorKind` ID / Windows slot / Chinese label mapping (`id()`, `windows_slot()`, `display_name_zh()`, `from_id()` with aliases, `ALL_STANDARD`, `ALL_EXTENDED`, `ALL_KNOWN`).
+- Lightweight 16×16 normalized silhouette fingerprinting & bounded `HCURSOR` cache (`FingerprintRegistry`), with **6 built-in Windows Chromium templates** (`grab`, `grabbing`, `copy`, `alias`, `cell`, `zoom-in` / `zoom-out`).
+- Theme- and DPI-independent lens interior `+` / `-` contrast check to distinguish `zoom-in` from `zoom-out`.
+- Zero-injection hiding of extended app-owned native cursors via dynamically loaded `magnification.dll` (`MagShowSystemCursor`), automatically restored on standard cursors, fallback, pause, or exit.
+- Dynamic settings preview chips loaded from the active `.ffcpack` theme (`PackThemes::available_kinds`).
+- One-shot `--dump-fingerprints [--seconds N] [--out path]` collector mode (no `WH_MOUSE_LL` hook installed, writes copy-pasteable Rust literals to a file).
 - Optional UAC elevation toggle ("以管理员权限运行") in both the system tray menu and settings UI, with safe `--wait-pid` handoff on relaunch.
 
+### Changed
+- Centralized all Windows `OCR_*` / registry slot mappings and built-in custom `HCURSOR` fingerprints into `crates/cursor-platform-win/src/cursor_mappings.rs`.
+- Updated `README.md` and `docs/cursor-pack-guide.md` for all 30 cursor IDs, naming hierarchy (**Filide** style + *Fluctus* motion), dynamic preview behavior, and fingerprint collection workflow.
+- Release workflow now extracts GitHub Release notes directly from the matching `CHANGELOG.md` section.
+
 ### Fixed
+- Update cursor DPI scale dynamically per monitor under the pointer via `MonitorFromPoint` + `GetDpiForMonitor` instead of locking to startup `system_dpi()`.
 - Wire `yield_on_fullscreen` and `yield_on_elevated` configuration flags into `AppRuntime::step` so disabling automatic yield takes effect.
 - Apply the active `.ffcpack` cursor pack when rebuilding synced static cursors alongside theme, seed color, and size.
+- Avoid installing the global `WH_MOUSE_LL` hook in `--dump-fingerprints` mode (which stalled mouse input without a Win32 message loop).
+- Allow non-elevated IPC named-pipe access and fix tray clippy warnings and MSRV 1.80.0 compatibility (`repeat().take()`).
+- Fix `HCURSOR` type inference in `fingerprint.rs` and settings GUI hint text.
 - Move Windows cursor lease unit tests after the implementation block.
 
 ### Removed
