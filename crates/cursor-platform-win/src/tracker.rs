@@ -96,6 +96,12 @@ impl CursorTracker {
         &mut self.fingerprints
     }
 
+    /// Replaces the silhouette fingerprint registry and invalidates the handle cache.
+    pub fn set_fingerprint_registry(&mut self, registry: FingerprintRegistry) {
+        self.fingerprints = registry;
+        self.custom_cache.clear();
+    }
+
     /// Clears cached `HCURSOR -> CursorKind` classifications for non-standard handles.
     pub fn clear_custom_cache(&mut self) {
         self.custom_cache.clear();
@@ -200,7 +206,11 @@ impl CursorTracker {
         if raw == 0 {
             return CursorKind::Normal;
         }
-        if let Some(&(_, kind)) = self.known_cursors.iter().find(|&&(handle, _)| handle == raw) {
+        if let Some(&(_, kind)) = self
+            .known_cursors
+            .iter()
+            .find(|&&(handle, _)| handle == raw)
+        {
             return kind;
         }
         if let Some(&cached) = self.custom_cache.get(&raw) {
