@@ -182,19 +182,18 @@ impl AppRuntime {
                             );
                         } else {
                             let idx = fp_cfg.custom.len() + 1;
-                            fp_cfg.custom.push(CustomFingerprintEntry::from_captured(
-                                format!("热键抓取 #{idx}"),
-                                CursorKind::Normal,
-                                fp,
-                            ));
+                            fp_cfg
+                                .custom
+                                .push(CustomFingerprintEntry::from_captured_pending(
+                                    format!("待处理 #{idx}"),
+                                    fp,
+                                ));
                             if let Err(err) = fp_cfg.save(&fp_path) {
                                 tracing::warn!(?err, "failed to save captured fingerprint");
                             } else {
-                                self.tracker
-                                    .set_fingerprint_registry(fp_cfg.build_registry());
                                 tracing::info!(
                                     hash = format!("0x{:016x}", fp.exact_hash),
-                                    "captured new cursor fingerprint via global hotkey"
+                                    "queued new cursor fingerprint as pending in custom-fingerprints.json"
                                 );
                             }
                         }
