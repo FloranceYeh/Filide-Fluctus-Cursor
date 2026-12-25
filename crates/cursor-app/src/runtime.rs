@@ -203,8 +203,9 @@ impl AppRuntime {
                             self.last_mode = None;
                         }
                     }
-                    if raw == 0 {
+                    let status_msg = if raw == 0 {
                         tracing::warn!("capture hotkey pressed but current HCURSOR is 0");
+                        "未读取到当前系统光标句柄".to_owned()
                     } else if let Some(fp) = captured {
                         let fp_path = self.fingerprint_watcher.path().to_path_buf();
                         let mut fp_cfg = FingerprintConfigFile::load(&fp_path);
@@ -213,6 +214,7 @@ impl AppRuntime {
                                 hash = format!("0x{:016x}", fp.exact_hash),
                                 "captured cursor fingerprint already exists"
                             );
+                            format!("该光标轮廓已存在 (0x{:08x})", fp.exact_hash & 0xffff_ffff)
                         } else {
                             let idx = fp_cfg.custom.len() + 1;
                             fp_cfg
@@ -223,11 +225,16 @@ impl AppRuntime {
                                 ));
                             if let Err(err) = fp_cfg.save(&fp_path) {
                                 tracing::warn!(?err, "failed to save captured fingerprint");
+                                format!("保存抓拍指纹失败：{err}")
                             } else {
                                 tracing::info!(
                                     hash = format!("0x{:016x}", fp.exact_hash),
                                     "queued new cursor fingerprint as pending in custom-fingerprints.json"
                                 );
+                                format!(
+                                    "已抓拍新光标指纹 (0x{:08x})，已加入待处理列表",
+                                    fp.exact_hash & 0xffff_ffff
+                                )
                             }
                         }
                     } else {
@@ -235,7 +242,10 @@ impl AppRuntime {
                             hcursor = format!("0x{raw:x}"),
                             "capture hotkey pressed but current cursor is blank or could not be extracted"
                         );
-                    }
+                        "当前光标为空白或无法提取有效轮廓".to_owned()
+                    };
+                    let signal = cursor_gui::capture_status_signal_path(self.config_watcher.path());
+                    let _ = std::fs::write(&signal, status_msg);
                 }
                 TrayEvent::ToggleAutostart => {
                     let mut next = self.config.clone();
