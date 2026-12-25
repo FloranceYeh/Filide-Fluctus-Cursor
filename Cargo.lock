@@ -828,6 +828,7 @@ version = "1.0.1"
 dependencies = [
  "anyhow",
  "cursor-core",
+ "cursor-platform-win",
  "cursor-render",
  "eframe",
  "glam",

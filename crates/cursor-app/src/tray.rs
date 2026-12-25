@@ -7,6 +7,7 @@ use std::thread;
 pub enum TrayEvent {
     TogglePause,
     ToggleAutostart,
+    ToggleElevation,
     ToggleTheme,
     OpenSettings,
     Quit,
@@ -16,6 +17,7 @@ pub enum TrayEvent {
 enum TrayCommand {
     SetPaused(bool),
     SetAutostart(bool),
+    SetElevated(bool),
 }
 
 /// System tray icon and global hotkey (`Ctrl+Alt+M`) controller.
@@ -57,18 +59,26 @@ impl TrayController {
                     autostart_enabled,
                     None,
                 );
+                let toggle_elevation = tray_icon::menu::CheckMenuItem::new(
+                    "以管理员权限运行",
+                    true,
+                    cursor_platform_win::elevation::is_current_process_elevated(),
+                    None,
+                );
                 let toggle_theme = MenuItem::new("切换明暗主题", true, None);
                 let quit = MenuItem::new("退出并还原光标", true, None);
 
                 let open_settings_id = open_settings.id().clone();
                 let toggle_pause_id = toggle_pause.id().clone();
                 let toggle_autostart_id = toggle_autostart.id().clone();
+                let toggle_elevation_id = toggle_elevation.id().clone();
                 let toggle_theme_id = toggle_theme.id().clone();
                 let quit_id = quit.id().clone();
 
                 let _ = menu.append(&open_settings);
                 let _ = menu.append(&toggle_pause);
                 let _ = menu.append(&toggle_autostart);
+                let _ = menu.append(&toggle_elevation);
                 let _ = menu.append(&toggle_theme);
                 let _ = menu.append(&PredefinedMenuItem::separator());
                 let _ = menu.append(&quit);
@@ -150,6 +160,9 @@ impl TrayController {
                             TrayCommand::SetAutostart(enabled) => {
                                 toggle_autostart.set_checked(enabled);
                             }
+                            TrayCommand::SetElevated(enabled) => {
+                                toggle_elevation.set_checked(enabled);
+                            }
                         }
                     }
                     while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -159,6 +172,8 @@ impl TrayController {
                             Some(TrayEvent::TogglePause)
                         } else if event.id == toggle_autostart_id {
                             Some(TrayEvent::ToggleAutostart)
+                        } else if event.id == toggle_elevation_id {
+                            Some(TrayEvent::ToggleElevation)
                         } else if event.id == toggle_theme_id {
                             Some(TrayEvent::ToggleTheme)
                         } else if event.id == quit_id {
@@ -216,6 +231,14 @@ impl TrayController {
         if let Some(command_tx) = &self.command_tx {
             if let Err(err) = command_tx.send(TrayCommand::SetAutostart(enabled)) {
                 tracing::warn!(?err, "failed to update tray autostart check state");
+            }
+        }
+    }
+
+    pub fn set_elevated(&self, enabled: bool) {
+        if let Some(command_tx) = &self.command_tx {
+            if let Err(err) = command_tx.send(TrayCommand::SetElevated(enabled)) {
+                tracing::warn!(?err, "failed to update tray elevation check state");
             }
         }
     }

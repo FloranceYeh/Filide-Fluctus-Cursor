@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 cursor-core.workspace = true
+cursor-platform-win.workspace = true
 cursor-render.workspace = true
 eframe.workspace = true
 glam.workspace = true

@@ -56,6 +56,14 @@ pub fn pending_import_signal_path(config_path: &Path) -> PathBuf {
         .join("pending-import.txt")
 }
 
+pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("request-elevate.signal")
+}
+
 struct SettingsApp {
     config: Config,
     config_path: PathBuf,
@@ -1221,6 +1229,36 @@ impl SettingsApp {
                 tokens,
             ) {
                 self.dirty = true;
+            }
+            ui.add_space(4.0);
+            let is_elevated = cursor_platform_win::elevation::is_current_process_elevated();
+            let mut elevate_checked = is_elevated;
+            let elevate_subtitle = if is_elevated {
+                "当前已处于管理员权限；如需切回普通权限，请退出后重新启动"
+            } else {
+                "开启后将弹出 UAC 请求提权重启，可覆盖任务管理器等管理员窗口"
+            };
+            if md3_switch_row(
+                ui,
+                "以管理员权限运行",
+                elevate_subtitle,
+                &mut elevate_checked,
+                tokens,
+            ) {
+                if !is_elevated && elevate_checked {
+                    let signal = elevate_request_signal_path(&self.config_path);
+                    match std::fs::write(&signal, "1") {
+                        Ok(()) => {
+                            self.status_text = "正在请求管理员权限重启…".to_owned();
+                        }
+                        Err(err) => {
+                            self.status_text = format!("提权请求写入失败：{err}");
+                        }
+                    }
+                } else if is_elevated {
+                    self.status_text =
+                        "当前已处于管理员权限；如需切回普通权限，请从托盘退出后重新启动".to_owned();
+                }
             }
         });
     }

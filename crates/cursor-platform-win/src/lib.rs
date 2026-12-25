@@ -4,6 +4,7 @@
 
 pub mod autostart;
 pub mod dpi;
+pub mod elevation;
 pub mod file_assoc;
 pub mod ipc;
 pub mod overlay_win;
