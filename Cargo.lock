@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "glam",
  "serde",
@@ -817,14 +817,14 @@ dependencies = [
 
 [[package]]
 name = "cursor-guard"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cursor-platform-win",
 ]
 
 [[package]]
 name = "cursor-gui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "cursor-core",
@@ -843,7 +843,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "cursor-pack"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cursor-core",
  "serde",
@@ -854,7 +854,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-platform-win"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cursor-core",
  "glam",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-render"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cursor-core",
  "glam",
@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "filide-fluctus-cursor"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "cursor-core",
