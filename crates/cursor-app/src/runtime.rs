@@ -360,7 +360,7 @@ impl AppRuntime {
         let mode = resolve_display_mode(ctx);
         let hide_extended = mode == CursorDisplayMode::DynamicOverlay
             && self.config.hide_native_cursor
-            && snap.kind.is_extended();
+            && (snap.kind.is_extended() || self.tracker.last_source_is_custom());
         self.extended_hider.set_hidden(hide_extended);
 
         if self.last_mode != Some(mode) {
