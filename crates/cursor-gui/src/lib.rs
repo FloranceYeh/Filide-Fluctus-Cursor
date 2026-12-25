@@ -37,6 +37,25 @@ struct PackListEntry {
     error: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+struct PendingPackImport {
+    source: PathBuf,
+    file_name: String,
+    pack_name: Option<String>,
+    pack_version: Option<String>,
+    error: Option<String>,
+}
+
+/// Shared signal file path used when the running daemon forwards a `.ffcpack`
+/// double-click import path to an already-open settings GUI window.
+pub fn pending_import_signal_path(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("pending-import.txt")
+}
+
 struct SettingsApp {
     config: Config,
     config_path: PathBuf,
@@ -60,6 +79,8 @@ struct SettingsApp {
     blog_sync_started: Option<Instant>,
     static_sync_prompt_visible: bool,
     last_synced_static: Option<(ThemeVariant, [u8; 3], u32)>,
+    pending_import: Option<PendingPackImport>,
+    last_import_poll: Instant,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -102,6 +123,8 @@ impl SettingsApp {
             static_sync_prompt_visible: false,
             last_synced_static: None,
             blog_sync_started: None,
+            pending_import: None,
+            last_import_poll: Instant::now(),
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
@@ -124,6 +147,207 @@ impl SettingsApp {
                 self.status_text = format!("导入失败：{err}");
             }
         }
+    }
+
+    fn request_import_dialog(&mut self, source: PathBuf) {
+        let file_name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| source.to_string_lossy().into_owned());
+        let is_ffcpack = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"));
+
+        let pending = if !source.exists() {
+            PendingPackImport {
+                source,
+                file_name,
+                pack_name: None,
+                pack_version: None,
+                error: Some("找不到该文件，可能已被移动或删除。".to_owned()),
+            }
+        } else if !is_ffcpack {
+            PendingPackImport {
+                source,
+                file_name,
+                pack_name: None,
+                pack_version: None,
+                error: Some("文件扩展名不是 .ffcpack，无法作为光标包导入。".to_owned()),
+            }
+        } else {
+            match cursor_core::CursorPack::from_file(&source) {
+                Ok(pack) => PendingPackImport {
+                    source,
+                    file_name,
+                    pack_name: Some(pack.name),
+                    pack_version: Some(pack.version),
+                    error: None,
+                },
+                Err(err) => PendingPackImport {
+                    source,
+                    file_name,
+                    pack_name: None,
+                    pack_version: None,
+                    error: Some(format!("光标包格式校验失败：{err}")),
+                },
+            }
+        };
+        self.pending_import = Some(pending);
+    }
+
+    fn poll_pending_import(&mut self, ctx: &egui::Context) {
+        if self.last_import_poll.elapsed().as_millis() < 250 {
+            return;
+        }
+        self.last_import_poll = Instant::now();
+        let signal = pending_import_signal_path(&self.config_path);
+        if !signal.exists() {
+            return;
+        }
+        if let Ok(raw) = fs::read_to_string(&signal) {
+            let _ = fs::remove_file(&signal);
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                self.request_import_dialog(PathBuf::from(trimmed));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
+    }
+
+    fn render_import_confirm_modal(&mut self, ctx: &egui::Context, tokens: Md3Tokens) {
+        let Some(pending) = self.pending_import.clone() else {
+            return;
+        };
+
+        // Dimmed backdrop covering the main GUI window while the confirmation modal is open.
+        egui::Area::new(egui::Id::new("ffcpack_import_backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let screen = ctx.screen_rect();
+                ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(
+                    screen,
+                    CornerRadius::ZERO,
+                    egui::Color32::from_black_alpha(110),
+                );
+            });
+
+        egui::Area::new(egui::Id::new("ffcpack_import_modal"))
+            .order(egui::Order::Tooltip)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(tokens.surface_container_low)
+                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                    .corner_radius(CornerRadius::same(20))
+                    .inner_margin(Margin::same(22))
+                    .show(ui, |ui| {
+                        ui.set_width(360.0);
+                        let title = if pending.error.is_some() {
+                            "无法导入光标包"
+                        } else {
+                            "导入光标包"
+                        };
+                        ui.label(
+                            egui::RichText::new(title)
+                                .family(semibold_family())
+                                .size(17.0)
+                                .color(tokens.on_surface),
+                        );
+                        ui.add_space(10.0);
+
+                        if let Some(err) = &pending.error {
+                            ui.label(
+                                egui::RichText::new(format!("文件：{}", pending.file_name))
+                                    .size(13.0)
+                                    .color(tokens.on_surface),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(err)
+                                    .size(12.5)
+                                    .color(tokens.on_surface_variant),
+                            );
+                        } else {
+                            let display_name = pending
+                                .pack_name
+                                .as_deref()
+                                .unwrap_or(&pending.file_name);
+                            let version_suffix = pending
+                                .pack_version
+                                .as_deref()
+                                .map(|v| format!(" v{v}"))
+                                .unwrap_or_default();
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "是否导入并启用「{display_name}{version_suffix}」？"
+                                ))
+                                .size(13.5)
+                                .color(tokens.on_surface),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(format!("文件名：{}", pending.file_name))
+                                    .size(12.0)
+                                    .color(tokens.on_surface_variant),
+                            );
+                        }
+
+                        ui.add_space(18.0);
+                        ui.horizontal(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if pending.error.is_none()
+                                        && ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new("确认导入")
+                                                        .size(13.0)
+                                                        .color(tokens.on_primary),
+                                                )
+                                                .fill(tokens.primary)
+                                                .corner_radius(CornerRadius::same(16))
+                                                .min_size(egui::vec2(92.0, 34.0)),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.import_and_activate_pack(&pending.source);
+                                        self.save();
+                                        self.pending_import = None;
+                                    }
+
+                                    let cancel_label = if pending.error.is_some() {
+                                        "关闭"
+                                    } else {
+                                        "取消"
+                                    };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(cancel_label)
+                                                    .size(13.0)
+                                                    .color(tokens.on_surface),
+                                            )
+                                            .fill(tokens.surface_container_high)
+                                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                                            .corner_radius(CornerRadius::same(16))
+                                            .min_size(egui::vec2(76.0, 34.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.pending_import = None;
+                                        if pending.error.is_none() {
+                                            self.status_text = "已取消导入光标包".to_owned();
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
     }
 
     fn current_static_key(&self) -> (ThemeVariant, [u8; 3], u32) {
@@ -991,6 +1215,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "关联 .ffcpack 文件（用 Filide Fluctus Cursor 打开）",
+                "双击 .ffcpack 光标包时自动唤起本应用并弹出导入确认",
+                &mut self.config.associate_ffcpack,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
     }
 }
@@ -998,6 +1232,7 @@ impl SettingsApp {
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let tokens = apply_md3_theme(ctx, self.config.theme, self.config.cursor_seed_color);
+        self.poll_pending_import(ctx);
 
         // Seamless frameless MD3 shell: title bar and nav rail share `surface_container`
         // with no harsh panel separator lines.
@@ -1114,6 +1349,8 @@ impl eframe::App for SettingsApp {
                         });
                     });
             });
+
+        self.render_import_confirm_modal(ctx, tokens);
 
         if self.static_sync_prompt_visible {
             egui::Area::new(egui::Id::new("static_sync_toast"))
@@ -1849,6 +2086,13 @@ fn save_config(path: &PathBuf, config: &Config) -> Result<()> {
 }
 
 pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
+    run_gui_with_import(config_path, None)
+}
+
+pub fn run_gui_with_import(
+    config_path: PathBuf,
+    initial_import: Option<PathBuf>,
+) -> eframe::Result<()> {
     const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
     let icon = egui::IconData {
         rgba: APP_ICON_RGBA.to_vec(),
@@ -1872,7 +2116,13 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
         Box::new(move |cc| {
             apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
-            Ok(Box::new(SettingsApp::new(config_path)?))
+            let mut app = SettingsApp::new(config_path)?;
+            if let Some(import_path) = initial_import {
+                app.page = NavPage::Appearance;
+                app.request_import_dialog(import_path);
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

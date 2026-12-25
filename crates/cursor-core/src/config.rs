@@ -128,6 +128,10 @@ fn default_button_strength() -> f32 {
     1.0
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClickFeedbackConfig {
@@ -277,6 +281,8 @@ pub struct Config {
     pub yield_on_fullscreen: bool,
     pub yield_on_elevated: bool,
     pub launch_on_startup: bool,
+    #[serde(default = "default_true")]
+    pub associate_ffcpack: bool,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
@@ -302,6 +308,7 @@ impl Default for Config {
             yield_on_fullscreen: true,
             yield_on_elevated: true,
             launch_on_startup: false,
+            associate_ffcpack: true,
             max_fps: 144,
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),
@@ -323,6 +330,7 @@ mod tests {
             serde_json::from_str::<Config>(r#"{"schema_version":2}"#),
             Ok(Config {
                 launch_on_startup: false,
+                associate_ffcpack: true,
                 cursor_size_scale: 1.0,
                 ..
             })

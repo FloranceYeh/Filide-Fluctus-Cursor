@@ -1,0 +1,194 @@
+use crate::PlatformError;
+
+pub const EXT_KEY_STR: &str = "Software\\Classes\\.ffcpack";
+pub const PROG_ID: &str = "FilideFluctusCursor.Pack";
+pub const PROG_ID_KEY_STR: &str = "Software\\Classes\\FilideFluctusCursor.Pack";
+
+/// Synchronizes the current-user (HKCU, no-admin) `.ffcpack` file association.
+///
+/// - When `enabled` is `true`, compares the registered executable path in `DefaultIcon`
+///   and `shell\open\command` against `std::env::current_exe()`. Writes/updates only when
+///   missing or moved, then notifies Explorer via `SHChangeNotify(SHCNE_ASSOCCHANGED, ...)`.
+/// - When `enabled` is `false`, deletes the HKCU `.ffcpack` and `FilideFluctusCursor.Pack`
+///   keys and notifies Explorer if any key existed.
+#[cfg(windows)]
+pub fn sync_association(enabled: bool, icon_index: u32) -> Result<(), PlatformError> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryValueExW,
+        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    const EXT_KEY: PCWSTR = w!("Software\\Classes\\.ffcpack");
+    const PROG_KEY: PCWSTR = w!("Software\\Classes\\FilideFluctusCursor.Pack");
+    const ICON_KEY: PCWSTR = w!("Software\\Classes\\FilideFluctusCursor.Pack\\DefaultIcon");
+    const CMD_KEY: PCWSTR =
+        w!("Software\\Classes\\FilideFluctusCursor.Pack\\shell\\open\\command");
+
+    if !enabled {
+        let mut changed = false;
+        for key_path in [EXT_KEY, PROG_KEY] {
+            // SAFETY: Deletes only our own HKCU user-class keys if present.
+            let status = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key_path) };
+            if status.is_ok() {
+                changed = true;
+            } else if status != ERROR_FILE_NOT_FOUND {
+                return Err(PlatformError::Win32(format!(
+                    "RegDeleteTreeW failed: {status:?}"
+                )));
+            }
+        }
+        if changed {
+            // SAFETY: Notifies shell of association changes with no extra pointers.
+            unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+        }
+        return Ok(());
+    }
+
+    let exe = std::env::current_exe()?;
+    let exe_str = exe.to_string_lossy();
+    let expected_icon = format!("\"{exe_str}\",{icon_index}");
+    let expected_cmd = format!("\"{exe_str}\" --import \"%1\"");
+
+    let cur_ext = query_default_sz(EXT_KEY);
+    let cur_icon = query_default_sz(ICON_KEY);
+    let cur_cmd = query_default_sz(CMD_KEY);
+    if cur_ext.as_deref() == Some(PROG_ID)
+        && cur_icon.as_deref() == Some(expected_icon.as_str())
+        && cur_cmd.as_deref() == Some(expected_cmd.as_str())
+    {
+        return Ok(());
+    }
+
+    set_default_sz(EXT_KEY, PROG_ID)?;
+    set_default_sz(PROG_KEY, "FIlide Cursor Pack")?;
+    set_default_sz(ICON_KEY, &expected_icon)?;
+    set_default_sz(CMD_KEY, &expected_cmd)?;
+
+    // SAFETY: Notifies Explorer so file icons and double-click handlers refresh immediately.
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    Ok(())
+}
+
+#[cfg(windows)]
+fn query_default_sz(subkey: windows::core::PCWSTR) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE,
+        REG_VALUE_TYPE,
+    };
+
+    let mut key = HKEY::default();
+    // SAFETY: Opens HKCU subkey read-only.
+    let status = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey, 0, KEY_QUERY_VALUE, &mut key) };
+    if status.is_err() {
+        return None;
+    }
+
+    let mut buf_len: u32 = 0;
+    let mut val_type = REG_VALUE_TYPE::default();
+    // SAFETY: Queries required byte size for the default value.
+    let status = unsafe {
+        RegQueryValueExW(
+            key,
+            PCWSTR::null(),
+            None,
+            Some(&mut val_type),
+            None,
+            Some(&mut buf_len),
+        )
+    };
+    if status.is_err() || buf_len < 2 {
+        // SAFETY: `key` was opened by `RegOpenKeyExW`.
+        let _ = unsafe { RegCloseKey(key) };
+        return None;
+    }
+
+    let mut bytes = vec![0u8; buf_len as usize];
+    // SAFETY: `bytes` has capacity `buf_len` matching the registry query.
+    let status = unsafe {
+        RegQueryValueExW(
+            key,
+            PCWSTR::null(),
+            None,
+            Some(&mut val_type),
+            Some(bytes.as_mut_ptr()),
+            Some(&mut buf_len),
+        )
+    };
+    // SAFETY: `key` was opened by `RegOpenKeyExW`.
+    let _ = unsafe { RegCloseKey(key) };
+    if status.is_err() {
+        return None;
+    }
+
+    let u16s: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let trimmed = u16s
+        .iter()
+        .position(|&c| c == 0)
+        .map_or(&u16s[..], |end| &u16s[..end]);
+    Some(String::from_utf16_lossy(trimmed))
+}
+
+#[cfg(windows)]
+fn set_default_sz(subkey: windows::core::PCWSTR, value: &str) -> Result<(), PlatformError> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+
+    let mut key = HKEY::default();
+    // SAFETY: Creates or opens our HKCU subkey with write access.
+    let status = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey,
+            0,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut key,
+            None,
+        )
+    };
+    if status.is_err() {
+        return Err(PlatformError::Win32(format!(
+            "RegCreateKeyExW failed: {status:?}"
+        )));
+    }
+
+    let mut wide: Vec<u16> = value.encode_utf16().collect();
+    wide.push(0);
+    // SAFETY: `wide` is null-terminated UTF-16 backing the REG_SZ write.
+    let bytes =
+        unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
+    // SAFETY: `key` is open with KEY_SET_VALUE and `bytes` stays valid for the call.
+    let set_status = unsafe { RegSetValueExW(key, PCWSTR::null(), 0, REG_SZ, Some(bytes)) };
+    // SAFETY: `key` was opened by `RegCreateKeyExW`.
+    let close_status = unsafe { RegCloseKey(key) };
+
+    if set_status.is_err() {
+        return Err(PlatformError::Win32(format!(
+            "RegSetValueExW failed: {set_status:?}"
+        )));
+    }
+    if close_status.is_err() {
+        return Err(PlatformError::Win32(format!(
+            "RegCloseKey failed: {close_status:?}"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn sync_association(_enabled: bool, _icon_index: u32) -> Result<(), PlatformError> {
+    Err(PlatformError::UnsupportedPlatform)
+}
