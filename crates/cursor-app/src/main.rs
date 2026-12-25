@@ -66,6 +66,68 @@ fn run_guard_mode(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn run_dump_fingerprints(args: &[String]) -> Result<()> {
+    use std::collections::HashSet;
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
+    use cursor_platform_win::tracker::CursorTracker;
+
+    let out_path = parse_arg(args, "--out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("fingerprints-dump.txt"));
+    let max_secs: u64 = parse_arg(args, "--seconds")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(45);
+
+    if let Some(parent) = out_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&out_path)?;
+
+    let header = format!(
+        "=== Filide-Fluctus-Cursor fingerprint dump (duration: {max_secs}s) ===\n"
+    );
+    let _ = file.write_all(header.as_bytes());
+    let _ = file.flush();
+    println!("{header}");
+
+    let tracker = CursorTracker::new();
+    let mut seen: HashSet<isize> = HashSet::new();
+    let start = Instant::now();
+    let mut count = 0usize;
+
+    while start.elapsed() < Duration::from_secs(max_secs) {
+        let raw = CursorTracker::current_hcursor();
+        if raw != 0 && !tracker.is_known_standard_handle(raw) && seen.insert(raw) {
+            if let Some(fp) = capture_hcursor_fingerprint(raw) {
+                count += 1;
+                let elapsed = start.elapsed().as_secs_f32();
+                let label = format!("#{count} t={elapsed:.2}s hcursor=0x{raw:x}");
+                let block = format!("{}\n\n", fp.format_rust_literal(&label));
+                let _ = file.write_all(block.as_bytes());
+                let _ = file.flush();
+                print!("{block}");
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let footer = format!("=== done: captured {count} custom cursor(s) -> {} ===\n", out_path.display());
+    let _ = file.write_all(footer.as_bytes());
+    let _ = file.flush();
+    println!("{footer}");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     cursor_platform_win::dpi::enable_per_monitor_dpi_awareness();
     let args: Vec<String> = std::env::args().collect();
@@ -82,6 +144,11 @@ fn main() -> Result<()> {
         let cfg_path = resolve_config_path(parse_arg(&args, "--config"));
         let _ = cursor_gui::run_gui_with_import(cfg_path, import_path);
         return Ok(());
+    }
+
+    // Subcommand 3: one-shot custom HCURSOR fingerprint collector (writes Rust literals to a file).
+    if args.iter().any(|a| a == "--dump-fingerprints") {
+        return run_dump_fingerprints(&args);
     }
 
     logging::init();

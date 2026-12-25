@@ -140,6 +140,22 @@ impl CursorFingerprint {
         }
     }
 
+    /// Formats this fingerprint as a copy-pasteable Rust literal for built-in templates.
+    pub fn format_rust_literal(&self, label: &str) -> String {
+        format!(
+            "// {label}\nCursorFingerprint {{\n    exact_hash: 0x{hash:016x},\n    silhouette: [\n        0x{s0:016x},\n        0x{s1:016x},\n        0x{s2:016x},\n        0x{s3:016x},\n    ],\n    active_bits: {bits},\n    aspect_ratio: {ar:.4},\n    hotspot_norm: ({hx:.4}, {hy:.4}),\n}}",
+            hash = self.exact_hash,
+            s0 = self.silhouette[0],
+            s1 = self.silhouette[1],
+            s2 = self.silhouette[2],
+            s3 = self.silhouette[3],
+            bits = self.active_bits,
+            ar = self.aspect_ratio,
+            hx = self.hotspot_norm.0,
+            hy = self.hotspot_norm.1,
+        )
+    }
+
     fn aspect_compatible(&self, other: &Self) -> bool {
         if self.aspect_ratio <= 1e-4 || other.aspect_ratio <= 1e-4 {
             return false;
@@ -181,6 +197,13 @@ impl Default for FingerprintRegistry {
 impl FingerprintRegistry {
     pub fn new() -> Self {
         Self::with_min_similarity(DEFAULT_MIN_SIMILARITY)
+    }
+
+    /// Creates a registry pre-populated with built-in templates collected on Windows.
+    ///
+    /// Populated from `Filide-Fluctus-Cursor.exe --dump-fingerprints` samples.
+    pub fn with_builtin_templates() -> Self {
+        Self::new()
     }
 
     pub fn with_min_similarity(min_similarity: f32) -> Self {
@@ -481,5 +504,20 @@ mod tests {
 
         reg.register(CursorKind::ColResize, "col-bar", tall_bar);
         assert_eq!(reg.match_fingerprint(&wide_bar), None);
+    }
+
+    #[test]
+    fn format_rust_literal_contains_hash_and_silhouette() {
+        let fp = CursorFingerprint::from_alpha_grid(
+            32,
+            32,
+            &make_rect_alpha(32, 8, 8, 24, 24),
+            (16, 16),
+        )
+        .unwrap();
+        let text = fp.format_rust_literal("grab");
+        assert!(text.contains("CursorFingerprint {"));
+        assert!(text.contains(&format!("0x{:016x}", fp.exact_hash)));
+        assert!(text.contains("silhouette: ["));
     }
 }

@@ -61,7 +61,7 @@ impl CursorTracker {
     pub fn new() -> Self {
         Self {
             last: None,
-            fingerprints: FingerprintRegistry::new(),
+            fingerprints: FingerprintRegistry::with_builtin_templates(),
             custom_cache: HashMap::new(),
             #[cfg(windows)]
             known_cursors: load_standard_cursors(),
@@ -87,6 +87,42 @@ impl CursorTracker {
     /// Clears cached `HCURSOR -> CursorKind` classifications for non-standard handles.
     pub fn clear_custom_cache(&mut self) {
         self.custom_cache.clear();
+    }
+
+    /// Returns `true` if `raw` matches one of the loaded standard `IDC_*` system cursor handles.
+    pub fn is_known_standard_handle(&self, raw: isize) -> bool {
+        #[cfg(windows)]
+        {
+            self.known_cursors.iter().any(|&(handle, _)| handle == raw)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = raw;
+            false
+        }
+    }
+
+    /// Returns the raw current OS `HCURSOR` handle (`0` when unavailable).
+    #[cfg(windows)]
+    pub fn current_hcursor() -> isize {
+        use std::mem::size_of;
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorInfo, CURSORINFO};
+
+        let mut info = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `cbSize` is properly initialized to the size of `CURSORINFO`.
+        if unsafe { GetCursorInfo(&mut info) }.is_ok() {
+            info.hCursor.0 as isize
+        } else {
+            0
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn current_hcursor() -> isize {
+        0
     }
 
     /// Samples the latest cursor state from Windows APIs and estimates velocity.
