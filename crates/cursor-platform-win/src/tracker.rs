@@ -59,6 +59,24 @@ impl Drop for CursorTracker {
 
 impl CursorTracker {
     pub fn new() -> Self {
+        let mut tracker = Self::new_without_hook();
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL};
+            // SAFETY: Global low-level mouse hook only reads WM_MOUSEWHEEL and forwards immediately.
+            tracker.wheel_hook =
+                unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(wheel_hook_proc), None, 0) }
+                    .map(|h| h.0 as isize)
+                    .unwrap_or(0);
+        }
+        tracker
+    }
+
+    /// Creates a tracker without installing the global `WH_MOUSE_LL` wheel hook.
+    ///
+    /// Use this in CLI / non-message-pump modes (such as `--dump-fingerprints`),
+    /// where installing `WH_MOUSE_LL` without a Win32 message loop stalls all mouse input.
+    pub fn new_without_hook() -> Self {
         Self {
             last: None,
             fingerprints: FingerprintRegistry::with_builtin_templates(),
@@ -66,13 +84,7 @@ impl CursorTracker {
             #[cfg(windows)]
             known_cursors: load_standard_cursors(),
             #[cfg(windows)]
-            wheel_hook: {
-                use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL};
-                // SAFETY: Global low-level mouse hook only reads WM_MOUSEWHEEL and forwards immediately.
-                unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(wheel_hook_proc), None, 0) }
-                    .map(|h| h.0 as isize)
-                    .unwrap_or(0)
-            },
+            wheel_hook: 0,
         }
     }
 
