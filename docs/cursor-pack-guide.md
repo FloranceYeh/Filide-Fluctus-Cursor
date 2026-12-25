@@ -12,7 +12,7 @@
   - **「导入光标包」**：弹出文件选择框筛选 `*.ffcpack`，校验通过后会自动复制到 `packs/` 目录并立即启用。
   - **「导入并启用」**：在输入框粘贴 `.ffcpack` 文件的绝对路径后导入并启用。
   - **「刷新」 / 「打开目录」**：重新扫描 `packs/` 目录或直接打开文件夹拖放文件。
-  - **一键热切换**：点击列表中的任意光标包即可实时切换预览，并自动写入 `config.pack_path`；后台 `ConfigWatcher` 会检测到配置变化并热重载覆盖层，无需重启。
+  - **一键热切换与动态预览**：点击列表中的任意光标包即可实时切换预览，并自动写入 `config.pack_path`；预览标签会从当前激活光标包的对应主题动态读取，包里定义了多少个就显示多少个。后台 `ConfigWatcher` 会检测到配置变化并热重载覆盖层，无需重启。
 - **回退机制**：如果自定义光标包缺少某个光标类型，或文件损坏/路径失效，程序会自动回退到内置 **FIlide Cursor** 对应项；无效包会在 GUI 列表中标记为 `（无效）`，悬停可查看解析错误。
 
 ## 2. 最小可用示例
@@ -100,11 +100,49 @@
 
 ## 5. 光标条目与矢量路径
 
-### 支持的 13 种标准光标键名
+### 支持的 30 种光标键名（17 标准 + 13 扩展）
 
-在 `cursors.light` 与 `cursors.dark` 中使用以下键名：
+所有键名与 `CursorKind::id()` 一一对应；`CursorKind::from_id()` 同时也支持常见别名（如 `arrow`、`ibeam`、`up`、`nwpen`、`pin`、`openhand`、`closedhand` 等）。
 
-`normal`、`pointer`、`text`、`progress`、`wait`、`help`、`not-allowed`、`crosshair`、`move`、`ew-resize`、`ns-resize`、`nwse-resize`、`nesw-resize`
+**Windows 标准 / 控制面板槽位（17）**
+
+| 键名 | 中文名 | Windows 槽位 | `OCR_*` ID | 备注 |
+| --- | --- | --- | --- | --- |
+| `normal` | 常规 | `arrow` | `32512` | 默认箭头 |
+| `text` | 文本 | `ibeam` | `32513` | 可编辑文本 / 选区 |
+| `wait` | 等待 | `wait` | `32514` | 忙碌等待（径向对称） |
+| `crosshair` | 十字 | `crosshair` | `32515` | 精确选择 |
+| `alternate` | 备用选择 | `up` | `32516` | 上箭头选择 |
+| `nwse-resize` | 左上右下 | `sizenwse` | `32642` | 斜向调整大小 |
+| `nesw-resize` | 右上左下 | `sizenesw` | `32643` | 斜向调整大小 |
+| `ew-resize` | 横向调整 | `sizewe` | `32644` | 水平调整大小 |
+| `ns-resize` | 纵向调整 | `sizens` | `32645` | 垂直调整大小 |
+| `move` | 移动 | `sizeall` | `32646` | 四向移动 |
+| `not-allowed` | 禁止 | `no` | `32648` | 不可操作 |
+| `pointer` | 链接 | `hand` | `32649` | 手形链接 |
+| `progress` | 后台 | `appstarting` | `32650` | 后台运行 |
+| `help` | 帮助 | `help` | `32651` | 问号帮助 |
+| `location` | 位置选择 | `pin` | `32671` | Windows 10+ 位置 |
+| `person` | 个人选择 | `person` | `32672` | Windows 10+ 联系人 |
+| `pen` | 笔 | `nwpen` | 无公开 ID | 仅注册表备份与包内预留 |
+
+**扩展光标（13）**
+
+| 键名 | 中文名 | 当前内置指纹识别 | 备注 |
+| --- | --- | --- | --- |
+| `grab` | 张开抓手 | ✅ Chromium | 命中时通过 `MagShowSystemCursor` 隐藏原光标 |
+| `grabbing` | 紧握抓手 | ✅ Chromium | 命中时通过 `MagShowSystemCursor` 隐藏原光标 |
+| `copy` | 复制 | ✅ Chromium | 拖放复制箭头 |
+| `alias` | 快捷方式 | ✅ Chromium | 拖放创建链接箭头 |
+| `cell` | 单元格 | ✅ Chromium | 粗十字单元格 |
+| `zoom-in` | 放大 | ✅ Chromium | 镜片内部 `+` 亮度对比区分 |
+| `zoom-out` | 缩小 | ✅ Chromium | 镜片内部 `-` 亮度对比区分 |
+| `context-menu` | 右键菜单 | 预留 | 可按需追加指纹 |
+| `vertical-text` | 竖排文本 | 预留 | 可按需追加指纹 |
+| `col-resize` | 列宽调整 | 预留 | `is_resize()` 已支持自动回正 |
+| `row-resize` | 行高调整 | 预留 | `is_resize()` 已支持自动回正 |
+| `all-scroll` | 全向滚动 | 预留 | 可按需追加指纹 |
+| `right-ptr` | 右向指针 | 预留 | 无标准 CSS 映射 |
 
 ### `PackCursor` 字段
 
@@ -144,3 +182,15 @@
 2. 在 GUI 中开启红色热点准星（`show_hotspot`），对照核查每个光标的 `hotspot` 是否精准落在指针尖端或十字中心。
 3. `Wait` / `Progress` 的旋转流光环直接配置 `dash` 字段（`on`、`off`、`period_sec`），无需额外脚本或关键帧。
 4. 保持 `shapes` 中的主轮廓路径长度最大，`PathMorph` 会自动挑选最长的路径作为轮廓变形主干进行均匀弧长插值。
+
+## 7. 扩展光标映射与指纹采集
+
+Windows 标准槽位表（`STANDARD_CURSOR_SLOTS`）与内置 Chromium 轮廓指纹（`BUILTIN_FINGERPRINTS`）统一集中在 **`crates/cursor-platform-win/src/cursor_mappings.rs`** 中维护；以后增删或调优映射只需修改这一个文件。
+
+如需为尚未收录的软件采集自定义 `HCURSOR` 指纹：
+
+```powershell
+Start-Process -FilePath ".\target\release\Filide-Fluctus-Cursor.exe" -ArgumentList "--dump-fingerprints","--seconds","45","--out","$env:USERPROFILE\Downloads\fingerprints-dump.txt" -Wait
+```
+
+该模式不安装 `WH_MOUSE_LL` 全局鼠标钩子，也不占用单实例锁或改动系统光标。采集完成后，将生成的 `CursorFingerprint { ... }` 字面量填入 `BUILTIN_FINGERPRINTS` 即可生效。
