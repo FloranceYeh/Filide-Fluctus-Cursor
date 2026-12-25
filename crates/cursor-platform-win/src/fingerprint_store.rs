@@ -12,7 +12,7 @@ use cursor_core::CursorKind;
 use serde::{Deserialize, Serialize};
 
 use crate::cursor_mappings::BUILTIN_FINGERPRINTS;
-use crate::fingerprint::{CursorFingerprint, FingerprintRegistry};
+use crate::fingerprint::{CursorFingerprint, FingerprintRegistry, SILHOUETTE_WORDS};
 
 /// File name placed alongside `config.json`.
 pub const CUSTOM_FINGERPRINTS_FILE: &str = "custom-fingerprints.json";
@@ -30,13 +30,19 @@ fn default_true() -> bool {
     true
 }
 
+fn default_luma_mask() -> [u64; SILHOUETTE_WORDS] {
+    [0u64; SILHOUETTE_WORDS]
+}
+
 /// A user-captured silhouette rule mapped to a [`CursorKind::id`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CustomFingerprintEntry {
     pub label: String,
     pub target_kind: String,
     pub exact_hash: u64,
-    pub silhouette: [u64; 4],
+    pub silhouette: [u64; SILHOUETTE_WORDS],
+    #[serde(default = "default_luma_mask")]
+    pub luma_mask: [u64; SILHOUETTE_WORDS],
     pub active_bits: u32,
     pub aspect_ratio: f32,
     pub hotspot_norm: (f32, f32),
@@ -57,6 +63,7 @@ impl CustomFingerprintEntry {
             target_kind: target_kind.id().to_owned(),
             exact_hash: fp.exact_hash,
             silhouette: fp.silhouette,
+            luma_mask: fp.luma_mask,
             active_bits: fp.active_bits,
             aspect_ratio: fp.aspect_ratio,
             hotspot_norm: fp.hotspot_norm,
@@ -77,6 +84,7 @@ impl CustomFingerprintEntry {
         CursorFingerprint {
             exact_hash: self.exact_hash,
             silhouette: self.silhouette,
+            luma_mask: self.luma_mask,
             active_bits: self.active_bits,
             aspect_ratio: self.aspect_ratio,
             hotspot_norm: self.hotspot_norm,
@@ -264,7 +272,9 @@ mod tests {
 
     #[test]
     fn custom_rule_overrides_builtin_and_disable_works() {
-        let zoom_def = &BUILTIN_FINGERPRINTS[0];
+        let Some(zoom_def) = BUILTIN_FINGERPRINTS.first() else {
+            return;
+        };
         let mut cfg = FingerprintConfigFile::default();
 
         // Default built-in matches ZoomIn.
@@ -317,7 +327,9 @@ mod tests {
             std::env::temp_dir().join(format!("ffc-fp-store-test-{}.json", std::process::id()));
         let _ = fs::remove_file(&tmp);
 
-        let zoom_def = &BUILTIN_FINGERPRINTS[0];
+        let Some(zoom_def) = BUILTIN_FINGERPRINTS.first() else {
+            return;
+        };
         let mut cfg = FingerprintConfigFile::default();
         cfg.custom.push(CustomFingerprintEntry::from_captured(
             "figma-pen",

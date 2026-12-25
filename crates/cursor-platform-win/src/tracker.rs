@@ -235,13 +235,7 @@ impl CursorTracker {
             .and_then(|captured| {
                 self.fingerprints
                     .match_fingerprint(&captured.fingerprint)
-                    .map(|(kind, _score)| {
-                        if matches!(kind, CursorKind::ZoomIn | CursorKind::ZoomOut) {
-                            captured.zoom_hint.unwrap_or(kind)
-                        } else {
-                            kind
-                        }
-                    })
+                    .map(|(kind, _score)| kind)
             })
             .unwrap_or(CursorKind::UnknownCustom);
 
