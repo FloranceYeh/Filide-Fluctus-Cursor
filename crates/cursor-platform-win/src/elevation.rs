@@ -115,18 +115,18 @@ fn quote_windows_arg(arg: &str) -> String {
         match ch {
             '\\' => backslashes += 1,
             '"' => {
-                out.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                out.extend(std::iter::repeat('\\').take(backslashes * 2 + 1));
                 out.push('"');
                 backslashes = 0;
             }
             _ => {
-                out.extend(std::iter::repeat_n('\\', backslashes));
+                out.extend(std::iter::repeat('\\').take(backslashes));
                 backslashes = 0;
                 out.push(ch);
             }
         }
     }
-    out.extend(std::iter::repeat_n('\\', backslashes * 2));
+    out.extend(std::iter::repeat('\\').take(backslashes * 2));
     out.push('"');
     out
 }
