@@ -42,6 +42,12 @@ enum FingerprintTab {
     Builtin,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HotkeySlot {
+    TogglePause,
+    CaptureFingerprint,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum CaptureMode {
     Countdown {
@@ -110,6 +116,7 @@ struct SettingsApp {
     fp_config: FingerprintConfigFile,
     fp_dirty: bool,
     fp_capture: Option<CaptureMode>,
+    recording_hotkey: Option<HotkeySlot>,
     dirty: bool,
     status_text: String,
     preview_kind: CursorKind,
@@ -160,6 +167,7 @@ impl SettingsApp {
             fp_config,
             fp_dirty: false,
             fp_capture: None,
+            recording_hotkey: None,
             dirty: false,
             status_text: "已就绪".to_owned(),
             preview_kind: CursorKind::Normal,
@@ -1683,6 +1691,42 @@ impl SettingsApp {
         }
     }
 
+    fn poll_hotkey_recording(&mut self, ctx: &egui::Context) {
+        let Some(slot) = self.recording_hotkey else {
+            return;
+        };
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            if key == egui::Key::Escape {
+                self.recording_hotkey = None;
+                self.status_text = "已取消快捷键录制".to_owned();
+                return;
+            }
+            if let Some(spec) = format_recorded_hotkey(modifiers, key) {
+                match slot {
+                    HotkeySlot::TogglePause => self.config.hotkeys.toggle_pause = spec.clone(),
+                    HotkeySlot::CaptureFingerprint => {
+                        self.config.hotkeys.capture_fingerprint = spec.clone()
+                    }
+                }
+                self.recording_hotkey = None;
+                self.dirty = true;
+                self.status_text = format!("已设置快捷键：{spec}");
+                return;
+            }
+        }
+    }
+
     fn render_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "寻针与性能", tokens);
 
@@ -1769,7 +1813,61 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
-            ui.add_space(4.0);
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "全局快捷键", tokens);
+            hotkey_row(
+                ui,
+                "暂停 / 恢复动画",
+                "全局切换动态覆盖层显示状态",
+                HotkeySlot::TogglePause,
+                &mut self.config.hotkeys.toggle_pause,
+                "Ctrl+Alt+M",
+                &mut self.recording_hotkey,
+                &mut self.dirty,
+                tokens,
+            );
+            ui.add_space(8.0);
+            hotkey_row(
+                ui,
+                "抓拍当前光标指纹",
+                "将鼠标悬停处的系统光标轮廓直接保存到指纹映射列表",
+                HotkeySlot::CaptureFingerprint,
+                &mut self.config.hotkeys.capture_fingerprint,
+                "",
+                &mut self.recording_hotkey,
+                &mut self.dirty,
+                tokens,
+            );
+            let pause_trim = self.config.hotkeys.toggle_pause.trim();
+            let cap_trim = self.config.hotkeys.capture_fingerprint.trim();
+            if !pause_trim.is_empty() && pause_trim.eq_ignore_ascii_case(cap_trim) {
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new("两个操作不能使用相同快捷键，请修改其中一个。")
+                        .size(11.5)
+                        .color(egui::Color32::from_rgb(217, 65, 65)),
+                );
+            } else {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "点击按钮后按下组合键即可录制（Esc 取消）；支持 Ctrl / Alt / Shift + 字母 / 数字 / F1–F12。",
+                        )
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "权限", tokens);
             let is_elevated = cursor_platform_win::elevation::is_current_process_elevated();
             let mut elevate_checked = is_elevated;
             let elevate_subtitle = if is_elevated {
@@ -1808,6 +1906,7 @@ impl eframe::App for SettingsApp {
         let tokens = apply_md3_theme(ctx, self.config.theme, self.config.cursor_seed_color);
         self.poll_pending_import(ctx);
         self.poll_fingerprint_capture(ctx);
+        self.poll_hotkey_recording(ctx);
 
         // Seamless frameless MD3 shell: title bar and nav rail share `surface_container`
         // with no harsh panel separator lines.
@@ -2642,6 +2741,169 @@ fn action_label(action: ButtonAction) -> &'static str {
         ButtonAction::RotateTap => "轻旋点按",
         ButtonAction::None => "无",
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn hotkey_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    slot: HotkeySlot,
+    value: &mut String,
+    default_value: &str,
+    recording: &mut Option<HotkeySlot>,
+    dirty: &mut bool,
+    tokens: Md3Tokens,
+) {
+    let is_recording = *recording == Some(slot);
+    let left_w = (ui.available_width() - 236.0).max(120.0);
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(left_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_max_width(left_w);
+                ui.label(
+                    egui::RichText::new(title)
+                        .size(13.5)
+                        .family(semibold_family())
+                        .color(tokens.on_surface),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(subtitle)
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
+                    )
+                    .wrap(),
+                );
+            },
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if chip_button(ui, false, "默认", tokens).clicked() && value != default_value {
+                *value = default_value.to_owned();
+                *recording = None;
+                *dirty = true;
+            }
+            if chip_button(ui, false, "清除", tokens).clicked() && !value.is_empty() {
+                value.clear();
+                *recording = None;
+                *dirty = true;
+            }
+            let btn_label = if is_recording {
+                "请按键…".to_owned()
+            } else if value.trim().is_empty() {
+                "未设置".to_owned()
+            } else {
+                value.clone()
+            };
+            if chip_button(ui, is_recording, &btn_label, tokens).clicked() {
+                if is_recording {
+                    *recording = None;
+                } else {
+                    *recording = Some(slot);
+                }
+            }
+        });
+    });
+}
+
+fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key) -> Option<String> {
+    let key_name = match key {
+        egui::Key::A => "A",
+        egui::Key::B => "B",
+        egui::Key::C => "C",
+        egui::Key::D => "D",
+        egui::Key::E => "E",
+        egui::Key::F => "F",
+        egui::Key::G => "G",
+        egui::Key::H => "H",
+        egui::Key::I => "I",
+        egui::Key::J => "J",
+        egui::Key::K => "K",
+        egui::Key::L => "L",
+        egui::Key::M => "M",
+        egui::Key::N => "N",
+        egui::Key::O => "O",
+        egui::Key::P => "P",
+        egui::Key::Q => "Q",
+        egui::Key::R => "R",
+        egui::Key::S => "S",
+        egui::Key::T => "T",
+        egui::Key::U => "U",
+        egui::Key::V => "V",
+        egui::Key::W => "W",
+        egui::Key::X => "X",
+        egui::Key::Y => "Y",
+        egui::Key::Z => "Z",
+        egui::Key::Num0 => "0",
+        egui::Key::Num1 => "1",
+        egui::Key::Num2 => "2",
+        egui::Key::Num3 => "3",
+        egui::Key::Num4 => "4",
+        egui::Key::Num5 => "5",
+        egui::Key::Num6 => "6",
+        egui::Key::Num7 => "7",
+        egui::Key::Num8 => "8",
+        egui::Key::Num9 => "9",
+        egui::Key::F1 => "F1",
+        egui::Key::F2 => "F2",
+        egui::Key::F3 => "F3",
+        egui::Key::F4 => "F4",
+        egui::Key::F5 => "F5",
+        egui::Key::F6 => "F6",
+        egui::Key::F7 => "F7",
+        egui::Key::F8 => "F8",
+        egui::Key::F9 => "F9",
+        egui::Key::F10 => "F10",
+        egui::Key::F11 => "F11",
+        egui::Key::F12 => "F12",
+        egui::Key::Space => "Space",
+        egui::Key::Tab => "Tab",
+        egui::Key::Insert => "Insert",
+        egui::Key::Delete => "Delete",
+        egui::Key::Home => "Home",
+        egui::Key::End => "End",
+        egui::Key::PageUp => "PageUp",
+        egui::Key::PageDown => "PageDown",
+        egui::Key::ArrowUp => "Up",
+        egui::Key::ArrowDown => "Down",
+        egui::Key::ArrowLeft => "Left",
+        egui::Key::ArrowRight => "Right",
+        _ => return None,
+    };
+
+    let mut parts: Vec<&str> = Vec::new();
+    if modifiers.ctrl || modifiers.command {
+        parts.push("Ctrl");
+    }
+    if modifiers.alt {
+        parts.push("Alt");
+    }
+    if modifiers.shift {
+        parts.push("Shift");
+    }
+    if parts.is_empty()
+        && !matches!(
+            key,
+            egui::Key::F1
+                | egui::Key::F2
+                | egui::Key::F3
+                | egui::Key::F4
+                | egui::Key::F5
+                | egui::Key::F6
+                | egui::Key::F7
+                | egui::Key::F8
+                | egui::Key::F9
+                | egui::Key::F10
+                | egui::Key::F11
+                | egui::Key::F12
+        )
+    {
+        return None;
+    }
+    parts.push(key_name);
+    Some(parts.join("+"))
 }
 
 fn paint_fingerprint_preview(

@@ -2,10 +2,13 @@ use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
-/// Events emitted by the system tray menu or global hotkey (`Ctrl+Alt+M`).
+use cursor_core::HotkeyConfig;
+
+/// Events emitted by the system tray menu or global hotkeys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
     TogglePause,
+    CaptureFingerprint,
     ToggleAutostart,
     ToggleElevation,
     ToggleTheme,
@@ -13,15 +16,16 @@ pub enum TrayEvent {
     Quit,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 #[allow(clippy::enum_variant_names)]
 enum TrayCommand {
     SetPaused(bool),
     SetAutostart(bool),
     SetElevated(bool),
+    SetHotkeys(HotkeyConfig),
 }
 
-/// System tray icon and global hotkey (`Ctrl+Alt+M`) controller.
+/// System tray icon and configurable global hotkey controller.
 /// Runs on a dedicated thread so Win32's modal `TrackPopupMenu` loop NEVER blocks
 /// `AppRuntime::run_loop()` (preventing frozen overlays and invisible cursors when
 /// right-clicking our own tray icon).
@@ -33,13 +37,27 @@ pub struct TrayController {
 
 impl Default for TrayController {
     fn default() -> Self {
-        Self::new(false)
+        Self::new(false, HotkeyConfig::default())
+    }
+}
+
+fn pause_menu_label(paused: bool, hotkey: &str) -> String {
+    let base = if paused {
+        "恢复动画"
+    } else {
+        "暂停动画"
+    };
+    let trimmed = hotkey.trim();
+    if trimmed.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base} ({trimmed})")
     }
 }
 
 impl TrayController {
     #[cfg(windows)]
-    pub fn new(autostart_enabled: bool) -> Self {
+    pub fn new(autostart_enabled: bool, initial_hotkeys: HotkeyConfig) -> Self {
         let (tx, rx) = mpsc::channel();
         let (command_tx, command_rx) = mpsc::channel();
         let _ = thread::Builder::new()
@@ -53,7 +71,7 @@ impl TrayController {
 
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);
-                let toggle_pause = MenuItem::new("暂停动画 (Ctrl+Alt+M)", true, None);
+                let toggle_pause = MenuItem::new(pause_menu_label(false, &initial_hotkeys.toggle_pause), true, None);
                 let toggle_autostart = tray_icon::menu::CheckMenuItem::new(
                     "开机时启动",
                     true,
@@ -110,8 +128,9 @@ impl TrayController {
                     }
                 };
 
-                let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
-                let hotkey_id = hotkey.id();
+                use std::sync::atomic::{AtomicU32, Ordering};
+                use std::sync::Arc;
+
                 let hotkey_manager = match GlobalHotKeyManager::new() {
                     Ok(manager) => Some(manager),
                     Err(err) => {
@@ -119,28 +138,80 @@ impl TrayController {
                         None
                     }
                 };
-                let pause_hotkey_id =
-                    hotkey_manager
-                        .as_ref()
-                        .and_then(|manager| match manager.register(hotkey) {
+                let pause_id_slot = Arc::new(AtomicU32::new(0));
+                let capture_id_slot = Arc::new(AtomicU32::new(0));
+                let mut registered_pause: Option<HotKey> = None;
+                let mut registered_capture: Option<HotKey> = None;
+                let mut current_pause_label = initial_hotkeys.toggle_pause.clone();
+                let mut current_paused = false;
+
+                let apply_hotkeys = |manager: Option<&GlobalHotKeyManager>,
+                                     cfg: &HotkeyConfig,
+                                     reg_pause: &mut Option<HotKey>,
+                                     reg_capture: &mut Option<HotKey>| {
+                    let Some(manager) = manager else {
+                        return;
+                    };
+                    if let Some(old) = reg_pause.take() {
+                        let _ = manager.unregister(old);
+                    }
+                    if let Some(old) = reg_capture.take() {
+                        let _ = manager.unregister(old);
+                    }
+                    pause_id_slot.store(0, Ordering::Release);
+                    capture_id_slot.store(0, Ordering::Release);
+
+                    if let Some(hk) = parse_global_hotkey(&cfg.toggle_pause) {
+                        match manager.register(hk) {
                             Ok(()) => {
-                                tracing::info!("registered global pause hotkey Ctrl+Alt+M");
-                                Some(hotkey_id)
+                                pause_id_slot.store(hk.id(), Ordering::Release);
+                                *reg_pause = Some(hk);
+                                tracing::info!(hotkey = %cfg.toggle_pause, "registered global pause hotkey");
                             }
                             Err(err) => {
-                                tracing::error!(
-                                    ?err,
-                                    "failed to register global pause hotkey Ctrl+Alt+M"
-                                );
-                                None
+                                tracing::warn!(?err, hotkey = %cfg.toggle_pause, "failed to register pause hotkey");
                             }
-                        });
+                        }
+                    }
+                    if let Some(hk) = parse_global_hotkey(&cfg.capture_fingerprint) {
+                        if reg_pause.map(|p| p.id()) == Some(hk.id()) {
+                            tracing::warn!(hotkey = %cfg.capture_fingerprint, "capture hotkey conflicts with pause hotkey");
+                        } else {
+                            match manager.register(hk) {
+                                Ok(()) => {
+                                    capture_id_slot.store(hk.id(), Ordering::Release);
+                                    *reg_capture = Some(hk);
+                                    tracing::info!(hotkey = %cfg.capture_fingerprint, "registered global capture fingerprint hotkey");
+                                }
+                                Err(err) => {
+                                    tracing::warn!(?err, hotkey = %cfg.capture_fingerprint, "failed to register capture fingerprint hotkey");
+                                }
+                            }
+                        }
+                    }
+                };
 
-                if let Some(pause_hotkey_id) = pause_hotkey_id {
+                apply_hotkeys(
+                    hotkey_manager.as_ref(),
+                    &initial_hotkeys,
+                    &mut registered_pause,
+                    &mut registered_capture,
+                );
+
+                {
                     let hotkey_tx = tx.clone();
+                    let p_slot = Arc::clone(&pause_id_slot);
+                    let c_slot = Arc::clone(&capture_id_slot);
                     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
-                        if event.id == pause_hotkey_id && event.state == HotKeyState::Pressed {
+                        if event.state != HotKeyState::Pressed {
+                            return;
+                        }
+                        let pid = p_slot.load(Ordering::Acquire);
+                        let cid = c_slot.load(Ordering::Acquire);
+                        if pid != 0 && event.id == pid {
                             let _ = hotkey_tx.send(TrayEvent::TogglePause);
+                        } else if cid != 0 && event.id == cid {
+                            let _ = hotkey_tx.send(TrayEvent::CaptureFingerprint);
                         }
                     }));
                 }
@@ -152,17 +223,31 @@ impl TrayController {
                     }
                     while let Ok(command) = command_rx.try_recv() {
                         match command {
-                            TrayCommand::SetPaused(true) => {
-                                toggle_pause.set_text("恢复动画 (Ctrl+Alt+M)");
-                            }
-                            TrayCommand::SetPaused(false) => {
-                                toggle_pause.set_text("暂停动画 (Ctrl+Alt+M)");
+                            TrayCommand::SetPaused(paused) => {
+                                current_paused = paused;
+                                toggle_pause.set_text(pause_menu_label(
+                                    current_paused,
+                                    &current_pause_label,
+                                ));
                             }
                             TrayCommand::SetAutostart(enabled) => {
                                 toggle_autostart.set_checked(enabled);
                             }
                             TrayCommand::SetElevated(enabled) => {
                                 toggle_elevation.set_checked(enabled);
+                            }
+                            TrayCommand::SetHotkeys(cfg) => {
+                                current_pause_label = cfg.toggle_pause.clone();
+                                toggle_pause.set_text(pause_menu_label(
+                                    current_paused,
+                                    &current_pause_label,
+                                ));
+                                apply_hotkeys(
+                                    hotkey_manager.as_ref(),
+                                    &cfg,
+                                    &mut registered_pause,
+                                    &mut registered_capture,
+                                );
                             }
                         }
                     }
@@ -202,7 +287,7 @@ impl TrayController {
     }
 
     #[cfg(not(windows))]
-    pub fn new(_autostart_enabled: bool) -> Self {
+    pub fn new(_autostart_enabled: bool, _initial_hotkeys: HotkeyConfig) -> Self {
         let (_tx, rx) = mpsc::channel();
         Self {
             paused: false,
@@ -244,6 +329,14 @@ impl TrayController {
         }
     }
 
+    pub fn set_hotkeys(&self, hotkeys: HotkeyConfig) {
+        if let Some(command_tx) = &self.command_tx {
+            if let Err(err) = command_tx.send(TrayCommand::SetHotkeys(hotkeys)) {
+                tracing::warn!(?err, "failed to update global hotkeys");
+            }
+        }
+    }
+
     /// Non-blocking poll for events forwarded from the dedicated tray thread.
     pub fn poll_event(&self) -> Option<TrayEvent> {
         self.rx.try_recv().ok()
@@ -266,4 +359,94 @@ pub fn spawn_settings_gui_with_import(
         cmd.arg("--import").arg(pack_path);
     }
     cmd.spawn().ok()
+}
+
+#[cfg(windows)]
+fn parse_global_hotkey(spec: &str) -> Option<global_hotkey::hotkey::HotKey> {
+    use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+
+    let trimmed = spec.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut mods = Modifiers::empty();
+    let mut code: Option<Code> = None;
+
+    for part in trimmed.split('+').map(str::trim).filter(|s| !s.is_empty()) {
+        match part.to_ascii_uppercase().as_str() {
+            "CTRL" | "CONTROL" => mods |= Modifiers::CONTROL,
+            "ALT" => mods |= Modifiers::ALT,
+            "SHIFT" => mods |= Modifiers::SHIFT,
+            "WIN" | "SUPER" | "META" => mods |= Modifiers::SUPER,
+            key => {
+                code = Some(match key {
+                    "A" => Code::KeyA,
+                    "B" => Code::KeyB,
+                    "C" => Code::KeyC,
+                    "D" => Code::KeyD,
+                    "E" => Code::KeyE,
+                    "F" => Code::KeyF,
+                    "G" => Code::KeyG,
+                    "H" => Code::KeyH,
+                    "I" => Code::KeyI,
+                    "J" => Code::KeyJ,
+                    "K" => Code::KeyK,
+                    "L" => Code::KeyL,
+                    "M" => Code::KeyM,
+                    "N" => Code::KeyN,
+                    "O" => Code::KeyO,
+                    "P" => Code::KeyP,
+                    "Q" => Code::KeyQ,
+                    "R" => Code::KeyR,
+                    "S" => Code::KeyS,
+                    "T" => Code::KeyT,
+                    "U" => Code::KeyU,
+                    "V" => Code::KeyV,
+                    "W" => Code::KeyW,
+                    "X" => Code::KeyX,
+                    "Y" => Code::KeyY,
+                    "Z" => Code::KeyZ,
+                    "0" => Code::Digit0,
+                    "1" => Code::Digit1,
+                    "2" => Code::Digit2,
+                    "3" => Code::Digit3,
+                    "4" => Code::Digit4,
+                    "5" => Code::Digit5,
+                    "6" => Code::Digit6,
+                    "7" => Code::Digit7,
+                    "8" => Code::Digit8,
+                    "9" => Code::Digit9,
+                    "F1" => Code::F1,
+                    "F2" => Code::F2,
+                    "F3" => Code::F3,
+                    "F4" => Code::F4,
+                    "F5" => Code::F5,
+                    "F6" => Code::F6,
+                    "F7" => Code::F7,
+                    "F8" => Code::F8,
+                    "F9" => Code::F9,
+                    "F10" => Code::F10,
+                    "F11" => Code::F11,
+                    "F12" => Code::F12,
+                    "SPACE" => Code::Space,
+                    "TAB" => Code::Tab,
+                    "INSERT" | "INS" => Code::Insert,
+                    "DELETE" | "DEL" => Code::Delete,
+                    "HOME" => Code::Home,
+                    "END" => Code::End,
+                    "PAGEUP" | "PGUP" => Code::PageUp,
+                    "PAGEDOWN" | "PGDN" => Code::PageDown,
+                    "UP" => Code::ArrowUp,
+                    "DOWN" => Code::ArrowDown,
+                    "LEFT" => Code::ArrowLeft,
+                    "RIGHT" => Code::ArrowRight,
+                    _ => return None,
+                });
+            }
+        }
+    }
+
+    let key_code = code?;
+    let opt_mods = if mods.is_empty() { None } else { Some(mods) };
+    Some(HotKey::new(opt_mods, key_code))
 }
