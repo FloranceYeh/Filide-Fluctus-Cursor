@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-25
+
+### Added
+- 32×32 normalized cursor fingerprinting (`1024` bits) with interior `luma_mask` matching and hashing, distinguishing solid-filled cursors with identical alpha silhouettes (such as `zoom-in` `+` vs. `zoom-out` `-`).
+- **10 built-in native 32×32 Windows/Chromium cursor templates**: `grab`, `grabbing`, `copy`, `alias`, `col-resize`, `row-resize`, `vertical-text`, `cell`, `zoom-in`, and `zoom-out`.
+- Win32 monochrome cursor `(AND, XOR)` truth-table synthesis during fingerprint capture, enabling interior contrast extraction for cursors without `hbmColor`.
+- Automatic filtering of known standard OS `HCURSOR` handles across hotkey, countdown, and 15-second recording fingerprint capture paths.
+- 32×32 fingerprint preview in the settings GUI displaying silhouette and `luma_mask` interior details together, plus live capture status signaling (`capture-status.signal`).
+
+### Changed
+- Release workflow now runs `cursor-platform-win` unit tests, supports optional `publish_release` on `workflow_dispatch`, and falls back to auto-generated release notes when a matching `CHANGELOG.md` section is absent.
+- Match `zoom-in` and `zoom-out` directly via 32×32 `luma_mask` fingerprints without the legacy interior heuristic override.
+
+### Fixed
+- Sync static fallback cursors on startup when enabled and initialize the settings UI indicator to match.
+- Temporarily restore the native cursor during hotkey fingerprint capture and log capture/parse warnings.
+- Save 15-second auto-recorded custom fingerprints as pending until assigned to a cursor kind.
+- Hide native cursors for custom `HCURSOR` handles mapped to standard cursor kinds.
+- Fix settings GUI polling timer for reloading newly captured fingerprints.
+
 ## [1.2.0] - 2026-12-25
 
 ### Added
