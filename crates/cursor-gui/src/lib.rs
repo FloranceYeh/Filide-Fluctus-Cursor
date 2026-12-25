@@ -1325,9 +1325,8 @@ impl SettingsApp {
                                 let idx = self.fp_config.custom.len() + 1;
                                 self.fp_config
                                     .custom
-                                    .push(CustomFingerprintEntry::from_captured(
-                                        format!("录制光标 #{idx}"),
-                                        CursorKind::Normal,
+                                    .push(CustomFingerprintEntry::from_captured_pending(
+                                        format!("待处理 #{idx}"),
                                         fp,
                                     ));
                                 self.fp_dirty = true;
