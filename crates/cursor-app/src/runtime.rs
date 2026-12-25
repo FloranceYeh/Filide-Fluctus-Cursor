@@ -90,7 +90,7 @@ impl AppRuntime {
         tracker.set_fingerprint_registry(fp_cfg.build_registry());
         let fingerprint_watcher = FingerprintFileWatcher::new(fp_path);
 
-        Ok(Self {
+        let mut runtime = Self {
             config,
             config_watcher: ConfigWatcher::new(config_path),
             fingerprint_watcher,
@@ -122,7 +122,16 @@ impl AppRuntime {
             last_config_poll_sec: 0.0,
             applied_static_revision: 0,
             synced_static_cursors: None,
-        })
+        };
+        if runtime.config.shell_cursor_fallback {
+            if let Err(err) = runtime.rebuild_synced_static_cursors() {
+                tracing::error!(?err, "failed to sync static fallback cursors on startup");
+            } else {
+                runtime.applied_static_revision = runtime.config.static_sync_revision;
+                tracing::info!("synced static fallback cursors on startup");
+            }
+        }
+        Ok(runtime)
     }
 
     fn apply_config(&mut self, next: Config) -> Result<()> {
