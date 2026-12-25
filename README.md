@@ -22,7 +22,7 @@ python3 scripts/generate_promo_assets.py
 
 ## 核心特性
 
-- **统一 `.ffcpack` 矢量光标包与多包热切换**：内置 **FIlide Cursor** 已抽离为 `assets/packs/filide-cursor.ffcpack` 模板，自定义光标包与内置包共享同一套原生矢量与语义色协议；设置界面支持自动扫描 `packs/` 目录、导入 `.ffcpack` 与一键热切换，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
+- **统一 `.ffcpack` 矢量光标包、文件关联与多包热切换**：内置 **FIlide Cursor** 已抽离为 `assets/packs/filide-cursor.ffcpack` 模板，自定义光标包与内置包共享同一套原生矢量与语义色协议；支持 HKCU 免管理员文件关联（单 exe 移动自动同步、内嵌专属 `.ffcpack` 图标资源 `,1`）与单实例命名管道转发，双击 `.ffcpack` 文件自动唤起主 GUI 并在界面内弹出确认框导入；设置界面亦支持扫描 `packs/` 目录、手动导入与一键热切换，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
 - **`material-colors`（HCT / MD3）动态色板**：用户选择种子色后，由 `material-colors` 统一驱动光标语义色令牌与设置界面（Fluctus Dashboard）的浅/深色 MD3 主题；固定色（如警示红）与 `recolorable: false` 局部保持不变，点击「恢复默认」可重置为当前光标包的 `default_seed`。
 - **Per-Monitor DPI V2 与清晰渲染**：进程启动即启用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 并嵌入 `assets/app.manifest`，悬浮层按 `system_dpi() / 96.0` 以物理像素 1:1 缩放渲染；GUI 预览框使用 `320×320`（`2×` 超采样）输出到 `160×160` 区域。
 - **统一姿态层（`CursorPose`）与叠加式旋转**：基础姿态（如 `转向跟随`）与叠加层（`滚轮旋转`）互不覆盖，保证动画衔接顺滑不突跳。
@@ -35,12 +35,12 @@ python3 scripts/generate_promo_assets.py
   - 支持「切换状态时自动回正」（静止持续滚动不回正，切换光标类型或移动鼠标后才回正）、「回正时原路倒转卸圈」与无限多圈旋转。
   - 提供「调整光标自动回正」与「文本光标自动回正」独立开关。
 - **左 / 中 / 右三键独立动画**：每个按键可分别设置动效种类（`轴向按压`、`中心收缩`、`侧翼内收`、`轻旋点按`、`无`）、响应曲线与独立强度（`0× ~ 2×`）。
-- **连续状态流光**：在 `Wait` 与 `Progress` 光标上实时驱动 `dash`（`stroke-dasharray`）扫掠动效。
+- **连续状态流光**：在 `Wait` 与 `Progress` 光标上按精确路径周长驱动恒定弧长、匀速连续无缝循环的 `dash`（`stroke-dasharray`）扫掠动效（内层高光细丝领跑前端，零停顿跳变）。
 - **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前颜色与大小将渲染结果写入静态回退光标；暂停或退出仍自动还原系统原光标。
 - **单可执行文件架构与托盘联动**：
-  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui` 与 `--guard` 分发设置界面与崩溃恢复守护进程。
+  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--guard` 与 `--import` 分发设置界面、崩溃恢复守护进程及 `.ffcpack` 导入请求。
   - 托盘运行在独立线程，右键菜单不阻塞覆盖层渲染；托盘退出时会同步关闭已打开的设置 GUI 窗口并自动还原系统光标。
-  - Windows 构建通过 `crates/cursor-app/build.rs`（`winresource`）自动嵌入多尺寸应用图标与清单文件。
+  - Windows 构建通过 `crates/cursor-app/build.rs`（`winresource`）自动嵌入多尺寸应用图标（`,0`）、`.ffcpack` 专属文件图标（`,1`）与清单文件。
 - **Material Design 3 设置界面（Fluctus Dashboard）**：
   - 采用 Windows 11 原生 DWM 圆角窗口、无原生边框自定义标题栏、浮动式极光绿滚动条与浅/深双色模式热重载。
   - 内置「关于与测试」双栏互动页面（Shakespeare *Sonnet 18* 文章、禁用/提示/加载态标签、可拖拽与八向缩放的浮窗及反馈输入框，点击「提交 Issue ↗」可直达 GitHub Issues）。
@@ -50,6 +50,7 @@ python3 scripts/generate_promo_assets.py
 - **全局暂停 / 恢复**：`Ctrl + Alt + M`（暂停时自动隐藏覆盖层并还原原生系统光标）
 - **托盘菜单**：打开设置、暂停 / 恢复、开机自启、切换明暗主题、退出并还原光标
 - **开机自启**：可在设置中的「寻针与性能」页面或托盘菜单中切换
+- **`.ffcpack` 文件关联**：默认开启，可在「寻针与性能」页面切换「关联 .ffcpack 文件（用 Filide Fluctus Cursor 打开）」；关闭后会清理对应 HKCU 注册表项且后续启动不再自动写回
 - **调试辅助**：设置中可开启红色热点准星（`show_hotspot`），方便核对光标热点对齐情况
 
 ## 素材与设计来源
@@ -68,6 +69,7 @@ python3 scripts/generate_promo_assets.py
 Filide-Fluctus-Cursor/
 ├── assets/
 │   ├── app-icon.png / app-icon.ico / app-icon-32.rgba
+│   ├── ffcpack-file-icon.ico       # .ffcpack 文件专属多尺寸图标（资源索引 ,1）
 │   ├── app.manifest
 │   ├── default-config.json
 │   ├── fonts/
@@ -85,11 +87,11 @@ Filide-Fluctus-Cursor/
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack 模型、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
 │   ├── cursor-pack/          # 传统光标包 manifest 加载器
-│   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、备份恢复、UIPI 避让）
+│   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、备份恢复、UIPI 避让、HKCU 文件关联与命名管道 IPC）
 │   ├── cursor-render/        # RigVectorRenderer、material-colors 色板解析与渲染抽象
 │   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包热切换、完整内嵌 FilideFontSC）
 │   ├── cursor-guard/         # 独立崩溃恢复守护进程
-│   └── cursor-app/           # 统一入口（主循环、托盘线程、--gui / --guard 分发、build.rs 图标嵌入）
+│   └── cursor-app/           # 统一入口（主循环、托盘线程、--gui / --guard / --import 分发、build.rs 多图标嵌入）
 └── docs/
     ├── architecture.md
     ├── cursor-pack-guide.md  # .ffcpack 光标包格式规范与制作指南
@@ -128,7 +130,7 @@ Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
 - 原生光标方案备份：`%LOCALAPPDATA%\FilideFluctusCursor\cursor-scheme-backup.json`
 
 默认配置会嵌入可执行文件。首次启动时会将其展开到上述配置路径；后续启动不会覆盖已有配置，并始终优先读取该文件。
-如需使用外部配置，可通过 `--config "C:\path\to\config.json"` 启动。
+如需使用外部配置，可通过 `--config "C:\path\to\config.json"` 启动；如需直接唤起导入确认框，可通过 `--import "C:\path\to\pack.ffcpack"`（或直接将 `.ffcpack` 文件作为参数传入）启动。
 
 ## 开源许可
 
