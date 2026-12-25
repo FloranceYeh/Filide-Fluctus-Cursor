@@ -155,6 +155,15 @@ impl SettingsApp {
         apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
+        let initial_synced_static = if config.shell_cursor_fallback {
+            Some((
+                config.theme,
+                config.cursor_seed_color,
+                (config.cursor_size_scale * 100.0).round() as u32,
+            ))
+        } else {
+            None
+        };
         Ok(Self {
             config,
             config_path,
@@ -182,7 +191,7 @@ impl SettingsApp {
             blog_popup_pos: None,
             blog_popup_size: egui::vec2(228.0, 132.0),
             static_sync_prompt_visible: false,
-            last_synced_static: None,
+            last_synced_static: initial_synced_static,
             blog_sync_started: None,
             pending_import: None,
             last_import_poll: Instant::now(),
