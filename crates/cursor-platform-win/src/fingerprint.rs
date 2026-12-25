@@ -83,10 +83,14 @@ impl CursorFingerprint {
 
         for gy in 0..FINGERPRINT_DIM {
             let sy0 = min_y + (gy * bh) / FINGERPRINT_DIM;
-            let sy1 = (min_y + ((gy + 1) * bh) / FINGERPRINT_DIM).max(sy0 + 1).min(height);
+            let sy1 = (min_y + ((gy + 1) * bh) / FINGERPRINT_DIM)
+                .max(sy0 + 1)
+                .min(height);
             for gx in 0..FINGERPRINT_DIM {
                 let sx0 = min_x + (gx * bw) / FINGERPRINT_DIM;
-                let sx1 = (min_x + ((gx + 1) * bw) / FINGERPRINT_DIM).max(sx0 + 1).min(width);
+                let sx1 = (min_x + ((gx + 1) * bw) / FINGERPRINT_DIM)
+                    .max(sx0 + 1)
+                    .min(width);
 
                 let mut total = 0u32;
                 let mut filled = 0u32;
@@ -175,6 +179,8 @@ pub struct FingerprintTemplate {
     pub kind: CursorKind,
     pub label: String,
     pub fingerprint: CursorFingerprint,
+    /// Optional per-template IoU similarity override (`None` uses registry default).
+    pub min_similarity: Option<f32>,
 }
 
 /// Extensible registry mapping runtime `HCURSOR` silhouettes to semantic [`CursorKind`]s.
@@ -233,11 +239,24 @@ impl FingerprintRegistry {
         label: impl Into<String>,
         fingerprint: CursorFingerprint,
     ) {
+        self.register_with_similarity(kind, label, fingerprint, None);
+    }
+
+    /// Registers a reference template for `kind` with an optional per-template
+    /// minimum IoU similarity threshold.
+    pub fn register_with_similarity(
+        &mut self,
+        kind: CursorKind,
+        label: impl Into<String>,
+        fingerprint: CursorFingerprint,
+        min_similarity: Option<f32>,
+    ) {
         self.exact.entry(fingerprint.exact_hash).or_insert(kind);
         self.templates.push(FingerprintTemplate {
             kind,
             label: label.into(),
             fingerprint,
+            min_similarity: min_similarity.map(|v| v.clamp(0.5, 1.0)),
         });
     }
 
@@ -252,8 +271,9 @@ impl FingerprintRegistry {
             if !fp.aspect_compatible(&tpl.fingerprint) {
                 continue;
             }
+            let threshold = tpl.min_similarity.unwrap_or(self.min_similarity);
             let score = fp.similarity(&tpl.fingerprint);
-            if score >= self.min_similarity {
+            if score >= threshold {
                 match best {
                     Some((_, best_score)) if score <= best_score => {}
                     _ => best = Some((tpl.kind, score)),
@@ -302,7 +322,8 @@ pub fn classify_zoom_from_bgra(
     alpha: &[u8],
     hotspot: (u32, u32),
 ) -> Option<CursorKind> {
-    if width == 0 || height == 0 || bgra.len() < width * height * 4 || alpha.len() < width * height {
+    if width == 0 || height == 0 || bgra.len() < width * height * 4 || alpha.len() < width * height
+    {
         return None;
     }
 
@@ -421,7 +442,14 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
             return None;
         }
         // SAFETY: Querying dimensions of the bitmap returned by `GetIconInfo`.
-        if unsafe { GetObjectW(target_bmp, size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void)) } == 0 {
+        if unsafe {
+            GetObjectW(
+                target_bmp,
+                size_of::<BITMAP>() as i32,
+                Some(&mut bm as *mut _ as *mut c_void),
+            )
+        } == 0
+        {
             return None;
         }
 
@@ -505,11 +533,17 @@ pub fn capture_hcursor_with_hints(raw: isize) -> Option<CapturedCursor> {
             }
         } else {
             // In monochrome AND masks, 0 = opaque pixel, 255 = transparent.
-            buf.chunks_exact(4).map(|px| 255u8.saturating_sub(px[0])).collect()
+            buf.chunks_exact(4)
+                .map(|px| 255u8.saturating_sub(px[0]))
+                .collect()
         };
 
-        let fingerprint =
-            CursorFingerprint::from_alpha_grid(width, height, &alpha, (info.xHotspot, info.yHotspot))?;
+        let fingerprint = CursorFingerprint::from_alpha_grid(
+            width,
+            height,
+            &alpha,
+            (info.xHotspot, info.yHotspot),
+        )?;
         let zoom_hint = if !info.hbmColor.is_invalid() {
             classify_zoom_from_bgra(width, height, &buf, &alpha, (info.xHotspot, info.yHotspot))
         } else {
@@ -651,7 +685,10 @@ mod tests {
         let reg = FingerprintRegistry::with_builtin_templates();
         assert_eq!(reg.len(), 6);
         for tpl in &reg.templates {
-            assert_eq!(reg.match_fingerprint(&tpl.fingerprint), Some((tpl.kind, 1.0)));
+            assert_eq!(
+                reg.match_fingerprint(&tpl.fingerprint),
+                Some((tpl.kind, 1.0))
+            );
         }
     }
 

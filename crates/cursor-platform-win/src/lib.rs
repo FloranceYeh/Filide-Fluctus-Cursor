@@ -8,6 +8,7 @@ pub mod dpi;
 pub mod elevation;
 pub mod file_assoc;
 pub mod fingerprint;
+pub mod fingerprint_store;
 pub mod ipc;
 pub mod overlay_win;
 pub mod process_watch;

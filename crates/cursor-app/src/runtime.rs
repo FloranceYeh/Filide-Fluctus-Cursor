@@ -9,6 +9,9 @@ use cursor_core::{
     FramePacer, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D, ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
+use cursor_platform_win::fingerprint_store::{
+    custom_fingerprints_path, FingerprintConfigFile, FingerprintFileWatcher,
+};
 use cursor_platform_win::ipc::{focus_window_by_title, ImportPipeServer};
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
 use cursor_platform_win::shell_guard::ShellGuard;
@@ -25,6 +28,7 @@ const OVERLAY_SIZE: u32 = 384;
 pub struct AppRuntime {
     config: Config,
     config_watcher: ConfigWatcher,
+    fingerprint_watcher: FingerprintFileWatcher,
     tracker: CursorTracker,
     shell_guard: ShellGuard,
     overlay: OverlayWindow,
@@ -79,10 +83,17 @@ impl AppRuntime {
         let tray = TrayController::new(config.launch_on_startup);
         let _ = pump_messages();
 
+        let fp_path = custom_fingerprints_path(&config_path);
+        let fp_cfg = FingerprintConfigFile::load(&fp_path);
+        let mut tracker = CursorTracker::new();
+        tracker.set_fingerprint_registry(fp_cfg.build_registry());
+        let fingerprint_watcher = FingerprintFileWatcher::new(fp_path);
+
         Ok(Self {
             config,
             config_watcher: ConfigWatcher::new(config_path),
-            tracker: CursorTracker::new(),
+            fingerprint_watcher,
+            tracker,
             shell_guard: ShellGuard::new(),
             overlay,
             cursor_lease,
@@ -246,6 +257,15 @@ impl AppRuntime {
             self.last_config_poll_sec = now_sec;
             if let Some(updated) = self.config_watcher.poll_reload() {
                 self.apply_config(updated)?;
+            }
+            if let Some(fp_updated) = self.fingerprint_watcher.poll_reload() {
+                self.tracker
+                    .set_fingerprint_registry(fp_updated.build_registry());
+                tracing::info!(
+                    custom = fp_updated.custom.len(),
+                    overrides = fp_updated.builtin_overrides.len(),
+                    "reloaded custom-fingerprints.json"
+                );
             }
         }
 
