@@ -271,10 +271,8 @@ impl SettingsApp {
                                     .color(tokens.on_surface_variant),
                             );
                         } else {
-                            let display_name = pending
-                                .pack_name
-                                .as_deref()
-                                .unwrap_or(&pending.file_name);
+                            let display_name =
+                                pending.pack_name.as_deref().unwrap_or(&pending.file_name);
                             let version_suffix = pending
                                 .pack_version
                                 .as_deref()
@@ -697,12 +695,8 @@ impl SettingsApp {
             // Built-in pack + scanned packs from packs_dir
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                let builtin_selected = self
-                    .config
-                    .pack_path
-                    .as_deref()
-                    .map(str::trim)
-                    .is_none() || self.config.pack_path.as_deref().map(str::trim) == Some("");
+                let builtin_selected = self.config.pack_path.as_deref().map(str::trim).is_none()
+                    || self.config.pack_path.as_deref().map(str::trim) == Some("");
                 if chip_button(ui, builtin_selected, "FIlide Cursor（内置）", tokens).clicked()
                     && !builtin_selected
                 {
@@ -738,8 +732,12 @@ impl SettingsApp {
                         } else {
                             "固定配色"
                         };
-                        if btn.on_hover_text(format!("{seed_tag}
-{entry_path_str}")).clicked()
+                        if btn
+                            .on_hover_text(format!(
+                                "{seed_tag}
+{entry_path_str}"
+                            ))
+                            .clicked()
                             && !is_selected
                         {
                             self.config.pack_path = Some(entry_path_str.clone());
@@ -768,8 +766,7 @@ impl SettingsApp {
                     let trimmed = self.import_path_input.trim().to_owned();
                     if trimmed.is_empty() {
                         self.config.pack_path = None;
-                        self.status_text =
-                            apply_pack_to_renderer(&mut self.preview_renderer, None);
+                        self.status_text = apply_pack_to_renderer(&mut self.preview_renderer, None);
                         self.dirty = true;
                     } else {
                         self.import_and_activate_pack(Path::new(&trimmed));

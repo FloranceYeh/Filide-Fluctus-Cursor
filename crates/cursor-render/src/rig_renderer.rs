@@ -1,4 +1,7 @@
-use cursor_core::{ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionStyle, PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia};
+use cursor_core::{
+    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionStyle, PackCmd, PackCursor,
+    PackPalette, PackShape, ThemeVariant, VisualInertia,
+};
 use glam::Vec2;
 use tiny_skia::{
     Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
@@ -34,8 +37,9 @@ impl RigVectorRenderer {
     pub fn new(width: u32, height: u32, theme: ThemeVariant) -> Result<Self, RenderError> {
         let pixmap = Pixmap::new(width.max(1), height.max(1))
             .ok_or_else(|| RenderError::Backend("failed to allocate pixmap".to_owned()))?;
-        let default_pack = CursorPack::from_json_str(DEFAULT_PACK_JSON)
-            .map_err(|err| RenderError::Backend(format!("failed to parse built-in .ffcpack: {err}")))?;
+        let default_pack = CursorPack::from_json_str(DEFAULT_PACK_JSON).map_err(|err| {
+            RenderError::Backend(format!("failed to parse built-in .ffcpack: {err}"))
+        })?;
         Ok(Self {
             pixmap,
             theme,
@@ -87,7 +91,12 @@ impl RigVectorRenderer {
             .map(|c| (c, &self.default_pack.palette))
     }
 
-    fn resolve_color(&self, color_ref: &ColorRef, palette: &PackPalette, recolorable: bool) -> [u8; 3] {
+    fn resolve_color(
+        &self,
+        color_ref: &ColorRef,
+        palette: &PackPalette,
+        recolorable: bool,
+    ) -> [u8; 3] {
         resolve_pack_color(color_ref, palette, self.seed_color, self.theme, recolorable)
     }
 
@@ -235,12 +244,19 @@ impl RigVectorRenderer {
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
                         pb.line_to(p.x, p.y);
                     }
-                    PackCmd::QuadTo { c: [qx, qy], p: [x, y] } => {
+                    PackCmd::QuadTo {
+                        c: [qx, qy],
+                        p: [x, y],
+                    } => {
                         let qc = Self::deform_pt(Vec2::new(qx, qy), rig, transform, is_radial);
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
                         pb.quad_to(qc.x, qc.y, p.x, p.y);
                     }
-                    PackCmd::CubicTo { c1: [c1x, c1y], c2: [c2x, c2y], p: [x, y] } => {
+                    PackCmd::CubicTo {
+                        c1: [c1x, c1y],
+                        c2: [c2x, c2y],
+                        p: [x, y],
+                    } => {
                         let c1 = Self::deform_pt(Vec2::new(c1x, c1y), rig, transform, is_radial);
                         let c2 = Self::deform_pt(Vec2::new(c2x, c2y), rig, transform, is_radial);
                         let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
@@ -349,8 +365,10 @@ impl RigVectorRenderer {
         };
         let is_radial = from.is_radial(from_kind) || to.is_radial(to_kind);
 
-        let (from_pts, from_style) = extract_primary_contour(from, from_palette, self.seed_color, self.theme);
-        let (to_pts_raw, to_style) = extract_primary_contour(to, to_palette, self.seed_color, self.theme);
+        let (from_pts, from_style) =
+            extract_primary_contour(from, from_palette, self.seed_color, self.theme);
+        let (to_pts_raw, to_style) =
+            extract_primary_contour(to, to_palette, self.seed_color, self.theme);
         let to_pts = align_cyclic(&from_pts, &to_pts_raw);
 
         let (shape_t, center_slide_t) = if transform.morph_by_center {
@@ -454,7 +472,12 @@ fn lerp_opt_rgb(a: Option<[u8; 3]>, b: Option<[u8; 3]>, t: f32) -> Option<[u8; 3
     }
 }
 
-fn extract_primary_contour(cursor: &PackCursor, palette: &PackPalette, seed: [u8; 3], theme: ThemeVariant) -> (Vec<Vec2>, ContourStyle) {
+fn extract_primary_contour(
+    cursor: &PackCursor,
+    palette: &PackPalette,
+    seed: [u8; 3],
+    theme: ThemeVariant,
+) -> (Vec<Vec2>, ContourStyle) {
     let mut best_pts: Vec<Vec2> = Vec::new();
     let mut best_len: f32 = -1.0;
     let mut best_shape: Option<&PackShape> = None;
@@ -483,8 +506,14 @@ fn extract_primary_contour(cursor: &PackCursor, palette: &PackPalette, seed: [u8
     let resampled = resample_closed(&best_pts, MORPH_SAMPLES);
     let style = match best_shape {
         Some(s) => ContourStyle {
-            fill: s.fill.as_ref().map(|c| resolve_pack_color(c, palette, seed, theme, s.recolorable)),
-            stroke: s.stroke.as_ref().map(|c| resolve_pack_color(c, palette, seed, theme, s.recolorable)),
+            fill: s
+                .fill
+                .as_ref()
+                .map(|c| resolve_pack_color(c, palette, seed, theme, s.recolorable)),
+            stroke: s
+                .stroke
+                .as_ref()
+                .map(|c| resolve_pack_color(c, palette, seed, theme, s.recolorable)),
             stroke_width: s.stroke_width,
         },
         None => ContourStyle {
@@ -511,7 +540,10 @@ fn flatten_shape_cmds(cmds: &[PackCmd]) -> Vec<Vec2> {
                 cur = Vec2::new(x, y);
                 pts.push(cur);
             }
-            PackCmd::QuadTo { c: [qx, qy], p: [x, y] } => {
+            PackCmd::QuadTo {
+                c: [qx, qy],
+                p: [x, y],
+            } => {
                 let p0 = cur;
                 let p1 = Vec2::new(qx, qy);
                 let p2 = Vec2::new(x, y);
@@ -522,7 +554,11 @@ fn flatten_shape_cmds(cmds: &[PackCmd]) -> Vec<Vec2> {
                 }
                 cur = p2;
             }
-            PackCmd::CubicTo { c1: [c1x, c1y], c2: [c2x, c2y], p: [x, y] } => {
+            PackCmd::CubicTo {
+                c1: [c1x, c1y],
+                c2: [c2x, c2y],
+                p: [x, y],
+            } => {
                 let p0 = cur;
                 let p1 = Vec2::new(c1x, c1y);
                 let p2 = Vec2::new(c2x, c2y);
@@ -676,7 +712,6 @@ impl CursorRenderer for RigVectorRenderer {
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod pack_invariant_tests {

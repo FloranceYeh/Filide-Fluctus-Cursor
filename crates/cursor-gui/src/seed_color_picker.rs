@@ -31,11 +31,7 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
                             });
                         }
 
-                        if ui
-                            .button("复制")
-                            .on_hover_text("点击复制色值")
-                            .clicked()
-                        {
+                        if ui.button("复制").on_hover_text("点击复制色值").clicked() {
                             let color = egui::Color32::from_rgb(
                                 seed_color[0],
                                 seed_color[1],
