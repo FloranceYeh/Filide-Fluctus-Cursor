@@ -12,7 +12,7 @@ use cursor_core::{
 use cursor_platform_win::ipc::{focus_window_by_title, ImportPipeServer};
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
 use cursor_platform_win::shell_guard::ShellGuard;
-use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorLease};
+use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorHider, SystemCursorLease};
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
@@ -29,6 +29,7 @@ pub struct AppRuntime {
     shell_guard: ShellGuard,
     overlay: OverlayWindow,
     cursor_lease: SystemCursorLease,
+    extended_hider: SystemCursorHider,
     timer: HighResTimerGuard,
     pacer: FramePacer,
     inertia: VisualInertia,
@@ -85,6 +86,7 @@ impl AppRuntime {
             shell_guard: ShellGuard::new(),
             overlay,
             cursor_lease,
+            extended_hider: SystemCursorHider::new(),
             timer: HighResTimerGuard::default(),
             pacer,
             inertia: VisualInertia::default(),
@@ -255,6 +257,10 @@ impl AppRuntime {
         ctx.elevated_window &= self.config.yield_on_elevated;
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
+        let hide_extended = mode == CursorDisplayMode::DynamicOverlay
+            && self.config.hide_native_cursor
+            && snap.kind.is_extended();
+        self.extended_hider.set_hidden(hide_extended);
 
         if self.last_mode != Some(mode) {
             let mut mode_applied = true;
