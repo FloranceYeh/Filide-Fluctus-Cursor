@@ -24,22 +24,86 @@ pub struct StandardCursorSlot {
 /// Note: `NWPen` exists in the registry backup list (`REGISTRY_ONLY_CURSOR_NAMES`)
 /// but has no public `OCR_NWPEN` constant for `SetSystemCursor`.
 pub const STANDARD_CURSOR_SLOTS: &[StandardCursorSlot] = &[
-    StandardCursorSlot { kind: CursorKind::Normal,     ocr_id: 32512, registry_name: "Arrow" },
-    StandardCursorSlot { kind: CursorKind::Text,       ocr_id: 32513, registry_name: "IBeam" },
-    StandardCursorSlot { kind: CursorKind::Wait,       ocr_id: 32514, registry_name: "Wait" },
-    StandardCursorSlot { kind: CursorKind::Crosshair,  ocr_id: 32515, registry_name: "Crosshair" },
-    StandardCursorSlot { kind: CursorKind::Alternate,  ocr_id: 32516, registry_name: "UpArrow" },
-    StandardCursorSlot { kind: CursorKind::NwseResize, ocr_id: 32642, registry_name: "SizeNWSE" },
-    StandardCursorSlot { kind: CursorKind::NeswResize, ocr_id: 32643, registry_name: "SizeNESW" },
-    StandardCursorSlot { kind: CursorKind::EwResize,   ocr_id: 32644, registry_name: "SizeWE" },
-    StandardCursorSlot { kind: CursorKind::NsResize,   ocr_id: 32645, registry_name: "SizeNS" },
-    StandardCursorSlot { kind: CursorKind::Move,       ocr_id: 32646, registry_name: "SizeAll" },
-    StandardCursorSlot { kind: CursorKind::NotAllowed, ocr_id: 32648, registry_name: "No" },
-    StandardCursorSlot { kind: CursorKind::Pointer,    ocr_id: 32649, registry_name: "Hand" },
-    StandardCursorSlot { kind: CursorKind::Progress,   ocr_id: 32650, registry_name: "AppStarting" },
-    StandardCursorSlot { kind: CursorKind::Help,       ocr_id: 32651, registry_name: "Help" },
-    StandardCursorSlot { kind: CursorKind::Location,   ocr_id: 32671, registry_name: "Pin" },
-    StandardCursorSlot { kind: CursorKind::Person,     ocr_id: 32672, registry_name: "Person" },
+    StandardCursorSlot {
+        kind: CursorKind::Normal,
+        ocr_id: 32512,
+        registry_name: "Arrow",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Text,
+        ocr_id: 32513,
+        registry_name: "IBeam",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Wait,
+        ocr_id: 32514,
+        registry_name: "Wait",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Crosshair,
+        ocr_id: 32515,
+        registry_name: "Crosshair",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Alternate,
+        ocr_id: 32516,
+        registry_name: "UpArrow",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::NwseResize,
+        ocr_id: 32642,
+        registry_name: "SizeNWSE",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::NeswResize,
+        ocr_id: 32643,
+        registry_name: "SizeNESW",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::EwResize,
+        ocr_id: 32644,
+        registry_name: "SizeWE",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::NsResize,
+        ocr_id: 32645,
+        registry_name: "SizeNS",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Move,
+        ocr_id: 32646,
+        registry_name: "SizeAll",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::NotAllowed,
+        ocr_id: 32648,
+        registry_name: "No",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Pointer,
+        ocr_id: 32649,
+        registry_name: "Hand",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Progress,
+        ocr_id: 32650,
+        registry_name: "AppStarting",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Help,
+        ocr_id: 32651,
+        registry_name: "Help",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Location,
+        ocr_id: 32671,
+        registry_name: "Pin",
+    },
+    StandardCursorSlot {
+        kind: CursorKind::Person,
+        ocr_id: 32672,
+        registry_name: "Person",
+    },
 ];
 
 /// Extra registry cursor value names backed up/restored even without an `OCR_*` ID.
@@ -160,6 +224,55 @@ pub const BUILTIN_FINGERPRINTS: &[BuiltinFingerprintDef] = &[
             active_bits: 173,
             aspect_ratio: 1.0000,
             hotspot_norm: (0.5000, 0.5000),
+        },
+    },
+
+    BuiltinFingerprintDef {
+        kind: CursorKind::ColResize,
+        label: "win-chromium-col-resize",
+        fingerprint: CursorFingerprint {
+            exact_hash: 0x3f4a2033ab549196,
+            silhouette: [
+                0x0380038003800380,
+                0xc386638c238c0380,
+                0x238c238cc386fb9f,
+                0x0380038003800380,
+            ],
+            active_bits: 79,
+            aspect_ratio: 1.2400,
+            hotspot_norm: (0.4839, 0.4800),
+        },
+    },
+    BuiltinFingerprintDef {
+        kind: CursorKind::RowResize,
+        label: "win-chromium-row-resize",
+        fingerprint: CursorFingerprint {
+            exact_hash: 0xa266ab18e211989b,
+            silhouette: [
+                0x0d600fe003800100,
+                0xffff000000000100,
+                0x01000000ffffffff,
+                0x038003c00d600100,
+            ],
+            active_bits: 79,
+            aspect_ratio: 0.8065,
+            hotspot_norm: (0.5600, 0.4839),
+        },
+    },
+    BuiltinFingerprintDef {
+        kind: CursorKind::VerticalText,
+        label: "win-chromium-vertical-text",
+        fingerprint: CursorFingerprint {
+            exact_hash: 0xf48be278b378e3cc,
+            silhouette: [
+                0x8001800180018001,
+                0x7ffe800180018001,
+                0x800180017ffe7ffe,
+                0x8001800180018001,
+            ],
+            active_bits: 68,
+            aspect_ratio: 2.7000,
+            hotspot_norm: (0.5185, 0.5000),
         },
     },
 ];
