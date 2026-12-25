@@ -251,36 +251,15 @@ impl CursorTracker {
 #[cfg(windows)]
 fn load_standard_cursors() -> Vec<(isize, CursorKind)> {
     use windows::core::PCWSTR;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        LoadCursorW, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO,
-        IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_UPARROW, IDC_WAIT,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::LoadCursorW;
 
-    let mapping: &[(PCWSTR, CursorKind)] = &[
-        (IDC_ARROW, CursorKind::Normal),
-        (IDC_HAND, CursorKind::Pointer),
-        (IDC_IBEAM, CursorKind::Text),
-        (IDC_APPSTARTING, CursorKind::Progress),
-        (IDC_WAIT, CursorKind::Wait),
-        (IDC_HELP, CursorKind::Help),
-        (IDC_NO, CursorKind::NotAllowed),
-        (IDC_CROSS, CursorKind::Crosshair),
-        (IDC_SIZEALL, CursorKind::Move),
-        (IDC_SIZEWE, CursorKind::EwResize),
-        (IDC_SIZENS, CursorKind::NsResize),
-        (IDC_SIZENWSE, CursorKind::NwseResize),
-        (IDC_SIZENESW, CursorKind::NeswResize),
-        (IDC_UPARROW, CursorKind::Alternate),
-        // Windows 10+ OCR_PIN / OCR_PERSON numeric IDs (avoid version-gated constant names).
-        (PCWSTR(32671 as *const u16), CursorKind::Location),
-        (PCWSTR(32672 as *const u16), CursorKind::Person),
-    ];
-
-    let mut out = Vec::with_capacity(mapping.len());
-    for &(id, kind) in mapping {
+    let slots = crate::cursor_mappings::STANDARD_CURSOR_SLOTS;
+    let mut out = Vec::with_capacity(slots.len());
+    for slot in slots {
+        let id = PCWSTR(slot.ocr_id as usize as *const u16);
         // SAFETY: Loading shared system cursor handles (must not be destroyed).
         if let Ok(handle) = unsafe { LoadCursorW(None, id) } {
-            out.push((handle.0 as isize, kind));
+            out.push((handle.0 as isize, slot.kind));
         }
     }
     out

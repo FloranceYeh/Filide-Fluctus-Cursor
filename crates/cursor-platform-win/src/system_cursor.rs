@@ -203,26 +203,6 @@ impl Drop for SystemCursorLease {
 }
 
 #[cfg(windows)]
-const STANDARD_CURSOR_IDS: &[u32] = &[
-    32512, // OCR_NORMAL
-    32513, // OCR_IBEAM
-    32514, // OCR_WAIT
-    32515, // OCR_CROSS
-    32516, // OCR_UP
-    32642, // OCR_SIZENWSE
-    32643, // OCR_SIZENESW
-    32644, // OCR_SIZEWE
-    32645, // OCR_SIZENS
-    32646, // OCR_SIZEALL
-    32648, // OCR_NO
-    32649, // OCR_HAND
-    32650, // OCR_APPSTARTING
-    32651, // OCR_HELP
-    32671, // OCR_PIN
-    32672, // OCR_PERSON
-];
-
-#[cfg(windows)]
 fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateCursor, DestroyCursor, SetSystemCursor, SYSTEM_CURSOR_ID,
@@ -234,7 +214,8 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
     let mut replaced = 0usize;
     let mut last_err = String::new();
 
-    for &cursor_id in STANDARD_CURSOR_IDS {
+    for slot in crate::cursor_mappings::STANDARD_CURSOR_SLOTS {
+        let cursor_id = slot.ocr_id;
         // SAFETY: Both masks are 32x32/8 = 128 bytes and valid for the duration of `CreateCursor`.
         let cursor = match unsafe {
             CreateCursor(
@@ -275,7 +256,7 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
     }
     tracing::info!(
         replaced,
-        total = STANDARD_CURSOR_IDS.len(),
+        total = crate::cursor_mappings::STANDARD_CURSOR_SLOTS.len(),
         "replaced system cursors with blank"
     );
     Ok(())
@@ -325,8 +306,14 @@ fn capture_registry_cursors() -> Result<Vec<(String, Option<String>)>, PlatformE
         return Ok(Vec::new());
     }
 
-    let mut entries = Vec::with_capacity(REGISTRY_CURSOR_NAMES.len());
-    for &name in REGISTRY_CURSOR_NAMES {
+    let total_names = crate::cursor_mappings::STANDARD_CURSOR_SLOTS.len()
+        + crate::cursor_mappings::REGISTRY_ONLY_CURSOR_NAMES.len();
+    let mut entries = Vec::with_capacity(total_names);
+    for name in crate::cursor_mappings::STANDARD_CURSOR_SLOTS
+        .iter()
+        .map(|s| s.registry_name)
+        .chain(crate::cursor_mappings::REGISTRY_ONLY_CURSOR_NAMES.iter().copied())
+    {
         let value = read_reg_string(hkey, name);
         entries.push((name.to_owned(), value));
     }
@@ -452,40 +439,7 @@ pub struct StaticCursorImage {
 
 #[cfg(windows)]
 fn cursor_kind_to_ocr_id(kind: CursorKind) -> Option<u32> {
-    Some(match kind {
-        CursorKind::Normal => 32512,     // OCR_NORMAL
-        CursorKind::Text => 32513,       // OCR_IBEAM
-        CursorKind::Wait => 32514,       // OCR_WAIT
-        CursorKind::Crosshair => 32515,  // OCR_CROSS
-        CursorKind::NwseResize => 32642, // OCR_SIZENWSE
-        CursorKind::NeswResize => 32643, // OCR_SIZENESW
-        CursorKind::EwResize => 32644,   // OCR_SIZEWE
-        CursorKind::NsResize => 32645,   // OCR_SIZENS
-        CursorKind::Move => 32646,       // OCR_SIZEALL
-        CursorKind::NotAllowed => 32648, // OCR_NO
-        CursorKind::Pointer => 32649,    // OCR_HAND
-        CursorKind::Progress => 32650,   // OCR_APPSTARTING
-        CursorKind::Help => 32651,       // OCR_HELP
-        CursorKind::Alternate => 32516,  // OCR_UP
-        CursorKind::Location => 32671,   // OCR_PIN
-        CursorKind::Person => 32672,     // OCR_PERSON
-        // Win32 has no public OCR_NWPEN constant or standard OCR_* IDs for extended cursors.
-        CursorKind::Pen
-        | CursorKind::Grab
-        | CursorKind::Grabbing
-        | CursorKind::Copy
-        | CursorKind::Alias
-        | CursorKind::ContextMenu
-        | CursorKind::VerticalText
-        | CursorKind::Cell
-        | CursorKind::ZoomIn
-        | CursorKind::ZoomOut
-        | CursorKind::ColResize
-        | CursorKind::RowResize
-        | CursorKind::AllScroll
-        | CursorKind::RightPtr
-        | CursorKind::UnknownCustom => return None,
-    })
+    crate::cursor_mappings::ocr_id_for_kind(kind)
 }
 
 #[cfg(windows)]

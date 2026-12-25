@@ -3,6 +3,7 @@
 //! DPI queries, overlay window management, and shell detection live here.
 
 pub mod autostart;
+pub mod cursor_mappings;
 pub mod dpi;
 pub mod elevation;
 pub mod file_assoc;
