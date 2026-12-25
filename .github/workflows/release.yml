@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a GitHub Release using the Cargo.toml version tag"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -15,26 +20,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify tag matches workspace version
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Resolve version and verify tag
+        id: meta
         shell: pwsh
         run: |
-          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
           $cargoToml = Get-Content Cargo.toml -Raw
           if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
             throw "Could not find workspace version in Cargo.toml"
           }
           $cargoVersion = $Matches[1]
-          if ($tagVersion -ne $cargoVersion) {
-            throw "Tag version ($tagVersion) does not match Cargo.toml version ($cargoVersion)"
+          $tag = "v$cargoVersion"
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $tagVersion = "${{ github.ref_name }}".TrimStart('v')
+            if ($tagVersion -ne $cargoVersion) {
+              throw "Tag version ($tagVersion) does not match Cargo.toml version ($cargoVersion)"
+            }
+            $tag = "${{ github.ref_name }}"
           }
-          Write-Host "Version check passed: v$cargoVersion"
+          "version=$cargoVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved release version: $tag"
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test -p cursor-core -p cursor-render -p cursor-gui
+        run: cargo test -p cursor-core -p cursor-render -p cursor-gui -p cursor-platform-win
 
       - name: Build release binary
         run: cargo build --release -p filide-fluctus-cursor
@@ -42,10 +53,7 @@ jobs:
       - name: Package zip and SHA-256
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else {
-            $m = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')
-            "v$($m.Groups[1].Value)"
-          }
+          $tag = "${{ steps.meta.outputs.tag }}"
           $dist = "dist/Filide-Fluctus-Cursor-$tag-windows-x64"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "target/release/Filide-Fluctus-Cursor.exe" "$dist/Filide-Fluctus-Cursor.exe"
@@ -65,27 +73,41 @@ jobs:
             dist/*.sha256
 
       - name: Extract release notes from CHANGELOG.md
-        if: startsWith(github.ref, 'refs/tags/v')
+        id: notes
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
         shell: pwsh
         run: |
-          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
-          $escaped = [regex]::Escape($tagVersion)
+          $version = "${{ steps.meta.outputs.version }}"
+          $escaped = [regex]::Escape($version)
           $changelog = Get-Content CHANGELOG.md -Raw -Encoding utf8
           $pattern = "(?ms)^## \[$escaped\][^\r\n]*\r?\n(.*?)(?=^## \[|\Z)"
           if ($changelog -match $pattern) {
             $notes = $Matches[1].Trim()
             Set-Content -Path "dist/release-notes.md" -Value $notes -Encoding utf8
-            Write-Host "Extracted release notes for v$tagVersion from CHANGELOG.md"
+            "has_notes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Extracted release notes for v$version from CHANGELOG.md"
           } else {
-            Write-Warning "No section found for [$tagVersion] in CHANGELOG.md"
+            "has_notes=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Warning "No section found for [$version] in CHANGELOG.md; falling back to auto-generated release notes."
           }
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release (from CHANGELOG.md)
+        if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release) && steps.notes.outputs.has_notes == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
           body_path: dist/release-notes.md
           generate_release_notes: false
+          files: |
+            dist/*.zip
+            dist/*.sha256
+
+      - name: Publish GitHub Release (auto-generated notes)
+        if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release) && steps.notes.outputs.has_notes != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
           files: |
             dist/*.zip
             dist/*.sha256

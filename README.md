@@ -23,7 +23,7 @@ python3 scripts/generate_promo_assets.py
 ## 核心特性
 
 - **统一 `.ffcpack` 矢量光标包、文件关联与多包热切换**：内置 **FIlide Cursor**（`assets/packs/filide-cursor.ffcpack`）完整收录 **30 个光标**（17 个 Windows 标准槽位 + 13 个扩展光标，含深浅色主题）；设置界面预览标签按当前加载的光标包动态读取。支持 HKCU 免管理员文件关联（单 exe 移动自动同步、内嵌专属 `.ffcpack` 图标资源 `,1`）与单实例命名管道转发，双击 `.ffcpack` 文件自动唤起主 GUI 并弹出确认框导入，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
-- **扩展光标轮廓指纹识别与原生隐藏**：集中维护于 `crates/cursor-platform-win/src/cursor_mappings.rs`。内置 Chromium 系 `grab`、`grabbing`、`copy`、`alias`、`cell`、`zoom-in` / `zoom-out`（含镜片内部 `+` / `-` 亮度对比区分）的 16×16 归一化轮廓指纹与 `HCURSOR` 句柄缓存；命中扩展光标时按需动态加载系统 `magnification.dll`（`MagShowSystemCursor`）无注入隐藏应用自建原生光标，退出或切回标准光标时自动恢复。
+- **扩展光标轮廓指纹识别与原生隐藏**：集中维护于 `crates/cursor-platform-win/src/cursor_mappings.rs`。采用 **32×32 归一化轮廓 + `luma_mask` 明暗掩码**（1024 bit，支持彩色及 Win32 单色 `(AND, XOR)` 光标）与 `HCURSOR` 句柄缓存，内置 **10 个** Chromium / Windows 常见扩展光标模板（`grab`、`grabbing`、`copy`、`alias`、`col-resize`、`row-resize`、`vertical-text`、`cell`、`zoom-in`、`zoom-out`）。设置界面提供指纹管理、32×32 轮廓与内部明暗叠加预览，支持全局热键、倒计时及 15 秒自动采集（自动跳过已知标准系统光标，未指定目标的条目先存为待分配）；命中自定义或扩展光标时按需动态加载系统 `magnification.dll`（`MagShowSystemCursor`）无注入隐藏原生光标，退出或切回标准光标时自动恢复。
 - **`material-colors`（HCT / MD3）动态色板**：用户选择种子色后，由 `material-colors` 统一驱动光标语义色令牌与设置界面（Fluctus Dashboard）的浅/深色 MD3 主题；固定色（如警示红）与 `recolorable: false` 局部保持不变，点击「恢复默认」可重置为当前光标包的 `default_seed`。
 - **Per-Monitor DPI V2 与清晰渲染**：进程启动即启用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 并嵌入 `assets/app.manifest`，悬浮层按 `system_dpi() / 96.0` 以物理像素 1:1 缩放渲染；GUI 预览框使用 `320×320`（`2×` 超采样）输出到 `160×160` 区域。
 - **统一姿态层（`CursorPose`）与叠加式旋转**：基础姿态（如 `转向跟随`）与叠加层（`滚轮旋转`）互不覆盖，保证动画衔接顺滑不突跳。
@@ -37,7 +37,7 @@ python3 scripts/generate_promo_assets.py
   - 提供「调整光标自动回正」与「文本光标自动回正」独立开关。
 - **左 / 中 / 右三键独立动画**：每个按键可分别设置动效种类（`轴向按压`、`中心收缩`、`侧翼内收`、`轻旋点按`、`无`）、响应曲线与独立强度（`0× ~ 2×`）。
 - **连续状态流光**：在 `Wait` 与 `Progress` 光标上按精确路径周长驱动恒定弧长、匀速连续无缝循环的 `dash`（`stroke-dasharray`）扫掠动效（内层高光细丝领跑前端，零停顿跳变）。
-- **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前颜色与大小将渲染结果写入静态回退光标；暂停或退出仍自动还原系统原光标。
+- **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前光标包、主题色与大小将渲染结果写入静态回退光标（启用后启动时自动同步）；暂停或退出仍自动还原系统原光标。
 - **单可执行文件架构与托盘联动**：
   - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--guard`、`--import`、`--wait-pid` 与 `--dump-fingerprints` 分发设置界面、崩溃恢复守护进程、导入请求、UAC 提权等待及指纹采集模式。
   - 托盘运行在独立线程，右键菜单不阻塞覆盖层渲染；托盘退出时会同步关闭已打开的设置 GUI 窗口并自动还原系统光标。
@@ -109,7 +109,7 @@ Filide-Fluctus-Cursor/
 cargo build --release -p filide-fluctus-cursor
 
 # 跨平台运行核心、渲染与 GUI 测试
-cargo test -p cursor-core -p cursor-render -p cursor-gui
+cargo test -p cursor-core -p cursor-render -p cursor-gui -p cursor-platform-win
 
 # 格式与静态检查
 cargo fmt --all -- --check
