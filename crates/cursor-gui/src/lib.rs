@@ -568,7 +568,12 @@ impl SettingsApp {
                     );
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
-                        for kind in CursorKind::ALL_STANDARD {
+                        let available_kinds = self
+                            .preview_renderer
+                            .active_pack()
+                            .cursors
+                            .available_kinds(self.config.theme);
+                        for kind in available_kinds {
                             if chip_button(
                                 ui,
                                 self.preview_kind == kind,
