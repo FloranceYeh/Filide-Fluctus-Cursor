@@ -872,7 +872,7 @@ impl SettingsApp {
                     );
                     ui.label(
                         egui::RichText::new(
-                            "仅在点击时将当前颜色与大小同步到静态回退光标（暂停或退出仍还原系统原光标）",
+                            "将当前光标样式同步到静态回退光标（暂停或退出仍还原系统原光标）",
                         )
                         .size(11.5)
                         .color(tokens.on_surface_variant),
