@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/cursor-core",
-    "crates/cursor-pack",
     "crates/cursor-platform-win",
     "crates/cursor-render",
     "crates/cursor-guard",
@@ -30,12 +29,10 @@ tiny-skia = "0.11"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tray-icon = "0.19"
-usvg = "0.45"
 
 # Local workspace crates
 cursor-core = { path = "crates/cursor-core" }
 cursor-gui = { path = "crates/cursor-gui" }
-cursor-pack = { path = "crates/cursor-pack" }
 cursor-platform-win = { path = "crates/cursor-platform-win" }
 cursor-render = { path = "crates/cursor-render" }
 

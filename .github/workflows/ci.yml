@@ -16,8 +16,8 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
-      - run: cargo clippy -p cursor-core -p cursor-pack --all-targets -- -D warnings
-      - run: cargo test -p cursor-core -p cursor-pack
+      - run: cargo clippy -p cursor-core --all-targets -- -D warnings
+      - run: cargo test -p cursor-core
 
   check-windows:
     name: Windows Build Check

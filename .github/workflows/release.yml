@@ -34,7 +34,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test -p cursor-core -p cursor-pack -p cursor-render -p cursor-gui
+        run: cargo test -p cursor-core -p cursor-render -p cursor-gui
 
       - name: Build release binary
         run: cargo build --release -p filide-fluctus-cursor
