@@ -1,0 +1,485 @@
+//! Lightweight cursor silhouette fingerprinting & template matching.
+//!
+//! Non-standard cursors created at runtime by browsers, editors, or shell tools
+//! (e.g. `grab`, `col-resize`, `zoom-in`) have no standard `IDC_*` handle ID.
+//! This module extracts a compact 16×16 normalized silhouette bitmask + exact
+//! FNV-1a hash so `CursorTracker` can match them cheaply and cache the result
+//! per `HCURSOR` handle.
+
+use std::collections::HashMap;
+
+use cursor_core::CursorKind;
+
+/// Side length of the normalized silhouette grid (`16 × 16 = 256` bits).
+pub const FINGERPRINT_DIM: usize = 16;
+
+/// Default minimum Jaccard (IoU) similarity required to accept a fuzzy match.
+pub const DEFAULT_MIN_SIMILARITY: f32 = 0.86;
+
+/// Maximum allowed bounding-box aspect ratio divergence (`max(r1/r2, r2/r1)`).
+const MAX_ASPECT_RATIO_FACTOR: f32 = 1.35;
+
+/// Alpha cutoff (`0..=255`) used to binarize cursor silhouettes.
+const ALPHA_THRESHOLD: u8 = 96;
+
+/// Compact, DPI-tolerant fingerprint of a cursor's visible silhouette.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CursorFingerprint {
+    /// FNV-1a hash of the normalized 16×16 silhouette and quantized aspect ratio.
+    pub exact_hash: u64,
+    /// Row-major 16×16 binary mask packed into 4 × `u64` (256 bits).
+    pub silhouette: [u64; 4],
+    /// Number of foreground bits set in `silhouette`.
+    pub active_bits: u32,
+    /// Tight bounding-box aspect ratio (`width / height`).
+    pub aspect_ratio: f32,
+    /// Hotspot position normalized into the tight bounding box (`0.0..=1.0`).
+    pub hotspot_norm: (f32, f32),
+}
+
+impl CursorFingerprint {
+    /// Builds a normalized fingerprint from a row-major 8-bit alpha plane.
+    ///
+    /// Returns `None` if the image is empty or completely transparent.
+    pub fn from_alpha_grid(
+        width: usize,
+        height: usize,
+        alpha: &[u8],
+        hotspot: (u32, u32),
+    ) -> Option<Self> {
+        if width == 0 || height == 0 || alpha.len() < width * height {
+            return None;
+        }
+
+        let mut min_x = width;
+        let mut min_y = height;
+        let mut max_x = 0usize;
+        let mut max_y = 0usize;
+        let mut found = false;
+
+        for y in 0..height {
+            let row = &alpha[y * width..(y + 1) * width];
+            for (x, &a) in row.iter().enumerate() {
+                if a >= ALPHA_THRESHOLD {
+                    found = true;
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+
+        if !found {
+            return None;
+        }
+
+        let bw = max_x - min_x + 1;
+        let bh = max_y - min_y + 1;
+        let aspect_ratio = bw as f32 / bh as f32;
+
+        let mut silhouette = [0u64; 4];
+        let mut active_bits = 0u32;
+
+        for gy in 0..FINGERPRINT_DIM {
+            let sy0 = min_y + (gy * bh) / FINGERPRINT_DIM;
+            let sy1 = (min_y + ((gy + 1) * bh) / FINGERPRINT_DIM).max(sy0 + 1).min(height);
+            for gx in 0..FINGERPRINT_DIM {
+                let sx0 = min_x + (gx * bw) / FINGERPRINT_DIM;
+                let sx1 = (min_x + ((gx + 1) * bw) / FINGERPRINT_DIM).max(sx0 + 1).min(width);
+
+                let mut total = 0u32;
+                let mut filled = 0u32;
+                for y in sy0..sy1 {
+                    let row = &alpha[y * width..(y + 1) * width];
+                    for &a in &row[sx0..sx1] {
+                        total += 1;
+                        if a >= ALPHA_THRESHOLD {
+                            filled += 1;
+                        }
+                    }
+                }
+
+                if total > 0 && filled * 2 >= total {
+                    let bit = gy * FINGERPRINT_DIM + gx;
+                    silhouette[bit / 64] |= 1u64 << (bit % 64);
+                    active_bits += 1;
+                }
+            }
+        }
+
+        if active_bits == 0 {
+            return None;
+        }
+
+        let hx = ((hotspot.0 as f32 - min_x as f32) / bw as f32).clamp(0.0, 1.0);
+        let hy = ((hotspot.1 as f32 - min_y as f32) / bh as f32).clamp(0.0, 1.0);
+        let exact_hash = compute_hash(&silhouette, aspect_ratio);
+
+        Some(Self {
+            exact_hash,
+            silhouette,
+            active_bits,
+            aspect_ratio,
+            hotspot_norm: (hx, hy),
+        })
+    }
+
+    /// Computes Jaccard (IoU) similarity between two silhouettes in `0.0..=1.0`.
+    pub fn similarity(&self, other: &Self) -> f32 {
+        let mut intersection = 0u32;
+        let mut union = 0u32;
+        for i in 0..4 {
+            intersection += (self.silhouette[i] & other.silhouette[i]).count_ones();
+            union += (self.silhouette[i] | other.silhouette[i]).count_ones();
+        }
+        if union == 0 {
+            0.0
+        } else {
+            intersection as f32 / union as f32
+        }
+    }
+
+    fn aspect_compatible(&self, other: &Self) -> bool {
+        if self.aspect_ratio <= 1e-4 || other.aspect_ratio <= 1e-4 {
+            return false;
+        }
+        let ratio = if self.aspect_ratio >= other.aspect_ratio {
+            self.aspect_ratio / other.aspect_ratio
+        } else {
+            other.aspect_ratio / self.aspect_ratio
+        };
+        ratio <= MAX_ASPECT_RATIO_FACTOR
+    }
+}
+
+/// A named reference silhouette registered inside [`FingerprintRegistry`].
+#[derive(Debug, Clone)]
+pub struct FingerprintTemplate {
+    pub kind: CursorKind,
+    pub label: String,
+    pub fingerprint: CursorFingerprint,
+}
+
+/// Extensible registry mapping runtime `HCURSOR` silhouettes to semantic [`CursorKind`]s.
+///
+/// Ships empty by default so future `.ffcpack` / app-specific templates can be
+/// plugged in without changing the Win32 tracker loop.
+#[derive(Debug, Clone)]
+pub struct FingerprintRegistry {
+    exact: HashMap<u64, CursorKind>,
+    templates: Vec<FingerprintTemplate>,
+    min_similarity: f32,
+}
+
+impl Default for FingerprintRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FingerprintRegistry {
+    pub fn new() -> Self {
+        Self::with_min_similarity(DEFAULT_MIN_SIMILARITY)
+    }
+
+    pub fn with_min_similarity(min_similarity: f32) -> Self {
+        Self {
+            exact: HashMap::new(),
+            templates: Vec::new(),
+            min_similarity: min_similarity.clamp(0.5, 1.0),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.templates.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.templates.is_empty()
+    }
+
+    pub fn min_similarity(&self) -> f32 {
+        self.min_similarity
+    }
+
+    /// Registers a reference template for `kind`.
+    pub fn register(
+        &mut self,
+        kind: CursorKind,
+        label: impl Into<String>,
+        fingerprint: CursorFingerprint,
+    ) {
+        self.exact.entry(fingerprint.exact_hash).or_insert(kind);
+        self.templates.push(FingerprintTemplate {
+            kind,
+            label: label.into(),
+            fingerprint,
+        });
+    }
+
+    /// Attempts O(1) exact hash matching, then falls back to silhouette IoU scoring.
+    pub fn match_fingerprint(&self, fp: &CursorFingerprint) -> Option<(CursorKind, f32)> {
+        if let Some(&kind) = self.exact.get(&fp.exact_hash) {
+            return Some((kind, 1.0));
+        }
+
+        let mut best: Option<(CursorKind, f32)> = None;
+        for tpl in &self.templates {
+            if !fp.aspect_compatible(&tpl.fingerprint) {
+                continue;
+            }
+            let score = fp.similarity(&tpl.fingerprint);
+            if score >= self.min_similarity {
+                match best {
+                    Some((_, best_score)) if score <= best_score => {}
+                    _ => best = Some((tpl.kind, score)),
+                }
+            }
+        }
+        best
+    }
+}
+
+fn compute_hash(silhouette: &[u64; 4], aspect_ratio: f32) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
+    let mut hash = FNV_OFFSET;
+    for word in silhouette {
+        for b in word.to_le_bytes() {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+    }
+    let aspect_bucket = (aspect_ratio * 10.0).round().clamp(1.0, 200.0) as u16;
+    for b in aspect_bucket.to_le_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+/// Captures a normalized [`CursorFingerprint`] directly from a live Win32 `HCURSOR`.
+///
+/// Uses `GetIconInfo` + `GetDIBits` and releases temporary GDI bitmaps before returning.
+#[cfg(windows)]
+pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, HCURSOR, ICONINFO};
+
+    if raw == 0 {
+        return None;
+    }
+
+    let mut info = ICONINFO::default();
+    // SAFETY: Validating a live HCURSOR handle via `GetIconInfo`.
+    if unsafe { GetIconInfo(HCURSOR(raw as *mut c_void).into(), &mut info) }.is_err() {
+        return None;
+    }
+
+    let result = (|| {
+        let mut bm = BITMAP::default();
+        let target_bmp = if !info.hbmColor.is_invalid() {
+            info.hbmColor
+        } else {
+            info.hbmMask
+        };
+        if target_bmp.is_invalid() {
+            return None;
+        }
+        // SAFETY: Querying dimensions of the bitmap returned by `GetIconInfo`.
+        if unsafe { GetObjectW(target_bmp, size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void)) } == 0 {
+            return None;
+        }
+
+        let width = bm.bmWidth.max(0) as usize;
+        let height = if !info.hbmColor.is_invalid() {
+            bm.bmHeight.max(0) as usize
+        } else {
+            // Monochrome cursor mask stacks AND above XOR vertically.
+            (bm.bmHeight.max(0) / 2) as usize
+        };
+        if width == 0 || height == 0 || width > 512 || height > 512 {
+            return None;
+        }
+
+        // SAFETY: Temporary memory DC for `GetDIBits`.
+        let hdc = unsafe { CreateCompatibleDC(None) };
+        if hdc.is_invalid() {
+            return None;
+        }
+
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32), // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut buf = vec![0u8; width * height * 4];
+        let rows = if !info.hbmColor.is_invalid() {
+            // SAFETY: `buf` holds `width * height` 32bpp pixels.
+            unsafe {
+                GetDIBits(
+                    hdc,
+                    info.hbmColor,
+                    0,
+                    height as u32,
+                    Some(buf.as_mut_ptr().cast()),
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                )
+            }
+        } else {
+            // SAFETY: Extract the AND mask top half as opaque/transparent luminance.
+            unsafe {
+                GetDIBits(
+                    hdc,
+                    info.hbmMask,
+                    0,
+                    height as u32,
+                    Some(buf.as_mut_ptr().cast()),
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                )
+            }
+        };
+
+        // SAFETY: Releasing temporary DC.
+        unsafe {
+            let _ = DeleteDC(hdc);
+        }
+
+        if rows == 0 {
+            return None;
+        }
+
+        let alpha: Vec<u8> = if !info.hbmColor.is_invalid() {
+            let has_alpha = buf.chunks_exact(4).any(|px| px[3] != 0);
+            if has_alpha {
+                buf.chunks_exact(4).map(|px| px[3]).collect()
+            } else {
+                // Legacy 32bpp color cursor without alpha channel: fall back to non-black.
+                buf.chunks_exact(4)
+                    .map(|px| if px[0] | px[1] | px[2] != 0 { 255 } else { 0 })
+                    .collect()
+            }
+        } else {
+            // In monochrome AND masks, 0 = opaque pixel, 255 = transparent.
+            buf.chunks_exact(4).map(|px| 255u8.saturating_sub(px[0])).collect()
+        };
+
+        CursorFingerprint::from_alpha_grid(width, height, &alpha, (info.xHotspot, info.yHotspot))
+    })();
+
+    // SAFETY: `GetIconInfo` creates bitmap copies that the caller must delete.
+    unsafe {
+        if !info.hbmColor.is_invalid() {
+            let _ = DeleteObject(info.hbmColor);
+        }
+        if !info.hbmMask.is_invalid() {
+            let _ = DeleteObject(info.hbmMask);
+        }
+    }
+
+    result
+}
+
+#[cfg(not(windows))]
+pub fn capture_hcursor_fingerprint(_raw: isize) -> Option<CursorFingerprint> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_rect_alpha(size: usize, x0: usize, y0: usize, x1: usize, y1: usize) -> Vec<u8> {
+        let mut alpha = vec![0u8; size * size];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                alpha[y * size + x] = 255;
+            }
+        }
+        alpha
+    }
+
+    #[test]
+    fn empty_alpha_returns_none() {
+        let alpha = vec![0u8; 32 * 32];
+        assert!(CursorFingerprint::from_alpha_grid(32, 32, &alpha, (0, 0)).is_none());
+    }
+
+    #[test]
+    fn exact_hash_hit_returns_full_score() {
+        let mut reg = FingerprintRegistry::new();
+        let fp = CursorFingerprint::from_alpha_grid(
+            32,
+            32,
+            &make_rect_alpha(32, 8, 6, 24, 26),
+            (16, 16),
+        )
+        .unwrap();
+        reg.register(CursorKind::Grab, "grab-32", fp);
+
+        let matched = reg.match_fingerprint(&fp);
+        assert_eq!(matched, Some((CursorKind::Grab, 1.0)));
+    }
+
+    #[test]
+    fn scaled_silhouette_matches_above_threshold() {
+        let mut reg = FingerprintRegistry::new();
+        let base = CursorFingerprint::from_alpha_grid(
+            32,
+            32,
+            &make_rect_alpha(32, 8, 8, 24, 24),
+            (16, 16),
+        )
+        .unwrap();
+        // Same square scaled to 48×48 with 1px missing corner (simulates DPI / AA drift).
+        let mut scaled_alpha = make_rect_alpha(48, 12, 12, 36, 36);
+        scaled_alpha[12 * 48 + 12] = 0;
+        let scaled = CursorFingerprint::from_alpha_grid(48, 48, &scaled_alpha, (24, 24)).unwrap();
+
+        reg.register(CursorKind::ColResize, "col-resize-tpl", base);
+        let matched = reg.match_fingerprint(&scaled);
+        assert!(matched.is_some());
+        let (kind, score) = matched.unwrap();
+        assert_eq!(kind, CursorKind::ColResize);
+        assert!(score >= DEFAULT_MIN_SIMILARITY);
+    }
+
+    #[test]
+    fn different_shape_is_rejected() {
+        let mut reg = FingerprintRegistry::new();
+        let tall_bar = CursorFingerprint::from_alpha_grid(
+            32,
+            32,
+            &make_rect_alpha(32, 14, 2, 18, 30),
+            (16, 16),
+        )
+        .unwrap();
+        let wide_bar = CursorFingerprint::from_alpha_grid(
+            32,
+            32,
+            &make_rect_alpha(32, 2, 14, 30, 18),
+            (16, 16),
+        )
+        .unwrap();
+
+        reg.register(CursorKind::ColResize, "col-bar", tall_bar);
+        assert_eq!(reg.match_fingerprint(&wide_bar), None);
+    }
+}

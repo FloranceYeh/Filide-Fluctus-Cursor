@@ -1,7 +1,14 @@
+use std::collections::HashMap;
+
 use cursor_core::{ButtonMask, CursorKind, CursorSnapshot};
 use glam::Vec2;
 
+use crate::fingerprint::{capture_hcursor_fingerprint, FingerprintRegistry};
 use crate::PlatformError;
+
+/// Upper bound on cached custom `HCURSOR -> CursorKind` classifications.
+#[cfg(windows)]
+const MAX_CUSTOM_CACHE_ENTRIES: usize = 256;
 
 #[cfg(windows)]
 static PENDING_WHEEL_DELTA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -29,6 +36,8 @@ unsafe extern "system" fn wheel_hook_proc(
 #[derive(Debug, Default)]
 pub struct CursorTracker {
     last: Option<CursorSnapshot>,
+    fingerprints: FingerprintRegistry,
+    custom_cache: HashMap<isize, CursorKind>,
     #[cfg(windows)]
     known_cursors: Vec<(isize, CursorKind)>,
     #[cfg(windows)]
@@ -52,6 +61,8 @@ impl CursorTracker {
     pub fn new() -> Self {
         Self {
             last: None,
+            fingerprints: FingerprintRegistry::new(),
+            custom_cache: HashMap::new(),
             #[cfg(windows)]
             known_cursors: load_standard_cursors(),
             #[cfg(windows)]
@@ -63,6 +74,19 @@ impl CursorTracker {
                     .unwrap_or(0)
             },
         }
+    }
+
+    /// Returns a mutable reference to the silhouette fingerprint registry.
+    ///
+    /// Clears the per-handle cache so newly registered templates take effect immediately.
+    pub fn fingerprint_registry_mut(&mut self) -> &mut FingerprintRegistry {
+        self.custom_cache.clear();
+        &mut self.fingerprints
+    }
+
+    /// Clears cached `HCURSOR -> CursorKind` classifications for non-standard handles.
+    pub fn clear_custom_cache(&mut self) {
+        self.custom_cache.clear();
     }
 
     /// Samples the latest cursor state from Windows APIs and estimates velocity.
@@ -124,19 +148,35 @@ impl CursorTracker {
     }
 
     #[cfg(windows)]
-    fn classify_hcursor(&self, raw: isize) -> CursorKind {
+    fn classify_hcursor(&mut self, raw: isize) -> CursorKind {
         if raw == 0 {
             return CursorKind::Normal;
         }
-        self.known_cursors
-            .iter()
-            .find(|&&(handle, _)| handle == raw)
-            .map(|&(_, kind)| kind)
-            .unwrap_or(CursorKind::UnknownCustom)
+        if let Some(&(_, kind)) = self.known_cursors.iter().find(|&&(handle, _)| handle == raw) {
+            return kind;
+        }
+        if let Some(&cached) = self.custom_cache.get(&raw) {
+            return cached;
+        }
+        if self.fingerprints.is_empty() {
+            return CursorKind::UnknownCustom;
+        }
+
+        let detected = capture_hcursor_fingerprint(raw)
+            .and_then(|fp| self.fingerprints.match_fingerprint(&fp))
+            .map(|(kind, _score)| kind)
+            .unwrap_or(CursorKind::UnknownCustom);
+
+        if self.custom_cache.len() >= MAX_CUSTOM_CACHE_ENTRIES {
+            self.custom_cache.clear();
+        }
+        self.custom_cache.insert(raw, detected);
+        detected
     }
 
     #[cfg(not(windows))]
     pub fn sample(&mut self, now_sec: f64) -> Result<CursorSnapshot, PlatformError> {
+        let _ = capture_hcursor_fingerprint;
         let mut snap = self.last.unwrap_or(CursorSnapshot {
             position: Vec2::ZERO,
             velocity: Vec2::ZERO,

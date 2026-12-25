@@ -469,8 +469,22 @@ fn cursor_kind_to_ocr_id(kind: CursorKind) -> Option<u32> {
         CursorKind::Alternate => 32516,  // OCR_UP
         CursorKind::Location => 32671,   // OCR_PIN
         CursorKind::Person => 32672,     // OCR_PERSON
-        // Win32 has no public OCR_NWPEN constant for SetSystemCursor.
-        CursorKind::Pen | CursorKind::UnknownCustom => return None,
+        // Win32 has no public OCR_NWPEN constant or standard OCR_* IDs for extended cursors.
+        CursorKind::Pen
+        | CursorKind::Grab
+        | CursorKind::Grabbing
+        | CursorKind::Copy
+        | CursorKind::Alias
+        | CursorKind::ContextMenu
+        | CursorKind::VerticalText
+        | CursorKind::Cell
+        | CursorKind::ZoomIn
+        | CursorKind::ZoomOut
+        | CursorKind::ColResize
+        | CursorKind::RowResize
+        | CursorKind::AllScroll
+        | CursorKind::RightPtr
+        | CursorKind::UnknownCustom => return None,
     })
 }
 
