@@ -65,6 +65,14 @@ impl CustomFingerprintEntry {
         }
     }
 
+    /// Creates a newly captured entry in pending state (`enabled: false`) so it
+    /// does not override the cursor as `Normal` before the user chooses a target.
+    pub fn from_captured_pending(label: impl Into<String>, fp: CursorFingerprint) -> Self {
+        let mut entry = Self::from_captured(label, CursorKind::Normal, fp);
+        entry.enabled = false;
+        entry
+    }
+
     pub fn to_fingerprint(&self) -> CursorFingerprint {
         CursorFingerprint {
             exact_hash: self.exact_hash,

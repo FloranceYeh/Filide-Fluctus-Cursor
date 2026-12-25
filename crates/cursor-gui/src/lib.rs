@@ -1280,13 +1280,12 @@ impl SettingsApp {
                                 format!("该光标轮廓已存在 (0x{:08x})", fp.exact_hash & 0xffff_ffff);
                         } else {
                             let idx = self.fp_config.custom.len() + 1;
-                            self.fp_config
-                                .custom
-                                .push(CustomFingerprintEntry::from_captured(
-                                    format!("自定义光标 #{idx}"),
-                                    CursorKind::Normal,
+                            self.fp_config.custom.push(
+                                CustomFingerprintEntry::from_captured_pending(
+                                    format!("待处理 #{idx}"),
                                     fp,
-                                ));
+                                ),
+                            );
                             self.fp_dirty = true;
                             self.status_text = format!(
                                 "已捕获新光标指纹 (0x{:08x})，请在下方选择映射目标",
@@ -1481,6 +1480,14 @@ impl SettingsApp {
                                         if ui.add(edit).changed() {
                                             self.fp_dirty = true;
                                         }
+                                        if !entry.enabled {
+                                            ui.label(
+                                                egui::RichText::new("待处理")
+                                                    .size(11.0)
+                                                    .family(semibold_family())
+                                                    .color(tokens.primary),
+                                            );
+                                        }
                                         ui.label(
                                             egui::RichText::new(format!(
                                                 "0x{:08x}",
@@ -1503,6 +1510,7 @@ impl SettingsApp {
                                             tokens,
                                         ) {
                                             entry.target_kind = selected.id().to_owned();
+                                            entry.enabled = true;
                                             self.fp_dirty = true;
                                         }
                                         let mut sim = entry.min_similarity.unwrap_or(0.86);
@@ -1907,6 +1915,14 @@ impl eframe::App for SettingsApp {
         self.poll_pending_import(ctx);
         self.poll_fingerprint_capture(ctx);
         self.poll_hotkey_recording(ctx);
+        if self.page == NavPage::Fingerprints
+            && self.last_import_poll.elapsed().as_secs_f32() >= 0.6
+        {
+            let latest = FingerprintConfigFile::load(&self.fp_path);
+            if latest != self.fp_config && !self.fp_dirty {
+                self.fp_config = latest;
+            }
+        }
 
         // Seamless frameless MD3 shell: title bar and nav rail share `surface_container`
         // with no harsh panel separator lines.
