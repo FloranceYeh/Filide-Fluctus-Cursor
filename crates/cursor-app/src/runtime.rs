@@ -9,8 +9,9 @@ use cursor_core::{
     FramePacer, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D, ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
+use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
 use cursor_platform_win::fingerprint_store::{
-    custom_fingerprints_path, FingerprintConfigFile, FingerprintFileWatcher,
+    custom_fingerprints_path, CustomFingerprintEntry, FingerprintConfigFile, FingerprintFileWatcher,
 };
 use cursor_platform_win::ipc::{focus_window_by_title, ImportPipeServer};
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
@@ -80,7 +81,7 @@ impl AppRuntime {
         let session_id = format!("pid-{}", std::process::id());
         spawn_recovery_guard(&backup_path, &session_id);
         let cursor_lease = SystemCursorLease::new(backup_path, session_id);
-        let tray = TrayController::new(config.launch_on_startup);
+        let tray = TrayController::new(config.launch_on_startup, config.hotkeys.clone());
         let _ = pump_messages();
 
         let fp_path = custom_fingerprints_path(&config_path);
@@ -149,6 +150,7 @@ impl AppRuntime {
         }
         self.tray.set_autostart(self.config.launch_on_startup);
         sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
+        self.tray.set_hotkeys(self.config.hotkeys.clone());
         sync_file_association(self.config.associate_ffcpack);
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
@@ -165,6 +167,38 @@ impl AppRuntime {
                         self.overlay.hide();
                     }
                     self.last_mode = None;
+                }
+                TrayEvent::CaptureFingerprint => {
+                    let raw = CursorTracker::current_hcursor();
+                    if raw == 0 {
+                        tracing::warn!("capture hotkey pressed but current HCURSOR is 0");
+                    } else if let Some(fp) = capture_hcursor_fingerprint(raw) {
+                        let fp_path = self.fingerprint_watcher.path().to_path_buf();
+                        let mut fp_cfg = FingerprintConfigFile::load(&fp_path);
+                        if fp_cfg.contains_hash(fp.exact_hash) {
+                            tracing::info!(
+                                hash = format!("0x{:016x}", fp.exact_hash),
+                                "captured cursor fingerprint already exists"
+                            );
+                        } else {
+                            let idx = fp_cfg.custom.len() + 1;
+                            fp_cfg.custom.push(CustomFingerprintEntry::from_captured(
+                                format!("热键抓取 #{idx}"),
+                                CursorKind::Normal,
+                                fp,
+                            ));
+                            if let Err(err) = fp_cfg.save(&fp_path) {
+                                tracing::warn!(?err, "failed to save captured fingerprint");
+                            } else {
+                                self.tracker
+                                    .set_fingerprint_registry(fp_cfg.build_registry());
+                                tracing::info!(
+                                    hash = format!("0x{:016x}", fp.exact_hash),
+                                    "captured new cursor fingerprint via global hotkey"
+                                );
+                            }
+                        }
+                    }
                 }
                 TrayEvent::ToggleAutostart => {
                     let mut next = self.config.clone();

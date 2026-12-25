@@ -16,8 +16,8 @@ pub mod state;
 pub mod transition;
 
 pub use config::{
-    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, InertiaConfig, MotionCurve,
-    MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionConfig, TransitionStyle,
+    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, HotkeyConfig, InertiaConfig,
+    MotionCurve, MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionConfig, TransitionStyle,
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;

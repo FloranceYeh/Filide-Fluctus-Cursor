@@ -262,6 +262,25 @@ impl Default for ScrollAnimConfig {
     }
 }
 
+/// User-configurable global shortcuts (empty string disables the binding).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyConfig {
+    /// Toggle overlay animation pause/resume (default: `"Ctrl+Alt+M"`).
+    pub toggle_pause: String,
+    /// Capture the current OS cursor silhouette into `custom-fingerprints.json`.
+    pub capture_fingerprint: String,
+}
+
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        Self {
+            toggle_pause: "Ctrl+Alt+M".to_owned(),
+            capture_fingerprint: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -290,6 +309,7 @@ pub struct Config {
     pub finder: FinderConfig,
     pub transition: TransitionConfig,
     pub scroll: ScrollAnimConfig,
+    pub hotkeys: HotkeyConfig,
 }
 
 impl Default for Config {
@@ -316,6 +336,7 @@ impl Default for Config {
             finder: FinderConfig::default(),
             transition: TransitionConfig::default(),
             scroll: ScrollAnimConfig::default(),
+            hotkeys: HotkeyConfig::default(),
         }
     }
 }
