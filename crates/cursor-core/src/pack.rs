@@ -130,6 +130,17 @@ impl PackThemes {
         };
         map.insert(kind, cursor);
     }
+
+    /// Returns the ordered list of cursor kinds defined in the active theme map
+    /// (falling back to the opposite theme if the active one is empty).
+    pub fn available_kinds(&self, theme: ThemeVariant) -> Vec<CursorKind> {
+        let (primary, fallback) = match theme {
+            ThemeVariant::Light => (&self.light, &self.dark),
+            ThemeVariant::Dark => (&self.dark, &self.light),
+        };
+        let map = if primary.is_empty() { fallback } else { primary };
+        map.keys().copied().collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
