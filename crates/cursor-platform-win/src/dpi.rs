@@ -52,3 +52,62 @@ pub fn system_dpi() -> u32 {
         96
     }
 }
+
+/// Returns the effective DPI of the monitor containing physical screen point `(x, y)`.
+///
+/// Falls back to [`system_dpi`] if `shcore.dll` / `GetDpiForMonitor` is unavailable.
+pub fn dpi_for_point(x: i32, y: i32) -> u32 {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::c_void;
+        use std::mem::transmute;
+        use windows::core::{s, w};
+        use windows::Win32::Foundation::{FreeLibrary, POINT};
+        use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+        // SAFETY: `MONITOR_DEFAULTTONEAREST` always returns a valid handle on desktops with >= 1 monitor.
+        let hmon = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+        if hmon.is_invalid() {
+            return system_dpi();
+        }
+
+        // Dynamic lookup avoids adding a `Win32_UI_HiDpi` feature or hard `shcore.dll` link requirement.
+        type GetDpiForMonitorFn =
+            unsafe extern "system" fn(*mut c_void, i32, *mut u32, *mut u32) -> i32;
+
+        static GET_DPI_FN: std::sync::OnceLock<Option<GetDpiForMonitorFn>> =
+            std::sync::OnceLock::new();
+        let func = *GET_DPI_FN.get_or_init(|| {
+            let module = unsafe { LoadLibraryW(w!("shcore.dll")) }.ok()?;
+            let proc = unsafe { GetProcAddress(module, s!("GetDpiForMonitor")) };
+            match proc {
+                Some(p) => {
+                    // Intentionally keep `shcore.dll` loaded for the lifetime of the process.
+                    Some(unsafe { transmute::<_, GetDpiForMonitorFn>(p) })
+                }
+                None => {
+                    unsafe {
+                        let _ = FreeLibrary(module);
+                    }
+                    None
+                }
+            }
+        });
+
+        if let Some(get_dpi) = func {
+            let mut dpi_x = 0u32;
+            let mut dpi_y = 0u32;
+            // MDT_EFFECTIVE_DPI = 0, S_OK = 0
+            if unsafe { get_dpi(hmon.0, 0, &mut dpi_x, &mut dpi_y) } == 0 && dpi_x > 0 {
+                return dpi_x;
+            }
+        }
+        system_dpi()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (x, y);
+        96
+    }
+}

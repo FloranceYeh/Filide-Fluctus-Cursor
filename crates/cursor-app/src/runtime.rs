@@ -250,6 +250,16 @@ impl AppRuntime {
         }
 
         let snap = self.tracker.sample(now_sec)?;
+        let monitor_dpi = cursor_platform_win::dpi::dpi_for_point(
+            snap.position.x.round() as i32,
+            snap.position.y.round() as i32,
+        );
+        let new_dpi_scale = (monitor_dpi as f32 / 96.0).clamp(1.0, 4.0);
+        if (new_dpi_scale - self.dpi_scale).abs() > 1e-3 {
+            self.dpi_scale = new_dpi_scale;
+            self.renderer
+                .set_base_scale(self.dpi_scale * self.config.cursor_size_scale);
+        }
         let mut ctx = self
             .shell_guard
             .inspect_under_pointer(!self.tray.is_paused());
