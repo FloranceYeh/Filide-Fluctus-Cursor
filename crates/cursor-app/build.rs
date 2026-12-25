@@ -10,6 +10,10 @@ fn main() {
         // Second icon resource (,1) used by HKCU .ffcpack DefaultIcon association.
         res.set_icon_with_id("../../assets/ffcpack-file-icon.ico", "2");
         res.set_manifest_file("../../assets/app.manifest");
+        res.set("FileDescription", "Filide Fluctus Cursor");
+        res.set("ProductName", "Filide Fluctus Cursor");
+        res.set("InternalName", "Filide-Fluctus-Cursor");
+        res.set("OriginalFilename", "Filide-Fluctus-Cursor.exe");
         if let Err(err) = res.compile() {
             println!("cargo:warning=failed to embed Windows icon/manifest: {err}");
         }

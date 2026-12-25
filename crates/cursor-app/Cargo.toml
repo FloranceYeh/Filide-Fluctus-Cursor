@@ -1,5 +1,5 @@
 [package]
-name = "cursor-app"
+name = "filide-fluctus-cursor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

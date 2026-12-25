@@ -2261,7 +2261,7 @@ fn open_folder(dir: &Path) {
 #[cfg(windows)]
 fn pick_ffcpack_dialog() -> Option<PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("FIlide Cursor Pack", &["ffcpack"])
+        .add_filter("Fluctus Cursor Pack", &["ffcpack"])
         .set_title("选择 .ffcpack 光标包")
         .pick_file()
 }

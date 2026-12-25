@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 //! Minimal standalone recovery process.
-//! Waits on the main `cursor-app` PID handle and restores the Windows cursor scheme
+//! Waits on the main `Filide-Fluctus-Cursor` PID handle and restores the Windows cursor scheme
 //! from `cursor-scheme-backup.json` if the main process crashes or is terminated.
 //!
 //! Usage:
