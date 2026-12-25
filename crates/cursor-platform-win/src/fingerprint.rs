@@ -279,7 +279,7 @@ pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
 
     let mut info = ICONINFO::default();
     // SAFETY: Validating a live HCURSOR handle via `GetIconInfo`.
-    if unsafe { GetIconInfo(HCURSOR(raw as *mut c_void).into(), &mut info) }.is_err() {
+    if unsafe { GetIconInfo(HCURSOR(raw as *mut c_void), &mut info) }.is_err() {
         return None;
     }
 
