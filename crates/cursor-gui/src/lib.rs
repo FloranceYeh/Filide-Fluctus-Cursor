@@ -96,6 +96,13 @@ pub fn pending_import_signal_path(config_path: &Path) -> PathBuf {
         .join("pending-import.txt")
 }
 
+pub fn capture_status_signal_path(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("capture-status.signal")
+}
+
 pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
     config_path
         .parent()
@@ -135,6 +142,7 @@ struct SettingsApp {
     last_synced_static: Option<(ThemeVariant, [u8; 3], u32)>,
     pending_import: Option<PendingPackImport>,
     last_import_poll: Instant,
+    last_fp_poll: Instant,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -195,6 +203,7 @@ impl SettingsApp {
             blog_sync_started: None,
             pending_import: None,
             last_import_poll: Instant::now(),
+            last_fp_poll: Instant::now(),
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
@@ -1923,13 +1932,35 @@ impl eframe::App for SettingsApp {
         self.poll_pending_import(ctx);
         self.poll_fingerprint_capture(ctx);
         self.poll_hotkey_recording(ctx);
-        if self.page == NavPage::Fingerprints
-            && self.last_import_poll.elapsed().as_secs_f32() >= 0.6
-        {
-            let latest = FingerprintConfigFile::load(&self.fp_path);
-            if latest != self.fp_config && !self.fp_dirty {
-                self.fp_config = latest;
+        if self.last_fp_poll.elapsed().as_millis() >= 250 {
+            self.last_fp_poll = Instant::now();
+            let status_signal = capture_status_signal_path(&self.config_path);
+            let mut got_status_signal = false;
+            if status_signal.exists() {
+                if let Ok(msg) = fs::read_to_string(&status_signal) {
+                    let trimmed = msg.trim();
+                    if !trimmed.is_empty() {
+                        self.status_text = trimmed.to_owned();
+                        got_status_signal = true;
+                    }
+                }
+                let _ = fs::remove_file(&status_signal);
             }
+            if got_status_signal || self.page == NavPage::Fingerprints {
+                let latest = FingerprintConfigFile::load(&self.fp_path);
+                if latest != self.fp_config && !self.fp_dirty {
+                    if !got_status_signal && latest.custom.len() > self.fp_config.custom.len() {
+                        self.status_text = format!(
+                            "已加载 {} 条新抓拍指纹，请在待处理列表中设置映射",
+                            latest.custom.len() - self.fp_config.custom.len()
+                        );
+                    }
+                    self.fp_config = latest;
+                }
+            }
+        }
+        if self.page == NavPage::Fingerprints {
+            ctx.request_repaint_after(std::time::Duration::from_millis(400));
         }
 
         // Seamless frameless MD3 shell: title bar and nav rail share `surface_container`

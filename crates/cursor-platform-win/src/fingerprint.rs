@@ -386,9 +386,9 @@ pub fn classify_zoom_from_bgra(
 
     let cx = hotspot.0 as isize;
     let cy = hotspot.1 as isize;
-    let arm_min = (lens_size * 0.11).round().max(1.0) as isize;
-    let arm_max = (lens_size * 0.24).round().max(arm_min as f32) as isize;
-    let diag_d = (lens_size * 0.17).round().max(2.0) as isize;
+    let arm_min = (lens_size * 0.08).round().max(1.0) as isize;
+    let arm_max = (lens_size * 0.19).round().max(arm_min as f32) as isize;
+    let diag_d = (lens_size * 0.14).round().max(2.0) as isize;
 
     // Composite each BGRA sample onto a white backdrop so transparent/hollow lens
     // interiors still yield clean luminance contrast against dark `+` / `-` strokes.
@@ -403,6 +403,8 @@ pub fn classify_zoom_from_bgra(
         Some(luma * a + 255.0 * (1.0 - a))
     };
 
+    // Use the median of the 4 inner diagonal samples as lens background so a single
+    // corner grazing the rim or handle cannot skew the baseline.
     let bg = {
         let diag_pts = [
             (cx - diag_d, cy - diag_d),
@@ -410,44 +412,60 @@ pub fn classify_zoom_from_bgra(
             (cx - diag_d, cy + diag_d),
             (cx + diag_d, cy + diag_d),
         ];
-        let mut sum = 0.0f32;
-        let mut cnt = 0u32;
+        let mut vals = Vec::with_capacity(4);
         for &(x, y) in &diag_pts {
             if let Some(l) = sample_luma_on_white(x, y) {
-                sum += l;
+                vals.push(l);
+            }
+        }
+        if vals.is_empty() {
+            return None;
+        }
+        vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let mid = vals.len() / 2;
+        if vals.len() % 2 == 1 {
+            vals[mid]
+        } else {
+            (vals[mid - 1] + vals[mid]) * 0.5
+        }
+    };
+
+    // Require BOTH symmetric arms to carry mean stroke contrast (not a single peak pixel).
+    // That prevents the circular lens rim or shadow above/below a `-` cursor from falsely
+    // registering as a `+` vertical bar, while allowing a ±1px hotspot offset.
+    let mean_arm = |dx: isize, dy: isize, off_x: isize, off_y: isize| -> f32 {
+        let mut sum = 0.0f32;
+        let mut cnt = 0u32;
+        for r in arm_min..=arm_max {
+            if let Some(l) = sample_luma_on_white(cx + dx * r + off_x, cy + dy * r + off_y) {
+                sum += (l - bg).abs();
                 cnt += 1;
             }
         }
         if cnt == 0 {
-            return None;
+            0.0
+        } else {
+            sum / cnt as f32
         }
-        sum / cnt as f32
     };
 
-    // For each arm direction, measure the peak contrast from the lens background
-    // across a 3px-wide radial strip to tolerate 1px hotspot / AA offsets.
     let mut horiz_contrast = 0.0f32;
     let mut vert_contrast = 0.0f32;
-    for r in arm_min..=arm_max {
-        for off in -1isize..=1isize {
-            for &(x, y) in &[(cx - r, cy + off), (cx + r, cy + off)] {
-                if let Some(l) = sample_luma_on_white(x, y) {
-                    horiz_contrast = horiz_contrast.max((l - bg).abs());
-                }
-            }
-            for &(x, y) in &[(cx + off, cy - r), (cx + off, cy + r)] {
-                if let Some(l) = sample_luma_on_white(x, y) {
-                    vert_contrast = vert_contrast.max((l - bg).abs());
-                }
-            }
-        }
+    for off in -1isize..=1isize {
+        let left = mean_arm(-1, 0, 0, off);
+        let right = mean_arm(1, 0, 0, off);
+        horiz_contrast = horiz_contrast.max(left.min(right));
+
+        let top = mean_arm(0, -1, off, 0);
+        let bottom = mean_arm(0, 1, off, 0);
+        vert_contrast = vert_contrast.max(top.min(bottom));
     }
 
     if horiz_contrast < 18.0 {
         return None;
     }
 
-    if vert_contrast >= horiz_contrast * 0.45 {
+    if vert_contrast >= horiz_contrast * 0.5 {
         Some(CursorKind::ZoomIn)
     } else {
         Some(CursorKind::ZoomOut)
@@ -839,6 +857,43 @@ mod tests {
         let fp = CursorFingerprint::from_alpha_grid(w, h, &alpha, (16, 16))
             .expect("1px vertical line should produce a fingerprint");
         assert!(fp.active_bits > 0);
+    }
+
+    #[test]
+    fn zoom_out_with_top_rim_pixel_is_not_misclassified_as_zoom_in() {
+        let w = 28usize;
+        let h = 28usize;
+        let cx = 12usize;
+        let cy = 12usize;
+        let mut bgra = vec![0u8; w * h * 4];
+        let mut alpha = vec![0u8; w * h];
+        // Opaque dark circular lens rim centered slightly high so top edge hits r=4..5.
+        for y in 0..h {
+            for x in 0..w {
+                let dx = x as f32 - cx as f32;
+                let dy = y as f32 - (cy as f32 + 1.5);
+                let dist = (dx * dx + dy * dy).sqrt();
+                if (5.2..=7.2).contains(&dist) {
+                    let i = y * w + x;
+                    bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+                    alpha[i] = 255;
+                } else if dist < 5.2 {
+                    let i = y * w + x;
+                    bgra[i * 4..i * 4 + 4].copy_from_slice(&[250, 250, 250, 255]);
+                    alpha[i] = 255;
+                }
+            }
+        }
+        // Horizontal minus bar only.
+        for x in (cx - 4)..=(cx + 4) {
+            let i = cy * w + x;
+            bgra[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
+            alpha[i] = 255;
+        }
+        assert_eq!(
+            classify_zoom_from_bgra(w, h, &bgra, &alpha, (cx as u32, cy as u32)),
+            Some(CursorKind::ZoomOut)
+        );
     }
 
     #[test]
