@@ -744,10 +744,12 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
         # Status dot text under morph
         d.text((34 + 24, 344), f"{seq[seg]}  →  {seq[seg + 1]}", font=f_small, fill=(52, 118, 96))
 
-        # Panel 2: Wait + Progress dash sweep
-        t_sec = (fi / n_frames) * 2.3
-        wait_sp = render_cursor_rgba(pack["cursors"]["light"]["wait"], tok_l, size_px=108, time_sec=t_sec)
-        prog_sp = render_cursor_rgba(pack["cursors"]["light"]["progress"], tok_l, size_px=112, time_sec=t_sec)
+        # Panel 2: Wait + Progress dash sweep (exact 2 full cycles per GIF loop -> seamless)
+        loop_u = fi / n_frames
+        wait_period = float(pack["cursors"]["light"]["wait"]["shapes"][2]["dash"]["period_sec"])
+        prog_period = float(pack["cursors"]["light"]["progress"]["shapes"][2]["dash"]["period_sec"])
+        wait_sp = render_cursor_rgba(pack["cursors"]["light"]["wait"], tok_l, size_px=108, time_sec=loop_u * wait_period * 2.0)
+        prog_sp = render_cursor_rgba(pack["cursors"]["light"]["progress"], tok_l, size_px=112, time_sec=loop_u * prog_period * 2.0)
         paste_with_shadow(frame, wait_sp, (337 + 26, 74 + 128), blur=6, alpha=0.18, offset=(0, 4))
         paste_with_shadow(frame, prog_sp, (337 + 146, 74 + 126), blur=6, alpha=0.18, offset=(0, 4))
         d.text((337 + 58, 344), "wait", font=f_small, fill=(84, 102, 114))
@@ -844,8 +846,14 @@ def generate_seed_cycle_gif(pack: dict[str, Any]) -> None:
         d.text((54, 92), "浅色主题 Light", font=f_small, fill=(84, 102, 114))
         d.text((512, 92), "深色主题 Dark", font=f_small, fill=(154, 174, 190))
 
-        t_sec = (fi / n_frames) * 2.3
+        loop_u = fi / n_frames
         for idx, kind in enumerate(kinds):
+            if kind == "wait":
+                t_sec = loop_u * float(pack["cursors"]["light"]["wait"]["shapes"][2]["dash"]["period_sec"]) * 2.0
+            elif kind == "progress":
+                t_sec = loop_u * float(pack["cursors"]["light"]["progress"]["shapes"][2]["dash"]["period_sec"]) * 2.0
+            else:
+                t_sec = 0.0
             sl = render_cursor_rgba(pack["cursors"]["light"][kind], tok_l, size_px=80, time_sec=t_sec)
             sd = render_cursor_rgba(pack["cursors"]["dark"][kind], tok_d, size_px=80, time_sec=t_sec)
             px_l = 42 + idx * 84
