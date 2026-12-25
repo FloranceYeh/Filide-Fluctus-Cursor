@@ -77,7 +77,6 @@ struct SettingsApp {
     config_path: PathBuf,
     packs_dir: PathBuf,
     installed_packs: Vec<PackListEntry>,
-    import_path_input: String,
     page: NavPage,
     button_tab: ButtonAnimTab,
     dirty: bool,
@@ -111,7 +110,6 @@ impl SettingsApp {
             .unwrap_or_else(|| Path::new("."))
             .join("packs");
         let installed_packs = scan_packs_dir(&packs_dir);
-        let import_path_input = config.pack_path.clone().unwrap_or_default();
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
         apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
@@ -122,7 +120,6 @@ impl SettingsApp {
             config_path,
             packs_dir,
             installed_packs,
-            import_path_input,
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
             dirty: false,
@@ -156,7 +153,6 @@ impl SettingsApp {
                 let version = pack.version.clone();
                 self.preview_renderer.set_pack(pack);
                 self.config.pack_path = Some(dest_str.clone());
-                self.import_path_input = dest_str;
                 self.installed_packs = scan_packs_dir(&self.packs_dir);
                 self.status_text = format!("已导入并启用：{name} v{version}");
                 self.dirty = true;
@@ -696,6 +692,36 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("光标主题色种子");
+                if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
+                    self.dirty = true;
+                    self.static_sync_prompt_visible = true;
+                }
+                let [red, green, blue] = self.config.cursor_seed_color;
+                ui.label(
+                    egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
+                        .monospace()
+                        .color(tokens.on_surface_variant),
+                );
+                if chip_button(ui, false, "恢复默认", tokens).clicked() {
+                    let default_seed = self.preview_renderer.pack_default_seed();
+                    if self.config.cursor_seed_color != default_seed {
+                        self.config.cursor_seed_color = default_seed;
+                        self.dirty = true;
+                        self.static_sync_prompt_visible = true;
+                    }
+                }
+            });
+            ui.label(
+                egui::RichText::new("按种子色生成深浅色阶，红色警示色保持不变")
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+            );
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 field_label(ui, "光标包 (.ffcpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -714,7 +740,7 @@ impl SettingsApp {
                             self.import_and_activate_pack(&selected);
                         } else {
                             self.status_text =
-                                "请将 .ffcpack 放入光标包目录，或在下方粘贴路径后点击「导入并启用」"
+                                "已取消导入，也可直接将 .ffcpack 放入光标包目录后点击「刷新」"
                                     .to_owned();
                         }
                     }
@@ -730,7 +756,6 @@ impl SettingsApp {
                     && !builtin_selected
                 {
                     self.config.pack_path = None;
-                    self.import_path_input.clear();
                     self.status_text = apply_pack_to_renderer(&mut self.preview_renderer, None);
                     self.dirty = true;
                 }
@@ -770,7 +795,6 @@ impl SettingsApp {
                             && !is_selected
                         {
                             self.config.pack_path = Some(entry_path_str.clone());
-                            self.import_path_input = entry_path_str;
                             self.status_text = apply_pack_to_renderer(
                                 &mut self.preview_renderer,
                                 self.config.pack_path.as_deref(),
@@ -782,29 +806,6 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if chip_button(ui, false, "导入并启用", tokens).clicked() {
-                    let trimmed = self.import_path_input.trim().to_owned();
-                    if trimmed.is_empty() {
-                        self.config.pack_path = None;
-                        self.status_text = apply_pack_to_renderer(&mut self.preview_renderer, None);
-                        self.dirty = true;
-                    } else {
-                        self.import_and_activate_pack(Path::new(&trimmed));
-                    }
-                }
-                let edit_w = ui.available_width().max(120.0);
-                let edit = egui::TextEdit::singleline(&mut self.import_path_input)
-                    .desired_width(edit_w)
-                    .text_color(tokens.on_surface)
-                    .hint_text(
-                        egui::RichText::new("粘贴 .ffcpack 绝对路径导入并启用")
-                            .color(tokens.on_surface_variant),
-                    );
-                ui.add(edit);
-            });
-
-            ui.add_space(6.0);
             let active_pack = self.preview_renderer.active_pack();
             let seed_hint = if active_pack.palette.supports_seed {
                 "支持种子色"
@@ -867,33 +868,6 @@ impl SettingsApp {
                 self.dirty = true;
                 self.static_sync_prompt_visible = true;
             }
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label("光标主题色种子");
-                if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
-                    self.dirty = true;
-                    self.static_sync_prompt_visible = true;
-                }
-                let [red, green, blue] = self.config.cursor_seed_color;
-                ui.label(
-                    egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
-                        .monospace()
-                        .color(tokens.on_surface_variant),
-                );
-                if chip_button(ui, false, "恢复默认", tokens).clicked() {
-                    let default_seed = self.preview_renderer.pack_default_seed();
-                    if self.config.cursor_seed_color != default_seed {
-                        self.config.cursor_seed_color = default_seed;
-                        self.dirty = true;
-                        self.static_sync_prompt_visible = true;
-                    }
-                }
-            });
-            ui.label(
-                egui::RichText::new("按种子色生成深浅色阶，红色警示色保持不变")
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-            );
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
@@ -1158,16 +1132,31 @@ impl SettingsApp {
                         self.dirty = true;
                     }
                     slider_label(ui, "最大累计角度", tokens);
-                    if ui
-                        .add_enabled(
-                            !self.config.scroll.unlimited,
-                            egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0)
-                                .suffix("°"),
-                        )
-                        .changed()
-                    {
-                        self.dirty = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.config.scroll.unlimited,
+                                egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0)
+                                    .suffix("°"),
+                            )
+                            .changed()
+                        {
+                            self.dirty = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if md3_theme::md3_switch(ui, &mut self.config.scroll.unlimited, tokens)
+                                .on_hover_text("开启后取消最大角度限制，可连续多圈旋转")
+                                .changed()
+                            {
+                                self.dirty = true;
+                            }
+                            ui.label(
+                                egui::RichText::new("无限旋转")
+                                    .size(12.5)
+                                    .color(tokens.on_surface_variant),
+                            );
+                        });
+                    });
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(6.0);
@@ -1186,16 +1175,6 @@ impl SettingsApp {
                         "切换状态时自动回正",
                         "开启后在移动鼠标或切换光标形态时自动回正；关闭则一直保持角度",
                         &mut self.config.scroll.auto_return,
-                        tokens,
-                    ) {
-                        self.dirty = true;
-                    }
-                    ui.add_space(4.0);
-                    if md3_switch_row(
-                        ui,
-                        "无限旋转度数",
-                        "开启后取消最大角度限制，可连续多圈旋转",
-                        &mut self.config.scroll.unlimited,
                         tokens,
                     ) {
                         self.dirty = true;
