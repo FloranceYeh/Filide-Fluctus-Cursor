@@ -14,6 +14,7 @@ pub enum TrayEvent {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[allow(clippy::enum_variant_names)]
 enum TrayCommand {
     SetPaused(bool),
     SetAutostart(bool),

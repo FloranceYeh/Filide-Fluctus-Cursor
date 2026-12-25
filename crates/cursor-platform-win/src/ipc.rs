@@ -23,8 +23,12 @@ impl ImportPipeServer {
     pub fn start() -> Self {
         use std::sync::mpsc;
         use std::thread;
-        use windows::core::HSTRING;
+        use windows::core::{w, HSTRING};
         use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
         use windows::Win32::Storage::FileSystem::{ReadFile, PIPE_ACCESS_INBOUND};
         use windows::Win32::System::Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
@@ -36,6 +40,25 @@ impl ImportPipeServer {
             .name("ffcpack-ipc".to_owned())
             .spawn(move || {
                 let pipe_name = HSTRING::from(IMPORT_PIPE_NAME);
+                // Allow Authenticated Users to connect/write even when the primary
+                // instance is running elevated (High integrity) and Explorer is Medium.
+                let mut sd = PSECURITY_DESCRIPTOR::default();
+                let has_sd = unsafe {
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                        w!("D:(A;;GA;;;AU)S:(ML;;NW;;;LW)"),
+                        SDDL_REVISION_1,
+                        &mut sd,
+                        None,
+                    )
+                }
+                .is_ok();
+                let sa = SECURITY_ATTRIBUTES {
+                    nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: sd.0,
+                    bInheritHandle: false.into(),
+                };
+                let sa_ptr = if has_sd { Some(&sa as *const _) } else { None };
+
                 loop {
                     // SAFETY: Creates a local message-mode inbound named pipe instance.
                     let pipe = unsafe {
@@ -47,7 +70,7 @@ impl ImportPipeServer {
                             0,
                             8192,
                             0,
-                            None,
+                            sa_ptr,
                         )
                     };
                     if pipe.is_invalid() {
