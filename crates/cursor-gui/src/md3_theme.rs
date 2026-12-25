@@ -116,14 +116,21 @@ pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant, seed_color: [u8
     t
 }
 
-/// Renders an MD3 tonal card container.
+/// Renders an MD3 tonal card container constrained to the parent's available width
+/// so long labels or horizontal rows never overflow the right margin.
 pub fn md3_card(ui: &mut egui::Ui, tokens: Md3Tokens, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let outer_width = ui.available_width();
     egui::Frame::new()
         .fill(tokens.surface_container_low)
         .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
         .corner_radius(CornerRadius::same(18))
         .inner_margin(Margin::same(16))
-        .show(ui, add_contents);
+        .show(ui, |ui| {
+            let inner_width = (outer_width - 34.0).max(160.0);
+            ui.set_min_width(inner_width);
+            ui.set_max_width(inner_width);
+            add_contents(ui);
+        });
 }
 
 /// Renders an MD3 pill-shaped toggle switch.
@@ -178,22 +185,34 @@ pub fn md3_switch_row(
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
+    let text_max_w = (ui.available_width() - 62.0).max(120.0);
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .size(14.0)
-                    .family(semibold_family())
-                    .color(tokens.on_surface),
-            );
-            if !subtitle.is_empty() {
-                ui.label(
-                    egui::RichText::new(subtitle)
-                        .size(12.0)
-                        .color(tokens.on_surface_variant),
+        ui.allocate_ui_with_layout(
+            egui::vec2(text_max_w, 0.0),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| {
+                ui.set_max_width(text_max_w);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(title)
+                            .size(13.5)
+                            .family(semibold_family())
+                            .color(tokens.on_surface),
+                    )
+                    .wrap(),
                 );
-            }
-        });
+                if !subtitle.is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(subtitle)
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                        )
+                        .wrap(),
+                    );
+                }
+            },
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if md3_switch(ui, value, tokens).changed() {
                 changed = true;

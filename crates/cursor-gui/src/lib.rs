@@ -28,6 +28,14 @@ enum NavPage {
     Performance,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ButtonAnimTab {
+    Left,
+    Middle,
+    Right,
+    Scroll,
+}
+
 #[derive(Debug, Clone)]
 struct PackListEntry {
     path: Option<PathBuf>,
@@ -71,6 +79,7 @@ struct SettingsApp {
     installed_packs: Vec<PackListEntry>,
     import_path_input: String,
     page: NavPage,
+    button_tab: ButtonAnimTab,
     dirty: bool,
     status_text: String,
     preview_kind: CursorKind,
@@ -115,6 +124,7 @@ impl SettingsApp {
             installed_packs,
             import_path_input,
             page: NavPage::Appearance,
+            button_tab: ButtonAnimTab::Left,
             dirty: false,
             status_text: "已就绪".to_owned(),
             preview_kind: CursorKind::Normal,
@@ -385,7 +395,12 @@ impl SettingsApp {
                     .family(semibold_family())
                     .color(tokens.on_surface),
             );
-            ui.add_space(16.0);
+            ui.label(
+                egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                    .size(11.0)
+                    .color(tokens.on_surface_variant),
+            );
+            ui.add_space(14.0);
 
             let items = [
                 (NavPage::Preview, "光标预览"),
@@ -664,6 +679,7 @@ impl SettingsApp {
         page_heading(ui, "外观与光标包", tokens);
 
         md3_card(ui, tokens, |ui| {
+            section_caption(ui, "主题与光标包", tokens);
             field_label(ui, "主题模式", tokens);
             ui.horizontal(|ui| {
                 for (variant, label) in [
@@ -765,16 +781,8 @@ impl SettingsApp {
                 }
             });
 
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let edit = egui::TextEdit::singleline(&mut self.import_path_input)
-                    .desired_width((ui.available_width() - 96.0).max(120.0))
-                    .text_color(tokens.on_surface)
-                    .hint_text(
-                        egui::RichText::new("粘贴 .ffcpack 绝对路径导入并启用")
-                            .color(tokens.on_surface_variant),
-                    );
-                ui.add(edit);
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if chip_button(ui, false, "导入并启用", tokens).clicked() {
                     let trimmed = self.import_path_input.trim().to_owned();
                     if trimmed.is_empty() {
@@ -785,29 +793,48 @@ impl SettingsApp {
                         self.import_and_activate_pack(Path::new(&trimmed));
                     }
                 }
+                let edit_w = ui.available_width().max(120.0);
+                let edit = egui::TextEdit::singleline(&mut self.import_path_input)
+                    .desired_width(edit_w)
+                    .text_color(tokens.on_surface)
+                    .hint_text(
+                        egui::RichText::new("粘贴 .ffcpack 绝对路径导入并启用")
+                            .color(tokens.on_surface_variant),
+                    );
+                ui.add(edit);
             });
 
+            ui.add_space(6.0);
             let active_pack = self.preview_renderer.active_pack();
             let seed_hint = if active_pack.palette.supports_seed {
                 "支持种子色"
             } else {
                 "固定配色"
             };
-            ui.label(
-                egui::RichText::new(format!(
-                    "当前加载：{} v{}（{}） · 扫描目录：{}",
-                    active_pack.name,
-                    active_pack.version,
-                    seed_hint,
-                    self.packs_dir.display()
-                ))
-                .size(11.5)
-                .color(tokens.on_surface_variant),
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!(
+                        "当前加载：{} v{}（{}）",
+                        active_pack.name, active_pack.version, seed_hint
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!("扫描目录：{}", self.packs_dir.display()))
+                        .size(11.0)
+                        .color(tokens.on_surface_variant),
+                )
+                .wrap(),
             );
         });
 
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
+            section_caption(ui, "显示与静态回退", tokens);
             if md3_switch_row(
                 ui,
                 "隐藏 Windows 原生光标",
@@ -841,7 +868,7 @@ impl SettingsApp {
                 self.static_sync_prompt_visible = true;
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("光标主题色种子");
                 if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
                     self.dirty = true;
@@ -867,23 +894,35 @@ impl SettingsApp {
                     .size(11.5)
                     .color(tokens.on_surface_variant),
             );
+            ui.add_space(8.0);
+            ui.separator();
             ui.add_space(6.0);
+            let is_synced = self.last_synced_static == Some(self.current_static_key());
+            let left_w = (ui.available_width() - 186.0).max(140.0);
             ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new("同步静态回退光标")
-                            .size(13.5)
-                            .color(tokens.on_surface),
-                    );
-                    ui.label(
-                        egui::RichText::new(
-                            "将当前光标样式同步到静态回退光标（暂停或退出仍还原系统原光标）",
-                        )
-                        .size(11.5)
-                        .color(tokens.on_surface_variant),
-                    );
-                });
-                let is_synced = self.last_synced_static == Some(self.current_static_key());
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.set_max_width(left_w);
+                        ui.label(
+                            egui::RichText::new("同步静态回退光标")
+                                .size(13.5)
+                                .family(semibold_family())
+                                .color(tokens.on_surface),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(
+                                    "将当前光标样式同步到静态回退光标（暂停或退出仍还原系统原光标）",
+                                )
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                            )
+                            .wrap(),
+                        );
+                    },
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
@@ -921,6 +960,7 @@ impl SettingsApp {
         page_heading(ui, "移动与曲线", tokens);
 
         md3_card(ui, tokens, |ui| {
+            section_caption(ui, "移动惯性", tokens);
             if md3_switch_row(
                 ui,
                 "启用移动惯性动画",
@@ -962,8 +1002,11 @@ impl SettingsApp {
                     self.dirty = true;
                 }
             }
+        });
 
-            ui.add_space(8.0);
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "回正与响应参数", tokens);
             if md3_switch_row(
                 ui,
                 "调整光标自动回正",
@@ -1026,139 +1069,177 @@ impl SettingsApp {
     fn render_buttons(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "按键动画", tokens);
 
-        self.dirty |= button_anim_card(
+        sub_tab_bar(
             ui,
-            "left_anim",
-            "左键点击",
-            "主要点按与拖拽触发",
-            &mut self.config.click_feedback.left,
-            &mut self.config.click_feedback.left_curve,
-            &mut self.config.click_feedback.left_strength,
+            &mut self.button_tab,
+            &[
+                (ButtonAnimTab::Left, "左键点击"),
+                (ButtonAnimTab::Middle, "中键点击"),
+                (ButtonAnimTab::Right, "右键点击"),
+                (ButtonAnimTab::Scroll, "滚轮旋转"),
+            ],
             tokens,
         );
-        ui.add_space(8.0);
-        self.dirty |= button_anim_card(
-            ui,
-            "middle_anim",
-            "中键点击",
-            "滚轮按下与中键操作",
-            &mut self.config.click_feedback.middle,
-            &mut self.config.click_feedback.middle_curve,
-            &mut self.config.click_feedback.middle_strength,
-            tokens,
-        );
-        ui.add_space(8.0);
-        self.dirty |= button_anim_card(
-            ui,
-            "right_anim",
-            "右键点击",
-            "菜单呼出与次要操作",
-            &mut self.config.click_feedback.right,
-            &mut self.config.click_feedback.right_curve,
-            &mut self.config.click_feedback.right_strength,
-            tokens,
-        );
-        ui.add_space(8.0);
+        ui.add_space(10.0);
 
-        md3_card(ui, tokens, |ui| {
-            slider_label(ui, "全局回弹势能（降低阻尼）", tokens);
-            if ui
-                .add(
-                    egui::Slider::new(&mut self.config.click_feedback.rebound_energy, 0.0..=4.0)
-                        .suffix("×"),
-                )
-                .changed()
-            {
-                self.dirty = true;
-            }
-        });
-
-        ui.add_space(8.0);
-        md3_card(ui, tokens, |ui| {
-            if md3_switch_row(
-                ui,
-                "滚轮旋转动画",
-                "滚轮滚动时保持当前旋转角，移动鼠标或切换光标后自动回正",
-                &mut self.config.scroll.enabled,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("曲线")
-                        .size(12.5)
-                        .color(tokens.on_surface_variant),
+        match self.button_tab {
+            ButtonAnimTab::Left => {
+                self.dirty |= button_anim_card(
+                    ui,
+                    "left_anim",
+                    "左键点击",
+                    "主要点按与拖拽触发",
+                    &mut self.config.click_feedback.left,
+                    &mut self.config.click_feedback.left_curve,
+                    &mut self.config.click_feedback.left_strength,
+                    tokens,
                 );
-                self.dirty |=
-                    curve_selector(ui, "scroll_curve", &mut self.config.scroll.curve, tokens);
-                curve_preview(ui, self.config.scroll.curve, tokens);
+            }
+            ButtonAnimTab::Middle => {
+                self.dirty |= button_anim_card(
+                    ui,
+                    "middle_anim",
+                    "中键点击",
+                    "滚轮按下与中键操作",
+                    &mut self.config.click_feedback.middle,
+                    &mut self.config.click_feedback.middle_curve,
+                    &mut self.config.click_feedback.middle_strength,
+                    tokens,
+                );
+            }
+            ButtonAnimTab::Right => {
+                self.dirty |= button_anim_card(
+                    ui,
+                    "right_anim",
+                    "右键点击",
+                    "菜单呼出与次要操作",
+                    &mut self.config.click_feedback.right,
+                    &mut self.config.click_feedback.right_curve,
+                    &mut self.config.click_feedback.right_strength,
+                    tokens,
+                );
+            }
+            ButtonAnimTab::Scroll => {
+                md3_card(ui, tokens, |ui| {
+                    section_caption(ui, "滚轮旋转", tokens);
+                    if md3_switch_row(
+                        ui,
+                        "启用滚轮旋转动画",
+                        "滚轮滚动时保持当前旋转角，移动鼠标或切换光标后自动回正",
+                        &mut self.config.scroll.enabled,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("曲线")
+                                .size(12.5)
+                                .color(tokens.on_surface_variant),
+                        );
+                        self.dirty |= curve_selector(
+                            ui,
+                            "scroll_curve",
+                            &mut self.config.scroll.curve,
+                            tokens,
+                        );
+                        curve_preview(ui, self.config.scroll.curve, tokens);
+                    });
+                    ui.add_space(6.0);
+                    slider_label(ui, "每格旋转角度", tokens);
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.config.scroll.step_deg, 5.0..=45.0)
+                                .suffix("°"),
+                        )
+                        .changed()
+                    {
+                        self.dirty = true;
+                    }
+                    slider_label(ui, "最大累计角度", tokens);
+                    if ui
+                        .add_enabled(
+                            !self.config.scroll.unlimited,
+                            egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0)
+                                .suffix("°"),
+                        )
+                        .changed()
+                    {
+                        self.dirty = true;
+                    }
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                    if md3_switch_row(
+                        ui,
+                        "反转旋转方向",
+                        "开启后上滚逆时针、下滚顺时针",
+                        &mut self.config.scroll.invert,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                    ui.add_space(4.0);
+                    if md3_switch_row(
+                        ui,
+                        "切换状态时自动回正",
+                        "开启后在移动鼠标或切换光标形态时自动回正；关闭则一直保持角度",
+                        &mut self.config.scroll.auto_return,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                    ui.add_space(4.0);
+                    if md3_switch_row(
+                        ui,
+                        "无限旋转度数",
+                        "开启后取消最大角度限制，可连续多圈旋转",
+                        &mut self.config.scroll.unlimited,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                    ui.add_space(4.0);
+                    if md3_switch_row(
+                        ui,
+                        "回正时原路倒转卸圈",
+                        "开启后多圈旋转会倒转相同圈数归零；关闭则走最短弧直接回正",
+                        &mut self.config.scroll.unwind_turns,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                });
+            }
+        }
+
+        if self.button_tab != ButtonAnimTab::Scroll {
+            ui.add_space(10.0);
+            md3_card(ui, tokens, |ui| {
+                section_caption(ui, "全局点击参数", tokens);
+                slider_label(ui, "全局回弹势能（降低阻尼，作用于左/中/右键）", tokens);
+                if ui
+                    .add(
+                        egui::Slider::new(
+                            &mut self.config.click_feedback.rebound_energy,
+                            0.0..=4.0,
+                        )
+                        .suffix("×"),
+                    )
+                    .changed()
+                {
+                    self.dirty = true;
+                }
             });
-            slider_label(ui, "每格旋转角度", tokens);
-            if ui
-                .add(egui::Slider::new(&mut self.config.scroll.step_deg, 5.0..=45.0).suffix("°"))
-                .changed()
-            {
-                self.dirty = true;
-            }
-            slider_label(ui, "最大累计角度", tokens);
-            if ui
-                .add_enabled(
-                    !self.config.scroll.unlimited,
-                    egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0).suffix("°"),
-                )
-                .changed()
-            {
-                self.dirty = true;
-            }
-            ui.add_space(4.0);
-            if md3_switch_row(
-                ui,
-                "反转旋转方向",
-                "开启后上滚逆时针、下滚顺时针",
-                &mut self.config.scroll.invert,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-            ui.add_space(4.0);
-            if md3_switch_row(
-                ui,
-                "切换状态时自动回正",
-                "开启后在移动鼠标或切换光标形态时自动回正；关闭则一直保持角度",
-                &mut self.config.scroll.auto_return,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-            ui.add_space(4.0);
-            if md3_switch_row(
-                ui,
-                "无限旋转度数",
-                "开启后取消最大角度限制，可连续多圈旋转",
-                &mut self.config.scroll.unlimited,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-            ui.add_space(4.0);
-            if md3_switch_row(
-                ui,
-                "回正时原路倒转卸圈",
-                "开启后多圈旋转会倒转相同圈数归零；关闭则走最短弧直接回正",
-                &mut self.config.scroll.unwind_turns,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-        });
+        }
     }
 
     fn render_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "寻针与性能", tokens);
 
         md3_card(ui, tokens, |ui| {
+            section_caption(ui, "寻针放大", tokens);
             if md3_switch_row(
                 ui,
                 "晃动寻找指针",
@@ -1178,8 +1259,9 @@ impl SettingsApp {
             }
         });
 
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
+            section_caption(ui, "性能与避让", tokens);
             slider_label(ui, "刷新率上限 (FPS)", tokens);
             if ui
                 .add(egui::Slider::new(&mut self.config.max_fps, 30..=240).suffix(" Hz"))
@@ -1215,7 +1297,11 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
-            ui.add_space(4.0);
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "系统集成", tokens);
             if md3_switch_row(
                 ui,
                 "开机时启动",
@@ -1379,14 +1465,19 @@ impl eframe::App for SettingsApp {
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        egui::ScrollArea::vertical().show(ui, |ui| match self.page {
-                            NavPage::Preview => self.render_preview(ui, tokens),
-                            NavPage::Playground => self.render_playground(ui, tokens),
-                            NavPage::Appearance => self.render_appearance(ui, tokens),
-                            NavPage::Motion => self.render_motion(ui, tokens),
-                            NavPage::Buttons => self.render_buttons(ui, tokens),
-                            NavPage::Performance => self.render_performance(ui, tokens),
-                        });
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                match self.page {
+                                    NavPage::Preview => self.render_preview(ui, tokens),
+                                    NavPage::Playground => self.render_playground(ui, tokens),
+                                    NavPage::Appearance => self.render_appearance(ui, tokens),
+                                    NavPage::Motion => self.render_motion(ui, tokens),
+                                    NavPage::Buttons => self.render_buttons(ui, tokens),
+                                    NavPage::Performance => self.render_performance(ui, tokens),
+                                }
+                                ui.add_space(10.0);
+                            });
                     });
             });
 
@@ -1933,6 +2024,64 @@ fn field_label(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
             .family(semibold_family())
             .color(tokens.on_surface),
     );
+}
+
+fn section_caption(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
+    ui.label(
+        egui::RichText::new(text)
+            .size(12.0)
+            .family(semibold_family())
+            .color(tokens.primary),
+    );
+    ui.add_space(6.0);
+}
+
+fn sub_tab_bar<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    active: &mut T,
+    items: &[(T, &str)],
+    tokens: Md3Tokens,
+) {
+    egui::Frame::new()
+        .fill(tokens.surface_container)
+        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+        .corner_radius(CornerRadius::same(20))
+        .inner_margin(Margin::same(4))
+        .show(ui, |ui| {
+            let inner_w = (ui.available_width() - 2.0).max(160.0);
+            let gap = 4.0;
+            let count = items.len().max(1) as f32;
+            let tab_w = ((inner_w - gap * (count - 1.0)) / count).max(64.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for &(value, label) in items {
+                    let selected = *active == value;
+                    let fill = if selected {
+                        tokens.primary
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    };
+                    let fg = if selected {
+                        tokens.on_primary
+                    } else {
+                        tokens.on_surface_variant
+                    };
+                    let btn = egui::Button::new(
+                        egui::RichText::new(label)
+                            .size(12.5)
+                            .family(semibold_family())
+                            .color(fg),
+                    )
+                    .fill(fill)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(16))
+                    .min_size(egui::vec2(tab_w, 30.0));
+                    if ui.add(btn).clicked() && !selected {
+                        *active = value;
+                    }
+                }
+            });
+        });
 }
 
 fn slider_label(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
