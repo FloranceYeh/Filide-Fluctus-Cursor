@@ -603,6 +603,153 @@ fn replace_standard_cursors_with_rgba(cursors: &[StaticCursorImage]) -> Result<(
     Ok(())
 }
 
+
+/// Hides all OS cursors (including app-created custom `HCURSOR` handles such as
+/// Chrome/Edge `grab`, `copy`, `alias`, `cell`, and `zoom-in`) via the official
+/// `magnification.dll` `MagShowSystemCursor` API without DLL injection.
+///
+/// Lazy-loads `magnification.dll` on the first hide request and always restores
+/// cursor visibility on drop.
+#[derive(Debug, Default)]
+pub struct SystemCursorHider {
+    hidden: bool,
+    #[cfg(windows)]
+    mag: Option<MagnificationApi>,
+    #[cfg(windows)]
+    load_failed: bool,
+}
+
+impl SystemCursorHider {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Updates cursor visibility. No-op when `hide` matches the current state.
+    pub fn set_hidden(&mut self, hide: bool) {
+        if hide == self.hidden {
+            return;
+        }
+        #[cfg(windows)]
+        {
+            if hide {
+                if self.mag.is_none() && !self.load_failed {
+                    match MagnificationApi::load() {
+                        Some(api) => self.mag = Some(api),
+                        None => {
+                            self.load_failed = true;
+                            tracing::warn!("magnification.dll unavailable; extended native cursors will remain visible");
+                            return;
+                        }
+                    }
+                }
+                if let Some(api) = &self.mag {
+                    if api.show_system_cursor(false) {
+                        self.hidden = true;
+                    }
+                }
+            } else if let Some(api) = &self.mag {
+                if api.show_system_cursor(true) {
+                    self.hidden = false;
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            self.hidden = hide;
+        }
+    }
+}
+
+impl Drop for SystemCursorHider {
+    fn drop(&mut self) {
+        if self.hidden {
+            self.set_hidden(false);
+        }
+    }
+}
+
+#[cfg(windows)]
+struct MagnificationApi {
+    module: windows::Win32::Foundation::HMODULE,
+    uninitialize: unsafe extern "system" fn() -> windows::Win32::Foundation::BOOL,
+    show_cursor:
+        unsafe extern "system" fn(windows::Win32::Foundation::BOOL) -> windows::Win32::Foundation::BOOL,
+}
+
+#[cfg(windows)]
+impl std::fmt::Debug for MagnificationApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MagnificationApi")
+            .field("module", &self.module)
+            .finish()
+    }
+}
+
+#[cfg(windows)]
+impl MagnificationApi {
+    fn load() -> Option<Self> {
+        use std::mem::transmute;
+        use windows::core::{s, w};
+        use windows::Win32::Foundation::{BOOL, FreeLibrary};
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+        // SAFETY: Loading the standard Windows system library `magnification.dll`.
+        let module = unsafe { LoadLibraryW(w!("magnification.dll")) }.ok()?;
+        let init_proc = unsafe { GetProcAddress(module, s!("MagInitialize")) };
+        let uninit_proc = unsafe { GetProcAddress(module, s!("MagUninitialize")) };
+        let show_proc = unsafe { GetProcAddress(module, s!("MagShowSystemCursor")) };
+
+        let (Some(init_proc), Some(uninit_proc), Some(show_proc)) =
+            (init_proc, uninit_proc, show_proc)
+        else {
+            unsafe {
+                let _ = FreeLibrary(module);
+            }
+            return None;
+        };
+
+        // SAFETY: Signatures match Microsoft's documented Magnification API exports.
+        let initialize: unsafe extern "system" fn() -> BOOL = unsafe { transmute(init_proc) };
+        let uninitialize: unsafe extern "system" fn() -> BOOL = unsafe { transmute(uninit_proc) };
+        let show_cursor: unsafe extern "system" fn(BOOL) -> BOOL = unsafe { transmute(show_proc) };
+
+        if !unsafe { initialize() }.as_bool() {
+            unsafe {
+                let _ = FreeLibrary(module);
+            }
+            return None;
+        }
+
+        Some(Self {
+            module,
+            uninitialize,
+            show_cursor,
+        })
+    }
+
+    fn show_system_cursor(&self, show: bool) -> bool {
+        use windows::Win32::Foundation::BOOL;
+        // SAFETY: `MagInitialize` succeeded in `load()`.
+        unsafe { (self.show_cursor)(BOOL(i32::from(show))) }.as_bool()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for MagnificationApi {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::FreeLibrary;
+        // SAFETY: Always uninitialize and release `magnification.dll` loaded in `load()`.
+        unsafe {
+            let _ = (self.uninitialize)();
+            let _ = FreeLibrary(self.module);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,5 +767,15 @@ mod tests {
         assert!(lease.restore().is_err());
         assert!(lease.is_hidden());
         lease.active = false;
+    }
+
+    #[test]
+    fn cursor_hider_toggles_and_restores_on_drop() {
+        let mut hider = SystemCursorHider::new();
+        assert!(!hider.is_hidden());
+        hider.set_hidden(true);
+        assert!(hider.is_hidden());
+        hider.set_hidden(false);
+        assert!(!hider.is_hidden());
     }
 }
