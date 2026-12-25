@@ -173,20 +173,24 @@ impl TrayController {
                             }
                         }
                     }
-                    if let Some(hk) = parse_global_hotkey(&cfg.capture_fingerprint) {
-                        if reg_pause.map(|p| p.id()) == Some(hk.id()) {
-                            tracing::warn!(hotkey = %cfg.capture_fingerprint, "capture hotkey conflicts with pause hotkey");
-                        } else {
-                            match manager.register(hk) {
-                                Ok(()) => {
-                                    capture_id_slot.store(hk.id(), Ordering::Release);
-                                    *reg_capture = Some(hk);
-                                    tracing::info!(hotkey = %cfg.capture_fingerprint, "registered global capture fingerprint hotkey");
-                                }
-                                Err(err) => {
-                                    tracing::warn!(?err, hotkey = %cfg.capture_fingerprint, "failed to register capture fingerprint hotkey");
+                    if !cfg.capture_fingerprint.trim().is_empty() {
+                        if let Some(hk) = parse_global_hotkey(&cfg.capture_fingerprint) {
+                            if reg_pause.map(|p| p.id()) == Some(hk.id()) {
+                                tracing::warn!(hotkey = %cfg.capture_fingerprint, "capture hotkey conflicts with pause hotkey");
+                            } else {
+                                match manager.register(hk) {
+                                    Ok(()) => {
+                                        capture_id_slot.store(hk.id(), Ordering::Release);
+                                        *reg_capture = Some(hk);
+                                        tracing::info!(hotkey = %cfg.capture_fingerprint, "registered global capture fingerprint hotkey");
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(?err, hotkey = %cfg.capture_fingerprint, "failed to register capture fingerprint hotkey");
+                                    }
                                 }
                             }
+                        } else {
+                            tracing::warn!(hotkey = %cfg.capture_fingerprint, "could not parse capture fingerprint hotkey");
                         }
                     }
                 };
