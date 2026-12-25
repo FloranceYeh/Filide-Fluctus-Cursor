@@ -156,7 +156,7 @@ fn load_standard_cursors() -> Vec<(isize, CursorKind)> {
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{
         LoadCursorW, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO,
-        IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT,
+        IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_UPARROW, IDC_WAIT,
     };
 
     let mapping: &[(PCWSTR, CursorKind)] = &[
@@ -173,6 +173,10 @@ fn load_standard_cursors() -> Vec<(isize, CursorKind)> {
         (IDC_SIZENS, CursorKind::NsResize),
         (IDC_SIZENWSE, CursorKind::NwseResize),
         (IDC_SIZENESW, CursorKind::NeswResize),
+        (IDC_UPARROW, CursorKind::Alternate),
+        // Windows 10+ OCR_PIN / OCR_PERSON numeric IDs (avoid version-gated constant names).
+        (PCWSTR(32671 as *const u16), CursorKind::Location),
+        (PCWSTR(32672 as *const u16), CursorKind::Person),
     ];
 
     let mut out = Vec::with_capacity(mapping.len());
