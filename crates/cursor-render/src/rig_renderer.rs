@@ -211,6 +211,7 @@ impl RigVectorRenderer {
     fn draw_cursor_shapes(
         &self,
         pixmap: &mut Pixmap,
+        _kind: CursorKind,
         cursor: &PackCursor,
         palette: &PackPalette,
         rig: CursorRig,
@@ -272,10 +273,8 @@ impl RigVectorRenderer {
 
                     let dash = shape.dash.and_then(|d| {
                         let total = d.on + d.off;
-                        let phase = (transform.time_sec as f32 / d.period_sec.max(0.1))
-                            .rem_euclid(1.0)
-                            * total;
-                        StrokeDash::new(vec![d.on, d.off], phase)
+                        let u = (transform.time_sec as f32 / d.period_sec.max(0.1)).rem_euclid(1.0);
+                        StrokeDash::new(vec![d.on, d.off], u * total)
                     });
 
                     let stroke = Stroke {
@@ -325,6 +324,7 @@ impl RigVectorRenderer {
         if from_alpha > 0.01 {
             self.draw_cursor_shapes(
                 pixmap,
+                from_kind,
                 from,
                 from_palette,
                 from_rig,
@@ -422,6 +422,7 @@ impl RigVectorRenderer {
         if to_alpha > 0.01 {
             self.draw_cursor_shapes(
                 pixmap,
+                to_kind,
                 to,
                 to_palette,
                 to_rig,
@@ -662,6 +663,7 @@ impl CursorRenderer for RigVectorRenderer {
 
         self.draw_cursor_shapes(
             &mut pixmap,
+            kind,
             &cursor,
             &palette,
             rig,
@@ -674,6 +676,7 @@ impl CursorRenderer for RigVectorRenderer {
         Ok(())
     }
 }
+
 
 #[cfg(test)]
 mod pack_invariant_tests {

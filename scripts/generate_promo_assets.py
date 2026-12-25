@@ -226,6 +226,7 @@ def render_cursor_rgba(
     scale_mul: float = 1.0,
     drag_offset: tuple[float, float] = (0.0, 0.0),
     opacity_mul: float = 1.0,
+    kind: str = "",
 ) -> Image.Image:
     """Renders a single .ffcpack cursor with native anti-aliased Bezier curves."""
     sz = _sc(size_px)
@@ -279,8 +280,9 @@ def render_cursor_rgba(
                 on = float(dash["on"])
                 off = float(dash["off"])
                 period = max(0.1, float(dash.get("period_sec", 1.15)))
-                offset = (time_sec / period) * (on + off)
-                ctx.set_dash([on, off], offset)
+                total = on + off
+                u = (time_sec / period) % 1.0
+                ctx.set_dash([on, off], u * total)
             else:
                 ctx.set_dash([])
             ctx.stroke()
@@ -617,7 +619,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
         ty = start_y + row * gap_y
         cur = pack["cursors"][theme_name][kind]
         tok = tokens_light if theme_name == "light" else tokens_dark
-        sprite = render_cursor_rgba(cur, tok, size_px=sz, time_sec=tsec, angle_deg=ang)
+        sprite = render_cursor_rgba(cur, tok, size_px=sz, time_sec=tsec, angle_deg=ang, kind=kind)
         px = tx + (130 - sz) // 2
         py = ty + (96 - sz) // 2 - 2
         paste_with_shadow(bg, sprite, (px, py), blur=6, alpha=0.22, offset=(0, 4))
@@ -748,8 +750,8 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
         loop_u = fi / n_frames
         wait_period = float(pack["cursors"]["light"]["wait"]["shapes"][2]["dash"]["period_sec"])
         prog_period = float(pack["cursors"]["light"]["progress"]["shapes"][2]["dash"]["period_sec"])
-        wait_sp = render_cursor_rgba(pack["cursors"]["light"]["wait"], tok_l, size_px=108, time_sec=loop_u * wait_period * 2.0)
-        prog_sp = render_cursor_rgba(pack["cursors"]["light"]["progress"], tok_l, size_px=112, time_sec=loop_u * prog_period * 2.0)
+        wait_sp = render_cursor_rgba(pack["cursors"]["light"]["wait"], tok_l, size_px=108, time_sec=loop_u * wait_period * 2.0, kind="wait")
+        prog_sp = render_cursor_rgba(pack["cursors"]["light"]["progress"], tok_l, size_px=112, time_sec=loop_u * prog_period * 2.0, kind="progress")
         paste_with_shadow(frame, wait_sp, (337 + 26, 74 + 128), blur=6, alpha=0.18, offset=(0, 4))
         paste_with_shadow(frame, prog_sp, (337 + 146, 74 + 126), blur=6, alpha=0.18, offset=(0, 4))
         d.text((337 + 58, 344), "wait", font=f_small, fill=(84, 102, 114))
@@ -763,12 +765,13 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
         vy = math.cos(phase * 2.0) * 44.0
         drag_x = -vx * 0.10
         drag_y = -vy * 0.10
-        spin_deg = math.sin(phase) * 32.0 if 0.25 < (fi / n_frames) < 0.75 else 0.0
+        spin_env = 0.5 - 0.5 * math.cos(phase)
+        spin_deg = math.sin(phase) * 30.0 * spin_env
 
         cx_p = 640 + 143 + ox
         cy_p = 74 + 184 + oy
         # Subtle click ripple ring twice per loop
-        pulse = (fi % 38) / 38.0
+        pulse = ((fi / n_frames) * 2.0) % 1.0
         if pulse < 0.45:
             rr = int(10 + pulse * 68)
             al = int((1.0 - pulse / 0.45) * 150)
@@ -854,8 +857,8 @@ def generate_seed_cycle_gif(pack: dict[str, Any]) -> None:
                 t_sec = loop_u * float(pack["cursors"]["light"]["progress"]["shapes"][2]["dash"]["period_sec"]) * 2.0
             else:
                 t_sec = 0.0
-            sl = render_cursor_rgba(pack["cursors"]["light"][kind], tok_l, size_px=80, time_sec=t_sec)
-            sd = render_cursor_rgba(pack["cursors"]["dark"][kind], tok_d, size_px=80, time_sec=t_sec)
+            sl = render_cursor_rgba(pack["cursors"]["light"][kind], tok_l, size_px=80, time_sec=t_sec, kind=kind)
+            sd = render_cursor_rgba(pack["cursors"]["dark"][kind], tok_d, size_px=80, time_sec=t_sec, kind=kind)
             px_l = 42 + idx * 84
             px_d = 500 + idx * 84
             paste_with_shadow(bg, sl, (px_l, 134), blur=5, alpha=0.18, offset=(0, 4))
