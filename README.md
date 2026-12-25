@@ -4,7 +4,7 @@
 
 基于 Rust Cargo Workspace 的 Windows 动态光标覆盖层引擎，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**FIlide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
 
-> *Fluctus*（波动 / 流动）：为 Windows 光标注入丝滑的物理动画与实时反馈——涵盖热点锚定惯性拖拽、`PathMorph` 轮廓变形、滚轮旋转、状态流光与独立三键点击动效。基于纯 Rust 打造，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
+> **命名说明**：**Filide** 代表静态视觉风格（如 **FIlide Cursor**、**Filide Font**）；*Fluctus*（波动 / 流动）代表这套风格动起来的动态语言。**Filide Fluctus Cursor**（可简称 **Fluctus Cursor**，请勿简称为 **FIlide Cursor**）是基于纯 Rust 打造的动态光标引擎，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
 
 ## 效果预览
 
@@ -22,7 +22,8 @@ python3 scripts/generate_promo_assets.py
 
 ## 核心特性
 
-- **统一 `.ffcpack` 矢量光标包、文件关联与多包热切换**：内置 **FIlide Cursor** 已抽离为 `assets/packs/filide-cursor.ffcpack` 模板，自定义光标包与内置包共享同一套原生矢量与语义色协议；支持 HKCU 免管理员文件关联（单 exe 移动自动同步、内嵌专属 `.ffcpack` 图标资源 `,1`）与单实例命名管道转发，双击 `.ffcpack` 文件自动唤起主 GUI 并在界面内弹出确认框导入；设置界面亦支持扫描 `packs/` 目录、手动导入与一键热切换，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
+- **统一 `.ffcpack` 矢量光标包、文件关联与多包热切换**：内置 **FIlide Cursor**（`assets/packs/filide-cursor.ffcpack`）完整收录 **30 个光标**（17 个 Windows 标准槽位 + 13 个扩展光标，含深浅色主题）；设置界面预览标签按当前加载的光标包动态读取。支持 HKCU 免管理员文件关联（单 exe 移动自动同步、内嵌专属 `.ffcpack` 图标资源 `,1`）与单实例命名管道转发，双击 `.ffcpack` 文件自动唤起主 GUI 并弹出确认框导入，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
+- **扩展光标轮廓指纹识别与原生隐藏**：集中维护于 `crates/cursor-platform-win/src/cursor_mappings.rs`。内置 Chromium 系 `grab`、`grabbing`、`copy`、`alias`、`cell`、`zoom-in` / `zoom-out`（含镜片内部 `+` / `-` 亮度对比区分）的 16×16 归一化轮廓指纹与 `HCURSOR` 句柄缓存；命中扩展光标时按需动态加载系统 `magnification.dll`（`MagShowSystemCursor`）无注入隐藏应用自建原生光标，退出或切回标准光标时自动恢复。
 - **`material-colors`（HCT / MD3）动态色板**：用户选择种子色后，由 `material-colors` 统一驱动光标语义色令牌与设置界面（Fluctus Dashboard）的浅/深色 MD3 主题；固定色（如警示红）与 `recolorable: false` 局部保持不变，点击「恢复默认」可重置为当前光标包的 `default_seed`。
 - **Per-Monitor DPI V2 与清晰渲染**：进程启动即启用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 并嵌入 `assets/app.manifest`，悬浮层按 `system_dpi() / 96.0` 以物理像素 1:1 缩放渲染；GUI 预览框使用 `320×320`（`2×` 超采样）输出到 `160×160` 区域。
 - **统一姿态层（`CursorPose`）与叠加式旋转**：基础姿态（如 `转向跟随`）与叠加层（`滚轮旋转`）互不覆盖，保证动画衔接顺滑不突跳。
@@ -38,7 +39,7 @@ python3 scripts/generate_promo_assets.py
 - **连续状态流光**：在 `Wait` 与 `Progress` 光标上按精确路径周长驱动恒定弧长、匀速连续无缝循环的 `dash`（`stroke-dasharray`）扫掠动效（内层高光细丝领跑前端，零停顿跳变）。
 - **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前颜色与大小将渲染结果写入静态回退光标；暂停或退出仍自动还原系统原光标。
 - **单可执行文件架构与托盘联动**：
-  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--guard` 与 `--import` 分发设置界面、崩溃恢复守护进程及 `.ffcpack` 导入请求。
+  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--guard`、`--import`、`--wait-pid` 与 `--dump-fingerprints` 分发设置界面、崩溃恢复守护进程、导入请求、UAC 提权等待及指纹采集模式。
   - 托盘运行在独立线程，右键菜单不阻塞覆盖层渲染；托盘退出时会同步关闭已打开的设置 GUI 窗口并自动还原系统光标。
   - Windows 构建通过 `crates/cursor-app/build.rs`（`winresource`）自动嵌入多尺寸应用图标（`,0`）、`.ffcpack` 专属文件图标（`,1`）与清单文件。
 - **Material Design 3 设置界面（Fluctus Dashboard）**：
@@ -48,7 +49,7 @@ python3 scripts/generate_promo_assets.py
 ## 常用操作与快捷键
 
 - **全局暂停 / 恢复**：`Ctrl + Alt + M`（暂停时自动隐藏覆盖层并还原原生系统光标）
-- **托盘菜单**：打开设置、暂停 / 恢复、开机自启、切换明暗主题、退出并还原光标
+- **托盘菜单**：打开设置、暂停 / 恢复、开机自启、以管理员权限运行、切换明暗主题、退出并还原光标
 - **开机自启**：可在设置中的「寻针与性能」页面或托盘菜单中切换
 - **`.ffcpack` 文件关联**：默认开启，可在「寻针与性能」页面切换「关联 .ffcpack 文件（用 Filide Fluctus Cursor 打开）」；关闭后会清理对应 HKCU 注册表项且后续启动不再自动写回
 - **调试辅助**：设置中可开启红色热点准星（`show_hotspot`），方便核对光标热点对齐情况
@@ -86,7 +87,7 @@ Filide-Fluctus-Cursor/
 │   └── generate_promo_assets.py    # 宣传图 / 动图生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack 模型、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
-│   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、备份恢复、UIPI 避让、HKCU 文件关联与命名管道 IPC）
+│   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、cursor_mappings 映射表、轮廓指纹匹配、MagShowSystemCursor 隐藏、备份恢复、UIPI 避让、HKCU 文件关联与 IPC）
 │   ├── cursor-render/        # RigVectorRenderer、material-colors 色板解析与渲染抽象
 │   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包热切换、完整内嵌 FilideFontSC）
 │   ├── cursor-guard/         # 独立崩溃恢复守护进程
@@ -129,7 +130,11 @@ Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
 - 原生光标方案备份：`%LOCALAPPDATA%\FilideFluctusCursor\cursor-scheme-backup.json`
 
 默认配置会嵌入可执行文件。首次启动时会将其展开到上述配置路径；后续启动不会覆盖已有配置，并始终优先读取该文件。
-如需使用外部配置，可通过 `--config "C:\path\to\config.json"` 启动；如需直接唤起导入确认框，可通过 `--import "C:\path\to\pack.ffcpack"`（或直接将 `.ffcpack` 文件作为参数传入）启动。
+如需使用外部配置，可通过 `--config "C:\path\to\config.json"` 启动；如需直接唤起导入确认框，可通过 `--import "C:\path\to\pack.ffcpack"`（或直接将 `.ffcpack` 文件作为参数传入）启动；如需采集新应用的自定义 `HCURSOR` 轮廓指纹（不安装全局鼠标钩子，可安全在无消息泵终端运行），可运行：
+
+```powershell
+Start-Process -FilePath ".\target\release\Filide-Fluctus-Cursor.exe" -ArgumentList "--dump-fingerprints","--seconds","45","--out","$env:USERPROFILE\Downloads\fingerprints-dump.txt" -Wait
+```
 
 ## 开源许可
 
