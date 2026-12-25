@@ -807,24 +807,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cursor-app"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "cursor-core",
- "cursor-gui",
- "cursor-pack",
- "cursor-platform-win",
- "cursor-render",
- "global-hotkey",
- "serde_json",
- "tracing",
- "tracing-subscriber",
- "tray-icon",
- "winresource",
-]
-
-[[package]]
 name = "cursor-core"
 version = "1.0.0"
 dependencies = [
@@ -1249,6 +1231,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
 dependencies = [
  "memoffset",
+]
+
+[[package]]
+name = "filide-fluctus-cursor"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "cursor-core",
+ "cursor-gui",
+ "cursor-pack",
+ "cursor-platform-win",
+ "cursor-render",
+ "global-hotkey",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "tray-icon",
+ "winresource",
 ]
 
 [[package]]

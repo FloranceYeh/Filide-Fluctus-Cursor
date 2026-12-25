@@ -15,11 +15,7 @@ pub const PROG_ID_KEY_STR: &str = "Software\\Classes\\FilideFluctusCursor.Pack";
 pub fn sync_association(enabled: bool, icon_index: u32) -> Result<(), PlatformError> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-    use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryValueExW,
-        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE,
-        REG_OPTION_NON_VOLATILE, REG_SZ,
-    };
+    use windows::Win32::System::Registry::{RegDeleteTreeW, HKEY_CURRENT_USER};
     use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 
     const EXT_KEY: PCWSTR = w!("Software\\Classes\\.ffcpack");
@@ -63,7 +59,7 @@ pub fn sync_association(enabled: bool, icon_index: u32) -> Result<(), PlatformEr
     }
 
     set_default_sz(EXT_KEY, PROG_ID)?;
-    set_default_sz(PROG_KEY, "FIlide Cursor Pack")?;
+    set_default_sz(PROG_KEY, "Fluctus Cursor Pack")?;
     set_default_sz(ICON_KEY, &expected_icon)?;
     set_default_sz(CMD_KEY, &expected_cmd)?;
 

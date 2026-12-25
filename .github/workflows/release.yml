@@ -37,7 +37,7 @@ jobs:
         run: cargo test -p cursor-core -p cursor-pack -p cursor-render -p cursor-gui
 
       - name: Build release binary
-        run: cargo build --release -p cursor-app
+        run: cargo build --release -p filide-fluctus-cursor
 
       - name: Package zip and SHA-256
         shell: pwsh

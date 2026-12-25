@@ -106,7 +106,7 @@ Filide-Fluctus-Cursor/
 
 ```shell
 # 重新构建主程序（增量构建）
-cargo build --release -p cursor-app
+cargo build --release -p filide-fluctus-cursor
 
 # 跨平台运行核心、渲染与 GUI 测试
 cargo test -p cursor-core -p cursor-render -p cursor-gui
@@ -117,7 +117,7 @@ cargo clippy -p cursor-core -p cursor-render -p cursor-gui --all-targets -- -D w
 
 # 完全清理后重新构建主程序
 cargo clean
-cargo build --release -p cursor-app
+cargo build --release -p filide-fluctus-cursor
 ```
 
 Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
