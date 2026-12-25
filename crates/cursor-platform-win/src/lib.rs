@@ -4,6 +4,8 @@
 
 pub mod autostart;
 pub mod dpi;
+pub mod file_assoc;
+pub mod ipc;
 pub mod overlay_win;
 pub mod process_watch;
 pub mod shell_guard;

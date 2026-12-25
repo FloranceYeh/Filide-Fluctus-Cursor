@@ -9,6 +9,7 @@ use cursor_core::{
     FramePacer, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D, ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
+use cursor_platform_win::ipc::{focus_window_by_title, ImportPipeServer};
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
 use cursor_platform_win::shell_guard::ShellGuard;
 use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorLease};
@@ -17,7 +18,7 @@ use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
 
 use crate::settings::{save_config, ConfigWatcher};
-use crate::tray::{spawn_settings_gui, TrayController, TrayEvent};
+use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent};
 
 const OVERLAY_SIZE: u32 = 384;
 
@@ -45,6 +46,7 @@ pub struct AppRuntime {
     dpi_scale: f32,
     tray: TrayController,
     gui_children: Vec<std::process::Child>,
+    import_ipc: ImportPipeServer,
     last_mode: Option<CursorDisplayMode>,
     last_topmost_sec: f64,
     last_config_poll_sec: f64,
@@ -55,6 +57,7 @@ pub struct AppRuntime {
 impl AppRuntime {
     pub fn new(config: Config, config_path: PathBuf) -> Result<Self> {
         sync_startup_registration(config.launch_on_startup, &config_path);
+        sync_file_association(config.associate_ffcpack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let finder = PointerFinder::new(
             config.finder.window_ms as f64 / 1000.0,
@@ -99,6 +102,7 @@ impl AppRuntime {
             dpi_scale,
             tray,
             gui_children: Vec::new(),
+            import_ipc: ImportPipeServer::start(),
             last_mode: None,
             last_topmost_sec: 0.0,
             last_config_poll_sec: 0.0,
@@ -132,6 +136,7 @@ impl AppRuntime {
         }
         self.tray.set_autostart(self.config.launch_on_startup);
         sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
+        sync_file_association(self.config.associate_ffcpack);
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
     }
@@ -468,6 +473,9 @@ impl AppRuntime {
                 let _ = self.cursor_lease.restore();
                 break;
             }
+            while let Some(import_path) = self.import_ipc.try_poll() {
+                self.handle_import_request(&import_path);
+            }
             if self.handle_tray_events()? {
                 break;
             }
@@ -509,6 +517,27 @@ impl AppRuntime {
         }
         self.synced_static_cursors = Some(images);
         Ok(())
+    }
+
+    /// Opens or focuses the main settings GUI and asks it to show the in-GUI import confirmation modal.
+    pub fn handle_import_request(&mut self, import_path: &Path) {
+        self.prune_gui_children();
+        if self.gui_children.is_empty() {
+            if let Some(child) =
+                spawn_settings_gui_with_import(self.config_watcher.path(), Some(import_path))
+            {
+                self.gui_children.push(child);
+            }
+        } else {
+            let signal = cursor_gui::pending_import_signal_path(self.config_watcher.path());
+            if let Some(parent) = signal.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(err) = std::fs::write(&signal, import_path.to_string_lossy().as_bytes()) {
+                tracing::error!(?err, "failed to write pending .ffcpack import signal");
+            }
+            focus_window_by_title("Filide Fluctus Cursor");
+        }
     }
 
     fn prune_gui_children(&mut self) {
@@ -568,6 +597,17 @@ fn sync_startup_registration(enabled: bool, config_path: &Path) {
 
 #[cfg(not(windows))]
 fn sync_startup_registration(_enabled: bool, _config_path: &Path) {}
+
+#[cfg(windows)]
+fn sync_file_association(enabled: bool) {
+    // Icon index 1 is our embedded `assets/ffcpack-file-icon.ico` resource (id "2").
+    if let Err(err) = cursor_platform_win::file_assoc::sync_association(enabled, 1) {
+        tracing::error!(?err, enabled, "failed to sync HKCU .ffcpack file association");
+    }
+}
+
+#[cfg(not(windows))]
+fn sync_file_association(_enabled: bool) {}
 
 fn wrap_angle(angle: f32) -> f32 {
     let pi = std::f32::consts::PI;

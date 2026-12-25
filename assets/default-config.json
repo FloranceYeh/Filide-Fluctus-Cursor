@@ -10,6 +10,7 @@
   "yield_on_fullscreen": true,
   "yield_on_elevated": true,
   "launch_on_startup": false,
+  "associate_ffcpack": true,
   "max_fps": 144,
   "idle_sleep_after_ms": 120,
   "inertia": {
