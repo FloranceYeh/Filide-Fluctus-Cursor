@@ -43,6 +43,13 @@ impl CursorRig {
             CursorKind::Location | CursorKind::Person => {
                 Self::new(Vec2::new(14.0, 4.0), Vec2::new(15.2, 17.5))
             }
+            CursorKind::Copy | CursorKind::Alias | CursorKind::ContextMenu => {
+                Self::new(Vec2::new(7.0, 8.0), Vec2::new(15.5, 17.5))
+            }
+            CursorKind::RightPtr => Self::new(Vec2::new(22.0, 7.0), Vec2::new(16.5, 17.5)),
+            CursorKind::ZoomIn | CursorKind::ZoomOut => {
+                Self::new(Vec2::new(14.0, 14.0), Vec2::new(14.2, 14.2))
+            }
             _ => Self::new(Vec2::new(16.0, 16.0), Vec2::new(16.0, 16.0)),
         }
     }
