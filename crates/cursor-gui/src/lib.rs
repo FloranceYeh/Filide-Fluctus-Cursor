@@ -1968,26 +1968,7 @@ fn chip_button(
 }
 
 fn cursor_kind_label(kind: CursorKind) -> &'static str {
-    match kind {
-        CursorKind::Normal => "常规",
-        CursorKind::Pointer => "链接",
-        CursorKind::Text => "文本",
-        CursorKind::Progress => "后台",
-        CursorKind::Wait => "等待",
-        CursorKind::Help => "帮助",
-        CursorKind::NotAllowed => "禁止",
-        CursorKind::Crosshair => "十字",
-        CursorKind::Move => "移动",
-        CursorKind::EwResize => "横向调整",
-        CursorKind::NsResize => "纵向调整",
-        CursorKind::NwseResize => "左上右下",
-        CursorKind::NeswResize => "右上左下",
-        CursorKind::Alternate => "备用选择",
-        CursorKind::Pen => "笔",
-        CursorKind::Location => "位置选择",
-        CursorKind::Person => "个人选择",
-        CursorKind::UnknownCustom => "自定义",
-    }
+    kind.display_name_zh()
 }
 
 fn curve_label(curve: MotionCurve) -> &'static str {
