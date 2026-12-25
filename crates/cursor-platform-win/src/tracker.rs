@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use cursor_core::{ButtonMask, CursorKind, CursorSnapshot};
 use glam::Vec2;
 
-use crate::fingerprint::{capture_hcursor_fingerprint, FingerprintRegistry};
+use crate::fingerprint::{capture_hcursor_with_hints, FingerprintRegistry};
 use crate::PlatformError;
 
 /// Upper bound on cached custom `HCURSOR -> CursorKind` classifications.
@@ -210,9 +210,18 @@ impl CursorTracker {
             return CursorKind::UnknownCustom;
         }
 
-        let detected = capture_hcursor_fingerprint(raw)
-            .and_then(|fp| self.fingerprints.match_fingerprint(&fp))
-            .map(|(kind, _score)| kind)
+        let detected = capture_hcursor_with_hints(raw)
+            .and_then(|captured| {
+                self.fingerprints
+                    .match_fingerprint(&captured.fingerprint)
+                    .map(|(kind, _score)| {
+                        if matches!(kind, CursorKind::ZoomIn | CursorKind::ZoomOut) {
+                            captured.zoom_hint.unwrap_or(kind)
+                        } else {
+                            kind
+                        }
+                    })
+            })
             .unwrap_or(CursorKind::UnknownCustom);
 
         if self.custom_cache.len() >= MAX_CUSTOM_CACHE_ENTRIES {
@@ -224,7 +233,7 @@ impl CursorTracker {
 
     #[cfg(not(windows))]
     pub fn sample(&mut self, now_sec: f64) -> Result<CursorSnapshot, PlatformError> {
-        let _ = capture_hcursor_fingerprint;
+        let _ = capture_hcursor_with_hints;
         let mut snap = self.last.unwrap_or(CursorSnapshot {
             position: Vec2::ZERO,
             velocity: Vec2::ZERO,
