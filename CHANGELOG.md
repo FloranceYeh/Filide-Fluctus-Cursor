@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-25
+
+### Fixed
+- Use the Windows native file picker for `.ffcpack` imports, avoiding PowerShell startup and improving DPI scaling.
+- Enable the Win32 I/O APIs required by named-pipe imports.
+- Remove unused registry imports from Windows file association code.
+
+### Changed
+- Rename the application Cargo package to `filide-fluctus-cursor` and align Windows product metadata and pack association labels.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added
