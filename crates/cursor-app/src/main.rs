@@ -98,9 +98,8 @@ fn run_dump_fingerprints(args: &[String]) -> Result<()> {
     );
     let _ = file.write_all(header.as_bytes());
     let _ = file.flush();
-    println!("{header}");
 
-    let tracker = CursorTracker::new();
+    let tracker = CursorTracker::new_without_hook();
     let mut seen: HashSet<isize> = HashSet::new();
     let start = Instant::now();
     let mut count = 0usize;
@@ -115,7 +114,6 @@ fn run_dump_fingerprints(args: &[String]) -> Result<()> {
                 let block = format!("{}\n\n", fp.format_rust_literal(&label));
                 let _ = file.write_all(block.as_bytes());
                 let _ = file.flush();
-                print!("{block}");
             }
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -124,7 +122,6 @@ fn run_dump_fingerprints(args: &[String]) -> Result<()> {
     let footer = format!("=== done: captured {count} custom cursor(s) -> {} ===\n", out_path.display());
     let _ = file.write_all(footer.as_bytes());
     let _ = file.flush();
-    println!("{footer}");
     Ok(())
 }
 
