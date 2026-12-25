@@ -37,6 +37,7 @@ unsafe extern "system" fn wheel_hook_proc(
 pub struct CursorTracker {
     last: Option<CursorSnapshot>,
     fingerprints: FingerprintRegistry,
+    last_source_is_custom: bool,
     custom_cache: HashMap<isize, CursorKind>,
     #[cfg(windows)]
     known_cursors: Vec<(isize, CursorKind)>,
@@ -80,6 +81,7 @@ impl CursorTracker {
         Self {
             last: None,
             fingerprints: FingerprintRegistry::with_builtin_templates(),
+            last_source_is_custom: false,
             custom_cache: HashMap::new(),
             #[cfg(windows)]
             known_cursors: load_standard_cursors(),
@@ -100,6 +102,12 @@ impl CursorTracker {
     pub fn set_fingerprint_registry(&mut self, registry: FingerprintRegistry) {
         self.fingerprints = registry;
         self.custom_cache.clear();
+    }
+
+    /// Returns `true` when the last sampled `HCURSOR` came from a non-standard/app handle
+    /// (classified via fingerprint matching rather than the 17 OS `OCR_*` cursor slots).
+    pub fn last_source_is_custom(&self) -> bool {
+        self.last_source_is_custom
     }
 
     /// Clears cached `HCURSOR -> CursorKind` classifications for non-standard handles.
@@ -204,6 +212,7 @@ impl CursorTracker {
     #[cfg(windows)]
     fn classify_hcursor(&mut self, raw: isize) -> CursorKind {
         if raw == 0 {
+            self.last_source_is_custom = false;
             return CursorKind::Normal;
         }
         if let Some(&(_, kind)) = self
@@ -211,8 +220,10 @@ impl CursorTracker {
             .iter()
             .find(|&&(handle, _)| handle == raw)
         {
+            self.last_source_is_custom = false;
             return kind;
         }
+        self.last_source_is_custom = true;
         if let Some(&cached) = self.custom_cache.get(&raw) {
             return cached;
         }
