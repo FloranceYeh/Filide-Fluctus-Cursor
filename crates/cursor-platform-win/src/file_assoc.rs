@@ -25,8 +25,7 @@ pub fn sync_association(enabled: bool, icon_index: u32) -> Result<(), PlatformEr
     const EXT_KEY: PCWSTR = w!("Software\\Classes\\.ffcpack");
     const PROG_KEY: PCWSTR = w!("Software\\Classes\\FilideFluctusCursor.Pack");
     const ICON_KEY: PCWSTR = w!("Software\\Classes\\FilideFluctusCursor.Pack\\DefaultIcon");
-    const CMD_KEY: PCWSTR =
-        w!("Software\\Classes\\FilideFluctusCursor.Pack\\shell\\open\\command");
+    const CMD_KEY: PCWSTR = w!("Software\\Classes\\FilideFluctusCursor.Pack\\shell\\open\\command");
 
     if !enabled {
         let mut changed = false;
@@ -168,8 +167,7 @@ fn set_default_sz(subkey: windows::core::PCWSTR, value: &str) -> Result<(), Plat
     let mut wide: Vec<u16> = value.encode_utf16().collect();
     wide.push(0);
     // SAFETY: `wide` is null-terminated UTF-16 backing the REG_SZ write.
-    let bytes =
-        unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
+    let bytes = unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
     // SAFETY: `key` is open with KEY_SET_VALUE and `bytes` stays valid for the call.
     let set_status = unsafe { RegSetValueExW(key, PCWSTR::null(), 0, REG_SZ, Some(bytes)) };
     // SAFETY: `key` was opened by `RegCreateKeyExW`.

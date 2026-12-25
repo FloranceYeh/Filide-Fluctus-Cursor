@@ -3,22 +3,49 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
+    name: Build & Release Windows x64
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify tag matches workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
+          $cargoToml = Get-Content Cargo.toml -Raw
+          if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            throw "Could not find workspace version in Cargo.toml"
+          }
+          $cargoVersion = $Matches[1]
+          if ($tagVersion -ne $cargoVersion) {
+            throw "Tag version ($tagVersion) does not match Cargo.toml version ($cargoVersion)"
+          }
+          Write-Host "Version check passed: v$cargoVersion"
+
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p cursor-app
+
+      - name: Run tests
+        run: cargo test -p cursor-core -p cursor-pack -p cursor-render -p cursor-gui
+
+      - name: Build release binary
+        run: cargo build --release -p cursor-app
+
       - name: Package zip and SHA-256
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else {
+            $m = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')
+            "v$($m.Groups[1].Value)"
+          }
           $dist = "dist/Filide-Fluctus-Cursor-$tag-windows-x64"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "target/release/Filide-Fluctus-Cursor.exe" "$dist/Filide-Fluctus-Cursor.exe"
@@ -28,8 +55,20 @@ jobs:
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $(Split-Path $zip -Leaf)" | Set-Content "$zip.sha256" -Encoding ascii
-      - uses: softprops/action-gh-release@v2
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
         with:
+          name: Filide-Fluctus-Cursor-windows-x64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
           files: |
             dist/*.zip
             dist/*.sha256

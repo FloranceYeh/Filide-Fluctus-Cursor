@@ -230,9 +230,15 @@ impl AppRuntime {
                     if !self.tray.is_paused() {
                         if let Some(images) = &self.synced_static_cursors {
                             if let Err(err) = self.cursor_lease.apply_static_cursors(images) {
-                                tracing::error!(?err, "failed to apply synced static cursors; restoring native");
+                                tracing::error!(
+                                    ?err,
+                                    "failed to apply synced static cursors; restoring native"
+                                );
                                 if let Err(rerr) = self.cursor_lease.restore() {
-                                    tracing::error!(?rerr, "failed to restore native cursor; will retry");
+                                    tracing::error!(
+                                        ?rerr,
+                                        "failed to restore native cursor; will retry"
+                                    );
                                     mode_applied = false;
                                 }
                             }
@@ -259,7 +265,10 @@ impl AppRuntime {
         if self.tray.is_paused() {
             self.overlay.hide();
             if let Err(err) = self.cursor_lease.restore() {
-                tracing::error!(?err, "failed to restore native cursor while paused; will retry");
+                tracing::error!(
+                    ?err,
+                    "failed to restore native cursor while paused; will retry"
+                );
                 self.last_mode = None;
             }
             let pace = self.pacer.update(now_sec, false, true);
@@ -602,7 +611,11 @@ fn sync_startup_registration(_enabled: bool, _config_path: &Path) {}
 fn sync_file_association(enabled: bool) {
     // Icon index 1 is our embedded `assets/ffcpack-file-icon.ico` resource (id "2").
     if let Err(err) = cursor_platform_win::file_assoc::sync_association(enabled, 1) {
-        tracing::error!(?err, enabled, "failed to sync HKCU .ffcpack file association");
+        tracing::error!(
+            ?err,
+            enabled,
+            "failed to sync HKCU .ffcpack file association"
+        );
     }
 }
 
