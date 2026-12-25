@@ -178,10 +178,34 @@ impl AppRuntime {
                     self.last_mode = None;
                 }
                 TrayEvent::CaptureFingerprint => {
-                    let raw = CursorTracker::current_hcursor();
+                    let mut raw = CursorTracker::current_hcursor();
+                    let mut captured = if raw != 0 {
+                        capture_hcursor_fingerprint(raw)
+                    } else {
+                        None
+                    };
+                    // Standard system cursors are replaced with a blank 32x32 cursor while the
+                    // dynamic overlay is hiding the native cursor. Temporarily restore native
+                    // cursors to read the real silhouette, then re-hide immediately.
+                    if captured.is_none() && self.config.hide_native_cursor && !self.tray.is_paused()
+                    {
+                        if self.cursor_lease.restore().is_ok() {
+                            raw = CursorTracker::current_hcursor();
+                            if raw != 0 {
+                                captured = capture_hcursor_fingerprint(raw);
+                            }
+                            if let Err(err) = self.cursor_lease.hide_native() {
+                                tracing::warn!(
+                                    ?err,
+                                    "failed to re-hide native cursor after fingerprint capture"
+                                );
+                            }
+                            self.last_mode = None;
+                        }
+                    }
                     if raw == 0 {
                         tracing::warn!("capture hotkey pressed but current HCURSOR is 0");
-                    } else if let Some(fp) = capture_hcursor_fingerprint(raw) {
+                    } else if let Some(fp) = captured {
                         let fp_path = self.fingerprint_watcher.path().to_path_buf();
                         let mut fp_cfg = FingerprintConfigFile::load(&fp_path);
                         if fp_cfg.contains_hash(fp.exact_hash) {
@@ -206,6 +230,11 @@ impl AppRuntime {
                                 );
                             }
                         }
+                    } else {
+                        tracing::warn!(
+                            hcursor = format!("0x{raw:x}"),
+                            "capture hotkey pressed but current cursor is blank or could not be extracted"
+                        );
                     }
                 }
                 TrayEvent::ToggleAutostart => {
