@@ -2260,20 +2260,10 @@ fn open_folder(dir: &Path) {
 
 #[cfg(windows)]
 fn pick_ffcpack_dialog() -> Option<PathBuf> {
-    let script = "Add-Type -AssemblyName System.Windows.Forms;                   $f = New-Object System.Windows.Forms.OpenFileDialog;                   $f.Filter = 'FIlide Cursor Pack (*.ffcpack)|*.ffcpack';                   $f.Title = '选择 .ffcpack 光标包';                   if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName }";
-    let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", script])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let path_str = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if path_str.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(path_str))
-    }
+    rfd::FileDialog::new()
+        .add_filter("FIlide Cursor Pack", &["ffcpack"])
+        .set_title("选择 .ffcpack 光标包")
+        .pick_file()
 }
 
 #[cfg(not(windows))]
