@@ -1,0 +1,624 @@
+//! Community pack marketplace client backed by `Fluctus-Community-Packs`.
+//!
+//! Fetches `index.json`, lazily loads theme-aware PNG previews, verifies
+//! downloaded packs with pure-Rust SHA-256 + schema validation, and installs
+//! them atomically into the local `packs/` directory.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use cursor_core::{CursorPack, MotionPack, ThemeVariant};
+use cursor_platform_win::http::http_get_bytes;
+use eframe::egui;
+use serde::Deserialize;
+
+pub const DEFAULT_INDEX_URL: &str =
+    "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/index.json";
+pub const RAW_BASE_URL: &str =
+    "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/";
+pub const REPO_URL: &str = "https://github.com/FloranceYeh/Fluctus-Community-Packs";
+pub const SUBMIT_ISSUE_URL: &str =
+    "https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml";
+
+const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_PACK_BYTES: usize = 5 * 1024 * 1024;
+const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommunityPackKind {
+    Cursor,
+    Motion,
+}
+
+impl CommunityPackKind {
+    pub fn expected_extension(self) -> &'static str {
+        match self {
+            Self::Cursor => "ffcpack",
+            Self::Motion => "ffmpack",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cursor => "光标包",
+            Self::Motion => "动效包",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CommunityIndex {
+    #[allow(dead_code)]
+    pub schema_version: u32,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub packs: Vec<CommunityPackEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CommunityPackEntry {
+    #[serde(rename = "type")]
+    pub kind: CommunityPackKind,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub directory: String,
+    #[serde(default)]
+    pub file: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub previews: Vec<String>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub item_count: Option<usize>,
+    #[serde(default)]
+    pub motion_count: Option<usize>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub preset_count: Option<usize>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub min_ffc_version: Option<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+}
+
+impl CommunityPackEntry {
+    pub fn unique_key(&self) -> String {
+        if !self.directory.is_empty() {
+            self.directory.clone()
+        } else if !self.file.is_empty() {
+            self.file.clone()
+        } else {
+            format!("{:?}:{}:{}", self.kind, self.name, self.version)
+        }
+    }
+
+    pub fn resolved_download_url(&self) -> Result<String, String> {
+        if let Some(custom) = self.download_url.as_deref().map(str::trim) {
+            if !custom.is_empty() {
+                if !custom.starts_with("https://") {
+                    return Err("仅支持 https:// 外链下载".to_owned());
+                }
+                return Ok(custom.to_owned());
+            }
+        }
+        resolve_repo_relative_url(&self.file)
+    }
+
+    pub fn local_filename(&self) -> Result<String, String> {
+        let candidate = if !self.file.trim().is_empty() {
+            self.file.trim()
+        } else if let Some(url) = self.download_url.as_deref().map(str::trim) {
+            url.split('?').next().unwrap_or(url)
+        } else {
+            return Err("缺少包文件路径".to_owned());
+        };
+        let basename = candidate
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+            .ok_or_else(|| "无效的包文件名".to_owned())?;
+        if basename.contains("..") {
+            return Err("包文件名包含非法路径片段".to_owned());
+        }
+        let expected_ext = self.kind.expected_extension();
+        let actual_ext = Path::new(basename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("");
+        if !actual_ext.eq_ignore_ascii_case(expected_ext) {
+            return Err(format!(
+                "文件扩展名不匹配（期望 .{expected_ext}，实际 {basename}）"
+            ));
+        }
+        Ok(basename.to_owned())
+    }
+
+    pub fn preview_url_for_theme(&self, theme: ThemeVariant) -> Option<String> {
+        let preferred = match theme {
+            ThemeVariant::Light => "preview-light.png",
+            ThemeVariant::Dark => "preview-dark.png",
+        };
+        let selected = self
+            .previews
+            .iter()
+            .find(|p| is_png_path(p) && p.rsplit('/').next() == Some(preferred))
+            .or_else(|| self.previews.iter().find(|p| is_png_path(p)))?;
+        resolve_repo_relative_url(selected).ok()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarketFilter {
+    All,
+    Cursor,
+    Motion,
+}
+
+#[derive(Debug, Clone)]
+pub struct InstalledPackOutcome {
+    pub entry: CommunityPackEntry,
+    pub path: PathBuf,
+}
+
+enum PreviewEntry {
+    Loading,
+    Ready(egui::TextureHandle),
+    Failed,
+}
+
+enum MarketMessage {
+    IndexLoaded(Result<Box<CommunityIndex>, String>),
+    PreviewLoaded {
+        url: String,
+        result: Result<(usize, usize, Vec<u8>), String>,
+    },
+    PackInstalled {
+        key: String,
+        entry: Box<CommunityPackEntry>,
+        result: Result<PathBuf, String>,
+    },
+}
+
+pub struct MarketplaceState {
+    started_initial_load: bool,
+    loading_index: bool,
+    index: Option<CommunityIndex>,
+    last_error: Option<String>,
+    pub filter: MarketFilter,
+    pub search: String,
+    previews: HashMap<String, PreviewEntry>,
+    installing: HashSet<String>,
+    install_errors: HashMap<String, String>,
+    tx: Sender<MarketMessage>,
+    rx: Receiver<MarketMessage>,
+}
+
+impl std::fmt::Debug for MarketplaceState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MarketplaceState")
+            .field("started_initial_load", &self.started_initial_load)
+            .field("loading_index", &self.loading_index)
+            .field("pack_count", &self.index.as_ref().map(|i| i.packs.len()))
+            .field("last_error", &self.last_error)
+            .field("filter", &self.filter)
+            .field("installing_count", &self.installing.len())
+            .finish()
+    }
+}
+
+impl Default for MarketplaceState {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            started_initial_load: false,
+            loading_index: false,
+            index: None,
+            last_error: None,
+            filter: MarketFilter::All,
+            search: String::new(),
+            previews: HashMap::new(),
+            installing: HashSet::new(),
+            install_errors: HashMap::new(),
+            tx,
+            rx,
+        }
+    }
+}
+
+impl MarketplaceState {
+    pub fn has_started_initial_load(&self) -> bool {
+        self.started_initial_load
+    }
+
+    pub fn is_loading_index(&self) -> bool {
+        self.loading_index
+    }
+
+    pub fn index(&self) -> Option<&CommunityIndex> {
+        self.index.as_ref()
+    }
+
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    pub fn is_installing(&self, key: &str) -> bool {
+        self.installing.contains(key)
+    }
+
+    pub fn install_error(&self, key: &str) -> Option<&str> {
+        self.install_errors.get(key).map(String::as_str)
+    }
+
+    pub fn preview_texture(&self, url: &str) -> Option<&egui::TextureHandle> {
+        match self.previews.get(url) {
+            Some(PreviewEntry::Ready(handle)) => Some(handle),
+            _ => None,
+        }
+    }
+
+    pub fn preview_failed(&self, url: &str) -> bool {
+        matches!(self.previews.get(url), Some(PreviewEntry::Failed))
+    }
+
+    pub fn request_refresh(&mut self, ctx: &egui::Context) {
+        if self.loading_index {
+            return;
+        }
+        self.started_initial_load = true;
+        self.loading_index = true;
+        self.last_error = None;
+        let tx = self.tx.clone();
+        let repaint_ctx = ctx.clone();
+        thread::spawn(move || {
+            let result = http_get_bytes(DEFAULT_INDEX_URL, MAX_INDEX_BYTES)
+                .map_err(|e| format!("网络请求失败：{e}"))
+                .and_then(|bytes| {
+                    serde_json::from_slice::<CommunityIndex>(&bytes)
+                        .map(Box::new)
+                        .map_err(|e| format!("索引 JSON 解析失败：{e}"))
+                });
+            let _ = tx.send(MarketMessage::IndexLoaded(result));
+            repaint_ctx.request_repaint();
+        });
+    }
+
+    pub fn request_preview(&mut self, url: &str, ctx: &egui::Context) {
+        if self.previews.contains_key(url) {
+            return;
+        }
+        let owned_url = url.to_owned();
+        self.previews
+            .insert(owned_url.clone(), PreviewEntry::Loading);
+        let tx = self.tx.clone();
+        let repaint_ctx = ctx.clone();
+        thread::spawn(move || {
+            let result = http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
+                .map_err(|e| format!("预览图下载失败：{e}"))
+                .and_then(|bytes| {
+                    let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
+                        .map_err(|e| format!("预览图解码失败：{e}"))?;
+                    Ok((
+                        pixmap.width() as usize,
+                        pixmap.height() as usize,
+                        pixmap.data().to_vec(),
+                    ))
+                });
+            let _ = tx.send(MarketMessage::PreviewLoaded {
+                url: owned_url,
+                result,
+            });
+            repaint_ctx.request_repaint();
+        });
+    }
+
+    pub fn request_install(
+        &mut self,
+        entry: CommunityPackEntry,
+        packs_dir: PathBuf,
+        ctx: &egui::Context,
+    ) {
+        let key = entry.unique_key();
+        if !self.installing.insert(key.clone()) {
+            return;
+        }
+        self.install_errors.remove(&key);
+        let tx = self.tx.clone();
+        let repaint_ctx = ctx.clone();
+        thread::spawn(move || {
+            let result = entry
+                .resolved_download_url()
+                .and_then(|url| {
+                    http_get_bytes(&url, MAX_PACK_BYTES).map_err(|e| format!("下载失败：{e}"))
+                })
+                .and_then(|bytes| install_pack_bytes(&entry, &bytes, &packs_dir));
+            let _ = tx.send(MarketMessage::PackInstalled {
+                key,
+                entry: Box::new(entry),
+                result,
+            });
+            repaint_ctx.request_repaint();
+        });
+    }
+
+    /// Drains completed background requests and returns newly installed packs.
+    pub fn poll(&mut self, ctx: &egui::Context) -> Vec<InstalledPackOutcome> {
+        let mut installed = Vec::new();
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                MarketMessage::IndexLoaded(result) => {
+                    self.loading_index = false;
+                    match result {
+                        Ok(index) => {
+                            self.index = Some(*index);
+                            self.last_error = None;
+                        }
+                        Err(err) => {
+                            self.last_error = Some(err);
+                        }
+                    }
+                }
+                MarketMessage::PreviewLoaded { url, result } => match result {
+                    Ok((w, h, rgba)) => {
+                        let image = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
+                        let handle = ctx.load_texture(
+                            format!("market_preview:{url}"),
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.previews.insert(url, PreviewEntry::Ready(handle));
+                    }
+                    Err(_) => {
+                        self.previews.insert(url, PreviewEntry::Failed);
+                    }
+                },
+                MarketMessage::PackInstalled { key, entry, result } => {
+                    self.installing.remove(&key);
+                    match result {
+                        Ok(path) => {
+                            self.install_errors.remove(&key);
+                            installed.push(InstalledPackOutcome {
+                                entry: *entry,
+                                path,
+                            });
+                        }
+                        Err(err) => {
+                            self.install_errors.insert(key, err);
+                        }
+                    }
+                }
+            }
+        }
+        installed
+    }
+}
+
+pub fn resolve_repo_relative_url(rel: &str) -> Result<String, String> {
+    let trimmed = rel.trim();
+    if trimmed.is_empty() {
+        return Err("相对路径为空".to_owned());
+    }
+    if trimmed.starts_with('/') || trimmed.contains('\\') || trimmed.contains("..") {
+        return Err("非法相对路径".to_owned());
+    }
+    if trimmed.contains("://") {
+        return Err("相对路径不应包含协议头".to_owned());
+    }
+    Ok(format!("{RAW_BASE_URL}{trimmed}"))
+}
+
+fn is_png_path(path: &str) -> bool {
+    path.trim().to_ascii_lowercase().ends_with(".png")
+}
+
+/// Validates SHA-256 (when declared), writes to a temp file, validates the pack
+/// schema, and atomically replaces the destination inside `packs_dir`.
+pub fn install_pack_bytes(
+    entry: &CommunityPackEntry,
+    bytes: &[u8],
+    packs_dir: &Path,
+) -> Result<PathBuf, String> {
+    if bytes.is_empty() {
+        return Err("下载内容为空".to_owned());
+    }
+    if bytes.len() > MAX_PACK_BYTES {
+        return Err(format!("文件超过大小上限（{MAX_PACK_BYTES} 字节）"));
+    }
+    let expected_sha = entry.sha256.trim();
+    if !expected_sha.is_empty() {
+        let actual_sha = sha256_hex(bytes);
+        if !actual_sha.eq_ignore_ascii_case(expected_sha) {
+            return Err("SHA-256 校验失败，已取消安装".to_owned());
+        }
+    }
+
+    let filename = entry.local_filename()?;
+    fs::create_dir_all(packs_dir).map_err(|e| format!("无法创建拓展包目录：{e}"))?;
+    let dest = packs_dir.join(&filename);
+    let tmp = packs_dir.join(format!(".{filename}.download.tmp"));
+    fs::write(&tmp, bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
+
+    let validation = match entry.kind {
+        CommunityPackKind::Cursor => CursorPack::from_file(&tmp).map(|_| ()),
+        CommunityPackKind::Motion => MotionPack::from_file(&tmp).map(|_| ()),
+    };
+    if let Err(err) = validation {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("包格式校验失败：{err}"));
+    }
+
+    if let Err(err) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("保存拓展包失败：{err}"));
+    }
+    Ok(dest)
+}
+
+/// Pure-Rust FIPS 180-4 SHA-256 digest returned as lowercase hexadecimal.
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
+        0xc671_78f2,
+    ];
+
+    let mut h: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    let mut w = [0u32; 64];
+    for block in padded.chunks_exact(64) {
+        for (i, slot) in w.iter_mut().take(16).enumerate() {
+            let off = i * 4;
+            *slot =
+                u32::from_be_bytes([block[off], block[off + 1], block[off + 2], block[off + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    let mut hex = String::with_capacity(64);
+    for word in h {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{word:08x}");
+    }
+    hex
+}
+
+#[cfg(test)]
+#[path = "tests/marketplace.rs"]
+mod tests;
