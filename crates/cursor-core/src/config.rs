@@ -293,6 +293,12 @@ pub struct Config {
     pub static_sync_revision: u64,
     pub hide_native_cursor: bool,
     pub shell_cursor_fallback: bool,
+    /// Extra window class names that should always fall back to the native cursor.
+    #[serde(default)]
+    pub extra_protected_shell_classes: Vec<String>,
+    /// Built-in protected shell window class names explicitly allowed to keep animations.
+    #[serde(default)]
+    pub disabled_protected_shell_classes: Vec<String>,
     /// Smoothly straighten the 4 resize arrows (`Ew/Ns/Nwse/Nesw`) back to upright even if hold/no-auto-return is enabled.
     pub resize_auto_upright: bool,
     /// Smoothly straighten the text I-beam cursor back to upright.
@@ -323,6 +329,8 @@ impl Default for Config {
             static_sync_revision: 0,
             hide_native_cursor: true,
             shell_cursor_fallback: true,
+            extra_protected_shell_classes: Vec::new(),
+            disabled_protected_shell_classes: Vec::new(),
             resize_auto_upright: true,
             text_auto_upright: true,
             yield_on_fullscreen: true,

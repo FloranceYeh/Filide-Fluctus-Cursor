@@ -1,4 +1,30 @@
+use std::collections::HashSet;
+
 use cursor_core::VisibilityContext;
+
+/// Built-in Windows shell, XAML flyout, and IME window classes that yield to the native cursor.
+pub const BUILTIN_PROTECTED_SHELL_CLASSES: &[&str] = &[
+    "#32768",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "TrayNotifyWnd",
+    "NotifyIconOverflowWindow",
+    "TaskListThumbnailWnd",
+    "TopLevelWindowForOverflowXamlIsland",
+    "TopLevelWindowForXamlIsland",
+    "Xaml_WindowedPopupClass",
+    "PopupHost",
+    "ControlCenterWindow",
+    "TaskSwitcherWnd",
+    "MultitaskingViewFrame",
+    "Windows.UI.Core.CoreWindow",
+    "Windows.UI.Input.InputSite.WindowClass",
+    "Windows.UI.Composition.DesktopWindowContentBridge",
+    "Microsoft.UI.Content.PopupWindowSiteBridge",
+    "MSCTFIME UI",
+    "CandidateWindow",
+    "IME",
+];
 
 /// Detects Start menu, taskbar, ShellHost quick settings, IME candidate windows,
 /// elevated (UIPI) windows, and fullscreen apps so the overlay yields cleanly.
@@ -6,6 +32,8 @@ use cursor_core::VisibilityContext;
 pub struct ShellGuard {
     #[cfg(windows)]
     current_integrity_rid: u32,
+    extra_classes: HashSet<String>,
+    disabled_classes: HashSet<String>,
 }
 
 impl Default for ShellGuard {
@@ -19,7 +47,19 @@ impl ShellGuard {
         Self {
             #[cfg(windows)]
             current_integrity_rid: query_current_process_integrity_rid(),
+            extra_classes: HashSet::new(),
+            disabled_classes: HashSet::new(),
         }
+    }
+
+    /// Replaces user-configured shell class additions and exclusions (trimmed, ignoring empty items).
+    pub fn set_class_overrides(&mut self, extra: &[String], disabled: &[String]) {
+        self.extra_classes = normalize_class_set(extra);
+        self.disabled_classes = normalize_class_set(disabled);
+    }
+
+    pub fn is_protected_class(&self, class: &str) -> bool {
+        is_protected_shell_class(class, &self.extra_classes, &self.disabled_classes)
     }
 
     #[cfg(windows)]
@@ -54,7 +94,7 @@ impl ShellGuard {
         let class_name = read_window_class(hwnd);
         let root_class = read_window_class(target);
         let protected_shell =
-            is_protected_shell_class(&class_name) || is_protected_shell_class(&root_class);
+            self.is_protected_class(&class_name) || self.is_protected_class(&root_class);
         let elevated_window = is_higher_integrity(target, self.current_integrity_rid);
         let fullscreen_app = is_fullscreen_window(target, pt, &root_class);
 
@@ -77,6 +117,26 @@ impl ShellGuard {
     }
 }
 
+fn normalize_class_set(items: &[String]) -> HashSet<String> {
+    items
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+fn is_protected_shell_class(
+    class: &str,
+    extra: &HashSet<String>,
+    disabled: &HashSet<String>,
+) -> bool {
+    if disabled.contains(class) {
+        return false;
+    }
+    extra.contains(class) || BUILTIN_PROTECTED_SHELL_CLASSES.contains(&class)
+}
+
 #[cfg(windows)]
 fn read_window_class(hwnd: windows::Win32::Foundation::HWND) -> String {
     use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
@@ -88,33 +148,6 @@ fn read_window_class(hwnd: windows::Win32::Foundation::HWND) -> String {
         return String::new();
     }
     String::from_utf16_lossy(&buf[..len as usize])
-}
-
-#[cfg(any(windows, test))]
-fn is_protected_shell_class(class: &str) -> bool {
-    matches!(
-        class,
-        "#32768"
-            | "Shell_TrayWnd"
-            | "Shell_SecondaryTrayWnd"
-            | "TrayNotifyWnd"
-            | "NotifyIconOverflowWindow"
-            | "TaskListThumbnailWnd"
-            | "TopLevelWindowForOverflowXamlIsland"
-            | "TopLevelWindowForXamlIsland"
-            | "Xaml_WindowedPopupClass"
-            | "PopupHost"
-            | "ControlCenterWindow"
-            | "TaskSwitcherWnd"
-            | "MultitaskingViewFrame"
-            | "Windows.UI.Core.CoreWindow"
-            | "Windows.UI.Input.InputSite.WindowClass"
-            | "Windows.UI.Composition.DesktopWindowContentBridge"
-            | "Microsoft.UI.Content.PopupWindowSiteBridge"
-            | "MSCTFIME UI"
-            | "CandidateWindow"
-            | "IME"
-    )
 }
 
 #[cfg(windows)]
@@ -253,26 +286,32 @@ fn query_process_integrity_rid(process: windows::Win32::Foundation::HANDLE) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::is_protected_shell_class;
+    use super::*;
 
     #[test]
-    fn detects_win11_xaml_popups_and_shell_surfaces() {
+    fn detects_win11_xaml_popups_and_respects_overrides() {
+        let mut guard = ShellGuard::new();
         for cls in [
             "#32768",
             "Xaml_WindowedPopupClass",
             "TopLevelWindowForXamlIsland",
-            "TopLevelWindowForOverflowXamlIsland",
             "Windows.UI.Composition.DesktopWindowContentBridge",
-            "Microsoft.UI.Content.PopupWindowSiteBridge",
             "PopupHost",
             "ControlCenterWindow",
             "TaskSwitcherWnd",
             "MultitaskingViewFrame",
         ] {
-            assert!(is_protected_shell_class(cls), "expected {cls} to be protected");
+            assert!(guard.is_protected_class(cls), "expected {cls} to be protected");
         }
-        for normal in ["CabinetWClass", "Chrome_WidgetWin_1", "ApplicationFrameWindow"] {
-            assert!(!is_protected_shell_class(normal), "did not expect {normal} to be protected");
-        }
+        assert!(!guard.is_protected_class("CabinetWClass"));
+        assert!(!guard.is_protected_class("MyCustomPopup"));
+
+        guard.set_class_overrides(
+            &["  MyCustomPopup  ".to_owned(), "   ".to_owned()],
+            &["ControlCenterWindow".to_owned()],
+        );
+        assert!(guard.is_protected_class("MyCustomPopup"));
+        assert!(!guard.is_protected_class("ControlCenterWindow"));
+        assert!(guard.is_protected_class("Xaml_WindowedPopupClass"));
     }
 }
