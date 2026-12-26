@@ -1496,7 +1496,7 @@ impl SettingsApp {
                 (ButtonAnimTab::Left, "左键点击"),
                 (ButtonAnimTab::Middle, "中键点击"),
                 (ButtonAnimTab::Right, "右键点击"),
-                (ButtonAnimTab::Scroll, "滚轮旋转"),
+                (ButtonAnimTab::Scroll, "滚轮动画"),
             ],
             tokens,
         );
@@ -1544,16 +1544,59 @@ impl SettingsApp {
                 );
             }
             ButtonAnimTab::Scroll => {
+                let scroll_motions = self.motion_registry.motions_for(MotionEventKind::Scroll);
+                let scroll_items: Vec<(usize, &str)> = scroll_motions
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, m)| (idx, m.name.as_str()))
+                    .collect();
+                let scroll_source = scroll_motions
+                    .first()
+                    .and_then(|m| self.motion_registry.source_of(&m.id))
+                    .unwrap_or(&motion_source)
+                    .to_owned();
+                let mut scroll_flags = std::collections::BTreeMap::new();
+                scroll_flags.insert(
+                    "unlimited".to_owned(),
+                    cursor_core::ParamValue::Bool(self.config.scroll.unlimited),
+                );
+                scroll_flags.insert(
+                    "auto_return".to_owned(),
+                    cursor_core::ParamValue::Bool(self.config.scroll.auto_return),
+                );
+                let param_enabled = |key: &str, fallback: bool| -> bool {
+                    scroll_motions
+                        .first()
+                        .and_then(|m| m.params.iter().find(|p| p.key == key))
+                        .map_or(fallback, |schema| schema.is_enabled(&scroll_flags))
+                };
+                let max_deg_enabled = param_enabled("max_deg", !self.config.scroll.unlimited);
+                let unwind_enabled = param_enabled(
+                    "unwind_turns",
+                    self.config.scroll.unlimited && self.config.scroll.auto_return,
+                );
+
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "滚轮旋转", tokens);
+                    section_caption(ui, "滚轮动画", tokens);
                     if md3_switch_row(
                         ui,
-                        "启用滚轮旋转动画",
-                        "滚轮滚动时保持当前旋转角，移动鼠标或切换光标后自动回正",
+                        "启用滚轮动画",
+                        "滚轮滚动时保持当前动画状态，移动鼠标或切换光标后自动回正",
                         &mut self.config.scroll.enabled,
                         tokens,
                     ) {
                         self.dirty = true;
+                    }
+                    if !scroll_items.is_empty() {
+                        ui.add_space(4.0);
+                        let _ = dashed_collapsible_chip_box(
+                            ui,
+                            "scroll_motion_chips",
+                            &scroll_items,
+                            0usize,
+                            &scroll_source,
+                            tokens,
+                        );
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
@@ -1585,7 +1628,7 @@ impl SettingsApp {
                     ui.horizontal(|ui| {
                         if ui
                             .add_enabled(
-                                !self.config.scroll.unlimited,
+                                max_deg_enabled,
                                 egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0)
                                     .suffix("°"),
                             )
@@ -1630,15 +1673,17 @@ impl SettingsApp {
                         self.dirty = true;
                     }
                     ui.add_space(4.0);
-                    if md3_switch_row(
-                        ui,
-                        "回正时原路倒转卸圈",
-                        "开启后多圈旋转会倒转相同圈数归零；关闭则走最短弧直接回正",
-                        &mut self.config.scroll.unwind_turns,
-                        tokens,
-                    ) {
-                        self.dirty = true;
-                    }
+                    ui.add_enabled_ui(unwind_enabled, |ui| {
+                        if md3_switch_row(
+                            ui,
+                            "回正时原路倒转卸圈",
+                            "开启后多圈旋转会倒转相同圈数归零；关闭则走最短弧直接回正",
+                            &mut self.config.scroll.unwind_turns,
+                            tokens,
+                        ) {
+                            self.dirty = true;
+                        }
+                    });
                 });
             }
         }
@@ -3899,6 +3944,7 @@ fn load_motion_registry_for_gui(pack_path: Option<&str>) -> (MotionRegistry, Str
     }
 }
 
+#[allow(dead_code)]
 fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) -> String {
     let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
         renderer.reset_default_pack();
