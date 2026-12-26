@@ -36,7 +36,7 @@ python3 scripts/generate_promo_assets.py
 - **丰富的移动与响应曲线**：
   - **移动动效种类**：`锚定拖拽`（热点固定、尾部阻尼滞后）、`弹性弯折`（增强弯折与速度拉伸）、`轻盈倾侧`（刚性轻倾）、`转向跟随`（围绕热点旋转指向移动方向，支持「转向跟随不自动回正」）与 `关闭`。
   - **响应曲线**：`线性`、`EaseOut`、`EaseInOut`、`清脆弹簧`、`Q 弹过冲`，GUI 内提供实时曲线预览。
-- **光标切换过渡动画**：默认启用 **`轮廓变形`（`PathMorph`）**（均匀弧长重采样与顶点/描边插值，默认 `220 ms`），支持 `morph_by_center` 先围绕中心变形再滑向目标热点，同时提供 `轴向展缩`、`垂直展缩`、`缩放弹跳` 与 `关闭`。
+- **光标切换过渡动画与自动主轴解析**：默认启用 **`轮廓变形`（`PathMorph`）**（均匀弧长重采样与顶点/描边插值，默认 `220 ms`），支持 `morph_by_center` 先围绕中心变形再滑向目标热点，同时提供 `轴向展缩`、`垂直展缩`、`缩放弹跳` 与 `关闭`。`CursorRig` 支持三级主轴解析：优先使用 `.ffcpack` 显式 `axis`，有方向光标取 `normalize(center - hotspot)`，热点与中心重合的对称光标通过 **2D PCA** 自动提取主轴（如 `nwse-resize` / `nesw-resize` 斜轴、`ew-resize` 水平轴），各向同性形状兜底为垂直轴。
 - **滚轮旋转（`ScrollSpinner`）**：
   - 通过低级鼠标钩子监听滚轮顺/逆时针滚动，驱动当前光标旋转（`Wait` 保持径向对称不旋转；`NotAllowed` 与 `Crosshair` 可自由旋转）。
   - 支持「切换状态时自动回正」（静止持续滚动不回正，切换光标类型或移动鼠标后才回正）、「回正时原路倒转卸圈」与无限多圈旋转。
@@ -93,7 +93,8 @@ Filide-Fluctus-Cursor/
 │       ├── ffcpack-import-demo.gif
 │       └── fingerprint-mapping-demo.gif
 ├── scripts/
-│   └── generate_promo_assets.py    # 宣传图 / 动图生成脚本
+│   ├── generate_promo_assets.py    # README 宣传图 / 动图生成脚本
+│   └── generate_promo_video.py     # 宣传视频生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack 模型、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
 │   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、cursor_mappings 映射表、轮廓指纹匹配、MagShowSystemCursor 隐藏、备份恢复、UIPI 避让、HKCU 文件关联与 IPC）
