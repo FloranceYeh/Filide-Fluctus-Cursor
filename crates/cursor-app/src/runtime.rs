@@ -90,12 +90,17 @@ impl AppRuntime {
         tracker.set_fingerprint_registry(fp_cfg.build_registry());
         let fingerprint_watcher = FingerprintFileWatcher::new(fp_path);
 
+        let mut shell_guard = ShellGuard::new();
+        shell_guard.set_class_overrides(
+            &config.extra_protected_shell_classes,
+            &config.disabled_protected_shell_classes,
+        );
         let mut runtime = Self {
             config,
             config_watcher: ConfigWatcher::new(config_path),
             fingerprint_watcher,
             tracker,
-            shell_guard: ShellGuard::new(),
+            shell_guard,
             overlay,
             cursor_lease,
             extended_hider: SystemCursorHider::new(),
@@ -136,6 +141,10 @@ impl AppRuntime {
 
     fn apply_config(&mut self, next: Config) -> Result<()> {
         self.pacer = FramePacer::new(next.idle_sleep_after_ms);
+        self.shell_guard.set_class_overrides(
+            &next.extra_protected_shell_classes,
+            &next.disabled_protected_shell_classes,
+        );
         self.finder = PointerFinder::new(
             next.finder.window_ms as f64 / 1000.0,
             next.finder.required_reversals,
