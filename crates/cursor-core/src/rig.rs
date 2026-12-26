@@ -30,6 +30,20 @@ impl CursorRig {
         }
     }
 
+    /// Creates a rig with an explicit spine axis (normalized when non-zero).
+    pub fn with_axis(hotspot: Vec2, center: Vec2, axis: Vec2) -> Self {
+        let norm_axis = if axis.length_squared() > 1e-6 {
+            axis.normalize()
+        } else {
+            return Self::new(hotspot, center);
+        };
+        Self {
+            hotspot,
+            center,
+            axis: norm_axis,
+        }
+    }
+
     /// Returns the default rig matching FIlide Cursor's `32x32` viewBox coordinates.
     pub fn for_kind(kind: CursorKind) -> Self {
         match kind {
@@ -49,6 +63,23 @@ impl CursorRig {
             CursorKind::RightPtr => Self::new(Vec2::new(22.0, 7.0), Vec2::new(16.5, 17.5)),
             CursorKind::ZoomIn | CursorKind::ZoomOut => {
                 Self::new(Vec2::new(14.0, 14.0), Vec2::new(14.2, 14.2))
+            }
+            CursorKind::EwResize | CursorKind::ColResize | CursorKind::VerticalText => {
+                Self::with_axis(Vec2::new(16.0, 16.0), Vec2::new(16.0, 16.0), Vec2::X)
+            }
+            CursorKind::NwseResize => {
+                Self::with_axis(
+                    Vec2::new(16.0, 16.0),
+                    Vec2::new(16.0, 16.0),
+                    Vec2::new(1.0, 1.0),
+                )
+            }
+            CursorKind::NeswResize => {
+                Self::with_axis(
+                    Vec2::new(16.0, 16.0),
+                    Vec2::new(16.0, 16.0),
+                    Vec2::new(-1.0, 1.0),
+                )
             }
             _ => Self::new(Vec2::new(16.0, 16.0), Vec2::new(16.0, 16.0)),
         }
@@ -239,5 +270,22 @@ mod tests {
     fn rig_axis_is_normalized() {
         let rig = CursorRig::for_kind(CursorKind::Normal);
         assert!((rig.axis.length() - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn symmetric_resize_defaults_use_expected_axes() {
+        let nwse = CursorRig::for_kind(CursorKind::NwseResize).axis;
+        assert!((nwse.length() - 1.0).abs() < 1e-5);
+        assert!((nwse.x - nwse.y).abs() < 1e-5);
+
+        let nesw = CursorRig::for_kind(CursorKind::NeswResize).axis;
+        assert!((nesw.length() - 1.0).abs() < 1e-5);
+        assert!((nesw.x + nesw.y).abs() < 1e-5);
+
+        let ew = CursorRig::for_kind(CursorKind::EwResize).axis;
+        assert!(ew.x.abs() > 0.99 && ew.y.abs() < 1e-5);
+
+        let ns = CursorRig::for_kind(CursorKind::NsResize).axis;
+        assert!(ns.x.abs() < 1e-5 && ns.y.abs() > 0.99);
     }
 }
