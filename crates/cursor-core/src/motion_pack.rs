@@ -197,6 +197,32 @@ pub struct MotionDef {
     pub channels: BTreeMap<MotionChannel, ChannelTrack>,
 }
 
+/// Evaluated rig-local transform deltas produced by sampling a `MotionDef`'s channels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionSample {
+    pub scale_along: f32,
+    pub scale_across: f32,
+    pub translate_along: f32,
+    pub translate_across: f32,
+    pub rotate_deg: f32,
+    pub bend_tail: f32,
+    pub opacity: f32,
+}
+
+impl Default for MotionSample {
+    fn default() -> Self {
+        Self {
+            scale_along: 1.0,
+            scale_across: 1.0,
+            translate_along: 0.0,
+            translate_across: 0.0,
+            rotate_deg: 0.0,
+            bend_tail: 0.0,
+            opacity: 1.0,
+        }
+    }
+}
+
 impl MotionDef {
     pub fn applies_to_event(&self, event: MotionEventKind) -> bool {
         self.applies_to.contains(&event)
@@ -225,6 +251,67 @@ impl MotionDef {
             resolved.insert(schema.key.clone(), value);
         }
         resolved
+    }
+
+    /// Samples all declarative keyframe channels at normalized progress `u` (`0.0..=1.0`).
+    ///
+    /// Tracks gated by a `when` bool parameter resolving to `false` are skipped.
+    /// Tracks referencing an `amount` float parameter scale deviation relative to the channel's
+    /// neutral value (`1.0` for scale/opacity, `0.0` for translation/rotation/bend).
+    pub fn sample(
+        &self,
+        u: f32,
+        resolved_params: &BTreeMap<String, ParamValue>,
+    ) -> MotionSample {
+        let mut out = MotionSample::default();
+        let u = u.clamp(0.0, 1.0);
+        for (channel, track) in &self.channels {
+            if let Some(when_key) = &track.when {
+                if matches!(resolved_params.get(when_key), Some(ParamValue::Bool(false))) {
+                    continue;
+                }
+            }
+            let raw = track.sample_normalized(u);
+            let neutral = match channel {
+                MotionChannel::ScaleAlong | MotionChannel::ScaleAcross | MotionChannel::Opacity => {
+                    1.0
+                }
+                MotionChannel::TranslateAlong
+                | MotionChannel::TranslateAcross
+                | MotionChannel::RotateDeg
+                | MotionChannel::BendTail => 0.0,
+            };
+            let amount = track
+                .amount
+                .as_ref()
+                .and_then(|key| match resolved_params.get(key) {
+                    Some(ParamValue::Float(v)) if v.is_finite() => Some(*v),
+                    _ => None,
+                })
+                .unwrap_or(1.0);
+            let value = neutral + (raw - neutral) * amount;
+            match channel {
+                MotionChannel::ScaleAlong => out.scale_along = value,
+                MotionChannel::ScaleAcross => out.scale_across = value,
+                MotionChannel::TranslateAlong => out.translate_along = value,
+                MotionChannel::TranslateAcross => out.translate_across = value,
+                MotionChannel::RotateDeg => out.rotate_deg = value,
+                MotionChannel::BendTail => out.bend_tail = value,
+                MotionChannel::Opacity => out.opacity = value.clamp(0.0, 1.0),
+            }
+        }
+        out
+    }
+
+    /// Returns the effective `MotionCurve` parameter if declared on this motion.
+    pub fn resolved_curve(
+        &self,
+        resolved_params: &BTreeMap<String, ParamValue>,
+    ) -> Option<MotionCurve> {
+        match resolved_params.get("curve") {
+            Some(ParamValue::Curve(curve)) => Some(*curve),
+            _ => None,
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -326,6 +413,77 @@ impl MotionPack {
             .iter()
             .filter(|m| m.applies_to_event(event))
             .collect()
+    }
+}
+
+/// Unified catalog combining the embedded default pack and any imported external `.ffmpack` packs.
+#[derive(Debug, Clone)]
+pub struct MotionRegistry {
+    motions: BTreeMap<String, MotionDef>,
+    order: Vec<String>,
+    presets: BTreeMap<String, EventBinding>,
+}
+
+impl Default for MotionRegistry {
+    fn default() -> Self {
+        Self::with_builtin()
+    }
+}
+
+impl MotionRegistry {
+    /// Creates a registry pre-populated with the embedded `fluctus-motion.ffmpack`.
+    pub fn with_builtin() -> Self {
+        let mut registry = Self {
+            motions: BTreeMap::new(),
+            order: Vec::new(),
+            presets: BTreeMap::new(),
+        };
+        registry.register_pack(MotionPack::builtin());
+        registry
+    }
+
+    /// Registers a validated pack, overriding existing motions/presets with matching keys.
+    pub fn register_pack(&mut self, pack: MotionPack) {
+        for motion in pack.motions {
+            let id = motion.id.clone();
+            if !self.motions.contains_key(&id) {
+                self.order.push(id.clone());
+            }
+            self.motions.insert(id, motion);
+        }
+        for (slot, binding) in pack.presets {
+            self.presets.insert(slot, binding);
+        }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&MotionDef> {
+        self.motions.get(id)
+    }
+
+    pub fn preset(&self, slot: &str) -> Option<&EventBinding> {
+        self.presets.get(slot)
+    }
+
+    pub fn motions_for(&self, event: MotionEventKind) -> Vec<&MotionDef> {
+        self.order
+            .iter()
+            .filter_map(|id| self.motions.get(id))
+            .filter(|m| m.applies_to_event(event))
+            .collect()
+    }
+
+    pub fn resolve_binding(
+        &self,
+        binding: &EventBinding,
+    ) -> Option<(&MotionDef, BTreeMap<String, ParamValue>)> {
+        let motion = self.motions.get(&binding.motion)?;
+        let params = motion.resolve_params(&binding.params);
+        Some((motion, params))
+    }
+
+    pub fn sample_binding(&self, binding: &EventBinding, u: f32) -> Option<MotionSample> {
+        let (motion, params) = self.resolve_binding(binding)?;
+        Some(motion.sample(u, &params))
     }
 }
 
@@ -433,5 +591,67 @@ mod tests {
                 binding.motion
             );
         }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
+        let mut registry = MotionRegistry::with_builtin();
+        assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 4);
+
+        let left = registry.preset("click_left").expect("click_left preset").clone();
+        let s1 = registry.sample_binding(&left, 0.32).expect("sample ok");
+        assert!((s1.scale_along - 0.86).abs() < 1e-4);
+        assert!((s1.scale_across - 1.04).abs() < 1e-4);
+
+        let mut doubled = left;
+        doubled
+            .params
+            .insert("strength".to_owned(), ParamValue::Float(2.0));
+        let s2 = registry.sample_binding(&doubled, 0.32).expect("sample ok");
+        assert!((s2.scale_along - 0.72).abs() < 1e-4);
+        assert!((s2.scale_across - 1.08).abs() < 1e-4);
+
+        let rot_binding = EventBinding {
+            motion: "rotate-tap".to_owned(),
+            duration_ms: None,
+            params: BTreeMap::new(),
+        };
+        let sr = registry.sample_binding(&rot_binding, 0.30).expect("rotate sample");
+        assert!((sr.rotate_deg - 13.75).abs() < 1e-3);
+        assert!((sr.scale_along - 0.93).abs() < 1e-4);
+
+        // `when` bool gate disables `scale_across`
+        let sample_pack = MotionPack::from_json_str(SAMPLE_PACK).expect("sample pack");
+        registry.register_pack(sample_pack);
+        let mut gated = EventBinding {
+            motion: "jelly-squash".to_owned(),
+            duration_ms: None,
+            params: BTreeMap::new(),
+        };
+        gated
+            .params
+            .insert("preserve_area".to_owned(), ParamValue::Bool(false));
+        let sg = registry.sample_binding(&gated, 0.5).expect("gated sample");
+        assert!((sg.scale_along - 0.8).abs() < 1e-4);
+        assert!((sg.scale_across - 1.0).abs() < 1e-4);
+
+        // External pack can override an existing motion ID
+        let override_pack = MotionPack::from_json_str(
+            r#"{
+                "format_version": 1,
+                "name": "Override",
+                "motions": [{
+                    "id": "squeeze",
+                    "name": "强力收缩",
+                    "applies_to": ["click"],
+                    "channels": { "scale_along": { "keys": [[0.0, 1.0], [0.5, 0.5], [1.0, 1.0]] } }
+                }]
+            }"#,
+        )
+        .expect("override pack");
+        registry.register_pack(override_pack);
+        assert_eq!(registry.get("squeeze").expect("squeeze").name, "强力收缩");
+        assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 5);
     }
 }
