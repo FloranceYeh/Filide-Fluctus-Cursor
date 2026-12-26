@@ -75,6 +75,16 @@ impl CursorTracker {
         self.custom_cache.clear();
     }
 
+    /// Discard input accumulated while another desktop owned the pointer.
+    pub fn reset_input_history(&mut self) {
+        self.last = None;
+        self.last_source_is_custom = false;
+        #[cfg(windows)]
+        if let Some(hook) = &self.wheel_hook {
+            let _ = hook.take_delta();
+        }
+    }
+
     /// Returns `true` if `raw` matches one of the loaded standard `IDC_*` system cursor handles.
     pub fn is_known_standard_handle(&self, raw: isize) -> bool {
         #[cfg(windows)]
@@ -241,4 +251,23 @@ fn load_standard_cursors() -> Vec<(isize, CursorKind)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_resume_discards_previous_input_sample() {
+        let mut tracker = CursorTracker::new_without_hook();
+        tracker.last = Some(CursorSnapshot {
+            kind: CursorKind::Text,
+            wheel_delta: 120,
+            ..Default::default()
+        });
+        tracker.last_source_is_custom = true;
+        tracker.reset_input_history();
+        assert!(tracker.last.is_none());
+        assert!(!tracker.last_source_is_custom());
+    }
 }

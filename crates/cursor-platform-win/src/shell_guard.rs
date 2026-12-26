@@ -2,6 +2,40 @@ use std::collections::HashSet;
 
 use cursor_core::VisibilityContext;
 
+/// Whether this thread belongs to the desktop currently receiving input. UAC,
+/// the lock screen and session switches temporarily make our desktop inactive.
+/// Query our own desktop so no access to the secure desktop is required.
+pub fn is_input_desktop() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{BOOL, HANDLE};
+        use windows::Win32::System::StationsAndDesktops::{
+            GetThreadDesktop, GetUserObjectInformationW, UOI_IO,
+        };
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+
+        // SAFETY: The returned desktop is borrowed from this live thread.
+        let Ok(desktop) = (unsafe { GetThreadDesktop(GetCurrentThreadId()) }) else {
+            return false;
+        };
+        let mut active = BOOL::default();
+        // SAFETY: UOI_IO writes a BOOL into a correctly sized stack buffer.
+        unsafe {
+            GetUserObjectInformationW(
+                HANDLE(desktop.0),
+                UOI_IO,
+                Some((&mut active as *mut BOOL).cast()),
+                std::mem::size_of::<BOOL>() as u32,
+                None,
+            )
+        }.is_ok() && active.as_bool()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 /// Built-in Windows shell, XAML flyout, and IME window classes that yield to the native cursor.
 pub const BUILTIN_PROTECTED_SHELL_CLASSES: &[&str] = &[
     "#32768",

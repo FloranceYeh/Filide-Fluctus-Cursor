@@ -1,5 +1,43 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+#[allow(clippy::unwrap_used)]
+fn detects_inactive_desktop_and_recovers_on_return() {
+    std::thread::spawn(|| {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::StationsAndDesktops::{
+            CloseDesktop, CreateDesktopW, GetThreadDesktop, SetThreadDesktop,
+            DESKTOP_CONTROL_FLAGS, DESKTOP_CREATEWINDOW, DESKTOP_READOBJECTS, DESKTOP_WRITEOBJECTS,
+        };
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+
+        assert!(is_input_desktop());
+        // SAFETY: This fresh worker owns no windows or hooks. Its original desktop
+        // is borrowed, and the new desktop is never made visible to the user.
+        unsafe {
+            let original = GetThreadDesktop(GetCurrentThreadId()).unwrap();
+            let name: Vec<u16> = format!("FfcDesktopTest-{}\0", std::process::id())
+                .encode_utf16().collect();
+            let desktop = CreateDesktopW(
+                PCWSTR(name.as_ptr()), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0),
+                DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_WRITEOBJECTS.0, None,
+            ).unwrap();
+            let switched = SetThreadDesktop(desktop);
+            if let Err(err) = switched {
+                CloseDesktop(desktop).unwrap();
+                panic!("failed to attach test desktop: {err}");
+            }
+            let inactive = !is_input_desktop();
+            SetThreadDesktop(original).unwrap();
+            CloseDesktop(desktop).unwrap();
+            assert!(inactive);
+            assert!(is_input_desktop());
+        }
+    }).join().unwrap();
+}
+
 #[test]
 fn detects_win11_xaml_popups_and_respects_overrides() {
     let mut guard = ShellGuard::new();

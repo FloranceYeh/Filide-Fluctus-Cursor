@@ -14,16 +14,21 @@ use cursor_platform_win::fingerprint_store::{
 };
 use cursor_platform_win::ipc::{focus_window_by_title, ImportPipeServer};
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
-use cursor_platform_win::shell_guard::ShellGuard;
+use cursor_platform_win::shell_guard::{is_input_desktop, ShellGuard};
 use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorHider, SystemCursorLease};
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
+use cursor_platform_win::PlatformError;
 use cursor_render::{CursorRenderer, FrameTransform, PointerAnimator, RigVectorRenderer};
 
 use crate::settings::{save_config, ConfigWatcher};
 use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent};
 
 const OVERLAY_SIZE: u32 = 384;
+
+fn retryable_frame_error(err: &anyhow::Error) -> bool {
+    matches!(err.downcast_ref::<PlatformError>(), Some(PlatformError::Win32(_)))
+}
 
 /// Absolute deadlines avoid adding Windows wake-up lateness to every frame. Reset after a
 /// missed period or monitor switch instead of issuing a burst of overdue frames.
@@ -91,6 +96,15 @@ impl PresentationGate {
 #[cfg(test)]
 mod cadence_tests {
     use super::*;
+
+    #[test]
+    fn desktop_frame_failures_are_retried() {
+        let err = anyhow::Error::from(PlatformError::Win32("GetCursorInfo failed".to_owned()))
+            .context("sampling cursor");
+        assert!(retryable_frame_error(&err));
+        assert!(!retryable_frame_error(&PlatformError::UnsupportedPlatform.into()));
+        assert!(!retryable_frame_error(&anyhow::anyhow!("invalid cursor geometry")));
+    }
     #[test]
     fn low_display_mode_does_not_throttle_simulation_or_submit_every_update() {
         let config=Config::default();
@@ -145,6 +159,7 @@ pub struct AppRuntime {
     last_config_poll_sec: f64,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
+    desktop_suspended: bool,
 }
 
 impl AppRuntime {
@@ -224,6 +239,7 @@ impl AppRuntime {
             last_config_poll_sec: 0.0,
             applied_static_revision: 0,
             synced_static_cursors: None,
+            desktop_suspended: false,
         };
         if runtime.config.shell_cursor_fallback {
             if let Err(err) = runtime.rebuild_synced_static_cursors() {
@@ -507,6 +523,10 @@ impl AppRuntime {
     }
 
     pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<PaceMode> {
+        if !is_input_desktop() {
+            self.suspend_desktop();
+            return Ok(PaceMode::Paused);
+        }
         if now_sec - self.last_config_poll_sec >= 0.5 {
             self.last_config_poll_sec = now_sec;
             if let Some(updated) = self.config_watcher.poll_reload() {
@@ -523,6 +543,9 @@ impl AppRuntime {
             }
         }
 
+        if self.desktop_suspended {
+            self.tracker.reset_input_history();
+        }
         let snap = self.tracker.sample(now_sec)?;
         let monitor_dpi = cursor_platform_win::dpi::dpi_for_point(
             snap.position.x.round() as i32,
@@ -722,6 +745,24 @@ impl AppRuntime {
         Ok(pace)
     }
 
+    fn suspend_desktop(&mut self) {
+        if !self.desktop_suspended {
+            tracing::info!("suspending cursor rendering until the input desktop is available");
+            self.overlay.hide();
+            self.extended_hider.set_hidden(false);
+            self.pointer.reset();
+            self.tracker.reset_input_history();
+            self.finder = PointerFinder::new(
+                self.config.finder.window_ms as f64 / 1000.0,
+                self.config.finder.required_reversals,
+            );
+            self.last_mode = None;
+            self.presentation_gate = PresentationGate::default();
+            self.desktop_suspended = true;
+        }
+        self.timer.set_active(false);
+    }
+
     /// Runs the live sampling, message pump, tray polling, config hot-reload, and rendering loop.
     pub fn run_loop(&mut self) -> Result<()> {
         let start = Instant::now();
@@ -729,6 +770,7 @@ impl AppRuntime {
         let mut clock = ActiveClock::default();
         let idle_poll = Duration::from_millis(4);
         let paused_poll = Duration::from_millis(16);
+        let mut last_platform_error: Option<Instant> = None;
 
         loop {
             if !pump_messages() {
@@ -749,7 +791,30 @@ impl AppRuntime {
             let dt = now.duration_since(last).as_secs_f32();
             last = now;
 
-            let pace = self.step(now_sec, dt)?;
+            let pace = match self.step(now_sec, dt) {
+                Ok(pace) => {
+                    if self.desktop_suspended && is_input_desktop() {
+                        self.desktop_suspended = false;
+                        tracing::info!("input desktop available; resuming cursor rendering");
+                    }
+                    pace
+                }
+                // A desktop switch can happen after the preflight check. Sampling,
+                // SetWindowPos and GDI submission may then fail for that frame.
+                Err(err) if retryable_frame_error(&err) => {
+                    if last_platform_error.map_or(true, |t| {
+                        now.duration_since(t) >= Duration::from_secs(5)
+                    }) {
+                        tracing::warn!(?err, "cursor frame unavailable; will retry");
+                        last_platform_error = Some(now);
+                    }
+                    self.suspend_desktop();
+                    clock = ActiveClock::default();
+                    thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             match pace {
                 PaceMode::Active => clock.wait(now,self.active_period),
                 PaceMode::Idle | PaceMode::Paused => {
