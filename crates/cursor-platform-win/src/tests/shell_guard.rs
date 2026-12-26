@@ -13,7 +13,10 @@ fn detects_win11_xaml_popups_and_respects_overrides() {
         "TaskSwitcherWnd",
         "MultitaskingViewFrame",
     ] {
-        assert!(guard.is_protected_class(cls), "expected {cls} to be protected");
+        assert!(
+            guard.is_protected_class(cls),
+            "expected {cls} to be protected"
+        );
     }
     assert!(!guard.is_protected_class("CabinetWClass"));
     assert!(!guard.is_protected_class("MyCustomPopup"));

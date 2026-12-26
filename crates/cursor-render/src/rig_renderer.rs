@@ -1,6 +1,6 @@
 use cursor_core::{
-    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionStyle, PackCmd, PackCursor,
-    PackPalette, PackShape, ThemeVariant, VisualInertia,
+    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionPivot, MotionStyle, PackCmd,
+    PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use tiny_skia::{
@@ -142,7 +142,11 @@ impl RigVectorRenderer {
 
     pub fn center_offset(&self, kind: CursorKind, angle: f32) -> Vec2 {
         let rig = self.cursor_rig(kind);
-        let angle = if self.cursor_is_radial(kind) { 0.0 } else { angle };
+        let angle = if self.cursor_is_radial(kind) {
+            0.0
+        } else {
+            angle
+        };
         CursorPose::from_rig(rig, angle).rotate_point(rig.center) - rig.hotspot
     }
 
@@ -305,18 +309,35 @@ impl RigVectorRenderer {
         }
 
         // Keep concurrent movement, click and wheel effects on their own pivot.
-        for (ms, pivot) in [(t.motion_sample, rig.hotspot), (t.center_sample, rig.center)] {
+        for (ms, pivot) in [
+            (
+                t.motion_sample,
+                match t.motion_pivot {
+                    MotionPivot::Hotspot => rig.hotspot,
+                    MotionPivot::VisualCenter => rig.center,
+                },
+            ),
+            (t.center_sample, rig.center),
+        ] {
             if ms.is_neutral() {
                 continue;
             }
             let rel = out - pivot;
-            let a = rel.dot(rig.axis) * ms.scale_along + ms.translate_along;
-            let tail = (rel.dot(rig.axis) / 20.0).clamp(0.0, 1.0);
-            let b = rel.dot(perp_axis) * ms.scale_across + ms.translate_across
-                + ms.bend_tail * tail * tail;
+            let along = rel.dot(rig.axis);
+            let across = rel.dot(perp_axis);
+            let a =
+                along * ms.scale_along * ms.scale_uniform + across * ms.shear + ms.translate_along;
+            let tail = (along / 20.0).clamp(0.0, 1.0);
+            let phase = (along / 20.0 * ms.wave_frequency).sin() * ms.wave_amplitude;
+            let twist = (rel.length() / 32.0).clamp(0.0, 1.0) * ms.twist_deg;
+            let b = across * ms.scale_across * ms.scale_uniform
+                + ms.translate_across
+                + ms.bend_tail * tail * tail
+                + phase;
             out = pivot + rig.axis * a + perp_axis * b;
-            if ms.rotate_deg.abs() > 1e-4 {
-                out = Self::rotate_around(out, pivot, ms.rotate_deg.to_radians());
+            let angle = ms.rotate_deg + twist;
+            if angle.abs() > 1e-4 {
+                out = Self::rotate_around(out, pivot, angle.to_radians());
             }
         }
 
@@ -339,7 +360,11 @@ impl RigVectorRenderer {
             t.heading_angle + t.scroll_angle
         };
         let pose = CursorPose::from_rig(rig, unified_angle);
-        let rotated = pose.rotate_point(out);
+        let rotated = pose.rotate_point(out)
+            + Vec2::new(
+                t.motion_sample.translate_screen_x + t.center_sample.translate_screen_x,
+                t.motion_sample.translate_screen_y + t.center_sample.translate_screen_y,
+            );
         if let Some(center) = t.switch_center {
             rotated + (center - (pose.rotate_point(rig.center) - rig.hotspot))
         } else {
@@ -403,7 +428,12 @@ impl RigVectorRenderer {
             };
             let pad = shape.stroke_width * xf.sx.abs().max(xf.sy.abs()) * 0.5 + 4.0;
             expand_transformed_bounds(dirty_2x, path.bounds(), xf, pad);
-            let alpha = (shape.opacity * transform.opacity * transform.motion_sample.opacity * opacity_mul).clamp(0.0, 1.0);
+            let alpha = (shape.opacity
+                * transform.opacity
+                * transform.motion_sample.opacity
+                * transform.center_sample.opacity
+                * opacity_mul)
+                .clamp(0.0, 1.0);
             let alpha_u8 = (alpha * 255.0).round() as u8;
 
             if let Some(color_ref) = &shape.fill {
@@ -515,10 +545,11 @@ impl RigVectorRenderer {
 
         let (to_pts, to_style) =
             extract_primary_contour(to, to_palette, self.seed_color, self.theme);
-        let source = switching.then(|| {
-            extract_primary_contour(from, from_palette, self.seed_color, self.theme)
-        });
-        let (from_pts, from_style) = source.as_ref().map_or((&to_pts, &to_style), |(p, s)| (p, s));
+        let source = switching
+            .then(|| extract_primary_contour(from, from_palette, self.seed_color, self.theme));
+        let (from_pts, from_style) = source
+            .as_ref()
+            .map_or((&to_pts, &to_style), |(p, s)| (p, s));
         let aligned = switching.then(|| align_cyclic(from_pts, &to_pts));
         let to_pts = aligned.as_ref().unwrap_or(&to_pts);
 
@@ -537,9 +568,15 @@ impl RigVectorRenderer {
         let mut fill_alpha = 1.0;
         let mut stroke_color = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc);
         let mut width = (from_style.stroke_width
-            + (to_style.stroke_width - from_style.stroke_width) * tc).max(1.2);
+            + (to_style.stroke_width - from_style.stroke_width) * tc)
+            .max(1.2);
         if dot > 0.0 {
-            morph_to_dot(&mut contour, Vec2::new(hx, hy), transform.motion_sample.dot_radius, dot);
+            morph_to_dot(
+                &mut contour,
+                Vec2::new(hx, hy),
+                transform.motion_sample.dot_radius,
+                dot,
+            );
             let (accent, edge) = self.dot_colors(to_palette);
             if fill.is_none() {
                 fill_alpha = dot;
@@ -564,8 +601,13 @@ impl RigVectorRenderer {
         if let Some(path) = pb.finish() {
             let morph_pad = width * xf.sx.abs().max(xf.sy.abs()) * 0.5 + 4.0;
             expand_transformed_bounds(dirty_2x, path.bounds(), xf, morph_pad);
-            let alpha_u8 =
-                ((morph_alpha * transform.opacity * transform.motion_sample.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let alpha_u8 = ((morph_alpha
+                * transform.opacity
+                * transform.motion_sample.opacity
+                * transform.center_sample.opacity)
+                .clamp(0.0, 1.0)
+                * 255.0)
+                .round() as u8;
             if let Some(fill_rgb) = fill {
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(
@@ -674,8 +716,11 @@ fn draw_trail(
 
 /// Fit a circle with the same winding and least-squares phase as the deformed outline.
 fn morph_to_dot(contour: &mut [Vec2; MORPH_SAMPLES], hotspot: Vec2, radius: f32, amount: f32) {
-    let area: f32 = contour.iter().enumerate()
-        .map(|(i, p)| p.perp_dot(contour[(i + 1) % MORPH_SAMPLES])).sum();
+    let area: f32 = contour
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p.perp_dot(contour[(i + 1) % MORPH_SAMPLES]))
+        .sum();
     let step = Vec2::from_angle(area.signum() * std::f32::consts::TAU / MORPH_SAMPLES as f32);
     let mut unit = Vec2::X;
     let mut phase = Vec2::ZERO;
@@ -1020,18 +1065,37 @@ impl CursorRenderer for RigVectorRenderer {
         let scale = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
         if !transform.trail.is_empty() {
             let (accent, _) = self.dot_colors(&palette);
-            draw_trail(&mut target, transform, accent, self.base_scale, ssaa_scale, &mut dirty_bounds);
+            draw_trail(
+                &mut target,
+                transform,
+                accent,
+                self.base_scale,
+                ssaa_scale,
+                &mut dirty_bounds,
+            );
         }
-        let source = transform.morph_from.filter(|&k| k != kind)
+        let source = transform
+            .morph_from
+            .filter(|&k| k != kind)
             .and_then(|k| self.lookup_pack_cursor(k).map(|(c, p)| (k, c, p)));
         if transform.motion_sample.dot_morph >= 1.0 {
             let radius = transform.motion_sample.dot_radius * scale;
             if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
                 let (fill, edge) = self.dot_colors(&palette);
-                let opacity = (transform.opacity * transform.motion_sample.opacity * 255.0).round() as u8;
+                let opacity = (transform.opacity
+                    * transform.motion_sample.opacity
+                    * transform.center_sample.opacity
+                    * 255.0)
+                    .round() as u8;
                 let mut paint = Paint::default();
                 paint.set_color_rgba8(fill[0], fill[1], fill[2], opacity);
-                target.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+                target.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
                 paint.set_color_rgba8(edge[0], edge[1], edge[2], opacity);
                 let stroke = Stroke {
                     width: 1.25 * scale,
@@ -1039,14 +1103,25 @@ impl CursorRenderer for RigVectorRenderer {
                 };
                 target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
                 expand_transformed_bounds(
-                    &mut dirty_bounds, path.bounds(), Transform::identity(), scale + 2.0,
+                    &mut dirty_bounds,
+                    path.bounds(),
+                    Transform::identity(),
+                    scale + 2.0,
                 );
             }
         } else if source.is_some() || transform.motion_sample.dot_morph > 0.0 {
             let (from_kind, from, from_palette) = source.unwrap_or((kind, &cursor, &palette));
             self.render_path_morph(
-                &mut target, from, from_palette, &cursor, &palette, from_kind, kind, transform,
-                ssaa_scale, &mut dirty_bounds,
+                &mut target,
+                from,
+                from_palette,
+                &cursor,
+                &palette,
+                from_kind,
+                kind,
+                transform,
+                ssaa_scale,
+                &mut dirty_bounds,
             );
         } else {
             let [hx, hy] = cursor.hotspot;
@@ -1054,8 +1129,16 @@ impl CursorRenderer for RigVectorRenderer {
                 .post_scale(scale, scale)
                 .post_translate(center.x, center.y);
             self.draw_cursor_shapes(
-                &mut target, kind, &cursor, &palette, cursor.resolved_rig(), cursor.is_radial(kind),
-                transform, xf, 1.0, &mut dirty_bounds,
+                &mut target,
+                kind,
+                &cursor,
+                &palette,
+                cursor.resolved_rig(),
+                cursor.is_radial(kind),
+                transform,
+                xf,
+                1.0,
+                &mut dirty_bounds,
             );
         }
 

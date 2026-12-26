@@ -1,5 +1,5 @@
-use std::sync::OnceLock;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -139,7 +139,11 @@ impl PackThemes {
             ThemeVariant::Light => (&self.light, &self.dark),
             ThemeVariant::Dark => (&self.dark, &self.light),
         };
-        let map = if primary.is_empty() { fallback } else { primary };
+        let map = if primary.is_empty() {
+            fallback
+        } else {
+            primary
+        };
         map.keys().copied().collect()
     }
 }

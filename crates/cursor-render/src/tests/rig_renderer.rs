@@ -162,6 +162,33 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
 }
 
 #[test]
+fn visual_center_pivot_and_new_geometric_channels_change_the_shape() -> Result<(), RenderError> {
+    use cursor_core::{MotionPivot, MotionSample};
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
+    renderer.set_base_scale(1.5);
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    let original = renderer.frame_pixels().to_vec();
+    let transform = FrameTransform {
+        motion_pivot: MotionPivot::VisualCenter,
+        motion_sample: MotionSample {
+            scale_uniform: 1.2,
+            shear: 0.2,
+            twist_deg: 8.0,
+            wave_amplitude: 1.5,
+            wave_frequency: 2.5,
+            translate_screen_x: 5.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    renderer.render_frame(CursorKind::Normal, &transform)?;
+    assert_ne!(renderer.frame_pixels(), original);
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    assert_eq!(renderer.frame_pixels(), original);
+    Ok(())
+}
+
+#[test]
 #[allow(clippy::expect_used)]
 fn builtin_pack_uses_semantic_tokens_and_matching_dash_perimeters() {
     let pack = CursorPack::from_json_str(DEFAULT_PACK_JSON).expect("valid built-in .ffcpack");

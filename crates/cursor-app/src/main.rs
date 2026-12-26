@@ -95,9 +95,8 @@ fn run_dump_fingerprints(args: &[String]) -> Result<()> {
         .append(true)
         .open(&out_path)?;
 
-    let header = format!(
-        "=== Filide-Fluctus-Cursor fingerprint dump (duration: {max_secs}s) ===\n"
-    );
+    let header =
+        format!("=== Filide-Fluctus-Cursor fingerprint dump (duration: {max_secs}s) ===\n");
     let _ = file.write_all(header.as_bytes());
     let _ = file.flush();
 
@@ -121,7 +120,10 @@ fn run_dump_fingerprints(args: &[String]) -> Result<()> {
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    let footer = format!("=== done: captured {count} custom cursor(s) -> {} ===\n", out_path.display());
+    let footer = format!(
+        "=== done: captured {count} custom cursor(s) -> {} ===\n",
+        out_path.display()
+    );
     let _ = file.write_all(footer.as_bytes());
     let _ = file.flush();
     Ok(())

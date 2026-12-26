@@ -54,14 +54,21 @@
 ## 5. 通道列表（`MotionChannel`）
 
 - `scale_along` / `scale_across`：沿主轴 / 垂直主轴缩放
+- `scale_uniform`：整体等比缩放，可与两条轴向缩放叠加
 - `translate_along` / `translate_across`：沿主轴 / 垂直主轴位移
+- `translate_screen_x` / `translate_screen_y`：屏幕 X/Y 方向的固定像素位移
 - `rotate_deg`：绕热点旋转（角度）
+- `shear`：沿垂直轴的形变随主轴距离线性增加
+- `twist_deg`：形变幅度随离枢轴距离增加的扭转角度
+- `wave_amplitude` / `wave_frequency`：沿主轴传播的正弦侧向波，幅度为画布单位，频率按主轴单位计
 - `bend_tail`：沿主轴正向逐渐增强的侧向弯折，在距热点 20 个画布单位处达到指定偏移量。滚轮方向会改变弯折方向。
 - `opacity`：不透明度乘数
 - `dot_morph`：主轮廓向以热点为圆心的圆点插值，取值 0–1。圆点使用种子色和对比描边。多个槽位同时变形时取进度最大的一路及其半径。
 - `trail_opacity`：移动路径拖尾的不透明度，取值 0–1。拖尾可与任意移动形变组合，按历史坐标绘制，宽度和透明度随时间衰减。
 
 每条轨道支持可选 `amount`（引用 `float` 参数控制幅度）和 `when`（引用 `bool` 参数控制启用条件）。
+
+动效可在顶层设置 `pivot` 为 `hotspot` 或 `visual-center`，省略时使用 `hotspot`。枢轴作用于缩放、轴向位移、旋转、剪切、扭转、波形和弯折。屏幕位移、透明度、圆点变形与拖尾不使用枢轴。
 
 轨道的 `interpolation` 默认为 `linear`。填写 `smoothstep` 可在每对关键帧之间平滑起停。若希望速度连续穿过中间节点，可直接用首尾两个关键帧描述一次加减速。
 

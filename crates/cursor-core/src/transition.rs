@@ -1,8 +1,8 @@
 use glam::Vec2;
 
 use crate::{
-    Config, CursorKind, CursorRig, MotionCurve, MotionRegistry, MotionSample, TransitionCenterMode,
-    TransitionConfig, TransitionStyle,
+    Config, CursorKind, CursorRig, MotionCurve, MotionPivot, MotionRegistry, MotionSample,
+    TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 
 /// Output of a cursor switch, including the optional placement of its visual center.
@@ -17,6 +17,7 @@ pub struct TransitionFrame {
     /// Visual center relative to the pointer in unscaled cursor units.
     pub center_offset: Option<Vec2>,
     pub sample: MotionSample,
+    pub pivot: MotionPivot,
 }
 
 impl TransitionFrame {
@@ -30,6 +31,7 @@ impl TransitionFrame {
             active: false,
             center_offset: None,
             sample: MotionSample::default(),
+            pivot: MotionPivot::Hotspot,
         }
     }
 }
@@ -116,6 +118,7 @@ impl TransitionAnimator {
             self.current.scale_xy = Vec2::ONE;
             self.current.opacity = 1.0;
             self.current.sample = motion.sample(u, &config.effective_motion_params(motion));
+            self.current.pivot = motion.pivot;
         }
         self.current
     }

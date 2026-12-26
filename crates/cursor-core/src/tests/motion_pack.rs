@@ -111,7 +111,10 @@ fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
     let mut registry = MotionRegistry::with_builtin();
     assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 4);
 
-    let left = registry.preset("click_left").expect("click_left preset").clone();
+    let left = registry
+        .preset("click_left")
+        .expect("click_left preset")
+        .clone();
     let s1 = registry.sample_binding(&left, 0.32).expect("sample ok");
     assert!((s1.scale_along - 0.86).abs() < 1e-4);
     assert!((s1.scale_across - 1.04).abs() < 1e-4);
@@ -129,7 +132,9 @@ fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
         duration_ms: None,
         params: BTreeMap::new(),
     };
-    let sr = registry.sample_binding(&rot_binding, 0.30).expect("rotate sample");
+    let sr = registry
+        .sample_binding(&rot_binding, 0.30)
+        .expect("rotate sample");
     assert!((sr.rotate_deg - 13.75).abs() < 1e-3);
     assert!((sr.scale_along - 0.93).abs() < 1e-4);
 
@@ -192,6 +197,39 @@ fn motion_sample_combine_and_neutral_check() {
     assert!((combined.translate_along - 2.0).abs() < 1e-4);
     assert!((combined.translate_across + 1.5).abs() < 1e-4);
     assert!((combined.opacity - 0.4).abs() < 1e-4);
+}
+
+#[test]
+fn expanded_tracks_sample_and_legacy_motions_default_to_hotspot() {
+    let source = r#"{
+      "format_version": 1,
+      "name": "Expanded tracks",
+      "motions": [{
+        "id": "expanded", "name": "Expanded", "applies_to": ["click"],
+        "channels": {
+          "scale_uniform": {"keys": [[0, 1], [1, 1.2]]},
+          "translate_screen_x": {"keys": [[0, 0], [1, 8]]},
+          "shear": {"keys": [[0, 0], [1, 0.25]]},
+          "twist_deg": {"keys": [[0, 0], [1, 6]]},
+          "wave_amplitude": {"keys": [[0, 0], [1, 2]]},
+          "wave_frequency": {"keys": [[0, 0.5], [1, 3]]}
+        }
+      }]
+    }"#;
+    let pack = MotionPack::from_json_str(source).unwrap();
+    let motion = &pack.motions[0];
+    assert_eq!(motion.pivot, MotionPivot::Hotspot);
+    let sample = motion.sample(1.0, &BTreeMap::new());
+    assert_eq!(sample.scale_uniform, 1.2);
+    assert_eq!(sample.translate_screen_x, 8.0);
+    assert_eq!(sample.shear, 0.25);
+    assert_eq!(sample.twist_deg, 6.0);
+    assert_eq!(sample.wave_amplitude, 2.0);
+    assert_eq!(sample.wave_frequency, 3.0);
+
+    let source = source.replace(r#""channels""#, r#""pivot": "visual-center", "channels""#);
+    let pack = MotionPack::from_json_str(&source).unwrap();
+    assert_eq!(pack.motions[0].pivot, MotionPivot::VisualCenter);
 }
 
 #[test]

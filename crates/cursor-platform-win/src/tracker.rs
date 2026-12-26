@@ -232,7 +232,11 @@ impl CursorTracker {
         }
 
         let detected = capture_hcursor_fingerprint(raw)
-            .and_then(|fp| self.fingerprints.match_fingerprint(&fp).map(|(kind, _score)| kind))
+            .and_then(|fp| {
+                self.fingerprints
+                    .match_fingerprint(&fp)
+                    .map(|(kind, _score)| kind)
+            })
             .unwrap_or(CursorKind::UnknownCustom);
 
         if self.custom_cache.len() >= MAX_CUSTOM_CACHE_ENTRIES {

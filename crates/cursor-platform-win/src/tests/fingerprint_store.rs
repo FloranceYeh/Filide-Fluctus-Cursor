@@ -53,8 +53,7 @@ fn custom_rule_overrides_builtin_and_disable_works() {
 
 #[test]
 fn json_round_trip_preserves_custom_and_overrides() {
-    let tmp =
-        std::env::temp_dir().join(format!("ffc-fp-store-test-{}.json", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("ffc-fp-store-test-{}.json", std::process::id()));
     let _ = fs::remove_file(&tmp);
 
     let Some(zoom_def) = BUILTIN_FINGERPRINTS.first() else {

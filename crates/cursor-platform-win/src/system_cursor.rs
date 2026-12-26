@@ -312,7 +312,11 @@ fn capture_registry_cursors() -> Result<Vec<(String, Option<String>)>, PlatformE
     for name in crate::cursor_mappings::STANDARD_CURSOR_SLOTS
         .iter()
         .map(|s| s.registry_name)
-        .chain(crate::cursor_mappings::REGISTRY_ONLY_CURSOR_NAMES.iter().copied())
+        .chain(
+            crate::cursor_mappings::REGISTRY_ONLY_CURSOR_NAMES
+                .iter()
+                .copied(),
+        )
     {
         let value = read_reg_string(hkey, name);
         entries.push((name.to_owned(), value));
@@ -557,7 +561,6 @@ fn replace_standard_cursors_with_rgba(cursors: &[StaticCursorImage]) -> Result<(
     Ok(())
 }
 
-
 /// Hides all OS cursors (including app-created custom `HCURSOR` handles such as
 /// Chrome/Edge `grab`, `copy`, `alias`, `cell`, and `zoom-in`) via the official
 /// `magnification.dll` `MagShowSystemCursor` API without DLL injection.
@@ -630,8 +633,9 @@ impl Drop for SystemCursorHider {
 struct MagnificationApi {
     module: windows::Win32::Foundation::HMODULE,
     uninitialize: unsafe extern "system" fn() -> windows::Win32::Foundation::BOOL,
-    show_cursor:
-        unsafe extern "system" fn(windows::Win32::Foundation::BOOL) -> windows::Win32::Foundation::BOOL,
+    show_cursor: unsafe extern "system" fn(
+        windows::Win32::Foundation::BOOL,
+    ) -> windows::Win32::Foundation::BOOL,
 }
 
 #[cfg(windows)]
@@ -648,7 +652,7 @@ impl MagnificationApi {
     fn load() -> Option<Self> {
         use std::mem::transmute;
         use windows::core::{s, w};
-        use windows::Win32::Foundation::{BOOL, FreeLibrary};
+        use windows::Win32::Foundation::{FreeLibrary, BOOL};
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
         // SAFETY: Loading the standard Windows system library `magnification.dll`.

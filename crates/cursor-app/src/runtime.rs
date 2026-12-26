@@ -157,7 +157,9 @@ impl AppRuntime {
         if !next_motion_paths.is_empty() || !self.config.active_motion_pack_paths().is_empty() {
             self.motion_registry = load_motion_registry_paths(&next_motion_paths);
         }
-        self.pointer.movement.configure(&next, &self.motion_registry);
+        self.pointer
+            .movement
+            .configure(&next, &self.motion_registry);
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
@@ -229,7 +231,9 @@ impl AppRuntime {
                     // Standard system cursors are replaced with a blank 32x32 cursor while the
                     // dynamic overlay is hiding the native cursor. Temporarily restore native
                     // cursors to read the real silhouette, then re-hide immediately.
-                    if captured.is_none() && self.config.hide_native_cursor && !self.tray.is_paused()
+                    if captured.is_none()
+                        && self.config.hide_native_cursor
+                        && !self.tray.is_paused()
                     {
                         if self.cursor_lease.restore().is_ok() {
                             raw = CursorTracker::current_hcursor();
@@ -575,14 +579,17 @@ impl AppRuntime {
         self.timer.set_active(pace == PaceMode::Active);
 
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
-            if let Some(motion) = finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01) {
+            if let Some(motion) =
+                finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
+            {
                 let span = (finder_max_scale - 1.0).max(0.1);
                 let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
                 let sample = motion.sample(u, &self.config.effective_motion_params(motion));
                 transform.motion_sample = transform.motion_sample.combine(&sample);
             }
             transform.scale = finder_scale;
-            self.renderer.render_frame(tr.kind, &transform.with_transition(tr))?;
+            self.renderer
+                .render_frame(tr.kind, &transform.with_transition(tr))?;
             let (w, h) = self.renderer.frame_size();
             let dst_x = snap.position.x as i32 - (w as i32 / 2);
             let dst_y = snap.position.y as i32 - (h as i32 / 2);
@@ -812,4 +819,3 @@ fn apply_packs_to_renderer(renderer: &mut RigVectorRenderer, paths: &[String]) {
         renderer.set_packs(loaded);
     }
 }
-

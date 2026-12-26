@@ -15,11 +15,11 @@ use cursor_core::{
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
-use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use cursor_platform_win::fingerprint_store::{
     custom_fingerprints_path, BuiltinFingerprintOverride, CustomFingerprintEntry,
     FingerprintConfigFile,
 };
+use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{PointerAnimator, RenderError, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
@@ -186,17 +186,16 @@ impl SettingsApp {
         let installed_packs = scan_packs_dir(&packs_dir);
         let installed_motion_packs = scan_motion_packs_dir(&packs_dir);
         let theme_for_preview = config.theme;
-        let mut preview_renderer = RigVectorRenderer::new(
-            preview::FRAME_SIZE,
-            preview::FRAME_SIZE,
-            theme_for_preview,
-        )?;
+        let mut preview_renderer =
+            RigVectorRenderer::new(preview::FRAME_SIZE, preview::FRAME_SIZE, theme_for_preview)?;
         let init_cursor_paths = config.active_cursor_pack_paths();
         apply_packs_to_renderer_gui(&mut preview_renderer, &init_cursor_paths);
         let init_motion_paths = config.active_motion_pack_paths();
         let (motion_registry, _) = load_motion_registry_paths_for_gui(&init_motion_paths);
         let mut preview_pointer = PointerAnimator::default();
-        preview_pointer.movement.configure(&config, &motion_registry);
+        preview_pointer
+            .movement
+            .configure(&config, &motion_registry);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_synced_static = if config.shell_cursor_fallback {
@@ -376,12 +375,9 @@ impl SettingsApp {
             let chosen = dropped
                 .iter()
                 .find(|p| {
-                    p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|ext| {
-                            ext.eq_ignore_ascii_case("ffcpack")
-                                || ext.eq_ignore_ascii_case("ffmpack")
-                        })
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("ffcpack") || ext.eq_ignore_ascii_case("ffmpack")
+                    })
                 })
                 .cloned()
                 .or_else(|| dropped.into_iter().next());
@@ -410,10 +406,26 @@ impl SettingsApp {
                     let mut pts = Vec::with_capacity(32);
                     let arc_steps = 6usize;
                     let corners = [
-                        (egui::pos2(inset.right() - r, inset.top() + r), -std::f32::consts::FRAC_PI_2, 0.0_f32),
-                        (egui::pos2(inset.right() - r, inset.bottom() - r), 0.0_f32, std::f32::consts::FRAC_PI_2),
-                        (egui::pos2(inset.left() + r, inset.bottom() - r), std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
-                        (egui::pos2(inset.left() + r, inset.top() + r), std::f32::consts::PI, std::f32::consts::PI * 1.5),
+                        (
+                            egui::pos2(inset.right() - r, inset.top() + r),
+                            -std::f32::consts::FRAC_PI_2,
+                            0.0_f32,
+                        ),
+                        (
+                            egui::pos2(inset.right() - r, inset.bottom() - r),
+                            0.0_f32,
+                            std::f32::consts::FRAC_PI_2,
+                        ),
+                        (
+                            egui::pos2(inset.left() + r, inset.bottom() - r),
+                            std::f32::consts::FRAC_PI_2,
+                            std::f32::consts::PI,
+                        ),
+                        (
+                            egui::pos2(inset.left() + r, inset.top() + r),
+                            std::f32::consts::PI,
+                            std::f32::consts::PI * 1.5,
+                        ),
                     ];
                     for (center, start_a, end_a) in corners {
                         for i in 0..=arc_steps {
@@ -443,7 +455,10 @@ impl SettingsApp {
                     );
                     let center = inset.center();
                     painter.galley(
-                        egui::pos2(center.x - title.size().x * 0.5, center.y - title.size().y - 4.0),
+                        egui::pos2(
+                            center.x - title.size().x * 0.5,
+                            center.y - title.size().y - 4.0,
+                        ),
                         title,
                         tokens.primary,
                     );
@@ -565,9 +580,10 @@ impl SettingsApp {
                                                     enable_motion_pack(&mut self.config, dest_str);
                                                     self.installed_motion_packs =
                                                         scan_motion_packs_dir(&self.packs_dir);
-                                                    let (reg, _) = load_motion_registry_paths_for_gui(
-                                                        &self.config.active_motion_pack_paths(),
-                                                    );
+                                                    let (reg, _) =
+                                                        load_motion_registry_paths_for_gui(
+                                                            &self.config.active_motion_pack_paths(),
+                                                        );
                                                     self.motion_registry = reg;
                                                     self.status_text = format!(
                                                         "已导入并启用动效包：{}（{} 个动效）",
@@ -628,7 +644,9 @@ impl SettingsApp {
     }
 
     fn save(&mut self) {
-        self.preview_pointer.movement.configure(&self.config, &self.motion_registry);
+        self.preview_pointer
+            .movement
+            .configure(&self.config, &self.motion_registry);
         match save_config(&self.config_path, &self.config) {
             Ok(()) => {
                 self.dirty = false;
@@ -728,9 +746,11 @@ impl SettingsApp {
                 ui.vertical(|ui| {
                     field_label(ui, "点击切换测试形态", tokens);
                     ui.label(
-                        egui::RichText::new("在预览框内点击左、中、右键，按住左键拖动或滚动滚轮来测试动效")
-                            .size(11.5)
-                            .color(tokens.on_surface_variant),
+                        egui::RichText::new(
+                            "在预览框内点击左、中、右键，按住左键拖动或滚动滚轮来测试动效",
+                        )
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
                     );
                     ui.add_space(4.0);
                     md3_switch_row(
@@ -839,7 +859,9 @@ impl SettingsApp {
                     tokens,
                 );
                 if tr_selected_id.as_deref() == Some("path-morph") {
-                    md3_theme::plot_curve(ui, tokens, |t| self.config.transition.contour_progress(t));
+                    md3_theme::plot_curve(ui, tokens, |t| {
+                        self.config.transition.contour_progress(t)
+                    });
                 } else {
                     curve_preview(ui, self.config.transition.curve, tokens);
                 }
@@ -1019,7 +1041,9 @@ impl SettingsApp {
                             "固定配色"
                         };
                         if btn
-                            .on_hover_text(format!("{seed_tag}\n点击启用/停用（靠后覆盖靠前）\n{entry_path_str}"))
+                            .on_hover_text(format!(
+                                "{seed_tag}\n点击启用/停用（靠后覆盖靠前）\n{entry_path_str}"
+                            ))
                             .clicked()
                         {
                             let mut list = self.config.active_cursor_pack_paths();
@@ -1029,12 +1053,11 @@ impl SettingsApp {
                                 list.push(entry_path_str.clone());
                             }
                             self.config.enabled_cursor_packs = list;
-                            self.config.pack_path = self.config.enabled_cursor_packs.last().cloned();
+                            self.config.pack_path =
+                                self.config.enabled_cursor_packs.last().cloned();
                             let active = self.config.active_cursor_pack_paths();
-                            self.status_text = apply_packs_to_renderer_gui(
-                                &mut self.preview_renderer,
-                                &active,
-                            );
+                            self.status_text =
+                                apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                             self.dirty = true;
                         }
                     }
@@ -1066,8 +1089,8 @@ impl SettingsApp {
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(loaded_label)
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
                 )
                 .wrap(),
             );
@@ -1212,7 +1235,12 @@ impl SettingsApp {
                                 .is_some_and(|ep| ep.to_string_lossy() == p)
                         })
                         .map(|e| (e.name.as_str(), e.version.as_str()))
-                        .or_else(|| Path::new(p).file_stem().and_then(|s| s.to_str()).map(|s| (s, "1.0.0")))
+                        .or_else(|| {
+                            Path::new(p)
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .map(|s| (s, "1.0.0"))
+                        })
                 })
                 .unwrap_or(("Fluctus Motion", "1.0.0"));
             ui.add(
@@ -1396,7 +1424,8 @@ impl SettingsApp {
                 .and_then(|id| self.motion_registry.get(id))
             {
                 if motion.operator.is_none() {
-                    self.dirty |= render_motion_params(ui, "move", motion, &mut self.config, tokens);
+                    self.dirty |=
+                        render_motion_params(ui, "move", motion, &mut self.config, tokens);
                 }
             }
 
@@ -1437,7 +1466,9 @@ impl SettingsApp {
                 self.dirty = true;
             }
 
-            if self.config.bound_motion_id("move")
+            if self
+                .config
+                .bound_motion_id("move")
                 .and_then(|id| self.motion_registry.get(id))
                 .is_some_and(|m| m.operator.is_none() && !m.channels.is_empty())
             {
@@ -1506,21 +1537,21 @@ impl SettingsApp {
 
         let show_sub_tabs = !matches!(self.button_tab, ButtonAnimTab::Finder);
         if show_sub_tabs {
-            let sub_items: &[(ButtonEventSubTab, &str)] = if self.button_tab == ButtonAnimTab::Middle
-            {
-                &[
-                    (ButtonEventSubTab::Click, "单击"),
-                    (ButtonEventSubTab::DoubleClick, "双击"),
-                    (ButtonEventSubTab::LongPress, "长按"),
-                    (ButtonEventSubTab::Scroll, "滚轮"),
-                ]
-            } else {
-                &[
-                    (ButtonEventSubTab::Click, "单击"),
-                    (ButtonEventSubTab::DoubleClick, "双击"),
-                    (ButtonEventSubTab::LongPress, "长按"),
-                ]
-            };
+            let sub_items: &[(ButtonEventSubTab, &str)] =
+                if self.button_tab == ButtonAnimTab::Middle {
+                    &[
+                        (ButtonEventSubTab::Click, "单击"),
+                        (ButtonEventSubTab::DoubleClick, "双击"),
+                        (ButtonEventSubTab::LongPress, "长按"),
+                        (ButtonEventSubTab::Scroll, "滚轮"),
+                    ]
+                } else {
+                    &[
+                        (ButtonEventSubTab::Click, "单击"),
+                        (ButtonEventSubTab::DoubleClick, "双击"),
+                        (ButtonEventSubTab::LongPress, "长按"),
+                    ]
+                };
             sub_tab_bar_compact(ui, &mut self.button_event_tab, sub_items, tokens);
             ui.add_space(10.0);
 
@@ -1557,24 +1588,21 @@ impl SettingsApp {
                         ) {
                             self.dirty = true;
                         }
-                        ui.add_enabled_ui(
-                            !self.config.gestures.double_click_follow_system,
-                            |ui| {
-                                slider_label(ui, "自定义双击窗口", tokens);
-                                let mut dc_ms = self.config.gestures.double_click_ms as f32;
-                                if ui
-                                    .add(
-                                        egui::Slider::new(&mut dc_ms, 150.0..=1000.0)
-                                            .step_by(10.0)
-                                            .suffix(" ms"),
-                                    )
-                                    .changed()
-                                {
-                                    self.config.gestures.double_click_ms = dc_ms.round() as u32;
-                                    self.dirty = true;
-                                }
-                            },
-                        );
+                        ui.add_enabled_ui(!self.config.gestures.double_click_follow_system, |ui| {
+                            slider_label(ui, "自定义双击窗口", tokens);
+                            let mut dc_ms = self.config.gestures.double_click_ms as f32;
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut dc_ms, 150.0..=1000.0)
+                                        .step_by(10.0)
+                                        .suffix(" ms"),
+                                )
+                                .changed()
+                            {
+                                self.config.gestures.double_click_ms = dc_ms.round() as u32;
+                                self.dirty = true;
+                            }
+                        });
                         ui.add_space(4.0);
                         slider_label(ui, "双击位置容差", tokens);
                         if ui
@@ -1712,9 +1740,7 @@ impl SettingsApp {
                     ) {
                         let new_id = motions[clicked].id.clone();
                         selected_motion_id = Some(new_id.clone());
-                        app.config
-                            .motion_bindings
-                            .insert(slot.to_owned(), new_id);
+                        app.config.motion_bindings.insert(slot.to_owned(), new_id);
                         app.dirty = true;
                     }
                 }
@@ -1725,7 +1751,8 @@ impl SettingsApp {
                         .flat_map(|(_, ms)| ms.iter())
                         .find(|m| m.id == sel_id)
                     {
-                        app.dirty |= render_motion_params(ui, slot, motion, &mut app.config, tokens);
+                        app.dirty |=
+                            render_motion_params(ui, slot, motion, &mut app.config, tokens);
                     }
                 }
             });
@@ -2170,8 +2197,6 @@ impl SettingsApp {
             (ButtonAnimTab::Left, ButtonEventSubTab::Scroll)
             | (ButtonAnimTab::Right, ButtonEventSubTab::Scroll) => {}
         }
-
-
     }
 
     fn poll_fingerprint_capture(&mut self, ctx: &egui::Context) {
@@ -2232,12 +2257,12 @@ impl SettingsApp {
                         } else if let Some(fp) = capture_hcursor_fingerprint(raw) {
                             if !self.fp_config.contains_hash(fp.exact_hash) {
                                 let idx = self.fp_config.custom.len() + 1;
-                                self.fp_config
-                                    .custom
-                                    .push(CustomFingerprintEntry::from_captured_pending(
+                                self.fp_config.custom.push(
+                                    CustomFingerprintEntry::from_captured_pending(
                                         format!("待处理 #{idx}"),
                                         fp,
-                                    ));
+                                    ),
+                                );
                                 self.fp_dirty = true;
                                 captured += 1;
                             }
@@ -2387,7 +2412,13 @@ impl SettingsApp {
                     for (idx, entry) in self.fp_config.custom.iter_mut().enumerate() {
                         md3_card(ui, tokens, |ui| {
                             ui.horizontal(|ui| {
-                                paint_fingerprint_preview(ui, &entry.silhouette, &entry.luma_mask, 40.0, tokens);
+                                paint_fingerprint_preview(
+                                    ui,
+                                    &entry.silhouette,
+                                    &entry.luma_mask,
+                                    40.0,
+                                    tokens,
+                                );
                                 ui.add_space(4.0);
                                 ui.vertical(|ui| {
                                     ui.horizontal_wrapped(|ui| {
@@ -2746,7 +2777,8 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 let input_h = 34.0;
                 let btn_w = 68.0;
-                let input_w = (ui.available_width() - btn_w - ui.spacing().item_spacing.x).max(160.0);
+                let input_w =
+                    (ui.available_width() - btn_w - ui.spacing().item_spacing.x).max(160.0);
                 let resp = ui
                     .scope(|ui| {
                         ui.style_mut().visuals.widgets.inactive.corner_radius =
@@ -2768,8 +2800,7 @@ impl SettingsApp {
                     [btn_w, input_h],
                     egui::Button::new("添加").corner_radius(egui::CornerRadius::same(10)),
                 );
-                if (add_btn.clicked() || pressed_enter)
-                    && !self.shell_class_input.trim().is_empty()
+                if (add_btn.clicked() || pressed_enter) && !self.shell_class_input.trim().is_empty()
                 {
                     let cls = self.shell_class_input.trim().to_owned();
                     self.config
@@ -4599,7 +4630,10 @@ fn enable_motion_pack(config: &mut Config, path: String) {
     config.motion_pack_path = Some(path);
 }
 
-fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, MotionPack), String> {
+fn import_motion_pack_file(
+    source: &Path,
+    packs_dir: &Path,
+) -> Result<(PathBuf, MotionPack), String> {
     let pack = MotionPack::from_file(source)?;
     fs::create_dir_all(packs_dir)
         .map_err(|e| format!("无法创建动效包目录 '{}': {e}", packs_dir.display()))?;
@@ -4608,13 +4642,10 @@ fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, 
         .ok_or_else(|| "无效的动效包文件名".to_owned())?;
     let dest = packs_dir.join(file_name);
     if source != dest {
-        fs::copy(source, &dest)
-            .map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
+        fs::copy(source, &dest).map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
     }
     Ok((dest, pack))
 }
-
-
 
 fn group_motions_by_source<'a>(
     registry: &'a MotionRegistry,
@@ -4667,13 +4698,22 @@ fn render_motion_params(
     for param in &motion.params {
         ui.add_space(6.0);
         let enabled = param.is_enabled(&resolved);
-        let entry = resolved.entry(param.key.clone()).or_insert_with(|| param.default_value());
+        let entry = resolved
+            .entry(param.key.clone())
+            .or_insert_with(|| param.default_value());
         changed |= render_param_schema_row(
-            ui, &format!("{slot}_{}", param.key), param, entry, enabled, tokens,
+            ui,
+            &format!("{slot}_{}", param.key),
+            param,
+            entry,
+            enabled,
+            tokens,
         );
     }
     if changed {
-        config.motion_param_overrides.insert(motion.id.clone(), resolved);
+        config
+            .motion_param_overrides
+            .insert(motion.id.clone(), resolved);
     }
     changed
 }
@@ -4891,10 +4931,26 @@ fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
     let mut pts = Vec::with_capacity(32);
     let arc_steps = 6usize;
     let corners = [
-        (egui::pos2(rect.right() - r, rect.top() + r), -std::f32::consts::FRAC_PI_2, 0.0_f32),
-        (egui::pos2(rect.right() - r, rect.bottom() - r), 0.0_f32, std::f32::consts::FRAC_PI_2),
-        (egui::pos2(rect.left() + r, rect.bottom() - r), std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
-        (egui::pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI, std::f32::consts::PI * 1.5),
+        (
+            egui::pos2(rect.right() - r, rect.top() + r),
+            -std::f32::consts::FRAC_PI_2,
+            0.0_f32,
+        ),
+        (
+            egui::pos2(rect.right() - r, rect.bottom() - r),
+            0.0_f32,
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            egui::pos2(rect.left() + r, rect.bottom() - r),
+            std::f32::consts::FRAC_PI_2,
+            std::f32::consts::PI,
+        ),
+        (
+            egui::pos2(rect.left() + r, rect.top() + r),
+            std::f32::consts::PI,
+            std::f32::consts::PI * 1.5,
+        ),
     ];
     for (center, start_a, end_a) in corners {
         for i in 0..=arc_steps {

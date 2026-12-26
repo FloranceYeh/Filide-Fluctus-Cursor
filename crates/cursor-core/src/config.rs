@@ -361,7 +361,9 @@ pub enum TransitionCenterMode {
     AfterMorph,
 }
 
-fn deserialize_transition_center_mode<'de, D>(deserializer: D) -> Result<TransitionCenterMode, D::Error>
+fn deserialize_transition_center_mode<'de, D>(
+    deserializer: D,
+) -> Result<TransitionCenterMode, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -632,9 +634,7 @@ impl Config {
             "double_click_middle" if self.gestures.double_click_enabled_middle => {
                 Some("double-tap-pulse")
             }
-            "long_press_left" if self.gestures.long_press_enabled_left => {
-                Some("long-press-charge")
-            }
+            "long_press_left" if self.gestures.long_press_enabled_left => Some("long-press-charge"),
             "long_press_right" if self.gestures.long_press_enabled_right => {
                 Some("long-press-charge")
             }
