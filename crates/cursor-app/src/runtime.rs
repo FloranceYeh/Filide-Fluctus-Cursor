@@ -93,9 +93,96 @@ impl PresentationGate {
     }
 }
 
+#[derive(Default)]
+struct TopmostRecovery {
+    blocker: Option<isize>,
+    since: f64,
+    last_raise: Option<(isize, f64)>,
+    attempts: u8,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RecoveryAction {
+    Wait,
+    Raise,
+    Fallback,
+}
+
+impl TopmostRecovery {
+    fn update(&mut self, now: f64, blocker: Option<isize>) -> RecoveryAction {
+        const CONFIRM_SEC: f64 = 0.064;
+        const COOLDOWN_SEC: f64 = 0.5;
+
+        if self.blocker != blocker {
+            self.blocker = blocker;
+            self.since = now;
+            // A competing window may briefly drop behind us after each raise.
+            if let Some(id) = blocker {
+                if !self.last_raise.is_some_and(|(last, at)| {
+                    last == id && now - at < 2.0 * COOLDOWN_SEC
+                }) {
+                    self.attempts = 0;
+                }
+            }
+        }
+        let Some(id) = blocker else {
+            return RecoveryAction::Wait;
+        };
+        if now - self.since < CONFIRM_SEC {
+            return RecoveryAction::Wait;
+        }
+        // Wait for a fresh scan after the last attempt. Yield for the rest of
+        // this obstruction if the peer keeps reclaiming the topmost position.
+        if self.attempts >= 2 {
+            return RecoveryAction::Fallback;
+        }
+        if self.last_raise.is_some_and(|(_, at)| now - at < COOLDOWN_SEC) {
+            return RecoveryAction::Fallback;
+        }
+        self.last_raise = Some((id, now));
+        self.since = now;
+        self.attempts += 1;
+        RecoveryAction::Raise
+    }
+}
+
 #[cfg(test)]
 mod cadence_tests {
     use super::*;
+
+    #[test]
+    fn topmost_requires_the_same_blocker_and_respects_global_cooldown() {
+        use RecoveryAction::*;
+        let mut recovery = TopmostRecovery::default();
+        assert_eq!(recovery.update(0.0, Some(1)), Wait);
+        assert_eq!(recovery.update(0.04, Some(2)), Wait);
+        assert_eq!(recovery.update(0.08, Some(2)), Wait);
+        assert_eq!(recovery.update(0.11, Some(2)), Raise);
+        assert_eq!(recovery.update(0.12, None), Wait);
+        assert_eq!(recovery.update(0.13, Some(3)), Wait);
+        assert_eq!(recovery.update(0.21, Some(3)), Fallback);
+        assert_eq!(recovery.update(0.62, Some(3)), Raise);
+    }
+
+    #[test]
+    fn persistent_or_reclaiming_peers_eventually_yield_to_static() {
+        use RecoveryAction::*;
+        for gap in [None, Some(1)] {
+            let mut recovery = TopmostRecovery::default();
+            assert_eq!(recovery.update(0.0, Some(1)), Wait);
+            assert_eq!(recovery.update(0.07, Some(1)), Raise);
+            assert_eq!(recovery.update(0.08, gap), Wait);
+            recovery.update(0.10, Some(1));
+            assert_eq!(recovery.update(0.60, Some(1)), Raise);
+            assert_eq!(recovery.update(0.61, gap), Wait);
+            recovery.update(0.62, Some(1));
+            assert_eq!(recovery.update(0.70, Some(1)), Fallback);
+            assert_eq!(recovery.update(2.00, Some(1)), Fallback);
+            assert_eq!(recovery.update(2.01, None), Wait);
+            assert_eq!(recovery.update(2.02, Some(1)), Wait);
+            assert_eq!(recovery.update(2.10, Some(1)), Raise);
+        }
+    }
 
     #[test]
     fn desktop_frame_failures_are_retried() {
@@ -157,7 +244,7 @@ pub struct AppRuntime {
     import_ipc: ImportPipeServer,
     last_mode: Option<CursorDisplayMode>,
     last_config_poll_sec: f64,
-    last_topmost_raise_sec: f64,
+    topmost_recovery: TopmostRecovery,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
     desktop_suspended: bool,
@@ -240,7 +327,7 @@ impl AppRuntime {
             import_ipc: ImportPipeServer::start(),
             last_mode: None,
             last_config_poll_sec: 0.0,
-            last_topmost_raise_sec: -1.0,
+            topmost_recovery: TopmostRecovery::default(),
             applied_static_revision: 0,
             synced_static_cursors: None,
             desktop_suspended: false,
@@ -577,6 +664,15 @@ impl AppRuntime {
         ctx.cursor_hidden = !snap.visible;
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
+        let blocker = inspection
+            .topmost_blocker
+            .filter(|_| mode == CursorDisplayMode::DynamicOverlay);
+        let recovery = self.topmost_recovery.update(now_sec, blocker);
+        let mode = if recovery == RecoveryAction::Fallback {
+            CursorDisplayMode::StaticFallback
+        } else {
+            mode
+        };
         let hide_extended = mode == CursorDisplayMode::DynamicOverlay
             && self.config.hide_native_cursor
             && (snap.kind.is_extended() || self.tracker.last_source_is_custom());
@@ -655,13 +751,11 @@ impl AppRuntime {
             return Ok(pace);
         }
 
-        if inspection.needs_topmost_raise
-            && (mode_changed || now_sec - self.last_topmost_raise_sec >= 0.12)
-        {
+        if recovery == RecoveryAction::Raise {
             if let Err(err) = self.overlay.ensure_topmost() {
                 tracing::debug!(?err, "failed to re-assert overlay topmost z-order");
             }
-            self.last_topmost_raise_sec = now_sec;
+            self.shell_guard.invalidate_z_order();
         }
 
         let (mut transform, pointer_active) = self.pointer.step(
@@ -766,6 +860,8 @@ impl AppRuntime {
     fn suspend_desktop(&mut self) {
         if !self.desktop_suspended {
             tracing::info!("suspending cursor rendering until the input desktop is available");
+            self.topmost_recovery = TopmostRecovery::default();
+            self.shell_guard.invalidate_z_order();
             self.overlay.hide();
             self.extended_hider.set_hidden(false);
             self.pointer.reset();

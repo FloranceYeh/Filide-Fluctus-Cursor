@@ -536,7 +536,7 @@ impl OverlayWindow {
 
     pub fn reposition(&mut self, x: i32, y: i32) -> Result<(), PlatformError> {
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
         };
         if self.last_pos == Some((x, y)) {
             return Ok(());
@@ -545,12 +545,12 @@ impl OverlayWindow {
         unsafe {
             SetWindowPos(
                 self.hwnd,
-                HWND_TOPMOST,
+                None,
                 x,
                 y,
                 0,
                 0,
-                SWP_NOACTIVATE | SWP_NOSIZE,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
             )
         }
         .map_err(|err| PlatformError::Win32(format!("SetWindowPos failed: {err}")))?;
@@ -631,8 +631,8 @@ impl OverlayWindow {
     ) -> Result<(), PlatformError> {
         use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowLongPtrW, SetWindowPos, GWLP_USERDATA, HWND_TOPMOST, SWP_NOACTIVATE,
-            SWP_NOCOPYBITS, SWP_NOSIZE,
+            SetWindowLongPtrW, SetWindowPos, GWLP_USERDATA, SWP_NOACTIVATE, SWP_NOCOPYBITS,
+            SWP_NOSIZE, SWP_NOZORDER,
         };
 
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
@@ -675,17 +675,19 @@ impl OverlayWindow {
             } else {
                 SWP_NOACTIVATE | SWP_NOSIZE
             };
+            // Preserve the WS_EX_TOPMOST window's position among its peers. Only
+            // ensure_topmost may change it after confirming persistent occlusion.
             // SAFETY: Only call SetWindowPos when moving or resizing to avoid stationary
             // synthetic WM_MOUSEMOVE / WM_SETCURSOR messages to underlying windows.
             unsafe {
                 SetWindowPos(
                     self.hwnd,
-                    HWND_TOPMOST,
+                    None,
                     dst_x,
                     dst_y,
                     width as i32,
                     height as i32,
-                    flags,
+                    flags | SWP_NOZORDER,
                 )
             }
             .map_err(|err| PlatformError::Win32(format!("SetWindowPos failed: {err}")))?;
@@ -860,6 +862,38 @@ mod tests {
     fn presentation_follows_latest_hotspot_including_negative_monitor_coordinates(){
         assert_eq!(cursor_origin(Some((-120,30)),(800,400),256,192),(-248,-66));
         assert_eq!(cursor_origin(None,(800,400),256,192),(672,304));
+    }
+
+    #[test]
+    fn moving_and_resizing_respect_a_topmost_peer() -> Result<(), PlatformError> {
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_HWNDPREV};
+
+        let mut overlay = OverlayWindow::new(32, 32)?;
+        let peer = OverlayWindow::new(32, 32)?;
+        let hwnd = overlay.hwnd;
+        let peer_above = || {
+            let mut current = hwnd;
+            for _ in 0..256 {
+                // SAFETY: Read-only walk from an overlay owned by this test.
+                let Ok(next) = (unsafe { GetWindow(current, GW_HWNDPREV) }) else {
+                    break;
+                };
+                if next == peer.hwnd {
+                    return true;
+                }
+                current = next;
+            }
+            false
+        };
+        peer.ensure_topmost()?;
+        assert!(peer_above());
+        overlay.reposition(10, 10)?;
+        assert!(peer_above());
+        overlay.present_rgba_premultiplied(16, 16, &[0; 16 * 16 * 4], 20, 20)?;
+        assert!(peer_above());
+        overlay.ensure_topmost()?;
+        assert!(!peer_above());
+        Ok(())
     }
 
     #[test]

@@ -149,11 +149,77 @@ fn overlay_window_reports_desktop_band() {
     let mut guard = ShellGuard::new();
     guard.set_overlay_hwnd(overlay.hwnd_raw());
     let hwnd = windows::Win32::Foundation::HWND(overlay.hwnd_raw() as *mut std::ffi::c_void);
-    assert_eq!(query_window_band(hwnd), Some(ZBID_DESKTOP));
+    if guard.window_band.is_some() {
+        assert_eq!(guard.query_window_band(hwnd), Some(ZBID_DESKTOP));
+    }
     assert_eq!(guard.overlay_band, ZBID_DESKTOP);
     guard.set_overlay_hwnd(0);
     assert!(guard.overlay_hwnd.is_none());
     assert_eq!(guard.overlay_band, ZBID_DESKTOP);
+}
+
+#[cfg(windows)]
+#[test]
+fn missing_window_band_keeps_class_and_geometry_fallbacks() {
+    let mut guard = ShellGuard::new();
+    guard.window_band = None;
+    guard.set_overlay_hwnd(1);
+    let hwnd = windows::Win32::Foundation::HWND(2_usize as *mut _);
+    assert_eq!(guard.overlay_band, ZBID_DESKTOP);
+    assert!(!guard.higher_band(hwnd, Instant::now()));
+    assert!(guard.is_active_task_switcher_class("TaskSwitcherWnd"));
+    let above = AboveOverlayScan {
+        same_band_blocker: Some(2),
+        ..Default::default()
+    };
+    let mut visibility = VisibilityContext::default();
+    assert_eq!(above.inspection(visibility).topmost_blocker, Some(2));
+    visibility.protected_shell = guard.is_protected_class("CandidateWindow");
+    assert_eq!(above.inspection(visibility).topmost_blocker, None);
+    visibility.protected_shell = false;
+    visibility.elevated_window = true;
+    assert_eq!(above.inspection(visibility).topmost_blocker, None);
+}
+
+#[cfg(windows)]
+#[test]
+fn cached_scan_expires_on_edge_crossing_foreground_change_or_timeout() {
+    let now = Instant::now();
+    let mut cache = ScanCache {
+        sampled: Some(now),
+        foreground: 1,
+        ..Default::default()
+    };
+    let cursor = (-20, 10, 0, 30);
+    assert!(cache.overlaps((-50, 0, -19, 40), cursor));
+    assert!(!cache.overlaps((0, 20, 10, 40), cursor));
+    assert!(cache.matches(now, 1, (-20, 11, 0, 31)));
+    assert!(!cache.matches(now, 1, (-20, 10, 1, 30)));
+    assert!(!cache.matches(now, 1, (-19, 0, 1, 20)));
+    assert!(!cache.matches(now, 2, cursor));
+    assert!(!cache.matches(now + SCAN_TTL, 1, cursor));
+}
+
+#[cfg(windows)]
+#[test]
+fn stable_stack_at_240hz_refreshes_even_when_stationary() -> Result<(), crate::PlatformError> {
+    let overlay = crate::overlay_win::OverlayWindow::new(32, 32)?;
+    let mut guard = ShellGuard::new();
+    guard.set_overlay_hwnd(overlay.hwnd_raw());
+    let hwnd = windows::Win32::Foundation::HWND(overlay.hwnd_raw() as *mut _);
+    let start = Instant::now();
+    let mut scans = 0;
+    for frame in 0..240 {
+        let now = start + Duration::from_secs_f64(frame as f64 / 240.0);
+        guard.inspect_above_overlay(hwnd, 0, 100, 100, now);
+        if guard.scan.borrow().sampled == Some(now) {
+            scans += 1;
+        }
+    }
+    assert_eq!(scans, 30);
+    guard.invalidate_z_order();
+    assert!(guard.scan.borrow().sampled.is_none());
+    Ok(())
 }
 
 #[cfg(windows)]
