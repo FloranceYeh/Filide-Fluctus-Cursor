@@ -725,7 +725,7 @@ impl AppRuntime {
                         motion_sample = motion_sample.combine(&s);
                     }
                     // Suppress built-in morph/squash so only the external motion plays.
-                    out_switch_scale = cursor_core::Vec2::new(1.0, 1.0);
+                    out_switch_scale = FrameTransform::default().switch_scale;
                     out_morph_from = None;
                     out_opacity = 1.0;
                 }
