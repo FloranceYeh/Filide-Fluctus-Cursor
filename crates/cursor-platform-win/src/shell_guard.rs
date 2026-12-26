@@ -39,18 +39,23 @@ pub fn is_input_desktop() -> bool {
 /// Built-in Windows shell, XAML flyout, and IME window classes that yield to the native cursor.
 pub const BUILTIN_PROTECTED_SHELL_CLASSES: &[&str] = &[
     "#32768",
+    "#32771",
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
     "TrayNotifyWnd",
     "NotifyIconOverflowWindow",
     "TaskListThumbnailWnd",
+    "ThumbnailDeviceHelperWnd",
     "TopLevelWindowForOverflowXamlIsland",
     "TopLevelWindowForXamlIsland",
+    "XamlExplorerHostIslandWindow",
     "Xaml_WindowedPopupClass",
     "PopupHost",
     "ControlCenterWindow",
     "TaskSwitcherWnd",
+    "TaskSwitcherOverlayWnd",
     "MultitaskingViewFrame",
+    "ForegroundStaging",
     "Windows.UI.Core.CoreWindow",
     "Windows.UI.Input.InputSite.WindowClass",
     "Windows.UI.Composition.DesktopWindowContentBridge",
@@ -60,12 +65,66 @@ pub const BUILTIN_PROTECTED_SHELL_CLASSES: &[&str] = &[
     "IME",
 ];
 
-/// Detects Start menu, taskbar, ShellHost quick settings, IME candidate windows,
-/// elevated (UIPI) windows, and fullscreen apps so the overlay yields cleanly.
+/// Foreground window classes representing an active Alt+Tab or Task View switcher overlay.
+const ACTIVE_TASK_SWITCHER_CLASSES: &[&str] = &[
+    "#32771",
+    "TaskSwitcherWnd",
+    "TaskSwitcherOverlayWnd",
+    "MultitaskingViewFrame",
+    "XamlExplorerHostIslandWindow",
+    "ForegroundStaging",
+];
+
+const MAX_ZORDER_WALK: usize = 256;
+
+const ZBID_DESKTOP: u32 = 1;
+const ZBID_UIACCESS: u32 = 2;
+const ZBID_IMMERSIVE_IHM: u32 = 3;
+const ZBID_IMMERSIVE_NOTIFICATION: u32 = 4;
+const ZBID_IMMERSIVE_APPCHROME: u32 = 5;
+const ZBID_IMMERSIVE_MOGO: u32 = 6;
+const ZBID_IMMERSIVE_EDGY: u32 = 7;
+const ZBID_IMMERSIVE_INACTIVEMOBODY: u32 = 8;
+const ZBID_IMMERSIVE_INACTIVEDOCK: u32 = 9;
+const ZBID_IMMERSIVE_ACTIVEMOBODY: u32 = 10;
+const ZBID_IMMERSIVE_ACTIVEDOCK: u32 = 11;
+const ZBID_IMMERSIVE_BACKGROUND: u32 = 12;
+const ZBID_IMMERSIVE_SEARCH: u32 = 13;
+const ZBID_GENUINE_WINDOWS: u32 = 14;
+const ZBID_IMMERSIVE_RESTRICTED: u32 = 15;
+const ZBID_SYSTEM_TOOLS: u32 = 16;
+const ZBID_LOCK: u32 = 17;
+const ZBID_ABOVELOCK_UX: u32 = 18;
+
+const EX_STYLE_LAYERED: u32 = 0x0008_0000;
+const EX_STYLE_TRANSPARENT: u32 = 0x0000_0020;
+
+/// Result of inspecting the shell surfaces and Z-order stack around the pointer.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShellInspection {
+    pub visibility: VisibilityContext,
+    pub needs_topmost_raise: bool,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, Default)]
+struct AboveOverlayScan {
+    protected_shell: bool,
+    elevated_window: bool,
+    same_band_occluded: bool,
+}
+
+/// Detects Start menu, taskbar, Alt+Tab switcher, ShellHost quick settings, IME candidate windows,
+/// elevated (UIPI) windows, higher Z-order bands, and fullscreen apps so the overlay yields cleanly.
 #[derive(Debug)]
 pub struct ShellGuard {
     #[cfg(windows)]
     current_integrity_rid: u32,
+    #[cfg(windows)]
+    overlay_hwnd: Option<windows::Win32::Foundation::HWND>,
+    #[cfg(windows)]
+    overlay_band: u32,
+    cursor_margin_px: i32,
     extra_classes: HashSet<String>,
     disabled_classes: HashSet<String>,
 }
@@ -81,9 +140,40 @@ impl ShellGuard {
         Self {
             #[cfg(windows)]
             current_integrity_rid: query_current_process_integrity_rid(),
+            #[cfg(windows)]
+            overlay_hwnd: None,
+            #[cfg(windows)]
+            overlay_band: ZBID_DESKTOP,
+            cursor_margin_px: cursor_margin_for_scale(1.0),
             extra_classes: HashSet::new(),
             disabled_classes: HashSet::new(),
         }
+    }
+
+    /// Registers the dynamic overlay HWND so Z-order occlusion above it can be inspected.
+    pub fn set_overlay_hwnd(&mut self, raw_hwnd: isize) {
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::HWND;
+
+            if raw_hwnd == 0 {
+                self.overlay_hwnd = None;
+                self.overlay_band = ZBID_DESKTOP;
+            } else {
+                let hwnd = HWND(raw_hwnd as *mut std::ffi::c_void);
+                self.overlay_hwnd = Some(hwnd);
+                self.overlay_band = query_window_band(hwnd).unwrap_or(ZBID_DESKTOP);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = raw_hwnd;
+        }
+    }
+
+    /// Updates the visual cursor bounding-box margin used during Z-order overlap checks.
+    pub fn set_cursor_scale(&mut self, scale: f32) {
+        self.cursor_margin_px = cursor_margin_for_scale(scale);
     }
 
     /// Replaces user-configured shell class additions and exclusions (trimmed, ignoring empty items).
@@ -94,6 +184,14 @@ impl ShellGuard {
 
     pub fn is_protected_class(&self, class: &str) -> bool {
         is_protected_shell_class(class, &self.extra_classes, &self.disabled_classes)
+    }
+
+    pub fn is_class_disabled(&self, class: &str) -> bool {
+        self.disabled_classes.contains(class)
+    }
+
+    pub fn is_active_task_switcher_class(&self, class: &str) -> bool {
+        !self.disabled_classes.contains(class) && ACTIVE_TASK_SWITCHER_CLASSES.contains(&class)
     }
 
     #[cfg(windows)]
@@ -113,24 +211,95 @@ impl ShellGuard {
         self.inspect_at(animation_enabled, pt.x, pt.y, true)
     }
 
+    #[cfg(windows)]
+    pub fn inspect_at(
+        &self,
+        animation_enabled: bool,
+        x: i32,
+        y: i32,
+        button_down: bool,
+    ) -> VisibilityContext {
+        self.inspect_detailed_at(animation_enabled, x, y, button_down)
+            .visibility
+    }
+
+    /// Inspects the foreground task switcher, windows stacked above the overlay, and the pointer target.
+    ///
     /// During a *native* move/size operation, input belongs to the moving window, not
     /// to whatever happens to be under the cursor from the preceding compositor frame.
     /// Ordinary capture (painting, text selection, sliders, etc.) must retain normal hit-testing.
     #[cfg(windows)]
-    pub fn inspect_at(&self, animation_enabled: bool, x: i32, y: i32, button_down: bool) -> VisibilityContext {
+    pub fn inspect_detailed_at(
+        &self,
+        animation_enabled: bool,
+        x: i32,
+        y: i32,
+        button_down: bool,
+    ) -> ShellInspection {
         use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetGUIThreadInfo, WindowFromPoint, GUITHREADINFO, GA_ROOT};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetAncestor, GetForegroundWindow, GetGUIThreadInfo, WindowFromPoint, GA_ROOT,
+            GUITHREADINFO,
+        };
+
+        // Layer A: foreground Alt+Tab / Task View switcher yields immediately regardless of pointer hover.
+        // SAFETY: `GetForegroundWindow` takes no pointers and returns null if none.
+        let fg = unsafe { GetForegroundWindow() };
+        if !fg.0.is_null() {
+            // SAFETY: Resolves the top-level root owner window of `fg`.
+            let fg_root = unsafe { GetAncestor(fg, GA_ROOT) };
+            let fg_target = if fg_root.0.is_null() { fg } else { fg_root };
+            if is_window_effectively_visible(fg_target) {
+                let fg_root_class = read_window_class(fg_target);
+                let fg_hit = self.is_active_task_switcher_class(&fg_root_class)
+                    || (fg != fg_target
+                        && self.is_active_task_switcher_class(&read_window_class(fg)));
+                if fg_hit {
+                    return ShellInspection {
+                        visibility: VisibilityContext {
+                            animation_enabled,
+                            protected_shell: true,
+                            ..Default::default()
+                        },
+                        needs_topmost_raise: false,
+                    };
+                }
+            }
+        }
+
+        // Layer B: scan windows stacked above our overlay in Z-order overlapping the cursor bounding box.
+        let above = self
+            .overlay_hwnd
+            .map(|overlay_hwnd| self.inspect_above_overlay(overlay_hwnd, x, y))
+            .unwrap_or_default();
+
+        // Layer C: inspect the native move/size owner or window under the pointer hotspot.
         let pt = POINT { x, y };
         let moving = if button_down {
-            let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
+            };
             // Zero selects the foreground GUI thread; never attach input queues or message a foreign HWND.
-            unsafe { GetGUIThreadInfo(0, &mut info) }.ok().and_then(|_| move_size_target(&info))
-        } else { None };
+            unsafe { GetGUIThreadInfo(0, &mut info) }
+                .ok()
+                .and_then(|_| move_size_target(&info))
+        } else {
+            None
+        };
         let hwnd = moving.unwrap_or_else(|| unsafe { WindowFromPoint(pt) });
         if hwnd.0.is_null() {
-            return VisibilityContext {
-                animation_enabled,
-                ..Default::default()
+            let protected_shell = above.protected_shell;
+            return ShellInspection {
+                visibility: VisibilityContext {
+                    animation_enabled,
+                    secure_desktop: false,
+                    protected_shell,
+                    elevated_window: above.elevated_window,
+                    fullscreen_app: false,
+                    ..Default::default()
+                },
+                needs_topmost_raise: !protected_shell && above.same_band_occluded,
             };
         }
 
@@ -140,23 +309,164 @@ impl ShellGuard {
 
         let class_name = read_window_class(hwnd);
         let root_class = read_window_class(target);
-        let protected_shell =
-            self.is_protected_class(&class_name) || self.is_protected_class(&root_class);
-        let elevated_window = is_higher_integrity(target, self.current_integrity_rid);
+        let target_higher_band = !self.is_class_disabled(&class_name)
+            && !self.is_class_disabled(&root_class)
+            && query_window_band(target)
+                .is_some_and(|band| is_higher_z_band(band, self.overlay_band));
+        let protected_shell = above.protected_shell
+            || self.is_protected_class(&class_name)
+            || self.is_protected_class(&root_class)
+            || target_higher_band;
+        let elevated_window =
+            above.elevated_window || is_higher_integrity(target, self.current_integrity_rid);
         let fullscreen_app = is_fullscreen_window(target, pt, &root_class);
 
-        VisibilityContext {
-            animation_enabled,
-            secure_desktop: false,
-            protected_shell,
-            elevated_window,
-            fullscreen_app,
-            ..Default::default()
+        ShellInspection {
+            visibility: VisibilityContext {
+                animation_enabled,
+                secure_desktop: false,
+                protected_shell,
+                elevated_window,
+                fullscreen_app,
+                ..Default::default()
+            },
+            needs_topmost_raise: !protected_shell && above.same_band_occluded,
+        }
+    }
+
+    #[cfg(windows)]
+    fn inspect_above_overlay(
+        &self,
+        overlay_hwnd: windows::Win32::Foundation::HWND,
+        x: i32,
+        y: i32,
+    ) -> AboveOverlayScan {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindow, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible, GWL_EXSTYLE,
+            GW_HWNDPREV,
+        };
+
+        let margin = self.cursor_margin_px;
+        let cursor_rect = (
+            x.saturating_sub(margin),
+            y.saturating_sub(margin),
+            x.saturating_add(margin),
+            y.saturating_add(margin),
+        );
+        let mut above = AboveOverlayScan::default();
+        let mut cur = overlay_hwnd;
+
+        for _ in 0..MAX_ZORDER_WALK {
+            // SAFETY: Walks upward through top-level sibling HWNDs in Z-order.
+            let Ok(next) = (unsafe { GetWindow(cur, GW_HWNDPREV) }) else {
+                break;
+            };
+            if next.0.is_null() || next == overlay_hwnd {
+                break;
+            }
+            cur = next;
+
+            // SAFETY: Read-only window visibility and minimized state checks.
+            if !unsafe { IsWindowVisible(next) }.as_bool() || unsafe { IsIconic(next) }.as_bool() {
+                continue;
+            }
+
+            let mut rect = RECT::default();
+            // SAFETY: `rect` is a valid stack out-parameter.
+            if unsafe { GetWindowRect(next, &mut rect) }.is_err() {
+                continue;
+            }
+            let rect_tuple = (rect.left, rect.top, rect.right, rect.bottom);
+            if is_trivial_rect(rect_tuple) || !rects_overlap(rect_tuple, cursor_rect) {
+                continue;
+            }
+
+            let mut ext_rect = RECT::default();
+            // SAFETY: Queries DWM extended frame bounds matching `size_of::<RECT>()`.
+            let has_ext = unsafe {
+                DwmGetWindowAttribute(
+                    next,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    (&mut ext_rect as *mut RECT).cast::<c_void>(),
+                    size_of::<RECT>() as u32,
+                )
+            }
+            .is_ok();
+            if has_ext {
+                let ext_tuple = (ext_rect.left, ext_rect.top, ext_rect.right, ext_rect.bottom);
+                if !is_trivial_rect(ext_tuple) && !rects_overlap(ext_tuple, cursor_rect) {
+                    continue;
+                }
+            }
+
+            if is_window_cloaked(next) {
+                continue;
+            }
+
+            // SAFETY: Reads the window's extended style flags.
+            let ex_style = unsafe { GetWindowLongW(next, GWL_EXSTYLE) } as u32;
+            if is_zero_alpha_layered(next, ex_style) {
+                continue;
+            }
+
+            let cls = read_window_class(next);
+            if self.is_protected_class(&cls) {
+                above.protected_shell = true;
+                break;
+            }
+
+            // Skip click-through layered HUD overlays (e.g. AMD/NVIDIA/RTSS/handwriting canvas)
+            // when they are not protected shell classes.
+            if is_click_through_ex_style(ex_style) {
+                continue;
+            }
+
+            if let Some(band) = query_window_band(next) {
+                if band != self.overlay_band && is_higher_z_band(band, self.overlay_band) {
+                    if !self.is_class_disabled(&cls) {
+                        above.protected_shell = true;
+                        break;
+                    }
+                    continue;
+                }
+            }
+
+            if is_higher_integrity(next, self.current_integrity_rid) {
+                above.elevated_window = true;
+            } else {
+                above.same_band_occluded = true;
+            }
+        }
+
+        above
+    }
+
+    #[cfg(not(windows))]
+    pub fn inspect_detailed_at(
+        &self,
+        animation_enabled: bool,
+        _x: i32,
+        _y: i32,
+        _button_down: bool,
+    ) -> ShellInspection {
+        ShellInspection {
+            visibility: self.inspect_under_pointer(animation_enabled),
+            needs_topmost_raise: false,
         }
     }
 
     #[cfg(not(windows))]
-    pub fn inspect_at(&self, animation_enabled: bool, _x: i32, _y: i32, _button_down: bool) -> VisibilityContext {
+    pub fn inspect_at(
+        &self,
+        animation_enabled: bool,
+        _x: i32,
+        _y: i32,
+        _button_down: bool,
+    ) -> VisibilityContext {
         self.inspect_under_pointer(animation_enabled)
     }
 
@@ -169,8 +479,150 @@ impl ShellGuard {
     }
 }
 
+fn z_band_rank(band: u32) -> Option<u8> {
+    match band {
+        ZBID_DESKTOP => Some(0),
+        ZBID_IMMERSIVE_BACKGROUND => Some(1),
+        ZBID_IMMERSIVE_APPCHROME => Some(2),
+        ZBID_IMMERSIVE_MOGO => Some(3),
+        ZBID_IMMERSIVE_INACTIVEMOBODY => Some(4),
+        ZBID_IMMERSIVE_INACTIVEDOCK => Some(5),
+        ZBID_IMMERSIVE_ACTIVEMOBODY => Some(6),
+        ZBID_IMMERSIVE_ACTIVEDOCK => Some(7),
+        ZBID_IMMERSIVE_NOTIFICATION => Some(8),
+        ZBID_IMMERSIVE_EDGY => Some(9),
+        ZBID_IMMERSIVE_SEARCH => Some(10),
+        ZBID_IMMERSIVE_RESTRICTED => Some(11),
+        ZBID_SYSTEM_TOOLS => Some(12),
+        ZBID_LOCK => Some(13),
+        ZBID_ABOVELOCK_UX => Some(14),
+        ZBID_IMMERSIVE_IHM => Some(15),
+        ZBID_GENUINE_WINDOWS => Some(16),
+        ZBID_UIACCESS => Some(17),
+        _ => None,
+    }
+}
+
+fn is_higher_z_band(target_band: u32, self_band: u32) -> bool {
+    if target_band == 0 || target_band == self_band {
+        return false;
+    }
+    if self_band == ZBID_DESKTOP {
+        return true;
+    }
+    matches!(
+        (z_band_rank(target_band), z_band_rank(self_band)),
+        (Some(target_rank), Some(self_rank)) if target_rank > self_rank
+    )
+}
+
+fn cursor_margin_for_scale(scale: f32) -> i32 {
+    let clamped = if scale.is_finite() {
+        scale.clamp(0.5, 4.0)
+    } else {
+        1.0
+    };
+    (36.0 * clamped).round() as i32
+}
+
+fn rects_overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
+    a.0 < b.2 && a.2 > b.0 && a.1 < b.3 && a.3 > b.1
+}
+
+fn is_trivial_rect(rect: (i32, i32, i32, i32)) -> bool {
+    rect.2.saturating_sub(rect.0) <= 1 || rect.3.saturating_sub(rect.1) <= 1
+}
+
+fn is_click_through_ex_style(ex_style: u32) -> bool {
+    (ex_style & EX_STYLE_LAYERED) != 0 && (ex_style & EX_STYLE_TRANSPARENT) != 0
+}
+
 #[cfg(windows)]
-fn move_size_target(info: &windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO) -> Option<windows::Win32::Foundation::HWND> {
+fn is_window_cloaked(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+
+    let mut cloaked: u32 = 0;
+    // SAFETY: Queries DWM cloaked flag matching `size_of::<u32>()`.
+    let ok = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast::<c_void>(),
+            size_of::<u32>() as u32,
+        )
+    }
+    .is_ok();
+    ok && cloaked != 0
+}
+
+#[cfg(windows)]
+fn is_window_effectively_visible(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+    // SAFETY: Read-only window state queries on a non-null HWND.
+    unsafe { IsWindowVisible(hwnd) }.as_bool()
+        && !unsafe { IsIconic(hwnd) }.as_bool()
+        && !is_window_cloaked(hwnd)
+}
+
+#[cfg(windows)]
+fn is_zero_alpha_layered(hwnd: windows::Win32::Foundation::HWND, ex_style: u32) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA,
+    };
+
+    if (ex_style & EX_STYLE_LAYERED) == 0 {
+        return false;
+    }
+    let mut alpha: u8 = 255;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+    // SAFETY: `alpha` and `flags` are valid writable stack values.
+    if unsafe { GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags)) }
+        .is_err()
+    {
+        return false;
+    }
+    (flags & LWA_ALPHA).0 != 0 && alpha == 0
+}
+
+#[cfg(windows)]
+type GetWindowBandFn = unsafe extern "system" fn(
+    windows::Win32::Foundation::HWND,
+    *mut u32,
+) -> windows::Win32::Foundation::BOOL;
+
+#[cfg(windows)]
+fn query_window_band(hwnd: windows::Win32::Foundation::HWND) -> Option<u32> {
+    use std::mem::transmute;
+    use std::sync::OnceLock;
+    use windows::core::{s, w};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+
+    static GET_WINDOW_BAND: OnceLock<Option<GetWindowBandFn>> = OnceLock::new();
+    let func = (*GET_WINDOW_BAND.get_or_init(|| {
+        // SAFETY: `user32.dll` is loaded for the lifetime of GUI/Win32 processes;
+        // `GetModuleHandleW` does not increment the module reference count.
+        let module = unsafe { GetModuleHandleW(w!("user32.dll")) }.ok()?;
+        let proc_addr = unsafe { GetProcAddress(module, s!("GetWindowBand")) }?;
+        // SAFETY: Signature matches Windows' `BOOL WINAPI GetWindowBand(HWND, PDWORD)`.
+        Some(unsafe {
+            transmute::<unsafe extern "system" fn() -> isize, GetWindowBandFn>(proc_addr)
+        })
+    }))?;
+
+    let mut band: u32 = 0;
+    // SAFETY: `band` is a valid writable out-pointer.
+    unsafe { func(hwnd, &mut band) }
+        .as_bool()
+        .then_some(band)
+        .filter(|&b| b != 0)
+}
+
+#[cfg(windows)]
+fn move_size_target(
+    info: &windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO,
+) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::UI::WindowsAndMessaging::GUI_INMOVESIZE;
     (info.flags.contains(GUI_INMOVESIZE) && !info.hwndMoveSize.is_invalid()).then_some(info.hwndMoveSize)
 }
