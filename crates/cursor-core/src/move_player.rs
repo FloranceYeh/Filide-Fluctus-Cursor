@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// A point on the path behind the hotspot, in screen pixels, newest first.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrailPoint {
     pub offset: Vec2,
     pub opacity: f32,
