@@ -1,57 +1,47 @@
 use crate::PlatformError;
-#[cfg(windows)]
-use std::time::{Duration, Instant};
 
-/// Keep the viewport centered on the original hotspot, with room for animation.
-/// Grow immediately and delay shrinking so a changing outline does not resize the
-/// compositor surface on every frame.
-#[derive(Debug, Default)]
 #[cfg(windows)]
-struct CursorViewport {
-    canvas: (u32, u32),
-    size: (u32, u32),
-    shrink_since: Option<Instant>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PixelRect {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
 }
 
 #[cfg(windows)]
-impl CursorViewport {
-    fn region(
-        &mut self,
-        width: u32,
-        height: u32,
-        pixels: &[u8],
-        now: Instant,
-    ) -> (u32, u32, u32, u32) {
-        let (cx, cy) = (width / 2, height / 2);
-        let (mut rx, mut ry) = (0, 0);
-        for (y, row) in pixels.chunks_exact(width as usize * 4).take(height as usize).enumerate() {
-            for (x, pixel) in row.chunks_exact(4).enumerate() {
-                if pixel[3] != 0 {
-                    rx = rx.max((x as u32).abs_diff(cx) + 2);
-                    ry = ry.max((y as u32).abs_diff(cy) + 2);
-                }
-            }
+impl PixelRect {
+    fn full(width: u32, height: u32) -> Self {
+        Self { left: 0, top: 0, right: width, bottom: height }
+    }
+
+    fn occupied(pixels: &[u8], width: u32) -> Option<Self> {
+        let mut bounds = None;
+        for (y, row) in pixels.chunks_exact(width as usize * 4).enumerate() {
+            let mut pixels = row.chunks_exact(4);
+            let Some(left) = pixels.position(|p| p[3] != 0) else {
+                continue;
+            };
+            let right = pixels.rposition(|p| p[3] != 0).map_or(left + 1, |i| left + i + 2);
+            let span = Self {
+                left: left as u32,
+                top: y as u32,
+                right: right as u32,
+                bottom: y as u32 + 1,
+            };
+            bounds = Some(span.union(bounds));
         }
-        let desired = (
-            (rx * 2).max(64).div_ceil(64).saturating_mul(64).min(width),
-            (ry * 2).max(64).div_ceil(64).saturating_mul(64).min(height),
-        );
-        if self.canvas != (width, height) {
-            self.canvas = (width, height);
-            self.size = desired;
-            self.shrink_since = None;
+        bounds
+    }
+
+    fn union(self, other: Option<Self>) -> Self {
+        let Some(other) = other else { return self };
+        Self {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
         }
-        self.size = (self.size.0.max(desired.0), self.size.1.max(desired.1));
-        if self.size == desired {
-            self.shrink_since = None;
-        } else if now.duration_since(*self.shrink_since.get_or_insert(now))
-            >= Duration::from_millis(500)
-        {
-            self.size = desired;
-            self.shrink_since = None;
-        }
-        let (w, h) = self.size;
-        (cx - w / 2, cy - h / 2, w, h)
     }
 }
 
@@ -63,6 +53,7 @@ struct BackingSurface {
     bits: *mut u8,
     width: u32,
     height: u32,
+    occupied: Option<PixelRect>,
 }
 
 #[cfg(windows)]
@@ -169,6 +160,7 @@ impl BackingSurface {
             bits,
             width,
             height,
+            occupied: None,
         }))
     }
 
@@ -176,25 +168,35 @@ impl BackingSurface {
         (self.width as usize) * (self.height as usize) * 4
     }
 
-    fn write_rgba_region(&mut self, pixels: &[u8], stride: usize, left: u32, top: u32) -> bool {
-        let expected = self.byte_len();
-        // SAFETY: `self.bits` remains valid for `expected` writable bytes until Drop.
-        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, expected) };
-        let row_bytes = self.width as usize * 4;
-        let offset = top as usize * stride + left as usize * 4;
+    /// The window and DIB keep a fixed origin throughout a cursor animation. Include
+    /// the previous bounds in the copy so pixels vacated by the new pose become clear.
+    fn update_rgba(&mut self, pixels: &[u8], crop: bool) -> Option<PixelRect> {
+        let current = if crop {
+            PixelRect::occupied(pixels, self.width)
+        } else {
+            Some(PixelRect::full(self.width, self.height))
+        };
+        let previous = std::mem::replace(&mut self.occupied, current);
+        let dirty = current.map(|rect| rect.union(previous)).or(previous)?;
+        let stride = self.width as usize * 4;
+        // SAFETY: The DIB has byte_len() writable bytes and is owned by this surface.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, self.byte_len()) };
         let mut changed = false;
-        for (y, row) in dst.chunks_exact_mut(row_bytes).enumerate() {
-            let start = offset + y * stride;
-            for (d, s) in row.chunks_exact_mut(4).zip(pixels[start..start + row_bytes].chunks_exact(4)) {
+        for y in dirty.top..dirty.bottom {
+            let row = y as usize * stride;
+            let range = row + dirty.left as usize * 4..row + dirty.right as usize * 4;
+            let src = pixels[range.clone()].chunks_exact(4);
+            for (d, s) in dst[range].chunks_exact_mut(4).zip(src) {
                 let bgra = [s[2], s[1], s[0], s[3]];
                 changed |= d != bgra;
                 d.copy_from_slice(&bgra);
             }
         }
-        changed
+        changed.then_some(dirty)
     }
 
     fn clear_transparent(&mut self) {
+        self.occupied = None;
         let expected = self.byte_len();
         // SAFETY: `self.bits` remains valid for `expected` writable bytes until Drop.
         unsafe {
@@ -203,18 +205,26 @@ impl BackingSurface {
     }
 
     fn blit_to(&self, dst_dc: windows::Win32::Graphics::Gdi::HDC) -> Result<(), PlatformError> {
+        self.blit_region(dst_dc, PixelRect::full(self.width, self.height))
+    }
+
+    fn blit_region(
+        &self,
+        dst_dc: windows::Win32::Graphics::Gdi::HDC,
+        rect: PixelRect,
+    ) -> Result<(), PlatformError> {
         use windows::Win32::Graphics::Gdi::{BitBlt, GdiFlush, SRCCOPY};
         // SAFETY: Copies our 32bpp top-down premultiplied BGRA surface into `dst_dc`.
         unsafe {
             BitBlt(
                 dst_dc,
-                0,
-                0,
-                self.width as i32,
-                self.height as i32,
+                rect.left as i32,
+                rect.top as i32,
+                (rect.right - rect.left) as i32,
+                (rect.bottom - rect.top) as i32,
                 self.mem_dc,
-                0,
-                0,
+                rect.left as i32,
+                rect.top as i32,
                 SRCCOPY,
             )
         }
@@ -258,9 +268,7 @@ pub struct OverlayWindow {
     #[cfg(windows)]
     backing: Box<BackingSurface>,
     #[cfg(windows)]
-    viewport: CursorViewport,
-    #[cfg(windows)]
-    needs_present: bool,
+    needs_full_present: bool,
 }
 
 #[cfg(windows)]
@@ -446,8 +454,7 @@ impl OverlayWindow {
             last_pos: None,
             hwnd,
             backing,
-            viewport: CursorViewport::default(),
-            needs_present: true,
+            needs_full_present: true,
         })
     }
 
@@ -516,6 +523,7 @@ impl OverlayWindow {
         }
         // Clear the backing surface while alpha=0 so the next `show()` never flashes a stale frame.
         self.backing.clear_transparent();
+        self.needs_full_present = true;
         // SAFETY: Acquires and releases the window DC to push the cleared transparent buffer.
         let hdc = unsafe { GetDC(self.hwnd) };
         if !hdc.0.is_null() {
@@ -580,7 +588,7 @@ impl OverlayWindow {
         dst_x: i32,
         dst_y: i32,
     ) -> Result<(), PlatformError> {
-        self.present_frame_at(width, height, pixels, false, |_, _| (dst_x, dst_y))
+        self.present_frame_at(width, height, pixels, false, || (dst_x, dst_y))
     }
 
     /// Late-latch the cursor's actual screen point after the pixel copy, with a safe sampled fallback.
@@ -602,15 +610,14 @@ impl OverlayWindow {
     ) -> Result<(), PlatformError> {
         use windows::Win32::Foundation::POINT;
         use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        self.present_frame_at(width, height, pixels, true, |left, top| {
+        self.present_frame_at(width, height, pixels, true, || {
             let mut pt = POINT::default();
             let live = if late_latch {
                 unsafe { GetCursorPos(&mut pt) }.ok().map(|_| (pt.x, pt.y))
             } else {
                 None
             };
-            let (x, y) = cursor_origin(live, sampled, width, height);
-            (x + left as i32, y + top as i32)
+            cursor_origin(live, sampled, width, height)
         })
     }
 
@@ -620,12 +627,12 @@ impl OverlayWindow {
         height: u32,
         pixels: &[u8],
         crop: bool,
-        origin: impl FnOnce(u32, u32) -> (i32, i32),
+        origin: impl FnOnce() -> (i32, i32),
     ) -> Result<(), PlatformError> {
         use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
         use windows::Win32::UI::WindowsAndMessaging::{
             SetWindowLongPtrW, SetWindowPos, GWLP_USERDATA, HWND_TOPMOST, SWP_NOACTIVATE,
-            SWP_NOSIZE,
+            SWP_NOCOPYBITS, SWP_NOSIZE,
         };
 
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
@@ -641,29 +648,30 @@ impl OverlayWindow {
             ));
         }
 
-        let (left, top, view_width, view_height) = if crop {
-            self.viewport.region(width, height, pixels, Instant::now())
-        } else {
-            (0, 0, width, height)
-        };
-        let resized = (view_width, view_height) != (self.width_px, self.height_px);
-        if (view_width, view_height) != (self.backing.width, self.backing.height) {
-            let new_backing = BackingSurface::new(view_width, view_height)?;
+        let resized = (width, height) != self.size();
+        if (width, height) != (self.backing.width, self.backing.height) {
+            let new_backing = BackingSurface::new(width, height)?;
             let new_ptr = (&*new_backing as *const BackingSurface) as isize;
             // SAFETY: Publish the new heap-allocated surface pointer before dropping the old one.
             unsafe { SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, new_ptr) };
             self.backing = new_backing;
-            self.needs_present = true;
+            self.needs_full_present = true;
         }
 
-        let changed = self.backing.write_rgba_region(pixels, width as usize * 4, left, top);
-        self.needs_present |= changed;
-        let (dst_x, dst_y) = origin(left, top);
+        let dirty = self.backing.update_rgba(&pixels[..expected], crop);
+        let dirty = if self.needs_full_present || resized {
+            Some(PixelRect::full(width, height))
+        } else {
+            dirty
+        };
+        // Retry with the entire DIB if positioning or blitting fails mid-frame.
+        self.needs_full_present = dirty.is_some();
+        let (dst_x, dst_y) = origin();
 
         let moved = self.last_pos != Some((dst_x, dst_y));
         if resized || moved {
             let flags = if resized {
-                SWP_NOACTIVATE
+                SWP_NOACTIVATE | SWP_NOCOPYBITS
             } else {
                 SWP_NOACTIVATE | SWP_NOSIZE
             };
@@ -675,32 +683,32 @@ impl OverlayWindow {
                     HWND_TOPMOST,
                     dst_x,
                     dst_y,
-                    view_width as i32,
-                    view_height as i32,
+                    width as i32,
+                    height as i32,
                     flags,
                 )
             }
             .map_err(|err| PlatformError::Win32(format!("SetWindowPos failed: {err}")))?;
             self.last_pos = Some((dst_x, dst_y));
-            self.width_px = view_width;
-            self.height_px = view_height;
+            self.width_px = width;
+            self.height_px = height;
         }
 
-        if !self.needs_present {
+        let Some(rect) = dirty else {
             return Ok(());
-        }
+        };
 
         // SAFETY: Acquires and always releases the window DC for blitting our premultiplied DIB.
         let hdc = unsafe { GetDC(self.hwnd) };
         if hdc.0.is_null() {
             return Err(PlatformError::Win32("GetDC(hwnd) returned null".to_owned()));
         }
-        let blit_res = self.backing.blit_to(hdc);
+        let blit_res = self.backing.blit_region(hdc, rect);
         unsafe {
             ReleaseDC(self.hwnd, hdc);
         }
         if blit_res.is_ok() {
-            self.needs_present = false;
+            self.needs_full_present = false;
         }
         blit_res
     }
@@ -821,40 +829,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cursor_viewport_contains_animation_and_delays_shrinking() {
-        let mut view = CursorViewport::default();
-        let now = Instant::now();
-        let mut pixels = vec![0; 384 * 384 * 4];
-        pixels[(210 * 384 + 200) * 4 + 3] = 255;
-        assert_eq!(view.region(384, 384, &pixels, now), (160, 160, 64, 64));
-        // A long trail reaches the edge of the original canvas.
-        pixels[(192 * 384) * 4 + 3] = 1;
-        assert_eq!(view.region(384, 384, &pixels, now), (0, 160, 384, 64));
-        pixels[(192 * 384) * 4 + 3] = 0;
-        assert_eq!(view.region(384, 384, &pixels, now), (0, 160, 384, 64));
-        assert_eq!(view.region(384, 384, &pixels, now + Duration::from_millis(499)), (0, 160, 384, 64));
-        assert_eq!(view.region(384, 384, &pixels, now + Duration::from_millis(500)), (160, 160, 64, 64));
-        // New odd-sized canvases retain exactly the same hotspot.
-        let pixels = vec![255; 65 * 81 * 4];
-        assert_eq!(view.region(65, 81, &pixels, now), (0, 0, 65, 81));
-        let pixels = vec![0; 31 * 29 * 4];
-        assert_eq!(view.region(31, 29, &pixels, now), (0, 0, 31, 29));
-    }
+    fn animation_clears_vacated_pixels_without_moving_the_hotspot() -> Result<(), PlatformError> {
+        let mut surface = BackingSurface::new(384, 384)?;
+        let mut frame = vec![0; surface.byte_len()];
+        let center = (192 * 384 + 192) * 4;
+        frame[center..center + 4].copy_from_slice(&[10, 20, 30, 40]);
+        let small = PixelRect { left: 192, top: 192, right: 193, bottom: 193 };
+        assert_eq!(surface.update_rgba(&frame, true), Some(small));
+        assert_eq!(surface.update_rgba(&frame, true), None);
 
-    #[test]
-    #[allow(clippy::unwrap_used)]
-    fn cropped_backing_converts_strided_pixels_and_detects_changes() {
-        let mut backing = BackingSurface::new(2, 2).unwrap();
-        let mut pixels = vec![0; 4 * 4 * 4];
-        pixels[(4 + 1) * 4..(4 + 1) * 4 + 4].copy_from_slice(&[10, 20, 30, 40]);
-        pixels[(8 + 2) * 4..(8 + 2) * 4 + 4].copy_from_slice(&[50, 60, 70, 80]);
-        assert!(backing.write_rgba_region(&pixels, 16, 1, 1));
-        // SAFETY: The owned DIB remains allocated and contains byte_len() initialized bytes.
-        let data = unsafe { std::slice::from_raw_parts(backing.bits, backing.byte_len()) };
-        assert_eq!(data, &[30, 20, 10, 40, 0, 0, 0, 0, 0, 0, 0, 0, 70, 60, 50, 80]);
-        assert!(!backing.write_rgba_region(&pixels, 16, 1, 1));
-        backing.clear_transparent();
-        assert!(backing.write_rgba_region(&pixels, 16, 1, 1));
+        // A trail grows to the left edge, then disappears in one frame.
+        let edge = 192 * 384 * 4;
+        let wide = PixelRect { left: 0, ..small };
+        frame[edge + 3] = 1;
+        assert_eq!(surface.update_rgba(&frame, true), Some(wide));
+        frame[edge + 3] = 0;
+        assert_eq!(surface.update_rgba(&frame, true), Some(wide));
+        // SAFETY: Only read the initialized DIB while the surface is alive.
+        let data = unsafe { std::slice::from_raw_parts(surface.bits, surface.byte_len()) };
+        assert_eq!(&data[center..center + 4], &[30, 20, 10, 40]);
+        assert_eq!(data[edge + 3], 0);
+
+        frame.fill(0);
+        assert_eq!(surface.update_rgba(&frame, true), Some(small));
+        assert_eq!(surface.update_rgba(&frame, true), None);
+        Ok(())
     }
 
     #[test]
@@ -1087,8 +1086,7 @@ mod tests {
             "overlay must be rendered and capturable when exclusion is disabled"
         );
 
-        // Shrink a large transparent canvas, then reuse its unchanged DIB. The
-        // hotspot and pixels must survive both paths, including WM_PAINT.
+        // Keep a fixed window while the animation expands, shrinks, and repeats.
         let mut canvas = vec![0; 384 * 384 * 4];
         for y in 160..224 {
             for x in 160..224 {
@@ -1096,15 +1094,25 @@ mod tests {
                     .copy_from_slice(&[255, 0, 255, 255]);
             }
         }
-        for _ in 0..2 {
+        for expanded in [false, true, false, false] {
+            for y in 188..196 {
+                for x in 240..248 {
+                    let offset = (y * 384 + x) * 4;
+                    let color = if expanded { [255, 0, 255, 255] } else { [0; 4] };
+                    canvas[offset..offset + 4].copy_from_slice(&color);
+                }
+            }
             assert!(overlay.present_cursor_canvas(
                 384, 384, &canvas, (cursor_pt.x, cursor_pt.y), false,
             ).is_ok());
             let _ = pump_messages();
             let _ = unsafe { DwmFlush() };
             thread::sleep(Duration::from_millis(40));
-            assert_eq!(overlay.size(), (128, 128));
+            assert_eq!(overlay.size(), (384, 384));
+            assert_eq!(overlay.last_pos, Some((cursor_pt.x - 192, cursor_pt.y - 192)));
             assert_eq!(sample_pixel(cx, cy), 0x00FF_00FF);
+            let edge = sample_pixel(cursor_pt.x + 52, cursor_pt.y);
+            assert_eq!(edge, if expanded { 0x00FF_00FF } else { 0x00E0_E0E0 });
         }
 
         // Verify hide() / show() toggle LWA_ALPHA without synthetic WM_MOUSEMOVE / WM_SETCURSOR.
