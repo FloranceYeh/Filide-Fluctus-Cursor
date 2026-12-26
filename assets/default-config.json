@@ -45,7 +45,8 @@
     "style": "path-morph",
     "curve": "spring-snappy",
     "duration_ms": 220,
-    "morph_by_center": false
+    "morph_by_center": false,
+    "hotspot_return_ms": 80
   },
   "scroll": {
     "enabled": true,

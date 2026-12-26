@@ -329,6 +329,16 @@ pub enum TransitionStyle {
 }
 
 impl TransitionStyle {
+    pub fn from_motion_id(id: &str) -> Option<Self> {
+        match id {
+            "path-morph" => Some(Self::PathMorph),
+            "axial-squash" => Some(Self::AxialSquash),
+            "perp-squash" => Some(Self::PerpSquash),
+            "scale-pop" => Some(Self::ScalePop),
+            _ => None,
+        }
+    }
+
     /// Maps this preset to its built-in `.ffmpack` motion ID (`None` for `Off`).
     pub fn motion_id(self) -> Option<&'static str> {
         match self {
@@ -348,9 +358,44 @@ pub struct TransitionConfig {
     pub style: TransitionStyle,
     pub curve: MotionCurve,
     pub duration_ms: u32,
-    /// When enabled, `PathMorph` first morphs around each cursor's visual center,
-    /// then smoothly slides the finished shape to the destination hotspot.
+    /// Hold the source visual center throughout the switch, then align the new hotspot.
     pub morph_by_center: bool,
+    /// Additional time after the shape phase. Zero snaps directly to the new hotspot.
+    pub hotspot_return_ms: u32,
+}
+
+impl TransitionConfig {
+    pub const DURATION_RANGE: std::ops::RangeInclusive<u32> = 60..=500;
+    pub const RETURN_RANGE: std::ops::RangeInclusive<u32> = 0..=450;
+
+    pub fn shape_duration_ms(&self) -> u32 {
+        self.duration_ms
+            .clamp(*Self::DURATION_RANGE.start(), *Self::DURATION_RANGE.end())
+    }
+
+    pub fn return_duration_ms(&self) -> u32 {
+        if self.morph_by_center {
+            self.hotspot_return_ms.min(*Self::RETURN_RANGE.end())
+        } else {
+            0
+        }
+    }
+
+    /// Fit the spring's first peak (snappy) or second peak (bouncy) to the full
+    /// contour duration. Both endpoints then have zero velocity and exact geometry.
+    pub fn contour_progress(&self, t: f32) -> f32 {
+        let easing = self.curve.easing();
+        let EasingFn::Spring { omega, damping } = easing else {
+            return easing.sample(t);
+        };
+        let half_cycles = if self.curve == MotionCurve::SpringBouncy {
+            3.0
+        } else {
+            1.0
+        };
+        let end = half_cycles * std::f32::consts::PI / (omega * (1.0 - damping * damping).sqrt());
+        easing.sample(t.clamp(0.0, 1.0) * end) / easing.sample(end)
+    }
 }
 
 impl Default for TransitionConfig {
@@ -361,6 +406,7 @@ impl Default for TransitionConfig {
             curve: MotionCurve::SpringSnappy,
             duration_ms: 220,
             morph_by_center: false,
+            hotspot_return_ms: 80,
         }
     }
 }

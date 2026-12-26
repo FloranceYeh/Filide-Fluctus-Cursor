@@ -49,7 +49,6 @@ pub struct AppRuntime {
     transition: TransitionAnimator,
     scroll_spinner: ScrollSpinner,
     scroll_return_pending: bool,
-    switch_player: SlotPlayer,
     click_left_player: SlotPlayer,
     click_middle_player: SlotPlayer,
     click_right_player: SlotPlayer,
@@ -149,7 +148,6 @@ impl AppRuntime {
             transition: TransitionAnimator::new(CursorKind::Normal),
             scroll_spinner: ScrollSpinner::default(),
             scroll_return_pending: false,
-            switch_player: SlotPlayer::default(),
             click_left_player: SlotPlayer::default(),
             click_middle_player: SlotPlayer::default(),
             click_right_player: SlotPlayer::default(),
@@ -842,19 +840,6 @@ impl AppRuntime {
             None
         };
 
-        // Declarative switch slot player (never borrows legacy TransitionAnimator morph_t).
-        let switch_decl = self.config.transition.enabled && slot_is_declarative("switch");
-        if switch_decl && kind_changed {
-            self.switch_player
-                .trigger(self.config.transition.duration_ms, 1.0);
-        }
-        let switch_decl_state = if switch_decl {
-            self.switch_player.step(dt)
-        } else {
-            self.switch_player.cancel();
-            None
-        };
-
         let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;
 
         let (left_omega, left_base_damp) = self.config.click_feedback.left_curve.spring_tuning();
@@ -938,9 +923,13 @@ impl AppRuntime {
 
         // Pose angle (`self.heading_angle`) already integrates wheel + heading above.
 
-        let tr = self
-            .transition
-            .update(snap.kind, dt, &self.config.transition);
+        let tr = self.transition.update_bound(
+            snap.kind,
+            dt,
+            &self.config,
+            &self.motion_registry,
+            |kind| self.renderer.center_offset(kind, pose_angle),
+        );
 
         let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
         let has_activity = continuous_anim
@@ -948,7 +937,6 @@ impl AppRuntime {
             || tr.active
             || self.scroll_spinner.is_moving()
             || self.scroll_player.is_active()
-            || self.switch_player.is_active()
             || self.click_left_player.is_active()
             || self.click_middle_player.is_active()
             || self.click_right_player.is_active()
@@ -1021,35 +1009,6 @@ impl AppRuntime {
                 }
             }
 
-            let (out_switch_scale, out_morph_from, out_opacity, out_switch_progress) =
-                if switch_decl {
-                    if let Some((u, _)) = switch_decl_state {
-                        if let Some(s) = sample_slot("switch", u) {
-                            motion_sample = motion_sample.combine(&s);
-                        }
-                        (
-                            FrameTransform::default().switch_scale,
-                            None,
-                            1.0,
-                            u,
-                        )
-                    } else {
-                        (
-                            FrameTransform::default().switch_scale,
-                            None,
-                            1.0,
-                            1.0,
-                        )
-                    }
-                } else {
-                    (
-                        tr.scale_xy,
-                        tr.morph_from,
-                        tr.opacity,
-                        self.transition.progress(&self.config.transition),
-                    )
-                };
-
             if finder_uses_decl && raw_finder_scale > 1.01 {
                 let span = (finder_max_scale - 1.0).max(0.1);
                 let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
@@ -1073,12 +1032,6 @@ impl AppRuntime {
                 scroll_angle: scroll_offset,
                 motion_style: effective_move_style,
                 scale: finder_scale,
-                switch_scale: out_switch_scale,
-                morph_from: out_morph_from,
-                morph_t: tr.morph_t,
-                morph_by_center: self.config.transition.morph_by_center,
-                switch_progress: out_switch_progress,
-                opacity: out_opacity,
                 primary_press: out_primary,
                 squeeze_press: out_squeeze,
                 secondary_press: out_secondary,
@@ -1086,7 +1039,8 @@ impl AppRuntime {
                 motion_sample,
                 time_sec: now_sec,
                 ..Default::default()
-            };
+            }
+            .with_transition(tr);
             self.renderer.render_frame(tr.kind, &transform)?;
             let (w, h) = self.renderer.frame_size();
             let dst_x = snap.position.x as i32 - (w as i32 / 2);

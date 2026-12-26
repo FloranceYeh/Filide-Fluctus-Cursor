@@ -140,6 +140,12 @@ impl RigVectorRenderer {
             .map_or_else(|| CursorRig::for_kind(kind), |(c, _)| c.resolved_rig())
     }
 
+    pub fn center_offset(&self, kind: CursorKind, angle: f32) -> Vec2 {
+        let rig = self.cursor_rig(kind);
+        let angle = if self.cursor_is_radial(kind) { 0.0 } else { angle };
+        CursorPose::from_rig(rig, angle).rotate_point(rig.center) - rig.hotspot
+    }
+
     /// Counts `(native, extended)` effective cursors across all active layered packs for `theme`.
     pub fn effective_cursor_counts(&self, theme: ThemeVariant) -> (usize, usize) {
         let mut native_n = 0usize;
@@ -298,17 +304,11 @@ impl RigVectorRenderer {
             out = Self::rotate_around(scaled, rig.hotspot, angle);
         }
 
-        // Declarative `.ffmpack` MotionSample deltas in the rig-local frame.
-        // During an active cursor switch with `morph_by_center` enabled, pivot around
-        // visual center first and slide smoothly back to hotspot so all switch animations share it.
-        if !t.motion_sample.is_neutral() {
-            let ms = t.motion_sample;
-            let center_pivot = t.morph_by_center && t.switch_progress < 0.999;
-            let pivot = if center_pivot {
-                rig.center
-            } else {
-                rig.hotspot
-            };
+        // Keep concurrent movement, click and wheel effects on their own pivot.
+        for (ms, pivot) in [(t.motion_sample, rig.hotspot), (t.center_sample, rig.center)] {
+            if ms.is_neutral() {
+                continue;
+            }
             let rel = out - pivot;
             let a = rel.dot(rig.axis) * ms.scale_along + ms.translate_along;
             let tail = (rel.dot(rig.axis) / 20.0).clamp(0.0, 1.0);
@@ -317,12 +317,6 @@ impl RigVectorRenderer {
             out = pivot + rig.axis * a + perp_axis * b;
             if ms.rotate_deg.abs() > 1e-4 {
                 out = Self::rotate_around(out, pivot, ms.rotate_deg.to_radians());
-            }
-            if center_pivot && t.morph_from.is_none() {
-                let u = ((t.switch_progress - 0.62) / 0.38).clamp(0.0, 1.0);
-                let slide = u * u * (3.0 - 2.0 * u);
-                let center_hold = (rig.hotspot - rig.center) * (1.0 - slide);
-                out += center_hold;
             }
         }
 
@@ -345,7 +339,12 @@ impl RigVectorRenderer {
             t.heading_angle + t.scroll_angle
         };
         let pose = CursorPose::from_rig(rig, unified_angle);
-        pose.rotate_point(out)
+        let rotated = pose.rotate_point(out);
+        if let Some(center) = t.switch_center {
+            rotated + (center - (pose.rotate_point(rig.center) - rig.hotspot))
+        } else {
+            rotated
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -472,8 +471,16 @@ impl RigVectorRenderer {
         // Smoothly cross-fade exact detail shapes at start and end of morph.
         let details = (1.0 - dot / 0.08).max(0.0);
         let from_alpha = (1.0 - (tc / 0.28)).clamp(0.0, 1.0) * details;
-        let to_alpha = ((tc - 0.72) / 0.28).clamp(0.0, 1.0) * details;
-        let morph_alpha = 1.0 - from_alpha.max(to_alpha) * if switching { 0.85 } else { 1.0 };
+        // During spring overshoot the silhouette is still moving past the target.
+        let to_alpha = (1.0 - (1.0 - t).abs() / 0.28).clamp(0.0, 1.0) * details;
+        let morph_alpha = 1.0 - from_alpha.max(to_alpha);
+        // Each detail layer has its own hotspot. Its center correction is applied
+        // by deform_pt, exactly as for the interpolated silhouette.
+        let detail_xf = |rig: CursorRig| {
+            Transform::from_translate(-rig.hotspot.x, -rig.hotspot.y)
+                .post_scale(s, s)
+                .post_translate(cx, cy)
+        };
 
         let from_rig = from.resolved_rig();
         let to_rig = to.resolved_rig();
@@ -486,7 +493,7 @@ impl RigVectorRenderer {
                 from_rig,
                 from.is_radial(from_kind),
                 transform,
-                xf,
+                detail_xf(from_rig),
                 from_alpha,
                 dirty_2x,
             );
@@ -515,24 +522,12 @@ impl RigVectorRenderer {
         let aligned = switching.then(|| align_cyclic(from_pts, &to_pts));
         let to_pts = aligned.as_ref().unwrap_or(&to_pts);
 
-        let (shape_t, center_slide_t) = if transform.morph_by_center {
-            let st = (tc / 0.68).clamp(0.0, 1.0);
-            let u = ((tc - 0.62) / 0.38).clamp(0.0, 1.0);
-            let slide = u * u * (3.0 - 2.0 * u);
-            (st, slide)
-        } else {
-            (t, tc)
-        };
-        let from_center_off = from_rig.center - from_rig.hotspot;
-        let to_center_off = to_rig.center - to_rig.hotspot;
-        let center_offset = from_center_off.lerp(to_center_off, center_slide_t);
-
         let mut contour = [Vec2::ZERO; MORPH_SAMPLES];
         for i in 0..MORPH_SAMPLES {
-            let raw_p = if transform.morph_by_center {
+            let raw_p = if transform.switch_center.is_some() {
                 let from_rel = from_pts[i] - from_rig.center;
                 let to_rel = to_pts[i] - to_rig.center;
-                morphed_rig.hotspot + center_offset + from_rel.lerp(to_rel, shape_t)
+                morphed_rig.center + from_rel.lerp(to_rel, t)
             } else {
                 from_pts[i].lerp(to_pts[i], t)
             };
@@ -610,7 +605,7 @@ impl RigVectorRenderer {
                 to_rig,
                 to.is_radial(to_kind),
                 transform,
-                xf,
+                detail_xf(to_rig),
                 to_alpha,
                 dirty_2x,
             );

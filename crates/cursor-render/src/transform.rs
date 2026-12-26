@@ -1,4 +1,4 @@
-use cursor_core::{CursorKind, MotionSample, MotionStyle, TrailPoint};
+use cursor_core::{CursorKind, MotionSample, MotionStyle, TrailPoint, TransitionFrame};
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
@@ -23,10 +23,10 @@ pub struct FrameTransform<'a> {
     pub morph_from: Option<CursorKind>,
     /// Morph progress in [0..1] (may briefly overshoot on spring curves).
     pub morph_t: f32,
-    /// Morph around visual centers first, then glide to the destination hotspot.
-    pub morph_by_center: bool,
-    /// Normalized active switch transition progress in `0.0..=1.0` (`1.0` when settled).
-    pub switch_progress: f32,
+    /// Visual center relative to the pointer in unscaled viewBox units.
+    pub switch_center: Option<Vec2>,
+    /// Only switch channels pivot around the visual center.
+    pub center_sample: MotionSample,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
     pub primary_press: f32,
@@ -40,6 +40,30 @@ pub struct FrameTransform<'a> {
     pub motion_sample: MotionSample,
     /// Monotonic time in seconds (drives continuous aurora sweeps on `Wait`/`Progress`).
     pub time_sec: f64,
+}
+
+impl FrameTransform<'_> {
+    pub fn with_transition(mut self, frame: TransitionFrame) -> Self {
+        self.switch_scale = frame.scale_xy;
+        self.morph_from = frame.morph_from;
+        self.morph_t = frame.morph_t;
+        self.switch_center = frame.center_offset;
+        self.opacity *= frame.opacity;
+        let mut sample = frame.sample;
+        if self.switch_center.is_some() {
+            self.center_sample = sample;
+            // Keep opacity and dot/trail channels in the normal composite.
+            sample = MotionSample {
+                opacity: sample.opacity,
+                dot_morph: sample.dot_morph,
+                dot_radius: sample.dot_radius,
+                trail_opacity: sample.trail_opacity,
+                ..Default::default()
+            };
+        }
+        self.motion_sample = self.motion_sample.combine(&sample);
+        self
+    }
 }
 
 impl Default for FrameTransform<'_> {
@@ -56,8 +80,8 @@ impl Default for FrameTransform<'_> {
             switch_scale: Vec2::ONE,
             morph_from: None,
             morph_t: 1.0,
-            morph_by_center: false,
-            switch_progress: 1.0,
+            switch_center: None,
+            center_sample: MotionSample::default(),
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,
