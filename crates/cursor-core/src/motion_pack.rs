@@ -383,6 +383,8 @@ pub struct MotionPack {
     #[serde(default = "default_format_version")]
     pub format_version: u32,
     pub name: String,
+    #[serde(default = "default_motion_pack_version")]
+    pub version: String,
     #[serde(default)]
     pub author: Option<String>,
     #[serde(default)]
@@ -393,6 +395,10 @@ pub struct MotionPack {
 
 fn default_format_version() -> u32 {
     MOTION_PACK_FORMAT_VERSION
+}
+
+fn default_motion_pack_version() -> String {
+    "1.0.0".to_owned()
 }
 
 /// Embedded default motion pack JSON (`assets/packs/fluctus-motion.ffmpack`).
