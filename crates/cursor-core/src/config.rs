@@ -351,6 +351,33 @@ impl TransitionStyle {
     }
 }
 
+/// Placement of the cursor visual center during a shape switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TransitionCenterMode {
+    #[default]
+    Hotspot,
+    Synchronized,
+    AfterMorph,
+}
+
+fn deserialize_transition_center_mode<'de, D>(deserializer: D) -> Result<TransitionCenterMode, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Value {
+        Mode(TransitionCenterMode),
+        Legacy(bool),
+    }
+    Ok(match Value::deserialize(deserializer)? {
+        Value::Mode(mode) => mode,
+        Value::Legacy(true) => TransitionCenterMode::AfterMorph,
+        Value::Legacy(false) => TransitionCenterMode::Hotspot,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TransitionConfig {
@@ -358,8 +385,11 @@ pub struct TransitionConfig {
     pub style: TransitionStyle,
     pub curve: MotionCurve,
     pub duration_ms: u32,
-    /// Hold the source visual center throughout the switch, then align the new hotspot.
-    pub morph_by_center: bool,
+    #[serde(
+        alias = "morph_by_center",
+        deserialize_with = "deserialize_transition_center_mode"
+    )]
+    pub center_mode: TransitionCenterMode,
     /// Additional time after the shape phase. Zero snaps directly to the new hotspot.
     pub hotspot_return_ms: u32,
 }
@@ -374,7 +404,7 @@ impl TransitionConfig {
     }
 
     pub fn return_duration_ms(&self) -> u32 {
-        if self.morph_by_center {
+        if self.center_mode == TransitionCenterMode::AfterMorph {
             self.hotspot_return_ms.min(*Self::RETURN_RANGE.end())
         } else {
             0
@@ -405,7 +435,7 @@ impl Default for TransitionConfig {
             style: TransitionStyle::PathMorph,
             curve: MotionCurve::SpringSnappy,
             duration_ms: 220,
-            morph_by_center: false,
+            center_mode: TransitionCenterMode::Hotspot,
             hotspot_return_ms: 80,
         }
     }

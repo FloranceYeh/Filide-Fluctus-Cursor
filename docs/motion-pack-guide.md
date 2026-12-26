@@ -31,7 +31,7 @@
 | 值 | 对应设置页面 | 说明 |
 | --- | --- | --- |
 | `move` | 移动动画 | 移动过程中的拖拽、弯折、倾侧、转向等 |
-| `switch` | 光标切换 | `transition.duration_ms` 控制形变（60–500 ms）。开启 `morph_by_center` 后，光标先在原视觉中心完成形变，再用 `hotspot_return_ms` 将新热点移到鼠标位置（0–450 ms，默认 80 ms，0 表示立即归位）。 |
+| `switch` | 光标切换 | `transition.duration_ms` 控制形变（60–500 ms）。`center_mode` 三选一，`hotspot` 固定热点，`synchronized` 在形变期间用平滑插值同步移动视觉中心，`after-morph` 先在原中心完成形变，再用 `hotspot_return_ms` 归位（0–450 ms，默认 80 ms，0 表示立即归位）。旧配置 `morph_by_center` 的 `false`、`true` 分别映射为 `hotspot`、`after-morph`。 |
 | `click` | 事件动画 → 左/中/右键点击 | 按键按下/回弹动效 |
 | `scroll` | 事件动画 → 滚轮动画 | 滚轮滚动驱动的旋转或摆动 |
 | `finder` | 事件动画 → 寻针动画 | 晃动鼠标触发的放大聚焦等动效（触发灵敏度由 `sensitivity` 控制） |

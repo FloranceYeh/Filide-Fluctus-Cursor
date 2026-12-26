@@ -10,7 +10,7 @@ use std::time::Instant;
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionPack, MotionRegistry,
     MotionStyle, ScrollSpinner, ThemeVariant,
-    TransitionAnimator, TransitionConfig, TransitionStyle,
+    TransitionAnimator, TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
@@ -1036,16 +1036,30 @@ impl SettingsApp {
                 self.dirty = true;
             }
             ui.add_space(6.0);
-            if md3_switch_row(
+            field_label(ui, "切换中心位置", tokens);
+            let previous_mode = self.config.transition.center_mode;
+            sub_tab_bar_compact(
                 ui,
-                "按光标中心变形再归位热点",
-                "先在原光标的视觉中心完成形变，再将新光标的热点滑到鼠标位置",
-                &mut self.config.transition.morph_by_center,
+                &mut self.config.transition.center_mode,
+                &[
+                    (TransitionCenterMode::Hotspot, "热点固定"),
+                    (TransitionCenterMode::Synchronized, "同步移动中心"),
+                    (TransitionCenterMode::AfterMorph, "形变后归位"),
+                ],
                 tokens,
-            ) {
-                self.dirty = true;
-            }
-            if self.config.transition.morph_by_center {
+            );
+            self.dirty |= self.config.transition.center_mode != previous_mode;
+            let description = match self.config.transition.center_mode {
+                TransitionCenterMode::Hotspot => "保持热点对齐鼠标位置，完成光标形变",
+                TransitionCenterMode::Synchronized => {
+                    "围绕视觉中心形变，同时将中心平滑移动到目标位置"
+                }
+                TransitionCenterMode::AfterMorph => {
+                    "先在原光标的视觉中心完成形变，再将新光标的热点滑到鼠标位置"
+                }
+            };
+            slider_label(ui, description, tokens);
+            if self.config.transition.center_mode == TransitionCenterMode::AfterMorph {
                 ui.add_space(6.0);
                 slider_label(ui, "热点归位时长 (ms) · 0 表示立即归位", tokens);
                 self.dirty |= ui
