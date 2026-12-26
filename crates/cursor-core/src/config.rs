@@ -442,7 +442,7 @@ impl Config {
             "click_middle" => self.click_feedback.middle.motion_id(),
             "click_right" => self.click_feedback.right.motion_id(),
             "scroll" if self.scroll.enabled => Some("scroll-spinner"),
-            "finder" if self.finder.enabled => Some("shake-magnify"),
+            "finder" if self.finder.enabled => Some("magnify-focus"),
             _ => None,
         }
     }
