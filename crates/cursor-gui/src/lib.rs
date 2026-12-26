@@ -543,6 +543,31 @@ impl SettingsApp {
         });
     }
 
+    fn active_motion_pack_name(&self) -> String {
+        self.config
+            .motion_pack_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|p| {
+                self.installed_motion_packs
+                    .iter()
+                    .find(|e| {
+                        e.path
+                            .as_deref()
+                            .is_some_and(|ep| ep.to_string_lossy() == p)
+                    })
+                    .map(|e| e.name.clone())
+                    .or_else(|| {
+                        Path::new(p)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .map(str::to_owned)
+                    })
+            })
+            .unwrap_or_else(|| "Fluctus Motion".to_owned())
+    }
+
     fn render_preview(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "光标预览与切换动画", tokens);
 
@@ -663,27 +688,29 @@ impl SettingsApp {
                         tokens,
                     );
                     ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        let available_kinds = self
-                            .preview_renderer
-                            .active_pack()
-                            .cursors
-                            .available_kinds(self.config.theme);
-                        for kind in available_kinds {
-                            if chip_button(
-                                ui,
-                                self.preview_kind == kind,
-                                cursor_kind_label(kind),
-                                tokens,
-                            )
-                            .clicked()
-                                && self.preview_kind != kind
-                            {
-                                self.preview_kind = kind;
-                                ui.ctx().request_repaint();
-                            }
+                    let pack_source = self.preview_renderer.active_pack().name.clone();
+                    let available_kinds = self
+                        .preview_renderer
+                        .active_pack()
+                        .cursors
+                        .available_kinds(self.config.theme);
+                    let items: Vec<(CursorKind, &'static str)> = available_kinds
+                        .into_iter()
+                        .map(|k| (k, cursor_kind_label(k)))
+                        .collect();
+                    if let Some(selected_kind) = dashed_collapsible_chip_box(
+                        ui,
+                        "preview_cursor_chips",
+                        &items,
+                        self.preview_kind,
+                        &pack_source,
+                        tokens,
+                    ) {
+                        if self.preview_kind != selected_kind {
+                            self.preview_kind = selected_kind;
+                            ui.ctx().request_repaint();
                         }
-                    });
+                    }
                 });
             });
         });
@@ -702,23 +729,27 @@ impl SettingsApp {
 
             ui.add_space(8.0);
             field_label(ui, "切换动画种类", tokens);
-            ui.horizontal_wrapped(|ui| {
-                for (style, label) in [
-                    (TransitionStyle::PathMorph, "轮廓变形"),
-                    (TransitionStyle::AxialSquash, "轴向展缩"),
-                    (TransitionStyle::PerpSquash, "垂直展缩"),
-                    (TransitionStyle::ScalePop, "缩放弹跳"),
-                    (TransitionStyle::Off, "关闭"),
-                ] {
-                    if chip_button(ui, self.config.transition.style == style, label, tokens)
-                        .clicked()
-                        && self.config.transition.style != style
-                    {
-                        self.config.transition.style = style;
-                        self.dirty = true;
-                    }
+            let motion_source = self.active_motion_pack_name();
+            let tr_items = [
+                (TransitionStyle::PathMorph, "轮廓变形"),
+                (TransitionStyle::AxialSquash, "轴向展缩"),
+                (TransitionStyle::PerpSquash, "垂直展缩"),
+                (TransitionStyle::ScalePop, "缩放弹跳"),
+                (TransitionStyle::Off, "关闭"),
+            ];
+            if let Some(style) = dashed_collapsible_chip_box(
+                ui,
+                "transition_style_chips",
+                &tr_items,
+                self.config.transition.style,
+                &motion_source,
+                tokens,
+            ) {
+                if self.config.transition.style != style {
+                    self.config.transition.style = style;
+                    self.dirty = true;
                 }
-            });
+            }
 
             ui.add_space(8.0);
             field_label(ui, "切换响应曲线", tokens);
@@ -897,11 +928,14 @@ impl SettingsApp {
             } else {
                 "固定配色"
             };
+            let available = active_pack.cursors.available_kinds(self.config.theme);
+            let native_n = available.iter().filter(|k| !k.is_extended()).count();
+            let ext_n = available.iter().filter(|k| k.is_extended()).count();
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!(
-                        "当前加载：{} v{}（{}）",
-                        active_pack.name, active_pack.version, seed_hint
+                        "当前加载：{} v{}（{seed_hint} · 原生 {native_n} · 拓展 {ext_n}）",
+                        active_pack.name, active_pack.version
                     ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),
@@ -1190,22 +1224,27 @@ impl SettingsApp {
 
             ui.add_space(10.0);
             field_label(ui, "移动动画种类", tokens);
-            ui.horizontal_wrapped(|ui| {
-                for (style, label) in [
-                    (MotionStyle::AnchoredDrag, "锚定拖拽"),
-                    (MotionStyle::ElasticBend, "弹性弯折"),
-                    (MotionStyle::GlideTilt, "轻盈倾侧"),
-                    (MotionStyle::FollowHeading, "转向跟随"),
-                    (MotionStyle::Off, "关闭"),
-                ] {
-                    if chip_button(ui, self.config.inertia.style == style, label, tokens).clicked()
-                        && self.config.inertia.style != style
-                    {
-                        self.config.inertia.style = style;
-                        self.dirty = true;
-                    }
+            let motion_source = self.active_motion_pack_name();
+            let move_items = [
+                (MotionStyle::AnchoredDrag, "锚定拖拽"),
+                (MotionStyle::ElasticBend, "弹性弯折"),
+                (MotionStyle::GlideTilt, "轻盈倾侧"),
+                (MotionStyle::FollowHeading, "转向跟随"),
+                (MotionStyle::Off, "关闭"),
+            ];
+            if let Some(style) = dashed_collapsible_chip_box(
+                ui,
+                "move_style_chips",
+                &move_items,
+                self.config.inertia.style,
+                &motion_source,
+                tokens,
+            ) {
+                if self.config.inertia.style != style {
+                    self.config.inertia.style = style;
+                    self.dirty = true;
                 }
-            });
+            }
 
             if self.config.inertia.style == MotionStyle::FollowHeading {
                 ui.add_space(8.0);
@@ -1299,6 +1338,7 @@ impl SettingsApp {
         );
         ui.add_space(10.0);
 
+        let motion_source = self.active_motion_pack_name();
         match self.button_tab {
             ButtonAnimTab::Left => {
                 self.dirty |= button_anim_card(
@@ -1306,6 +1346,7 @@ impl SettingsApp {
                     "left_anim",
                     "左键点击",
                     "主要点按与拖拽触发",
+                    &motion_source,
                     &mut self.config.click_feedback.left,
                     &mut self.config.click_feedback.left_curve,
                     &mut self.config.click_feedback.left_strength,
@@ -1318,6 +1359,7 @@ impl SettingsApp {
                     "middle_anim",
                     "中键点击",
                     "滚轮按下与中键操作",
+                    &motion_source,
                     &mut self.config.click_feedback.middle,
                     &mut self.config.click_feedback.middle_curve,
                     &mut self.config.click_feedback.middle_strength,
@@ -1330,6 +1372,7 @@ impl SettingsApp {
                     "right_anim",
                     "右键点击",
                     "菜单呼出与次要操作",
+                    &motion_source,
                     &mut self.config.click_feedback.right,
                     &mut self.config.click_feedback.right_curve,
                     &mut self.config.click_feedback.right_strength,
@@ -3418,6 +3461,7 @@ fn button_anim_card(
     id_salt: &str,
     title: &str,
     subtitle: &str,
+    motion_source: &str,
     action: &mut ButtonAction,
     curve: &mut MotionCurve,
     strength: &mut f32,
@@ -3439,16 +3483,23 @@ fn button_anim_card(
             );
         });
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            for item in ButtonAction::ALL {
-                if chip_button(ui, *action == item, action_label(item), tokens).clicked()
-                    && *action != item
-                {
-                    *action = item;
-                    changed = true;
-                }
+        let btn_items: Vec<(ButtonAction, &'static str)> = ButtonAction::ALL
+            .into_iter()
+            .map(|a| (a, action_label(a)))
+            .collect();
+        if let Some(item) = dashed_collapsible_chip_box(
+            ui,
+            &format!("btn_action_chips_{id_salt}"),
+            &btn_items,
+            *action,
+            motion_source,
+            tokens,
+        ) {
+            if *action != item {
+                *action = item;
+                changed = true;
             }
-        });
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(
@@ -3764,6 +3815,138 @@ fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, 
             .map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
     }
     Ok((dest, pack))
+}
+
+fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    items: &[(T, &str)],
+    selected: T,
+    source_label: &str,
+    tokens: Md3Tokens,
+) -> Option<T> {
+    let mut clicked_item = None;
+    let expand_id = egui::Id::new(id_salt).with("expanded");
+    let mut expanded = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(expand_id))
+        .unwrap_or(false);
+
+    let outer_margin = 8.0;
+    let bottom_label_space = 14.0;
+    let available_w = (ui.available_width() - outer_margin * 2.0).max(80.0);
+    let item_gap = ui.spacing().item_spacing.x;
+    let chip_font = egui::FontId::proportional(12.0);
+    let chip_pad_x = 18.0;
+
+    // Estimate row wrapping to know how many items fit in 2 rows.
+    let mut row = 0usize;
+    let mut row_x = 0.0f32;
+    let mut two_row_count = items.len();
+    let toggle_reserve = 78.0f32;
+    for (idx, (_, label)) in items.iter().enumerate() {
+        let text_w = ui.painter().layout_no_wrap((*label).to_owned(), chip_font.clone(), tokens.on_surface).size().x;
+        let chip_w = text_w + chip_pad_x;
+        let next_x = if row_x == 0.0 { chip_w } else { row_x + item_gap + chip_w };
+        if row_x > 0.0 && next_x > available_w {
+            row += 1;
+            row_x = chip_w;
+        } else {
+            row_x = next_x;
+        }
+        if row >= 2 {
+            two_row_count = idx;
+            break;
+        }
+    }
+    let overflows = two_row_count < items.len();
+    let visible_count = if overflows && !expanded {
+        // Reserve space on the 2nd row for the expand toggle chip.
+        let mut r = 0usize;
+        let mut rx = 0.0f32;
+        let mut count = two_row_count;
+        for (idx, (_, label)) in items.iter().take(two_row_count).enumerate() {
+            let text_w = ui.painter().layout_no_wrap((*label).to_owned(), chip_font.clone(), tokens.on_surface).size().x;
+            let chip_w = text_w + chip_pad_x;
+            let next_x = if rx == 0.0 { chip_w } else { rx + item_gap + chip_w };
+            if rx > 0.0 && next_x > available_w {
+                r += 1;
+                rx = chip_w;
+            } else {
+                rx = next_x;
+            }
+            if r == 1 && rx + item_gap + toggle_reserve > available_w {
+                count = idx;
+                break;
+            }
+        }
+        count
+    } else {
+        items.len()
+    };
+
+    let response = egui::Frame::NONE
+        .inner_margin(egui::Margin {
+            left: outer_margin as i8,
+            right: outer_margin as i8,
+            top: outer_margin as i8,
+            bottom: (outer_margin + bottom_label_space) as i8,
+        })
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                for &(value, label) in items.iter().take(visible_count) {
+                    if chip_button(ui, selected == value, label, tokens).clicked() {
+                        clicked_item = Some(value);
+                    }
+                }
+                if overflows {
+                    let toggle_text = if expanded {
+                        "收起".to_owned()
+                    } else {
+                        format!("展开 (+{})", items.len() - visible_count)
+                    };
+                    if chip_button(ui, false, &toggle_text, tokens).clicked() {
+                        expanded = !expanded;
+                        ui.ctx().data_mut(|d| d.insert_temp(expand_id, expanded));
+                        ui.ctx().request_repaint();
+                    }
+                }
+            });
+        });
+
+    let rect = response.response.rect;
+    let stroke = egui::Stroke::new(1.0_f32, tokens.outline_variant);
+    let dash_len = 5.0;
+    let gap_len = 4.0;
+    let r = 6.0;
+    let painter = ui.painter();
+    let tl = rect.left_top() + egui::vec2(r, 0.0);
+    let tr = rect.right_top() - egui::vec2(r, 0.0);
+    let rt = rect.right_top() + egui::vec2(0.0, r);
+    let rb = rect.right_bottom() - egui::vec2(0.0, r);
+    let br = rect.right_bottom() - egui::vec2(r, 0.0);
+    let bl = rect.left_bottom() + egui::vec2(r, 0.0);
+    let lb = rect.left_bottom() - egui::vec2(0.0, r);
+    let lt = rect.left_top() + egui::vec2(0.0, r);
+    for (a, b) in [(tl, tr), (rt, rb), (br, bl), (lb, lt)] {
+        painter.add(egui::Shape::dashed_line(&[a, b], stroke, dash_len, gap_len));
+    }
+
+    // Draw source pack label tucked into the bottom-right corner of the dashed frame.
+    let badge_text = format!("来源：{source_label}");
+    let galley = painter.layout_no_wrap(
+        badge_text,
+        egui::FontId::proportional(10.5),
+        tokens.on_surface_variant,
+    );
+    let badge_pos = egui::pos2(
+        rect.right() - outer_margin - galley.size().x,
+        rect.bottom() - galley.size().y - 3.0,
+    );
+    painter.galley(badge_pos, galley, tokens.on_surface_variant);
+
+    clicked_item
 }
 
 #[cfg(test)]
