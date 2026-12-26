@@ -186,6 +186,20 @@ pub struct GestureConfig {
     /// Pointer travel tolerance in logical pixels before canceling long-press or double-click (`2.0..=32.0`).
     #[serde(default = "default_gesture_drag_cancel_px")]
     pub drag_cancel_px: f32,
+    /// Per-button double-click animation switches (disabled by default).
+    #[serde(default)]
+    pub double_click_enabled_left: bool,
+    #[serde(default)]
+    pub double_click_enabled_right: bool,
+    #[serde(default)]
+    pub double_click_enabled_middle: bool,
+    /// Per-button long-press animation switches (disabled by default).
+    #[serde(default)]
+    pub long_press_enabled_left: bool,
+    #[serde(default)]
+    pub long_press_enabled_right: bool,
+    #[serde(default)]
+    pub long_press_enabled_middle: bool,
     /// `true`: hold long-press deformation until button release; `false`: play once when threshold is reached.
     #[serde(default = "default_true")]
     pub long_press_hold_left: bool,
@@ -202,6 +216,12 @@ impl Default for GestureConfig {
             double_click_ms: default_gesture_double_click_ms(),
             long_press_ms: default_gesture_long_press_ms(),
             drag_cancel_px: default_gesture_drag_cancel_px(),
+            double_click_enabled_left: false,
+            double_click_enabled_right: false,
+            double_click_enabled_middle: false,
+            long_press_enabled_left: false,
+            long_press_enabled_right: false,
+            long_press_enabled_middle: false,
             long_press_hold_left: true,
             long_press_hold_right: true,
             long_press_hold_middle: true,

@@ -704,36 +704,43 @@ impl AppRuntime {
         };
 
         // Double-click and long-press slot dispatch (priority: double_click > long_press > click).
-        if g_left.double_clicked {
+        let dbl_en_l = self.config.gestures.double_click_enabled_left;
+        let dbl_en_r = self.config.gestures.double_click_enabled_right;
+        let dbl_en_m = self.config.gestures.double_click_enabled_middle;
+        let lp_en_l = self.config.gestures.long_press_enabled_left;
+        let lp_en_r = self.config.gestures.long_press_enabled_right;
+        let lp_en_m = self.config.gestures.long_press_enabled_middle;
+
+        if dbl_en_l && g_left.double_clicked {
             self.click_left_player.cancel();
             self.long_press_left_player.cancel();
             self.double_click_left_player.trigger(220, 1.0);
         }
-        if g_right.double_clicked {
+        if dbl_en_r && g_right.double_clicked {
             self.click_right_player.cancel();
             self.long_press_right_player.cancel();
             self.double_click_right_player.trigger(220, 1.0);
         }
-        if g_middle.double_clicked {
+        if dbl_en_m && g_middle.double_clicked {
             self.click_middle_player.cancel();
             self.long_press_middle_player.cancel();
             self.double_click_middle_player.trigger(220, 1.0);
         }
-        if g_left.long_press_triggered {
+        if lp_en_l && g_left.long_press_triggered {
             self.long_press_left_player
                 .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_left);
         }
         if g_left.long_press_released {
             self.long_press_left_player.release_hold();
         }
-        if g_right.long_press_triggered {
+        if lp_en_r && g_right.long_press_triggered {
             self.long_press_right_player
                 .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_right);
         }
         if g_right.long_press_released {
             self.long_press_right_player.release_hold();
         }
-        if g_middle.long_press_triggered {
+        if lp_en_m && g_middle.long_press_triggered {
             self.long_press_middle_player
                 .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_middle);
         }
@@ -741,37 +748,37 @@ impl AppRuntime {
             self.long_press_middle_player.release_hold();
         }
 
-        let dbl_left_state = if slot_is_declarative("double_click_left") {
+        let dbl_left_state = if dbl_en_l && slot_is_declarative("double_click_left") {
             self.double_click_left_player.step(dt)
         } else {
             self.double_click_left_player.cancel();
             None
         };
-        let dbl_right_state = if slot_is_declarative("double_click_right") {
+        let dbl_right_state = if dbl_en_r && slot_is_declarative("double_click_right") {
             self.double_click_right_player.step(dt)
         } else {
             self.double_click_right_player.cancel();
             None
         };
-        let dbl_middle_state = if slot_is_declarative("double_click_middle") {
+        let dbl_middle_state = if dbl_en_m && slot_is_declarative("double_click_middle") {
             self.double_click_middle_player.step(dt)
         } else {
             self.double_click_middle_player.cancel();
             None
         };
-        let lp_left_state = if slot_is_declarative("long_press_left") {
+        let lp_left_state = if lp_en_l && slot_is_declarative("long_press_left") {
             self.long_press_left_player.step(dt)
         } else {
             self.long_press_left_player.cancel();
             None
         };
-        let lp_right_state = if slot_is_declarative("long_press_right") {
+        let lp_right_state = if lp_en_r && slot_is_declarative("long_press_right") {
             self.long_press_right_player.step(dt)
         } else {
             self.long_press_right_player.cancel();
             None
         };
-        let lp_middle_state = if slot_is_declarative("long_press_middle") {
+        let lp_middle_state = if lp_en_m && slot_is_declarative("long_press_middle") {
             self.long_press_middle_player.step(dt)
         } else {
             self.long_press_middle_player.cancel();
