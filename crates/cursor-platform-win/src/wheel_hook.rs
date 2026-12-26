@@ -51,7 +51,7 @@ impl WheelHook {
     pub(super) fn start() -> Option<Self> {
         // SAFETY: unnamed manual-reset event with default security and initially nonsignaled.
         let stop = unsafe { CreateEventW(None, true, false, None) }.ok()?.0 as usize;
-        let (ready, started) = mpsc::sync_channel(1);
+        let (ready, started) = mpsc::sync_channel::<Result<u32, ()>>(1);
         let delta = Arc::new(AtomicI32::new(0));
         let counter = Arc::clone(&delta);
         let thread = thread::Builder::new()
@@ -61,6 +61,9 @@ impl WheelHook {
                 // SAFETY: non-injected low-level hook whose callback lives for the entire program.
                 let Ok(hook) = (unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(callback), None, 0) })
                 else {
+                    // Always notify the creator. A failed hook registration must not leave
+                    // startup blocked forever on started.recv().
+                    let _ = ready.send(Err(()));
                     return;
                 };
                 // SAFETY: PeekMessage creates a message queue before the caller can use the worker.
@@ -75,7 +78,7 @@ impl WheelHook {
                     );
                 }
                 let id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
-                if ready.send(id).is_ok() {
+                if ready.send(Ok(id)).is_ok() {
                     let events = [HANDLE(stop as *mut _)];
                     'pump: loop {
                         let wake = unsafe {
@@ -111,7 +114,7 @@ impl WheelHook {
                 let _ = unsafe { UnhookWindowsHookEx(hook) };
             });
         if let Ok(thread) = thread {
-            if let Ok(_id) = started.recv() {
+            if let Ok(Ok(_id)) = started.recv() {
                 return Some(Self {
                     stop,
                     thread: Some(thread),
