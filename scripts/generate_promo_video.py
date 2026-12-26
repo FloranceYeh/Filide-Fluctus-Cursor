@@ -31,7 +31,7 @@ import generate_promo_assets as gpa  # noqa: E402
 
 W, H = 1280, 720
 FPS = 30
-DURATION = 51.5
+DURATION = 57.0
 TOTAL_FRAMES = int(round(DURATION * FPS))
 SAMPLE_RATE = 44100
 
@@ -41,9 +41,9 @@ INTERMEDIATE_DIR = Path(
 OUTPUT_DIR = Path(
     "/working_dir/c_2a7398aef04f643a/artifacts/file_generation/ttl=63d/output"
 )
-OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v5.mp4"
-OUT_WAV = INTERMEDIATE_DIR / "promo_v5_audio.wav"
-OUT_CONTACT = INTERMEDIATE_DIR / "promo_v5_contact_sheet.png"
+OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v6.mp4"
+OUT_WAV = INTERMEDIATE_DIR / "promo_v6_audio.wav"
+OUT_CONTACT = INTERMEDIATE_DIR / "promo_v6_contact_sheet.png"
 
 AURORA_SEED = (46, 169, 140)
 SEED_SWATCHES = [
@@ -740,7 +740,7 @@ def scene3_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
 def scene4_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fonts: dict[str, Any]) -> Image.Image:
     local = t - 19.5
     img = make_soft_bg(tokens, "light", (0.5, 0.35), 0.14)
-    draw_header(img, tokens["accent"], "动效预览 · 按键", "左 / 中 / 右三键，独立动效通道", fonts)
+    draw_header(img, tokens["accent"], "动效预览 · 事件动画", "左 / 中 / 右三键，独立动效通道", fonts)
 
     btns = [
         ("左键 · 轴向按压", "Primary  ·  清脆弹簧", 0.30, ease_spring_snappy),
@@ -933,8 +933,10 @@ def scene7_frame(
         pop_t = clamp01((local - 1.85) / 1.15)
         draw_card(img, (118, 185, 1162, 595), 30, (255, 255, 255, 255), (218, 230, 226, 255), 2)
         d = ImageDraw.Draw(img)
-        d.text((160, 216), "内置 FIlide Cursor", font=fonts["body_sb"], fill=(28, 42, 38, 255))
-        d.text((346, 220), "30 / 30 光标（17 标准槽位 + 13 扩展）", font=fonts["small"], fill=(116, 134, 130, 255))
+        title_txt = "内置 FIlide Cursor"
+        d.text((160, 216), title_txt, font=fonts["body_sb"], fill=(28, 42, 38, 255))
+        title_w = d.textlength(title_txt, font=fonts["body_sb"])
+        d.text((160 + title_w + 18, 221), "30 / 30 光标（17 标准槽位 + 13 扩展）", font=fonts["small"], fill=(116, 134, 130, 255))
         draw_pill_c(d, 1040, 226, "已热切换", fonts["tiny"], tokens["accent"] + (255,), (255, 255, 255), pad_x=16, pad_y=5)
         d.line((150, 258, 1130, 258), fill=(224, 235, 232, 255), width=2)
 
@@ -999,7 +1001,7 @@ def scene8_frame(
     fonts: dict[str, Any],
     fps_map: dict[str, tuple[list[int], list[int]]],
 ) -> Image.Image:
-    local = t - 39.5
+    local = t - 45.0
     img = make_soft_bg(tokens, "light", (0.28, 0.48), 0.14)
     draw_header(img, tokens["accent"], "不止是动画 · 指纹映射", "映射所有应用、网页、非 Windows 标准注册光标", fonts)
 
@@ -1050,7 +1052,7 @@ def scene8_frame(
 # ---- Scene 9: Tilted-Axis Planetary Ring Orbit + Outro (45.0 - 51.5s) ----
 
 def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fonts: dict[str, Any]) -> Image.Image:
-    local = t - 45.0
+    local = t - 50.5
     img = make_soft_bg(tokens, "light", (0.5, 0.45), 0.16)
 
     if local < 3.4:
@@ -1082,8 +1084,8 @@ def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
         orbit_items = [
             ("光标包", ".ffcpack 热切换", "copy"),
             ("指纹映射", "认出非注册光标", "zoom-in"),
-            ("动效系统", "移动/切换/按键/滚轮", "pointer"),
-            ("未来：动效包", "自定义动效逻辑", "grab"),
+            ("动效系统", "移动/切换/事件/寻针", "pointer"),
+            ("动效包", ".ffmpack 热切换", "grab"),
         ]
         # Second thin outer cursor ring
         outer_kinds = ["normal", "text", "ew-resize", "wait", "alias", "zoom-out"]
@@ -1269,10 +1271,13 @@ def synthesize_audio(out_wav: Path) -> None:
 def render_frame(
     t: float,
     pack: dict[str, Any],
+    motion_pack: dict[str, Any],
     base_tokens: dict[str, gpa.Rgb],
     fonts: dict[str, Any],
     fps_map: dict[str, tuple[list[int], list[int]]],
     pack_icon: Image.Image,
+    motion_icon: Image.Image,
+    ffm_scene_fn: Any,
 ) -> Image.Image:
     if t < 8.5:
         return scene1_frame(t, pack, base_tokens, fonts)
@@ -1289,6 +1294,8 @@ def render_frame(
     if t < 39.5:
         return scene7_frame(t, pack, base_tokens, fonts, pack_icon)
     if t < 45.0:
+        return ffm_scene_fn(t - 39.5, pack, motion_pack, base_tokens, fonts, motion_icon)
+    if t < 50.5:
         return scene8_frame(t, pack, base_tokens, fonts, fps_map)
     return scene9_frame(t, pack, base_tokens, fonts)
 
@@ -1297,10 +1304,15 @@ def main() -> None:
     INTERMEDIATE_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+    import json
+    import generate_pack_import_gifs as gpi
+
     pack = gpa.load_pack()
+    motion_pack = json.loads((ROOT / "assets/packs/fluctus-motion.ffmpack").read_text(encoding="utf-8"))
     base_tokens = gpa.resolve_palette_tokens(AURORA_SEED, "light")
     fps_map = load_builtin_fingerprints()
-    pack_icon = Image.open(ROOT / "assets/ffcpack-file-icon.ico").convert("RGBA").resize((126, 126), Image.Resampling.LANCZOS)
+    pack_icon = gpi.load_ico_largest(ROOT / "assets/ffcpack-file-icon.ico")
+    motion_icon = gpi.load_ico_largest(ROOT / "assets/ffmpack-file-icon.ico")
 
     fonts = {
         "hero": ImageFont.truetype(str(gpa.FONT_SEMIBOLD), 60),
@@ -1318,7 +1330,7 @@ def main() -> None:
     synthesize_audio(OUT_WAV)
 
     # Sample the exact updated moments!
-    sample_times = [5.1, 7.2, 9.4, 21.6, 26.2, 32.0, 34.8, 43.2, 46.8]
+    sample_times = [5.1, 7.2, 9.4, 21.6, 26.2, 32.0, 37.5, 43.0, 52.8]
     sample_set = {int(round(st * FPS)): idx for idx, st in enumerate(sample_times)}
     sheet = Image.new("RGB", (W, H), (255, 255, 255))
     tw, th = W // 3, H // 3
@@ -1340,7 +1352,7 @@ def main() -> None:
 
     for fi in range(TOTAL_FRAMES):
         t = fi / FPS
-        rgb = render_frame(t, pack, base_tokens, fonts, fps_map, pack_icon).convert("RGB")
+        rgb = render_frame(t, pack, motion_pack, base_tokens, fonts, fps_map, pack_icon, motion_icon, gpi.ffm_scene_frame).convert("RGB")
         proc.stdin.write(rgb.tobytes())
         if fi in sample_set:
             sidx = sample_set[fi]
