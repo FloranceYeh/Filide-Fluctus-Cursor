@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-25
+
+### Added
+- **`.ffmpack` motion pack format & built-in pack**: Added decoupled motion pack support (`format_version: 1`) with the embedded `assets/packs/fluctus-motion.ffmpack` (`Fluctus Motion` v1.0.0), covering 5 `MotionEventKind` categories (`move`, `switch`, `click`, `scroll`, `finder`) and 7 built-in presets (`anchored-drag`, `path-morph`, `primary-press`, `squeeze`, `secondary-wing`, `scroll-spinner`, `magnify-focus`).
+- **Windows `.ffmpack` file association & drag-and-drop import**: Added HKCU (no-admin) `.ffmpack` file association with a dedicated multi-size icon resource (`,2`), single-instance import confirmation modal, and drag-and-drop import for both `.ffcpack` and `.ffmpack` files directly into the settings GUI.
+- **Multi-pack layering**: Enabled layering multiple `.ffcpack` cursor packs and `.ffmpack` motion packs (`enabled_cursor_packs` / `enabled_motion_packs`), where later packs override earlier ones cleanly.
+- **`ParamSchema::enabled_when` dependency syntax**: Added declarative AND/negation (`"!flag"`) parameter dependency rules with validation and unit test coverage (`enabled_when_gates_and_validates`), e.g. gating `max_deg` on `["!unlimited"]` and `unwind_turns` on `["unlimited", "auto_return"]`.
+- **Decoupled `SlotPlayer` exclusive dispatch**: Introduced independent per-slot `SlotPlayer` playback and `Config::motion_bindings` / `motion_param_overrides`, removing hardcoded built-in motion ID blacklists across runtime and GUI preview.
+- **Global `morph_by_center` transition option**: Applied center-pivot morphing followed by hotspot alignment globally across all cursor switch transition animations.
+- **Decoupled finder motion with trigger sensitivity**: Added `MotionEventKind::Finder` with the `magnify-focus` (`放大聚焦`) preset and configurable trigger `sensitivity` (`0.5×–2.0×`, default `1.0×`).
+- **Per-pack collapsible dashed chip boxes & grouped fingerprint dropdown**: Rendered one collapsible dashed chip box per source pack across motion and cursor selection views, and grouped the fingerprint target dropdown by cursor pack.
+
+### Changed
+- **Settings navigation & tab renames**: Reorganized and renamed tabs to align with actual capabilities: `主题与拓展`, `移动动画`, `事件动画` (containing `左键点击`, `中键点击`, `右键点击`, `滚轮动画`, `寻针动画`), `指纹映射`, and `辅助与性能`.
+- **Schema-driven independent parameter rows**: Rendered scroll and finder motion parameters directly from `ParamSchema` on independent rows (`Float`, `Bool`, `Enum`, `Curve`).
+- **Layered cursor pack decoupling**: Updated runtime and GUI to respect layered cursor pack declarations via `cursor_is_radial`, `cursor_rig`, `effective_cursor_counts`, and multi-pack `pack_supports_seed` / `pack_default_seed`.
+- **Finder naming alignment**: Renamed `寻针放大` → `寻针动画` and the built-in preset `shake-magnify` / `晃动放大` → `magnify-focus` / `放大聚焦` so the trigger event (shaking) and motion behavior (magnifying focus) stay distinct.
+- **Documentation**: Updated `README.md`, `docs/motion-pack-guide.md`, and `docs/cursor-pack-guide.md` for `v1.4.0`.
+
+### Fixed
+- Prevented `follow_heading` from overriding externally bound move animations by computing `effective_move_style` before heading tracking.
+- Fixed external switch, scroll, and opacity sampling in `MotionSample` (including `TransitionAnimator::progress`, `motion_sample.opacity` in vector/morph drawing, signed scroll pendulum rotation, and GUI preview wiring).
+- Reset `ScrollSpinner` cleanly when switching or clearing scroll bindings.
+
+### Removed
+- Removed 6 unused dead helper functions across `cursor-gui` and `cursor-app` and consolidated import reload paths onto `load_motion_registry_paths_for_gui`.
+
 ## [1.3.0] - 2026-12-25
 
 ### Added
