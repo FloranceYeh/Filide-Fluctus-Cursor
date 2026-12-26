@@ -948,3 +948,35 @@ pub(crate) fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
     clicked_item
 }
 
+
+
+pub(crate) fn pack_chip_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: &str,
+    colors: crate::md3_theme::PackBadgeColors,
+) -> egui::Response {
+    let (fill, text_color, stroke) = if selected {
+        (
+            colors.bg_active,
+            colors.fg_active,
+            Stroke::new(1.0_f32, colors.bg_active),
+        )
+    } else {
+        (colors.bg, colors.fg, Stroke::new(1.0_f32, colors.border))
+    };
+    let text = if selected {
+        egui::RichText::new(label)
+            .size(12.0)
+            .family(semibold_family())
+            .color(text_color)
+    } else {
+        egui::RichText::new(label).size(12.0).color(text_color)
+    };
+    let button = egui::Button::new(text)
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(CornerRadius::same(16))
+        .min_size(egui::vec2(0.0, 28.0));
+    ui.add(button)
+}

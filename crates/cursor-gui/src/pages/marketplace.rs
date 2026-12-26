@@ -1,7 +1,7 @@
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::marketplace;
-use crate::md3_theme::{md3_card, semibold_family, Md3Tokens};
+use crate::md3_theme::{md3_card, semibold_family, Md3Tokens, PackBadgeColors};
 use crate::pack_io::{
     apply_packs_to_renderer_gui, enable_motion_pack, load_motion_registry_paths_for_gui,
     scan_motion_packs_dir, scan_packs_dir,
@@ -300,15 +300,21 @@ impl SettingsApp {
                             .family(semibold_family())
                             .color(tokens.on_surface),
                     );
+                    let badge_colors = match entry.kind {
+                        marketplace::CommunityPackKind::Cursor => PackBadgeColors::cursor(theme),
+                        marketplace::CommunityPackKind::Motion => PackBadgeColors::motion(theme),
+                    };
                     egui::Frame::NONE
-                        .fill(tokens.primary_container)
+                        .fill(badge_colors.bg)
+                        .stroke(Stroke::new(1.0_f32, badge_colors.border))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::symmetric(7, 2))
                         .show(ui, |ui| {
                             ui.label(
                                 egui::RichText::new(entry.kind.label())
                                     .size(10.5)
-                                    .color(tokens.on_primary_container),
+                                    .family(semibold_family())
+                                    .color(badge_colors.fg),
                             );
                         });
                     ui.label(
@@ -474,7 +480,7 @@ impl SettingsApp {
                         });
                 } else if entry.kind == marketplace::CommunityPackKind::Motion {
                     ui.add_space(6.0);
-                    draw_motion_pack_preview_strip(ui, &key, tokens);
+                    draw_motion_pack_preview_strip(ui, &key, tokens, PackBadgeColors::motion(theme));
                 }
 
                 if let Some(err) = self.marketplace.install_error(&key) {
@@ -492,7 +498,7 @@ impl SettingsApp {
 
 }
 
-fn draw_motion_pack_preview_strip(ui: &mut egui::Ui, key: &str, tokens: Md3Tokens) {
+fn draw_motion_pack_preview_strip(ui: &mut egui::Ui, key: &str, tokens: Md3Tokens, accent: PackBadgeColors) {
     const STRIP_HEIGHT: f32 = 54.0;
     let width = ui.available_width().max(120.0);
     let (rect, _resp) = ui.allocate_exact_size(
@@ -538,9 +544,9 @@ fn draw_motion_pack_preview_strip(ui: &mut egui::Ui, key: &str, tokens: Md3Token
         let sy = center_y + (ts * 2.0).sin() * 5.0;
         let alpha = (90 - step * 24).max(16) as u8;
         let c = egui::Color32::from_rgba_unmultiplied(
-            tokens.primary.r(),
-            tokens.primary.g(),
-            tokens.primary.b(),
+            accent.bg_active.r(),
+            accent.bg_active.g(),
+            accent.bg_active.b(),
             alpha,
         );
         painter.circle_filled(egui::pos2(sx, sy), 4.0 - step as f32 * 0.6, c);
@@ -562,8 +568,8 @@ fn draw_motion_pack_preview_strip(ui: &mut egui::Ui, key: &str, tokens: Md3Token
     ];
     painter.add(egui::Shape::convex_polygon(
         arrow,
-        tokens.primary,
-        Stroke::new(1.0_f32, tokens.on_primary),
+        accent.bg_active,
+        Stroke::new(1.0_f32, accent.fg_active),
     ));
 
     painter.text(

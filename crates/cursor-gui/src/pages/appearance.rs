@@ -3,14 +3,14 @@ use std::path::Path;
 use cursor_core::{MotionEventKind, ThemeVariant};
 use eframe::egui::{self, CornerRadius};
 
-use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
+use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens, PackBadgeColors};
 use crate::pack_io::{
     apply_packs_to_renderer_gui, enable_motion_pack, import_motion_pack_file,
     load_motion_registry_paths_for_gui, open_folder, pick_ffcpack_dialog, pick_ffmpack_dialog,
     scan_motion_packs_dir, scan_packs_dir,
 };
 use crate::seed_color_picker;
-use crate::widgets::{chip_button, field_label, page_heading, section_caption, slider_label};
+use crate::widgets::{chip_button, field_label, pack_chip_button, page_heading, section_caption, slider_label};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -94,7 +94,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let builtin_selected = self.config.active_cursor_pack_paths().is_empty();
-                if chip_button(ui, true, "FIlide Cursor（内置底包）", tokens)
+                if pack_chip_button(ui, true, "FIlide Cursor（内置底包）", PackBadgeColors::cursor(self.config.theme))
                     .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部光标包")
                     .clicked()
                     && !builtin_selected
@@ -121,7 +121,7 @@ impl SettingsApp {
                     } else {
                         format!("{} v{}", entry.name, entry.version)
                     };
-                    let btn = chip_button(ui, is_selected, &label, tokens);
+                    let btn = pack_chip_button(ui, is_selected, &label, PackBadgeColors::cursor(self.config.theme));
                     if let Some(err) = entry.error {
                         btn.on_hover_text(format!("解析失败：{err}"));
                     } else {
@@ -236,7 +236,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let builtin_motion_selected = self.config.active_motion_pack_paths().is_empty();
-                if chip_button(ui, true, "Fluctus Motion（内置底包）", tokens)
+                if pack_chip_button(ui, true, "Fluctus Motion（内置底包）", PackBadgeColors::motion(self.config.theme))
                     .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部动效包")
                     .clicked()
                     && !builtin_motion_selected
@@ -265,7 +265,7 @@ impl SettingsApp {
                     } else {
                         format!("{} v{}", entry.name, entry.version)
                     };
-                    let btn = chip_button(ui, is_selected, &label, tokens);
+                    let btn = pack_chip_button(ui, is_selected, &label, PackBadgeColors::motion(self.config.theme));
                     if let Some(err) = entry.error {
                         btn.on_hover_text(format!("解析失败：{err}"));
                     } else if btn
