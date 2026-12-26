@@ -237,3 +237,61 @@ fn version_compatibility_checks_semver_triples() {
     assert!(!is_version_compatible("1.5.0", "2.0.0"));
     assert!(!is_version_compatible("1.5.0", "invalid"));
 }
+
+#[test]
+fn index_cache_round_trips_and_rejects_corrupt_data() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("ffc-market-cache-idx-{stamp}"));
+
+    assert!(read_cached_index(&dir).is_none());
+
+    let raw = br#"{"schema_version":1,"generated_at":"2026-12-26T00:00:00Z","packs":[]}"#;
+    assert!(write_cached_index(&dir, raw).is_ok());
+    let loaded = read_cached_index(&dir);
+    assert!(loaded.is_some_and(|idx| idx.packs.is_empty()));
+
+    let _ = fs::write(dir.join("index.json"), b"{bad json");
+    assert!(read_cached_index(&dir).is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn preview_cache_round_trips_respects_ttl_and_uses_safe_names() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("ffc-market-cache-prev-{stamp}"));
+    let url = "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/cursor-packs/a/preview-light.png?v=1";
+
+    let path = preview_cache_path(&dir, url);
+    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    assert!(fname.ends_with(".png"));
+    assert_eq!(fname.len(), 64 + 4);
+    assert!(!fname.contains('?'));
+
+    assert!(read_cached_preview(&dir, url, Duration::from_secs(60)).is_none());
+    let bytes = b"fake-png-bytes";
+    assert!(write_cached_preview(&dir, url, bytes).is_ok());
+    assert_eq!(
+        read_cached_preview(&dir, url, Duration::from_secs(60)).as_deref(),
+        Some(bytes.as_slice())
+    );
+
+    // Expire mtime beyond TTL and verify cache miss.
+    if let Ok(meta) = fs::metadata(&path) {
+        if let Ok(mtime) = meta.modified() {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_modified(mtime - Duration::from_secs(120)));
+        }
+    }
+    assert!(read_cached_preview(&dir, url, Duration::from_secs(60)).is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}
