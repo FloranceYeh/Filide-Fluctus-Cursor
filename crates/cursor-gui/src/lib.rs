@@ -814,6 +814,7 @@ impl SettingsApp {
 
         ui.add_space(8.0);
         md3_card(ui, tokens, |ui| {
+            animation_header(ui, "切换动画", "", tokens);
             if md3_switch_row(
                 ui,
                 "启用光标切换动画",
@@ -871,25 +872,24 @@ impl SettingsApp {
             }
 
             ui.add_space(8.0);
-            field_label(ui, "切换响应曲线", tokens);
-            ui.horizontal(|ui| {
-                self.dirty |= curve_selector(
-                    ui,
-                    "transition_curve",
-                    &mut self.config.transition.curve,
-                    tokens,
-                );
-                if tr_selected_id.as_deref() == Some("path-morph") {
-                    md3_theme::plot_curve(ui, tokens, |t| {
-                        self.config.transition.contour_progress(t)
-                    });
-                } else {
-                    curve_preview(ui, self.config.transition.curve, tokens);
-                }
-            });
+            let mut cfg = self.config.transition.clone();
+            self.dirty |= curve_field(
+                ui,
+                "切换响应曲线",
+                "transition_curve",
+                &mut self.config.transition.curve,
+                tokens,
+                |ui, curve, tokens| {
+                    cfg.curve = curve;
+                    if tr_selected_id.as_deref() == Some("path-morph") {
+                        md3_theme::plot_curve(ui, tokens, |t| cfg.contour_progress(t));
+                    } else {
+                        curve_preview(ui, curve, tokens);
+                    }
+                },
+            );
             let motion=self.config.effective_motion_id("switch").and_then(|id|self.motion_registry.get(id));
             let custom=motion.is_some_and(|m|m.operator.is_none() && !m.channels.is_empty());
-            let mut cfg=self.config.transition.clone();
             if motion.is_some_and(|m|m.operator.as_deref()==Some("path_morph")) {
                 cfg.style=TransitionStyle::PathMorph;
             }
@@ -900,7 +900,7 @@ impl SettingsApp {
 
 
             ui.add_space(6.0);
-            slider_label(ui, "形变过渡时长 (ms)", tokens);
+            field_label(ui, "形变过渡时长 (ms)", tokens);
             if ui
                 .add(
                     egui::Slider::new(
@@ -939,7 +939,8 @@ impl SettingsApp {
             slider_label(ui, description, tokens);
             if self.config.transition.center_mode == TransitionCenterMode::AfterMorph {
                 ui.add_space(6.0);
-                slider_label(ui, "热点归位时长 (ms) · 0 表示立即归位", tokens);
+                field_label(ui, "热点归位时长 (ms)", tokens);
+                slider_label(ui, "0 表示立即归位", tokens);
                 self.dirty |= ui
                     .add(
                         egui::Slider::new(
@@ -1396,7 +1397,7 @@ impl SettingsApp {
         page_heading(ui, "移动动画", tokens);
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "移动惯性", tokens);
+            animation_header(ui, "移动惯性", "", tokens);
             if md3_switch_row(
                 ui,
                 "启用移动惯性动画",
@@ -1477,7 +1478,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "回正与响应参数", tokens);
+            animation_header(ui, "回正与响应参数", "", tokens);
             if md3_switch_row(
                 ui,
                 "调整光标自动回正",
@@ -1507,12 +1508,14 @@ impl SettingsApp {
                 return;
             }
             ui.add_space(10.0);
-            field_label(ui, "移动响应曲线", tokens);
-            ui.horizontal(|ui| {
-                self.dirty |=
-                    curve_selector(ui, "motion_curve", &mut self.config.inertia.curve, tokens);
-                curve_preview(ui, self.config.inertia.curve, tokens);
-            });
+            self.dirty |= curve_field(
+                ui,
+                "移动响应曲线",
+                "motion_curve",
+                &mut self.config.inertia.curve,
+                tokens,
+                curve_preview,
+            );
             let motion=self.config.effective_motion_id("move").and_then(|id|self.motion_registry.get(id));
             let custom=motion.is_some_and(|m|m.operator.is_none() && !m.channels.is_empty());
             let mut cfg=self.config.inertia.clone();
@@ -1525,14 +1528,14 @@ impl SettingsApp {
 
 
             ui.add_space(10.0);
-            slider_label(ui, "甩动强度 (0× ~ 5×)", tokens);
+            field_label(ui, "甩动强度 (0× ~ 5×)", tokens);
             if ui
                 .add(egui::Slider::new(&mut self.config.inertia.strength, 0.0..=5.0).suffix("×"))
                 .changed()
             {
                 self.dirty = true;
             }
-            slider_label(ui, "响应速度", tokens);
+            field_label(ui, "响应速度", tokens);
             if ui
                 .add(egui::Slider::new(
                     &mut self.config.inertia.response_speed,
@@ -1542,7 +1545,7 @@ impl SettingsApp {
             {
                 self.dirty = true;
             }
-            slider_label(ui, "最大拖拽位移", tokens);
+            field_label(ui, "最大拖拽位移", tokens);
             if ui
                 .add(
                     egui::Slider::new(&mut self.config.inertia.max_drag_px, 2.0..=24.0)
@@ -1601,8 +1604,9 @@ impl SettingsApp {
             match self.button_event_tab {
                 ButtonEventSubTab::Click => {
                     md3_card(ui, tokens, |ui| {
-                        section_caption(ui, "全局单击参数", tokens);
-                        slider_label(ui, "全局回弹势能（降低阻尼，作用于左/右/中键）", tokens);
+                        animation_header(ui, "全局单击参数", "", tokens);
+                        field_label(ui, "全局回弹势能", tokens);
+                        slider_label(ui, "降低阻尼，作用于左/右/中键", tokens);
                         if ui
                             .add(
                                 egui::Slider::new(
@@ -1620,7 +1624,7 @@ impl SettingsApp {
                 }
                 ButtonEventSubTab::DoubleClick => {
                     md3_card(ui, tokens, |ui| {
-                        section_caption(ui, "全局双击触发参数", tokens);
+                        animation_header(ui, "全局双击触发参数", "", tokens);
                         if md3_switch_row(
                             ui,
                             "跟随系统双击时间",
@@ -1631,7 +1635,7 @@ impl SettingsApp {
                             self.dirty = true;
                         }
                         ui.add_enabled_ui(!self.config.gestures.double_click_follow_system, |ui| {
-                            slider_label(ui, "自定义双击窗口", tokens);
+                            field_label(ui, "自定义双击窗口", tokens);
                             let mut dc_ms = self.config.gestures.double_click_ms as f32;
                             if ui
                                 .add(
@@ -1646,7 +1650,7 @@ impl SettingsApp {
                             }
                         });
                         ui.add_space(4.0);
-                        slider_label(ui, "双击位置容差", tokens);
+                        field_label(ui, "双击位置容差", tokens);
                         if ui
                             .add(
                                 egui::Slider::new(
@@ -1665,8 +1669,8 @@ impl SettingsApp {
                 }
                 ButtonEventSubTab::LongPress => {
                     md3_card(ui, tokens, |ui| {
-                        section_caption(ui, "全局长按触发参数", tokens);
-                        slider_label(ui, "长按触发阈值", tokens);
+                        animation_header(ui, "全局长按触发参数", "", tokens);
+                        field_label(ui, "长按触发阈值", tokens);
                         let mut lp_ms = self.config.gestures.long_press_ms as f32;
                         if ui
                             .add(
@@ -1680,7 +1684,7 @@ impl SettingsApp {
                             self.dirty = true;
                         }
                         ui.add_space(4.0);
-                        slider_label(ui, "拖拽取消容差", tokens);
+                        field_label(ui, "拖拽取消容差", tokens);
                         if ui
                             .add(
                                 egui::Slider::new(
@@ -1729,20 +1733,7 @@ impl SettingsApp {
                 });
 
             md3_card(ui, tokens, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(card_title)
-                            .size(14.0)
-                            .family(semibold_family())
-                            .color(tokens.on_surface),
-                    );
-                    ui.label(
-                        egui::RichText::new(card_subtitle)
-                            .size(11.5)
-                            .color(tokens.on_surface_variant),
-                    );
-                });
-                ui.add_space(4.0);
+                animation_header(ui, card_title, card_subtitle, tokens);
                 if md3_switch_row(ui, enable_label, "", btn_enabled, tokens) {
                     app.dirty = true;
                 }
@@ -1981,7 +1972,7 @@ impl SettingsApp {
                     });
 
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "滚轮动画", tokens);
+                    animation_header(ui, "滚轮动画", "", tokens);
                     if md3_switch_row(
                         ui,
                         "启用滚轮动画",
@@ -2156,7 +2147,7 @@ impl SettingsApp {
                     });
 
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "寻针动画", tokens);
+                    animation_header(ui, "寻针动画", "", tokens);
                     if md3_switch_row(
                         ui,
                         "晃动寻找指针",
@@ -3832,6 +3823,25 @@ fn field_label(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
     );
 }
 
+fn animation_header(ui: &mut egui::Ui, title: &str, subtitle: &str, tokens: Md3Tokens) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new(title)
+                .size(16.0)
+                .family(semibold_family())
+                .color(tokens.on_surface),
+        );
+        if !subtitle.is_empty() {
+            ui.label(
+                egui::RichText::new(subtitle)
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+            );
+        }
+    });
+    ui.add_space(4.0);
+}
+
 fn section_caption(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
     ui.label(
         egui::RichText::new(text)
@@ -4273,6 +4283,23 @@ fn pick_json_save_dialog() -> Option<PathBuf> {
     None
 }
 
+fn curve_field(
+    ui: &mut egui::Ui,
+    label: &str,
+    id_salt: &str,
+    curve: &mut MotionCurve,
+    tokens: Md3Tokens,
+    plot: impl FnOnce(&mut egui::Ui, MotionCurve, Md3Tokens),
+) -> bool {
+    field_label(ui, label, tokens);
+    ui.horizontal_wrapped(|ui| {
+        let changed = curve_selector(ui, id_salt, curve, tokens);
+        plot(ui, *curve, tokens);
+        changed
+    })
+    .inner
+}
+
 fn curve_selector(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -4282,7 +4309,8 @@ fn curve_selector(
     let mut changed = false;
     egui::ComboBox::from_id_salt(id_salt)
         .selected_text(egui::RichText::new(curve_label(*current)).color(tokens.on_surface))
-        .width(176.0)
+        .width(ui.available_width().min(176.0))
+        .truncate()
         .show_ui(ui, |ui| {
             for curve in MotionCurve::ALL {
                 let selected = *current == curve;
@@ -4327,20 +4355,7 @@ fn button_anim_card(
 ) -> bool {
     let mut changed = false;
     md3_card(ui, tokens, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .size(14.0)
-                    .family(semibold_family())
-                    .color(tokens.on_surface),
-            );
-            ui.label(
-                egui::RichText::new(subtitle)
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-            );
-        });
-        ui.add_space(4.0);
+        animation_header(ui, title, subtitle, tokens);
         let default_action = match id_salt {
             "middle_anim" => ButtonAction::Squeeze,
             "right_anim" => ButtonAction::Secondary,
@@ -4395,34 +4410,18 @@ fn button_anim_card(
             }
         }
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("曲线")
-                    .size(12.5)
-                    .color(tokens.on_surface_variant),
-            );
-            changed |= curve_selector(ui, id_salt, curve, tokens);
-            curve_preview(ui, *curve, tokens);
-        });
+        changed |= curve_field(ui, "响应曲线", id_salt, curve, tokens, curve_preview);
         let custom=selected_motion_id.as_deref().is_some_and(|id|click_groups.iter().flat_map(|(_,ms)|ms.iter())
             .any(|m|m.id==id && m.operator.is_none() && !m.channels.is_empty()));
         let demo=if custom || *action==ButtonAction::None {curve_animation::Demo::Response(*curve)} else {
             curve_animation::Demo::Click{curve:*curve,action:*action,strength:*strength,rebound}
         };
         curve_animation::show(ui,id_salt,demo,renderer,theme,seed,tokens);
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("强度")
-                    .size(12.5)
-                    .color(tokens.on_surface_variant),
-            );
-            if ui
-                .add(egui::Slider::new(strength, 0.0..=2.0).suffix("×"))
-                .changed()
-            {
-                changed = true;
-            }
-        });
+        ui.add_space(6.0);
+        field_label(ui, "强度", tokens);
+        changed |= ui
+            .add(egui::Slider::new(strength, 0.0..=2.0).suffix("×"))
+            .changed();
     });
     changed
 }
@@ -4832,7 +4831,7 @@ fn render_param_schema_row(
             },
             cursor_core::ParamValue::Float(v),
         ) => {
-            slider_label(ui, &schema.label, tokens);
+            field_label(ui, &schema.label, tokens);
             let mut slider = egui::Slider::new(v, *min..=*max);
             if let Some(s) = step {
                 slider = slider.step_by(*s as f64);
@@ -4850,40 +4849,27 @@ fn render_param_schema_row(
             }
         }
         (cursor_core::ParamKind::Enum { options, .. }, cursor_core::ParamValue::Enum(selected)) => {
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(&schema.label)
-                        .size(12.5)
-                        .color(tokens.on_surface_variant),
-                );
-                let current_label = options
-                    .iter()
-                    .find(|o| o.value == *selected)
-                    .map_or(selected.as_str(), |o| o.label.as_str());
-                egui::ComboBox::from_id_salt(id_salt)
-                    .selected_text(current_label)
-                    .show_ui(ui, |ui| {
-                        for opt in options {
-                            if ui
-                                .selectable_value(selected, opt.value.clone(), &opt.label)
-                                .changed()
-                            {
-                                changed = true;
-                            }
+            field_label(ui, &schema.label, tokens);
+            let current_label = options
+                .iter()
+                .find(|o| o.value == *selected)
+                .map_or(selected.as_str(), |o| o.label.as_str());
+            egui::ComboBox::from_id_salt(id_salt)
+                .selected_text(current_label)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for opt in options {
+                        if ui
+                            .selectable_value(selected, opt.value.clone(), &opt.label)
+                            .changed()
+                        {
+                            changed = true;
                         }
-                    });
-            });
+                    }
+                });
         }
         (cursor_core::ParamKind::Curve { .. }, cursor_core::ParamValue::Curve(curve)) => {
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(&schema.label)
-                        .size(12.5)
-                        .color(tokens.on_surface_variant),
-                );
-                changed |= curve_selector(ui, id_salt, curve, tokens);
-                curve_preview(ui, *curve, tokens);
-            });
+            changed |= curve_field(ui, &schema.label, id_salt, curve, tokens, curve_preview);
             if enabled {
                 let demo=if let Some(cfg)=scroll {let mut cfg=cfg.clone();cfg.curve=*curve;curve_animation::Demo::Scroll(cfg)}
                     else {curve_animation::Demo::Response(*curve)};
