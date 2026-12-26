@@ -143,6 +143,7 @@ pub struct AppRuntime {
     import_ipc: ImportPipeServer,
     last_mode: Option<CursorDisplayMode>,
     last_config_poll_sec: f64,
+    last_topmost_raise_sec: f64,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
 }
@@ -192,6 +193,8 @@ impl AppRuntime {
         let fingerprint_watcher = FingerprintFileWatcher::new(fp_path);
 
         let mut shell_guard = ShellGuard::new();
+        shell_guard.set_overlay_hwnd(overlay.hwnd_raw());
+        shell_guard.set_cursor_scale(dpi_scale * config.cursor_size_scale);
         shell_guard.set_class_overrides(
             &config.extra_protected_shell_classes,
             &config.disabled_protected_shell_classes,
@@ -222,6 +225,7 @@ impl AppRuntime {
             import_ipc: ImportPipeServer::start(),
             last_mode: None,
             last_config_poll_sec: 0.0,
+            last_topmost_raise_sec: -1.0,
             applied_static_revision: 0,
             synced_static_cursors: None,
         };
@@ -263,6 +267,8 @@ impl AppRuntime {
         self.renderer.set_supersample_2x(next.supersample_2x);
         self.renderer
             .set_base_scale(self.dpi_scale * next.cursor_size_scale);
+        self.shell_guard
+            .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
         let sync_requested = next.static_sync_revision != self.applied_static_revision;
         if self.config.exclude_from_capture != next.exclude_from_capture {
             if let Err(err) = self
@@ -533,13 +539,16 @@ impl AppRuntime {
             self.dpi_scale = new_dpi_scale;
             self.renderer
                 .set_base_scale(self.dpi_scale * self.config.cursor_size_scale);
+            self.shell_guard
+                .set_cursor_scale(self.dpi_scale * self.config.cursor_size_scale);
         }
-        let mut ctx = self.shell_guard.inspect_at(
+        let inspection = self.shell_guard.inspect_detailed_at(
             !self.tray.is_paused(),
             snap.position.x as i32,
             snap.position.y as i32,
             snap.buttons.any(),
         );
+        let mut ctx = inspection.visibility;
         ctx.fullscreen_app &= self.config.yield_on_fullscreen;
         ctx.elevated_window &= self.config.yield_on_elevated;
         ctx.cursor_hidden = !snap.visible;
@@ -621,6 +630,15 @@ impl AppRuntime {
             let pace = self.pacer.update(now_sec, false, self.tray.is_paused());
             self.timer.set_active(pace == PaceMode::Active);
             return Ok(pace);
+        }
+
+        if inspection.needs_topmost_raise
+            && (mode_changed || now_sec - self.last_topmost_raise_sec >= 0.12)
+        {
+            if let Err(err) = self.overlay.ensure_topmost() {
+                tracing::debug!(?err, "failed to re-assert overlay topmost z-order");
+            }
+            self.last_topmost_raise_sec = now_sec;
         }
 
         let (mut transform, pointer_active) = self.pointer.step(
