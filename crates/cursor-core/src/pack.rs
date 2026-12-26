@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::collections::BTreeMap;
 
 use glam::Vec2;
@@ -154,6 +155,8 @@ pub struct PackCursor {
     pub radial: Option<bool>,
     #[serde(default)]
     pub shapes: Vec<PackShape>,
+    #[serde(skip)]
+    cached_rig: OnceLock<CursorRig>,
 }
 
 impl PackCursor {
@@ -163,6 +166,10 @@ impl PackCursor {
     /// 3. 2D PCA principal axis of sampled contour points for centered/symmetric shapes,
     ///    falling back to `Vec2::Y` when isotropic or degenerate.
     pub fn resolved_rig(&self) -> CursorRig {
+        *self.cached_rig.get_or_init(|| self.compute_rig())
+    }
+
+    fn compute_rig(&self) -> CursorRig {
         let hotspot = Vec2::new(self.hotspot[0], self.hotspot[1]);
         let center = match self.center {
             Some([x, y]) => Vec2::new(x, y),
@@ -455,6 +462,7 @@ mod tests {
                 recolorable: true,
                 dash: None,
             }],
+            cached_rig: OnceLock::new(),
         }
     }
 

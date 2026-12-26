@@ -658,7 +658,8 @@ impl AppRuntime {
     pub fn run_loop(&mut self) -> Result<()> {
         let start = Instant::now();
         let mut last = start;
-        let idle_poll = Duration::from_millis(16);
+        let idle_poll = Duration::from_millis(4);
+        let paused_poll = Duration::from_millis(16);
 
         loop {
             if !pump_messages() {
@@ -681,10 +682,16 @@ impl AppRuntime {
 
             let pace = self.step(now_sec, dt)?;
             let active_frame = Duration::from_secs_f64(1.0 / self.config.max_fps.max(30) as f64);
+            let frame_elapsed = now.elapsed();
             match pace {
-                PaceMode::Active => thread::sleep(active_frame),
+                PaceMode::Active => {
+                    let remaining = active_frame.saturating_sub(frame_elapsed);
+                    if !remaining.is_zero() {
+                        thread::sleep(remaining);
+                    }
+                }
                 PaceMode::Idle => thread::sleep(idle_poll),
-                PaceMode::Paused => thread::sleep(idle_poll),
+                PaceMode::Paused => thread::sleep(paused_poll),
             }
         }
         Ok(())
