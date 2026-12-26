@@ -2204,6 +2204,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "关联 .ffmpack 文件（用 Filide Fluctus Cursor 打开）",
+                "双击 .ffmpack 动效包时自动唤起本应用并弹出导入确认",
+                &mut self.config.associate_ffmpack,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
 
         ui.add_space(10.0);
