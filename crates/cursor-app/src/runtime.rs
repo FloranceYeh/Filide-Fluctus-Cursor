@@ -714,14 +714,9 @@ impl AppRuntime {
                 .render_frame(tr.kind, &transform.with_transition(tr))?;
             let (w, h) = self.renderer.frame_size();
             let sampled = (snap.position.x as i32, snap.position.y as i32);
-            if late_latch {
-                self.overlay.present_cursor_frame(w,h,self.renderer.frame_pixels(),sampled)?;
-            } else {
-                self.overlay.present_rgba_premultiplied(
-                    w,h,self.renderer.frame_pixels(),
-                    sampled.0-w as i32/2,sampled.1-h as i32/2,
-                )?;
-            }
+            self.overlay.present_cursor_canvas(
+                w, h, self.renderer.frame_pixels(), sampled, late_latch,
+            )?;
         }
 
         Ok(pace)
