@@ -631,7 +631,7 @@ impl AppRuntime {
         let pose_angle = self.heading_angle + scroll_offset;
 
         // Declarative click slot edges (never borrow legacy Spring1D state).
-        let pointer_pos = [snap.pos.x, snap.pos.y];
+        let pointer_pos = [snap.position.x, snap.position.y];
         let g_left = self.gesture_detector.update_button(
             GestureButton::Left,
             snap.buttons.left,

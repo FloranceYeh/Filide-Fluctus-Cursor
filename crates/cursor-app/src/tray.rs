@@ -64,7 +64,7 @@ impl TrayController {
             .name("ffc-tray".to_owned())
             .spawn(move || {
                 use cursor_platform_win::overlay_win::pump_messages;
-                use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+                use global_hotkey::hotkey::HotKey;
                 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
                 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
                 use tray_icon::{Icon, TrayIconBuilder};
