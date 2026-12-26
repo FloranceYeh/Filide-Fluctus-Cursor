@@ -24,6 +24,8 @@ pub struct FrameTransform {
     pub morph_t: f32,
     /// Morph around visual centers first, then glide to the destination hotspot.
     pub morph_by_center: bool,
+    /// Normalized active switch transition progress in `0.0..=1.0` (`1.0` when settled).
+    pub switch_progress: f32,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
     pub primary_press: f32,
@@ -53,6 +55,7 @@ impl Default for FrameTransform {
             morph_from: None,
             morph_t: 1.0,
             morph_by_center: false,
+            switch_progress: 1.0,
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,

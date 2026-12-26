@@ -510,8 +510,22 @@ impl AppRuntime {
         let kind_changed = snap.kind != self.last_kind;
         self.last_kind = snap.kind;
         let mouse_moved = snap.velocity.length() > 28.0;
+        let mut effective_move_style = self.config.inertia.style;
+        if let Some(move_id) = self.config.bound_motion_id("move") {
+            if let Some(motion) = self.motion_registry.get(move_id) {
+                if let Some(op) = motion.operator.as_deref() {
+                    effective_move_style = match op {
+                        "anchored_drag" => MotionStyle::AnchoredDrag,
+                        "elastic_bend" => MotionStyle::ElasticBend,
+                        "glide_tilt" => MotionStyle::GlideTilt,
+                        "follow_heading" => MotionStyle::FollowHeading,
+                        _ => effective_move_style,
+                    };
+                }
+            }
+        }
         let follow_enabled =
-            self.config.inertia.enabled && self.config.inertia.style == MotionStyle::FollowHeading;
+            self.config.inertia.enabled && effective_move_style == MotionStyle::FollowHeading;
         if follow_enabled {
             let speed = snap.velocity.length();
             let target_angle = if force_upright {
@@ -646,7 +660,7 @@ impl AppRuntime {
             let mut out_switch_scale = tr.scale_xy;
             let mut out_morph_from = tr.morph_from;
             let mut out_opacity = tr.opacity;
-            let mut out_motion_style = self.config.inertia.style;
+            let mut out_motion_style = effective_move_style;
 
             // Sample declarative motions bound to external pack IDs.
             let sample_slot = |slot: &str, u: f32| -> Option<MotionSample> {
@@ -740,7 +754,11 @@ impl AppRuntime {
                 if scroll_offset.abs() > 1e-4 {
                     let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
                     let u = (scroll_offset.abs() / max_rad).clamp(0.0, 1.0);
-                    if let Some(s) = sample_slot("scroll", u) {
+                    if let Some(mut s) = sample_slot("scroll", u) {
+                        if scroll_offset < 0.0 {
+                            s.rotate_deg = -s.rotate_deg;
+                            s.bend_tail = -s.bend_tail;
+                        }
                         motion_sample = motion_sample.combine(&s);
                     }
                 }
@@ -769,6 +787,7 @@ impl AppRuntime {
                 morph_from: out_morph_from,
                 morph_t: tr.morph_t,
                 morph_by_center: self.config.transition.morph_by_center,
+                switch_progress: self.transition.progress(&self.config.transition),
                 opacity: out_opacity,
                 primary_press: out_primary,
                 squeeze_press: out_squeeze,

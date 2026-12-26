@@ -229,14 +229,28 @@ impl RigVectorRenderer {
         }
 
         // Declarative `.ffmpack` MotionSample deltas in the rig-local frame.
+        // During an active cursor switch with `morph_by_center` enabled, pivot around
+        // visual center first and slide smoothly back to hotspot so all switch animations share it.
         if !t.motion_sample.is_neutral() {
             let ms = t.motion_sample;
-            let rel = out - rig.hotspot;
+            let center_pivot = t.morph_by_center && t.switch_progress < 0.999;
+            let pivot = if center_pivot {
+                rig.center
+            } else {
+                rig.hotspot
+            };
+            let rel = out - pivot;
             let a = rel.dot(rig.axis) * ms.scale_along + ms.translate_along;
             let b = rel.dot(perp_axis) * ms.scale_across + ms.translate_across;
-            out = rig.hotspot + rig.axis * a + perp_axis * b;
+            out = pivot + rig.axis * a + perp_axis * b;
             if ms.rotate_deg.abs() > 1e-4 {
-                out = Self::rotate_around(out, rig.hotspot, ms.rotate_deg.to_radians());
+                out = Self::rotate_around(out, pivot, ms.rotate_deg.to_radians());
+            }
+            if center_pivot && t.morph_from.is_none() {
+                let u = ((t.switch_progress - 0.62) / 0.38).clamp(0.0, 1.0);
+                let slide = u * u * (3.0 - 2.0 * u);
+                let center_hold = (rig.hotspot - rig.center) * (1.0 - slide);
+                out += center_hold;
             }
         }
 
