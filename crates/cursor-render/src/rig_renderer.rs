@@ -180,6 +180,21 @@ impl RigVectorRenderer {
         self.base_scale = scale.clamp(0.5, 8.0);
     }
 
+    fn dot_colors(&self, palette: &PackPalette) -> ([u8; 3], [u8; 3]) {
+        let accent = if palette.supports_seed {
+            self.seed_color
+        } else {
+            palette.default_seed
+        };
+        let [r, g, b] = accent.map(u32::from);
+        let edge = if 299 * r + 587 * g + 114 * b > 150_000 {
+            [20; 3]
+        } else {
+            [255; 3]
+        };
+        (accent, edge)
+    }
+
     /// Enables or disables local 2x supersampled rendering with 2x2 box downsampling.
     /// Drops the backing 2x buffer immediately when disabled.
     pub fn set_supersample_2x(&mut self, enabled: bool) {
@@ -296,7 +311,9 @@ impl RigVectorRenderer {
             };
             let rel = out - pivot;
             let a = rel.dot(rig.axis) * ms.scale_along + ms.translate_along;
-            let b = rel.dot(perp_axis) * ms.scale_across + ms.translate_across;
+            let tail = (rel.dot(rig.axis) / 20.0).clamp(0.0, 1.0);
+            let b = rel.dot(perp_axis) * ms.scale_across + ms.translate_across
+                + ms.bend_tail * tail * tail;
             out = pivot + rig.axis * a + perp_axis * b;
             if ms.rotate_deg.abs() > 1e-4 {
                 out = Self::rotate_around(out, pivot, ms.rotate_deg.to_radians());
@@ -438,7 +455,9 @@ impl RigVectorRenderer {
         ssaa_scale: f32,
         dirty_2x: &mut Option<[f32; 4]>,
     ) {
-        let t = transform.morph_t;
+        let dot = transform.motion_sample.dot_morph;
+        let switching = from_kind != to_kind;
+        let t = if switching { transform.morph_t } else { 1.0 };
         let tc = t.clamp(0.0, 1.0);
         let cx = pixmap.width() as f32 * 0.5;
         let cy = pixmap.height() as f32 * 0.5;
@@ -451,9 +470,10 @@ impl RigVectorRenderer {
             .post_translate(cx, cy);
 
         // Smoothly cross-fade exact detail shapes at start and end of morph.
-        let from_alpha = (1.0 - (tc / 0.28)).clamp(0.0, 1.0);
-        let to_alpha = ((tc - 0.72) / 0.28).clamp(0.0, 1.0);
-        let morph_alpha = (1.0 - from_alpha.max(to_alpha) * 0.85).clamp(0.15, 1.0);
+        let details = (1.0 - dot / 0.08).max(0.0);
+        let from_alpha = (1.0 - (tc / 0.28)).clamp(0.0, 1.0) * details;
+        let to_alpha = ((tc - 0.72) / 0.28).clamp(0.0, 1.0) * details;
+        let morph_alpha = 1.0 - from_alpha.max(to_alpha) * if switching { 0.85 } else { 1.0 };
 
         let from_rig = from.resolved_rig();
         let to_rig = to.resolved_rig();
@@ -486,11 +506,14 @@ impl RigVectorRenderer {
         };
         let is_radial = from.is_radial(from_kind) || to.is_radial(to_kind);
 
-        let (from_pts, from_style) =
-            extract_primary_contour(from, from_palette, self.seed_color, self.theme);
-        let (to_pts_raw, to_style) =
+        let (to_pts, to_style) =
             extract_primary_contour(to, to_palette, self.seed_color, self.theme);
-        let to_pts = align_cyclic(&from_pts, &to_pts_raw);
+        let source = switching.then(|| {
+            extract_primary_contour(from, from_palette, self.seed_color, self.theme)
+        });
+        let (from_pts, from_style) = source.as_ref().map_or((&to_pts, &to_style), |(p, s)| (p, s));
+        let aligned = switching.then(|| align_cyclic(from_pts, &to_pts));
+        let to_pts = aligned.as_ref().unwrap_or(&to_pts);
 
         let (shape_t, center_slide_t) = if transform.morph_by_center {
             let st = (tc / 0.68).clamp(0.0, 1.0);
@@ -504,7 +527,7 @@ impl RigVectorRenderer {
         let to_center_off = to_rig.center - to_rig.hotspot;
         let center_offset = from_center_off.lerp(to_center_off, center_slide_t);
 
-        let mut pb = PathBuilder::new();
+        let mut contour = [Vec2::ZERO; MORPH_SAMPLES];
         for i in 0..MORPH_SAMPLES {
             let raw_p = if transform.morph_by_center {
                 let from_rel = from_pts[i] - from_rig.center;
@@ -513,7 +536,28 @@ impl RigVectorRenderer {
             } else {
                 from_pts[i].lerp(to_pts[i], t)
             };
-            let p = Self::deform_pt(raw_p, morphed_rig, transform, is_radial);
+            contour[i] = Self::deform_pt(raw_p, morphed_rig, transform, is_radial);
+        }
+        let mut fill = lerp_opt_rgb(from_style.fill, to_style.fill, tc);
+        let mut fill_alpha = 1.0;
+        let mut stroke_color = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc);
+        let mut width = (from_style.stroke_width
+            + (to_style.stroke_width - from_style.stroke_width) * tc).max(1.2);
+        if dot > 0.0 {
+            morph_to_dot(&mut contour, Vec2::new(hx, hy), transform.motion_sample.dot_radius, dot);
+            let (accent, edge) = self.dot_colors(to_palette);
+            if fill.is_none() {
+                fill_alpha = dot;
+            }
+            if stroke_color.is_none() {
+                width = 0.0;
+            }
+            fill = lerp_opt_rgb(fill, Some(accent), dot);
+            stroke_color = lerp_opt_rgb(stroke_color, Some(edge), dot);
+            width += (1.25 - width) * dot;
+        }
+        let mut pb = PathBuilder::new();
+        for (i, p) in contour.iter().enumerate() {
             if i == 0 {
                 pb.move_to(p.x, p.y);
             } else {
@@ -523,28 +567,22 @@ impl RigVectorRenderer {
         pb.close();
 
         if let Some(path) = pb.finish() {
-            let morph_pad = from_style.stroke_width.max(to_style.stroke_width)
-                * xf.sx.abs().max(xf.sy.abs())
-                * 0.5
-                + 4.0;
+            let morph_pad = width * xf.sx.abs().max(xf.sy.abs()) * 0.5 + 4.0;
             expand_transformed_bounds(dirty_2x, path.bounds(), xf, morph_pad);
             let alpha_u8 =
                 ((morph_alpha * transform.opacity * transform.motion_sample.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
-            if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
+            if let Some(fill_rgb) = fill {
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(
                     fill_rgb[0],
                     fill_rgb[1],
                     fill_rgb[2],
-                    alpha_u8,
+                    (alpha_u8 as f32 * fill_alpha).round() as u8,
                 ));
                 paint.anti_alias = true;
                 pixmap.fill_path(&path, &paint, FillRule::Winding, xf, None);
             }
-            if let Some(stroke_rgb) = lerp_opt_rgb(from_style.stroke, to_style.stroke, tc) {
-                let sw = from_style.stroke_width
-                    + (to_style.stroke_width - from_style.stroke_width) * tc;
-                let width = sw.max(1.2);
+            if let Some(stroke_rgb) = stroke_color {
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(
                     stroke_rgb[0],
@@ -577,6 +615,82 @@ impl RigVectorRenderer {
                 dirty_2x,
             );
         }
+    }
+}
+
+/// Draw into the cleared background. Max coverage keeps overlapping joins and
+/// nearby samples from forming brighter beads at high polling rates.
+fn draw_trail(
+    target: &mut Pixmap,
+    transform: &FrameTransform,
+    color: [u8; 3],
+    base_scale: f32,
+    ssaa: f32,
+    dirty: &mut Option<[f32; 4]>,
+) {
+    let size = Vec2::new(target.width() as f32, target.height() as f32);
+    let center = size * 0.5;
+    let stride = target.width() as usize;
+    let pixels = target.data_mut();
+    let opacity = transform.opacity * transform.motion_sample.opacity;
+    for pair in transform.trail.windows(2) {
+        let (head, tail) = (pair[0], pair[1]);
+        let a = center + head.offset * ssaa;
+        let b = center + tail.offset * ssaa;
+        let delta = b - a;
+        let len_sq = delta.length_squared().max(0.001);
+        let pad = Vec2::splat(head.radius.max(tail.radius) * base_scale * ssaa + 1.0);
+        let min = (a.min(b) - pad).floor().max(Vec2::ZERO);
+        let max = (a.max(b) + pad).ceil().min(size);
+        let Some(bounds) = tiny_skia::Rect::from_ltrb(min.x, min.y, max.x, max.y) else {
+            continue;
+        };
+        expand_transformed_bounds(dirty, bounds, Transform::identity(), 0.0);
+        for y in min.y as usize..max.y as usize {
+            for x in min.x as usize..max.x as usize {
+                let rel = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - a;
+                let projection = rel.dot(delta) / len_sq;
+                let u = projection.clamp(0.0, 1.0);
+                // Continue the gradient over each round cap so adjacent segments
+                // match where they overlap, even when the sampling rate changes.
+                let fade_u = projection.max(0.0);
+                let radius =
+                    (head.radius + (tail.radius - head.radius) * fade_u) * base_scale * ssaa;
+                let coverage = (radius + 0.5 - (rel - delta * u).length()).clamp(0.0, 1.0);
+                if coverage == 0.0 {
+                    continue;
+                }
+                let fade = head.opacity + (tail.opacity - head.opacity) * fade_u;
+                // Fade out before the edge of the fixed-size overlay on very fast moves.
+                let edge = (center - (a + delta * u - center).abs()).min_element();
+                let fade = fade * ((edge - radius) / (24.0 * ssaa)).clamp(0.0, 1.0);
+                let alpha = (coverage * fade * opacity * 255.0).round() as u8;
+                let index = (y * stride + x) * 4;
+                if alpha > pixels[index + 3] {
+                    let rgb = color.map(|v| ((v as u16 * alpha as u16 + 127) / 255) as u8);
+                    pixels[index..index + 3].copy_from_slice(&rgb);
+                    pixels[index + 3] = alpha;
+                }
+            }
+        }
+    }
+}
+
+/// Fit a circle with the same winding and least-squares phase as the deformed outline.
+fn morph_to_dot(contour: &mut [Vec2; MORPH_SAMPLES], hotspot: Vec2, radius: f32, amount: f32) {
+    let area: f32 = contour.iter().enumerate()
+        .map(|(i, p)| p.perp_dot(contour[(i + 1) % MORPH_SAMPLES])).sum();
+    let step = Vec2::from_angle(area.signum() * std::f32::consts::TAU / MORPH_SAMPLES as f32);
+    let mut unit = Vec2::X;
+    let mut phase = Vec2::ZERO;
+    for &point in contour.iter() {
+        phase += Vec2::new(unit.dot(point - hotspot), unit.perp_dot(point - hotspot));
+        unit = unit.rotate(step);
+    }
+    let mut offset = phase.try_normalize().unwrap_or(Vec2::X) * radius;
+    for point in contour {
+        *point = point.lerp(hotspot + offset, amount);
+        offset = offset.rotate(step);
     }
 }
 
@@ -905,67 +1019,48 @@ impl CursorRenderer for RigVectorRenderer {
 
         let mut dirty_bounds: Option<[f32; 4]> = None;
 
-        if let Some(from_kind) = transform.morph_from {
-            if from_kind != kind {
-                if let Some((from_c, from_p)) = self.lookup_pack_cursor(from_kind) {
-                    let from_cursor = from_c.clone();
-                    let from_palette = from_p.clone();
-                    self.render_path_morph(
-                        &mut target,
-                        &from_cursor,
-                        &from_palette,
-                        &cursor,
-                        &palette,
-                        from_kind,
-                        kind,
-                        transform,
-                        ssaa_scale,
-                        &mut dirty_bounds,
-                    );
-                    if use_ssaa {
-                        if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
-                            let dw = self.pixmap.width();
-                            let dh = self.pixmap.height();
-                            let rect_1x = (
-                                (min_x * 0.5).floor().max(0.0) as u32,
-                                (min_y * 0.5).floor().max(0.0) as u32,
-                                ((max_x * 0.5).ceil().max(0.0) as u32).min(dw),
-                                ((max_y * 0.5).ceil().max(0.0) as u32).min(dh),
-                            );
-                            downsample_2x_box(&target, &mut self.pixmap, rect_1x);
-                            self.last_ssaa_rect = Some(rect_1x);
-                        }
-                        self.ssaa_pixmap = Some(target);
-                    } else {
-                        self.pixmap = target;
-                    }
-                    return Ok(());
-                }
-            }
+        let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5;
+        let scale = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
+        if !transform.trail.is_empty() {
+            let (accent, _) = self.dot_colors(&palette);
+            draw_trail(&mut target, transform, accent, self.base_scale, ssaa_scale, &mut dirty_bounds);
         }
-
-        let rig = cursor.resolved_rig();
-        let is_radial = cursor.is_radial(kind);
-        let [hx, hy] = cursor.hotspot;
-        let cx = target.width() as f32 * 0.5;
-        let cy = target.height() as f32 * 0.5;
-        let s = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
-        let xf = Transform::from_translate(-hx, -hy)
-            .post_scale(s, s)
-            .post_translate(cx, cy);
-
-        self.draw_cursor_shapes(
-            &mut target,
-            kind,
-            &cursor,
-            &palette,
-            rig,
-            is_radial,
-            transform,
-            xf,
-            1.0,
-            &mut dirty_bounds,
-        );
+        let source = transform.morph_from.filter(|&k| k != kind)
+            .and_then(|k| self.lookup_pack_cursor(k).map(|(c, p)| (k, c, p)));
+        if transform.motion_sample.dot_morph >= 1.0 {
+            let radius = transform.motion_sample.dot_radius * scale;
+            if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
+                let (fill, edge) = self.dot_colors(&palette);
+                let opacity = (transform.opacity * transform.motion_sample.opacity * 255.0).round() as u8;
+                let mut paint = Paint::default();
+                paint.set_color_rgba8(fill[0], fill[1], fill[2], opacity);
+                target.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+                paint.set_color_rgba8(edge[0], edge[1], edge[2], opacity);
+                let stroke = Stroke {
+                    width: 1.25 * scale,
+                    ..Default::default()
+                };
+                target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                expand_transformed_bounds(
+                    &mut dirty_bounds, path.bounds(), Transform::identity(), scale + 2.0,
+                );
+            }
+        } else if source.is_some() || transform.motion_sample.dot_morph > 0.0 {
+            let (from_kind, from, from_palette) = source.unwrap_or((kind, &cursor, &palette));
+            self.render_path_morph(
+                &mut target, from, from_palette, &cursor, &palette, from_kind, kind, transform,
+                ssaa_scale, &mut dirty_bounds,
+            );
+        } else {
+            let [hx, hy] = cursor.hotspot;
+            let xf = Transform::from_translate(-hx, -hy)
+                .post_scale(scale, scale)
+                .post_translate(center.x, center.y);
+            self.draw_cursor_shapes(
+                &mut target, kind, &cursor, &palette, cursor.resolved_rig(), cursor.is_radial(kind),
+                transform, xf, 1.0, &mut dirty_bounds,
+            );
+        }
 
         if use_ssaa {
             if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {

@@ -1,0 +1,144 @@
+{
+  "format_version": 1,
+  "name": "Fluctus Extra",
+  "version": "1.1.0",
+  "motions": [
+    {
+      "id": "extra-speed-fold",
+      "name": "高速收拢",
+      "description": "平滑跟随移动速度，超过起始速度后向热点收拢，减速时展开。",
+      "applies_to": ["move"],
+      "params": [
+        { "key": "speed_min", "type": "float", "label": "起始速度", "default": 720, "min": 0, "max": 900, "step": 20, "unit": " px/s" },
+        { "key": "speed_max", "type": "float", "label": "上限速度", "default": 1080, "min": 940, "max": 4000, "step": 20, "unit": " px/s" },
+        { "key": "smoothing_ms", "type": "float", "label": "速度平滑", "default": 45, "min": 10, "max": 150, "step": 5, "unit": " ms" },
+        { "key": "attack_ms", "type": "float", "label": "收拢时长", "default": 110, "min": 40, "max": 300, "step": 5, "unit": " ms" },
+        { "key": "release_ms", "type": "float", "label": "恢复时长", "default": 165, "min": 40, "max": 450, "step": 5, "unit": " ms" }
+      ],
+      "channels": {
+        "scale_along": {
+          "interpolation": "smoothstep",
+          "keys": [[0, 1], [1, 0.38]]
+        },
+        "scale_across": {
+          "interpolation": "smoothstep",
+          "keys": [[0, 1], [1, 0.58]]
+        }
+      }
+    },
+    {
+      "id": "extra-comet",
+      "name": "彗星拖尾",
+      "description": "快速移动时将轮廓变为热点上的圆点，沿实际路径留下渐细的拖尾，减速后恢复。",
+      "applies_to": ["move"],
+      "move_driver": "threshold",
+      "params": [
+        { "key": "speed_threshold", "type": "float", "label": "触发速度", "default": 720, "min": 100, "max": 4000, "step": 20, "unit": " px/s" },
+        { "key": "release_ratio", "type": "float", "label": "恢复速度比例", "default": 0.7, "min": 0.2, "max": 1, "step": 0.05, "unit": "×" },
+        { "key": "smoothing_ms", "type": "float", "label": "速度平滑", "default": 28, "min": 5, "max": 150, "step": 1, "unit": " ms" },
+        { "key": "attack_ms", "type": "float", "label": "变形时长", "default": 85, "min": 30, "max": 300, "step": 5, "unit": " ms" },
+        { "key": "release_ms", "type": "float", "label": "恢复时长", "default": 135, "min": 40, "max": 450, "step": 5, "unit": " ms" },
+        { "key": "dot_radius", "type": "float", "label": "圆点半径", "default": 5, "min": 2, "max": 14, "step": 0.5, "unit": " px" },
+        { "key": "trail", "type": "bool", "label": "路径拖尾", "default": true },
+        { "key": "trail_ms", "type": "float", "label": "拖尾时长", "default": 110, "min": 30, "max": 350, "step": 5, "unit": " ms", "enabled_when": ["trail"] },
+        { "key": "trail_width", "type": "float", "label": "拖尾宽度", "default": 8, "min": 1, "max": 24, "step": 0.5, "unit": " px", "enabled_when": ["trail"] },
+        { "key": "intensity", "type": "float", "label": "拖尾不透明度", "default": 0.8, "min": 0, "max": 1, "step": 0.05, "enabled_when": ["trail"] }
+      ],
+      "channels": {
+        "dot_morph": { "interpolation": "smoothstep", "keys": [[0, 0], [1, 1]] },
+        "trail_opacity": { "interpolation": "smoothstep", "keys": [[0, 0], [0.7, 1], [1, 1]], "amount": "intensity", "when": "trail" }
+      }
+    },
+    {
+      "id": "extra-fan-open",
+      "name": "折扇展开",
+      "description": "切换时从侧面旋入，扇形展开后轻轻回摆。",
+      "applies_to": ["switch"],
+      "channels": {
+        "rotate_deg": { "keys": [[0, -42], [0.18, -31], [0.45, -4], [0.62, 5], [0.82, -1], [1, 0]] },
+        "scale_across": { "keys": [[0, 0.22], [0.18, 0.38], [0.45, 0.96], [0.62, 1.12], [0.82, 0.98], [1, 1]] },
+        "opacity": { "keys": [[0, 0.52], [0.18, 0.8], [0.4, 1], [1, 1]] }
+      }
+    },
+    {
+      "id": "extra-snap",
+      "name": "弹指轻拨",
+      "description": "点击时先向一侧蓄力，再反向拨出，末尾轻摆归位。",
+      "applies_to": ["click"],
+      "channels": {
+        "rotate_deg": { "keys": [[0, 0], [0.18, -9], [0.28, -10], [0.52, 13], [0.62, 11], [0.82, -3], [1, 0]] },
+        "scale_along": { "keys": [[0, 1], [0.24, 0.86], [0.52, 1.12], [0.82, 0.98], [1, 1]] },
+        "scale_across": { "keys": [[0, 1], [0.24, 1.1], [0.52, 0.92], [0.82, 1.02], [1, 1]] }
+      }
+    },
+    {
+      "id": "extra-flip",
+      "name": "硬币翻面",
+      "description": "双击时连续两次收窄到侧边，模拟硬币翻转一圈。",
+      "applies_to": ["double_click"],
+      "params": [
+        { "key": "depth", "type": "float", "label": "翻转深度", "default": 0.85, "min": 0.3, "max": 1, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_across": {
+          "keys": [[0, 1], [0.12, 0.8], [0.23, 0.14], [0.36, 0.84], [0.46, 1.04], [0.57, 0.8], [0.7, 0.14], [0.85, 0.92], [0.92, 1.04], [1, 1]],
+          "amount": "depth"
+        },
+        "scale_along": { "keys": [[0, 1], [0.23, 1.1], [0.46, 1.14], [0.7, 1.1], [1, 1]] }
+      }
+    },
+    {
+      "id": "extra-pin",
+      "name": "针尖锁定",
+      "description": "长按时向外拉长并收窄，短暂回弹后保持细长轮廓。",
+      "applies_to": ["long_press"],
+      "params": [
+        { "key": "strength", "type": "float", "label": "拉伸强度", "default": 1, "min": 0.3, "max": 1.5, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along": {
+          "keys": [[0, 1], [0.18, 1.04], [0.48, 1.28], [0.62, 1.31], [0.85, 1.16], [1, 1.18]],
+          "amount": "strength"
+        },
+        "scale_across": {
+          "keys": [[0, 1], [0.18, 0.95], [0.48, 0.62], [0.62, 0.6], [0.85, 0.77], [1, 0.74]],
+          "amount": "strength"
+        }
+      }
+    },
+    {
+      "id": "extra-pendulum",
+      "name": "钟摆回荡",
+      "description": "顺着滚轮方向摆出，再以逐渐减小的幅度来回摆动。",
+      "applies_to": ["scroll"],
+      "params": [
+        { "key": "angle", "type": "float", "label": "摆动角度", "default": 24, "min": 5, "max": 60, "step": 1, "unit": "°" }
+      ],
+      "channels": {
+        "rotate_deg": {
+          "keys": [[0, 0], [0.1, 0.79], [0.17, 1], [0.24, 0.81], [0.38, -0.24], [0.45, -0.43], [0.53, -0.32], [0.68, 0.15], [0.73, 0.17], [0.9, -0.04], [1, 0]],
+          "amount": "angle"
+        }
+      }
+    },
+    {
+      "id": "extra-beacon",
+      "name": "信标脉动",
+      "description": "晃动寻针时先放大、短暂回缩，再放大到峰值，结束时反向收回。",
+      "applies_to": ["finder"],
+      "params": [
+        { "key": "gain", "type": "float", "label": "放大增量", "default": 2, "min": 1, "max": 4, "step": 0.1, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along": {
+          "keys": [[0, 1], [0.25, 1.46], [0.45, 1.84], [0.68, 1.41], [0.88, 1.96], [1, 2]],
+          "amount": "gain"
+        },
+        "scale_across": {
+          "keys": [[0, 1], [0.25, 1.46], [0.45, 1.84], [0.68, 1.41], [0.88, 1.96], [1, 2]],
+          "amount": "gain"
+        }
+      }
+    }
+  ]
+}

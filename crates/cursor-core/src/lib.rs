@@ -6,6 +6,7 @@ pub mod config;
 pub mod finder;
 pub mod inertia;
 pub mod motion_pack;
+pub mod move_player;
 pub mod pacer;
 pub mod pack;
 pub mod policy;
@@ -23,15 +24,16 @@ pub use config::{
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{
-    ChannelTrack, EventBinding, MotionChannel, MotionDef, MotionEventKind, MotionPack,
-    ButtonGestureEvents, GestureButton, MotionRegistry, MotionSample, PointerGestureDetector, SlotPlayer,
-    ParamKind, ParamOption, ParamSchema, ParamValue, MOTION_PACK_FORMAT_VERSION,
+    ButtonGestureEvents, ChannelTrack, EventBinding, GestureButton, Interpolation, MotionChannel,
+    MotionDef, MotionEventKind, MotionPack, MotionRegistry, MotionSample, MoveDriver, ParamKind,
+    ParamOption, ParamSchema, ParamValue, PointerGestureDetector, SlotPlayer, MOTION_PACK_FORMAT_VERSION,
 };
-pub use pacer::{FramePacer, PaceMode};
+pub use move_player::{MovePlayer, TrailPoint};
 pub use pack::{
     ColorRef, CursorPack, MaterialRole, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette,
     PackShape, PackThemes,
 };
+pub use pacer::{FramePacer, PaceMode};
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
 pub use scroll::ScrollSpinner;

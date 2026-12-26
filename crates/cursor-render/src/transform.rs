@@ -1,9 +1,10 @@
-use cursor_core::{CursorKind, MotionSample, MotionStyle};
+use cursor_core::{CursorKind, MotionSample, MotionStyle, TrailPoint};
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
 #[derive(Debug, Clone, Copy)]
-pub struct FrameTransform {
+pub struct FrameTransform<'a> {
+    pub trail: &'a [TrailPoint],
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
     /// Authoritative unified cursor rotation angle in radians around `hotspot`.
@@ -41,9 +42,10 @@ pub struct FrameTransform {
     pub time_sec: f64,
 }
 
-impl Default for FrameTransform {
+impl Default for FrameTransform<'_> {
     fn default() -> Self {
         Self {
+            trail: &[],
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
             angle_rad: 0.0,

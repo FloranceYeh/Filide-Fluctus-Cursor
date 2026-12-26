@@ -56,10 +56,49 @@
 - `scale_along` / `scale_across`：沿主轴 / 垂直主轴缩放
 - `translate_along` / `translate_across`：沿主轴 / 垂直主轴位移
 - `rotate_deg`：绕热点旋转（角度）
-- `bend_tail`：尾部阻尼弯折系数
+- `bend_tail`：沿主轴正向逐渐增强的侧向弯折，在距热点 20 个画布单位处达到指定偏移量。滚轮方向会改变弯折方向。
 - `opacity`：不透明度乘数
+- `dot_morph`：主轮廓向以热点为圆心的圆点插值，取值 0–1。圆点使用种子色和对比描边。多个槽位同时变形时取进度最大的一路及其半径。
+- `trail_opacity`：移动路径拖尾的不透明度，取值 0–1。拖尾可与任意移动形变组合，按历史坐标绘制，宽度和透明度随时间衰减。
 
 每条轨道支持可选 `amount`（引用 `float` 参数控制幅度）和 `when`（引用 `bool` 参数控制启用条件）。
+
+轨道的 `interpolation` 默认为 `linear`。填写 `smoothstep` 可在每对关键帧之间平滑起停。若希望速度连续穿过中间节点，可直接用首尾两个关键帧描述一次加减速。
+
+### 移动驱动与参数
+
+声明式 `move` 动效省略 `operator`，使用 `move_driver` 选择进度来源。默认的 `speed` 把平滑后的速度从 `speed_min` 到 `speed_max` 映射到 0–1，并平滑进度。`threshold` 在超过触发速度时向 1 播放，低于恢复速度时从当前进度向 0 播放。两者都限制每帧进度变化，停稳后恢复原形。只对动效进度应用滤波，热点实时跟随鼠标。
+
+以下键可按需在 `params` 中声明为 `float`，设置窗口会显示对应滑条。省略时使用引擎默认值。
+
+| 键 | 默认值 | 用途 |
+| --- | ---: | --- |
+| `smoothing_ms` | 32 | 速度滤波时间常数，单位 ms，越大越平稳 |
+| `attack_ms` / `release_ms` | 85 / 130 | 进度从 0 到 1 和从 1 到 0 的最短时长，单位 ms |
+| `speed_min` / `speed_max` | 0 / 1200 | `speed` 的起始、上限速度，单位 px/s，建议两者的滑条范围错开 |
+| `speed_threshold` / `release_ratio` | 720 / 0.72 | `threshold` 的触发速度（px/s）和恢复比例，恢复速度为两者之积 |
+| `dot_radius` | 5 | 圆点半径，随光标尺寸缩放 |
+| `trail_ms` / `trail_width` | 110 / 7 | 历史保留时长（ms）和起始宽度（随光标尺寸缩放） |
+
+路径最多保留 128 个采样点，超出悬浮窗口的部分在边缘渐隐。暂停、让出系统光标、切换动效后会重置播放状态。当前引擎兼容原有格式 1 的动效包。包含新通道的包需要使用支持这些通道的程序版本。
+
+以下示例可作为 `motions` 的一项，完整参数和开关写法见 [Fluctus Extra](../assets/packs/fluctus-extra.ffmpack)。导入后在「移动动画」选择「彗星拖尾」，可在「光标预览」框内快速移动测试。
+
+```json
+{
+  "id": "example-comet",
+  "name": "圆点拖尾示例",
+  "applies_to": ["move"],
+  "move_driver": "threshold",
+  "params": [
+    { "key": "speed_threshold", "type": "float", "label": "触发速度", "default": 720, "min": 100, "max": 4000, "unit": " px/s" }
+  ],
+  "channels": {
+    "dot_morph": { "interpolation": "smoothstep", "keys": [[0, 0], [1, 1]] },
+    "trail_opacity": { "keys": [[0, 0], [1, 0.8]] }
+  }
+}
+```
 
 ## 6. 最小示例
 
