@@ -10,6 +10,8 @@
 
 ![动态演示：PathMorph 轮廓变形、流光扫掠与惯性旋转](assets/promo/motion-morph-demo.gif)
 
+![移动动效演示：锚定拖拽、弹性弯折、轻盈倾侧与转向跟随](assets/promo/move-animation-demo.gif)
+
 ![左 / 中 / 右三键独立点击动效](assets/promo/click-animation-demo.gif)
 
 ![实时种子色切换演示](assets/promo/seed-cycle-demo.gif)
@@ -85,6 +87,7 @@ Filide-Fluctus-Cursor/
 │   └── promo/                      # README 宣传图与动图素材
 │       ├── hero-banner.png
 │       ├── motion-morph-demo.gif
+│       ├── move-animation-demo.gif
 │       ├── click-animation-demo.gif
 │       ├── seed-cycle-demo.gif
 │       ├── ffcpack-import-demo.gif
