@@ -1237,10 +1237,14 @@ fn spawn_recovery_guard(backup_path: &Path, session_id: &str) {
 
 #[cfg(windows)]
 fn sync_startup_registration(enabled: bool, config_path: &Path) {
-    if let Err(err) = cursor_platform_win::autostart::set_enabled(enabled, config_path) {
+    let elevated = cursor_platform_win::elevation::is_current_process_elevated();
+    if let Err(err) =
+        cursor_platform_win::autostart::set_enabled_with_elevation(enabled, config_path, elevated)
+    {
         tracing::error!(
             ?err,
             enabled,
+            elevated,
             "failed to update Windows startup registration"
         );
     }

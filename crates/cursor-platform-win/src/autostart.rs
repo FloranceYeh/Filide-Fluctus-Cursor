@@ -3,7 +3,122 @@ use std::path::Path;
 use crate::PlatformError;
 
 #[cfg(windows)]
+const TASK_NAME: &str = "FilideFluctusCursor";
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Updates Windows logon startup registration using the standard `HKCU\...\Run` entry.
 pub fn set_enabled(enabled: bool, config_path: &Path) -> Result<(), PlatformError> {
+    set_enabled_with_elevation(enabled, config_path, false)
+}
+
+/// Updates Windows logon startup registration.
+///
+/// - When `enabled && elevated`: creates/updates a Task Scheduler `ONLOGON` task with
+///   `/RL HIGHEST` (silent elevated startup without UAC prompts) and removes any legacy
+///   `HKCU\...\Run` entry so the app does not launch twice.
+/// - When `enabled && !elevated`: writes the `HKCU\...\Run` entry and best-effort removes
+///   any leftover scheduled task.
+/// - When `!enabled`: removes both the `HKCU\...\Run` entry and the scheduled task.
+#[cfg(windows)]
+pub fn set_enabled_with_elevation(
+    enabled: bool,
+    config_path: &Path,
+    elevated: bool,
+) -> Result<(), PlatformError> {
+    if enabled && elevated {
+        let executable = std::env::current_exe()?;
+        let command = format_startup_command(&executable, config_path);
+        create_elevated_logon_task(&command)?;
+        if let Err(err) = set_run_key(None) {
+            tracing::warn!(?err, "failed to remove legacy Run key after creating elevated task");
+        }
+        return Ok(());
+    }
+
+    if enabled {
+        let executable = std::env::current_exe()?;
+        let command = format_startup_command(&executable, config_path);
+        set_run_key(Some(&command))?;
+        delete_elevated_logon_task_best_effort();
+        return Ok(());
+    }
+
+    let run_res = set_run_key(None);
+    delete_elevated_logon_task_best_effort();
+    run_res
+}
+
+#[cfg(not(windows))]
+pub fn set_enabled_with_elevation(
+    _enabled: bool,
+    _config_path: &Path,
+    _elevated: bool,
+) -> Result<(), PlatformError> {
+    Err(PlatformError::UnsupportedPlatform)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn format_startup_command(executable: &Path, config_path: &Path) -> String {
+    format!(
+        "\"{}\" --config \"{}\"",
+        executable.display(),
+        config_path.display()
+    )
+}
+
+#[cfg(windows)]
+fn create_elevated_logon_task(command: &str) -> Result<(), PlatformError> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let output = Command::new("schtasks")
+        .args([
+            "/Create",
+            "/F",
+            "/TN",
+            TASK_NAME,
+            "/SC",
+            "ONLOGON",
+            "/RL",
+            "HIGHEST",
+            "/TR",
+            command,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|err| PlatformError::Win32(format!("failed to spawn schtasks: {err}")))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(PlatformError::Win32(format!(
+            "schtasks /Create failed ({}): {} {}",
+            output.status,
+            stdout.trim(),
+            stderr.trim()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn delete_elevated_logon_task_best_effort() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let result = Command::new("schtasks")
+        .args(["/Delete", "/F", "/TN", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    if let Err(err) = result {
+        tracing::warn!(?err, "failed to spawn schtasks /Delete");
+    }
+}
+
+#[cfg(windows)]
+fn set_run_key(command: Option<&str>) -> Result<(), PlatformError> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows::Win32::System::Registry::{
@@ -13,18 +128,6 @@ pub fn set_enabled(enabled: bool, config_path: &Path) -> Result<(), PlatformErro
 
     const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     const VALUE_NAME: PCWSTR = w!("FilideFluctusCursor");
-
-    let startup_command = if enabled {
-        let executable = std::env::current_exe()?;
-        let mut command = Vec::new();
-        append_quoted_path(&mut command, &executable);
-        command.extend(" --config ".encode_utf16());
-        append_quoted_path(&mut command, config_path);
-        command.push(0);
-        Some(command)
-    } else {
-        None
-    };
 
     let mut key = HKEY::default();
     // SAFETY: Creates or opens the current user's Run key with value-write access.
@@ -47,11 +150,13 @@ pub fn set_enabled(enabled: bool, config_path: &Path) -> Result<(), PlatformErro
         )));
     }
 
-    let update_result = match startup_command {
-        Some(command) => {
-            // SAFETY: `command` is a null-terminated UTF-16 REG_SZ value.
+    let update_result = match command {
+        Some(cmd) => {
+            let mut utf16: Vec<u16> = cmd.encode_utf16().collect();
+            utf16.push(0);
+            // SAFETY: `utf16` is a null-terminated UTF-16 REG_SZ value.
             let bytes = unsafe {
-                std::slice::from_raw_parts(command.as_ptr().cast::<u8>(), command.len() * 2)
+                std::slice::from_raw_parts(utf16.as_ptr().cast::<u8>(), utf16.len() * 2)
             };
             // SAFETY: `key` is open with KEY_SET_VALUE and `bytes` remains valid for this call.
             let status = unsafe { RegSetValueExW(key, VALUE_NAME, 0, REG_SZ, Some(bytes)) };
@@ -87,16 +192,6 @@ pub fn set_enabled(enabled: bool, config_path: &Path) -> Result<(), PlatformErro
     Ok(())
 }
 
-#[cfg(windows)]
-fn append_quoted_path(command: &mut Vec<u16>, path: &Path) {
-    use std::os::windows::ffi::OsStrExt;
-
-    command.push(b'"' as u16);
-    command.extend(path.as_os_str().encode_wide());
-    command.push(b'"' as u16);
-}
-
-#[cfg(not(windows))]
-pub fn set_enabled(_enabled: bool, _config_path: &Path) -> Result<(), PlatformError> {
-    Err(PlatformError::UnsupportedPlatform)
-}
+#[cfg(test)]
+#[path = "tests/autostart.rs"]
+mod tests;
