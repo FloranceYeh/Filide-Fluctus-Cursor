@@ -27,6 +27,19 @@ pub enum MotionStyle {
     Off,
 }
 
+impl MotionStyle {
+    /// Maps this preset to its built-in `.ffmpack` motion ID (`None` for `Off`).
+    pub fn motion_id(self) -> Option<&'static str> {
+        match self {
+            Self::AnchoredDrag => Some("anchored-drag"),
+            Self::ElasticBend => Some("elastic-bend"),
+            Self::GlideTilt => Some("glide-tilt"),
+            Self::FollowHeading => Some("follow-heading"),
+            Self::Off => None,
+        }
+    }
+}
+
 /// Response curve preset selectable for both moving inertia and click feedback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -96,6 +109,17 @@ impl ButtonAction {
         Self::RotateTap,
         Self::None,
     ];
+
+    /// Maps this action to its built-in `.ffmpack` motion ID (`None` for `None`).
+    pub fn motion_id(self) -> Option<&'static str> {
+        match self {
+            Self::Primary => Some("primary-press"),
+            Self::Squeeze => Some("squeeze"),
+            Self::Secondary => Some("secondary-wing"),
+            Self::RotateTap => Some("rotate-tap"),
+            Self::None => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -204,6 +228,19 @@ pub enum TransitionStyle {
     Off,
 }
 
+impl TransitionStyle {
+    /// Maps this preset to its built-in `.ffmpack` motion ID (`None` for `Off`).
+    pub fn motion_id(self) -> Option<&'static str> {
+        match self {
+            Self::PathMorph => Some("path-morph"),
+            Self::AxialSquash => Some("axial-squash"),
+            Self::PerpSquash => Some("perp-squash"),
+            Self::ScalePop => Some("scale-pop"),
+            Self::Off => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TransitionConfig {
@@ -286,6 +323,9 @@ impl Default for HotkeyConfig {
 pub struct Config {
     pub schema_version: u32,
     pub pack_path: Option<String>,
+    /// Optional external `.ffmpack` motion pack path overlaid onto the built-in pack.
+    #[serde(default)]
+    pub motion_pack_path: Option<String>,
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
     pub cursor_size_scale: f32,
@@ -323,6 +363,7 @@ impl Default for Config {
         Self {
             schema_version: 2,
             pack_path: None,
+            motion_pack_path: None,
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
             cursor_size_scale: 1.0,

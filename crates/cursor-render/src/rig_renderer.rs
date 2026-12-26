@@ -194,6 +194,18 @@ impl RigVectorRenderer {
             out = Self::rotate_around(scaled, rig.hotspot, angle);
         }
 
+        // Declarative `.ffmpack` MotionSample deltas in the rig-local frame.
+        if !t.motion_sample.is_neutral() {
+            let ms = t.motion_sample;
+            let rel = out - rig.hotspot;
+            let a = rel.dot(rig.axis) * ms.scale_along + ms.translate_along;
+            let b = rel.dot(perp_axis) * ms.scale_across + ms.translate_across;
+            out = rig.hotspot + rig.axis * a + perp_axis * b;
+            if ms.rotate_deg.abs() > 1e-4 {
+                out = Self::rotate_around(out, rig.hotspot, ms.rotate_deg.to_radians());
+            }
+        }
+
         // 3. Anisotropic squash/stretch around visual center during cursor switching
         //    (evaluated in cursor-local frame so the squash axis rotates with the cursor).
         if (t.switch_scale - Vec2::ONE).length_squared() > 1e-6 {

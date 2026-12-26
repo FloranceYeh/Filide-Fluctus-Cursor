@@ -1,4 +1,4 @@
-use cursor_core::{CursorKind, MotionStyle};
+use cursor_core::{CursorKind, MotionSample, MotionStyle};
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
@@ -33,6 +33,8 @@ pub struct FrameTransform {
     pub secondary_press: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::RotateTap`.
     pub rotate_tap_press: f32,
+    /// Composed declarative motion-pack channel deltas evaluated for the current frame.
+    pub motion_sample: MotionSample,
     /// Monotonic time in seconds (drives continuous aurora sweeps on `Wait`/`Progress`).
     pub time_sec: f64,
 }
@@ -56,6 +58,7 @@ impl Default for FrameTransform {
             squeeze_press: 0.0,
             secondary_press: 0.0,
             rotate_tap_press: 0.0,
+            motion_sample: MotionSample::default(),
             time_sec: 0.0,
         }
     }
