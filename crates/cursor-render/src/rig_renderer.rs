@@ -106,12 +106,48 @@ impl RigVectorRenderer {
             .collect()
     }
 
+    /// Returns `true` if any active layered pack supports dynamic seed recoloring.
     pub fn pack_supports_seed(&self) -> bool {
-        self.active_pack().palette.supports_seed
+        self.default_pack.palette.supports_seed
+            || self.extra_packs.iter().any(|p| p.palette.supports_seed)
     }
 
     pub fn pack_default_seed(&self) -> [u8; 3] {
-        self.active_pack().palette.default_seed
+        self.extra_packs
+            .iter()
+            .rev()
+            .find(|p| p.palette.supports_seed)
+            .map_or(self.default_pack.palette.default_seed, |p| {
+                p.palette.default_seed
+            })
+    }
+
+    /// Returns whether `kind` behaves as a radial cursor according to its effective pack.
+    pub fn cursor_is_radial(&self, kind: CursorKind) -> bool {
+        self.lookup_pack_cursor(kind)
+            .map_or_else(|| kind.is_radial(), |(c, _)| c.is_radial(kind))
+    }
+
+    /// Returns the resolved geometric rig for `kind` from its effective pack (hotspot, center, axis).
+    pub fn cursor_rig(&self, kind: CursorKind) -> CursorRig {
+        self.lookup_pack_cursor(kind)
+            .map_or_else(|| CursorRig::for_kind(kind), |(c, _)| c.resolved_rig())
+    }
+
+    /// Counts `(native, extended)` effective cursors across all active layered packs for `theme`.
+    pub fn effective_cursor_counts(&self, theme: ThemeVariant) -> (usize, usize) {
+        let mut native_n = 0usize;
+        let mut ext_n = 0usize;
+        for (_, kinds) in self.grouped_cursor_kinds(theme) {
+            for k in kinds {
+                if k.is_extended() {
+                    ext_n += 1;
+                } else {
+                    native_n += 1;
+                }
+            }
+        }
+        (native_n, ext_n)
     }
 
     fn lookup_pack_cursor(&self, kind: CursorKind) -> Option<(&PackCursor, &PackPalette)> {

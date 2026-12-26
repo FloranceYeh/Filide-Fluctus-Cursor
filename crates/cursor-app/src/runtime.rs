@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig,
+    resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind,
     FramePacer, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, SlotPlayer, Spring1D,
     ThemeVariant,
     TransitionAnimator, VisualInertia,
@@ -520,7 +520,8 @@ impl AppRuntime {
         );
 
         // Base pose (`self.heading_angle`): owned exclusively by `MotionStyle::FollowHeading`.
-        let force_upright = snap.kind.is_radial()
+        let is_radial = self.renderer.cursor_is_radial(snap.kind);
+        let force_upright = is_radial
             || (snap.kind.is_resize() && self.config.resize_auto_upright)
             || (snap.kind == CursorKind::Text && self.config.text_auto_upright);
         let kind_changed = snap.kind != self.last_kind;
@@ -544,8 +545,8 @@ impl AppRuntime {
             let speed = snap.velocity.length();
             let target_angle = if force_upright {
                 0.0
-            } else if speed > 28.0 && !snap.kind.is_radial() {
-                let rig = CursorRig::for_kind(snap.kind);
+            } else if speed > 28.0 && !is_radial {
+                let rig = self.renderer.cursor_rig(snap.kind);
                 let front = -rig.axis;
                 let rest_ang = front.y.atan2(front.x);
                 let move_ang = snap.velocity.y.atan2(snap.velocity.x);
@@ -579,7 +580,7 @@ impl AppRuntime {
 
         let scroll_offset = if scroll_uses_spinner {
             self.scroll_player.cancel();
-            if snap.wheel_delta != 0 && !force_upright && !snap.kind.is_radial() {
+            if snap.wheel_delta != 0 && !force_upright && !is_radial {
                 self.scroll_return_pending = false;
                 self.scroll_spinner
                     .impulse(snap.wheel_delta, &self.config.scroll);
@@ -601,7 +602,7 @@ impl AppRuntime {
             if scroll_uses_declarative
                 && snap.wheel_delta != 0
                 && !force_upright
-                && !snap.kind.is_radial()
+                && !is_radial
             {
                 let sign = if snap.wheel_delta < 0 { -1.0 } else { 1.0 };
                 self.scroll_player.trigger(360, sign);
