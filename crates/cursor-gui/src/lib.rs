@@ -65,10 +65,17 @@ enum CaptureMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ButtonAnimTab {
     Left,
-    Middle,
     Right,
-    Scroll,
+    Middle,
     Finder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ButtonEventSubTab {
+    Click,
+    DoubleClick,
+    LongPress,
+    Scroll,
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +139,7 @@ struct SettingsApp {
     installed_motion_packs: Vec<MotionPackListEntry>,
     page: NavPage,
     button_tab: ButtonAnimTab,
+    button_event_tab: ButtonEventSubTab,
     fp_tab: FingerprintTab,
     fp_path: PathBuf,
     fp_config: FingerprintConfigFile,
@@ -203,6 +211,7 @@ impl SettingsApp {
             installed_motion_packs,
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
+            button_event_tab: ButtonEventSubTab::Click,
             fp_tab: FingerprintTab::Custom,
             fp_path,
             fp_config,
@@ -1604,24 +1613,226 @@ impl SettingsApp {
             ui,
             &mut self.button_tab,
             &[
-                (ButtonAnimTab::Left, "左键点击"),
-                (ButtonAnimTab::Middle, "中键点击"),
-                (ButtonAnimTab::Right, "右键点击"),
-                (ButtonAnimTab::Scroll, "滚轮动画"),
+                (ButtonAnimTab::Left, "左键"),
+                (ButtonAnimTab::Right, "右键"),
+                (ButtonAnimTab::Middle, "中键"),
                 (ButtonAnimTab::Finder, "寻针动画"),
             ],
             tokens,
         );
         ui.add_space(10.0);
 
+        if self.button_tab != ButtonAnimTab::Middle
+            && self.button_event_tab == ButtonEventSubTab::Scroll
+        {
+            self.button_event_tab = ButtonEventSubTab::Click;
+        }
+
+        let show_sub_tabs = !matches!(self.button_tab, ButtonAnimTab::Finder);
+        if show_sub_tabs {
+            let sub_items: &[(ButtonEventSubTab, &str)] = if self.button_tab == ButtonAnimTab::Middle
+            {
+                &[
+                    (ButtonEventSubTab::Click, "单击"),
+                    (ButtonEventSubTab::DoubleClick, "双击"),
+                    (ButtonEventSubTab::LongPress, "长按"),
+                    (ButtonEventSubTab::Scroll, "滚轮"),
+                ]
+            } else {
+                &[
+                    (ButtonEventSubTab::Click, "单击"),
+                    (ButtonEventSubTab::DoubleClick, "双击"),
+                    (ButtonEventSubTab::LongPress, "长按"),
+                ]
+            };
+            sub_tab_bar(ui, &mut self.button_event_tab, sub_items, tokens);
+            ui.add_space(10.0);
+        }
+
+        let render_gesture_card =
+            |ui: &mut egui::Ui,
+             app: &mut Self,
+             event_kind: MotionEventKind,
+             slot: &str,
+             card_title: &str,
+             is_long_press: bool,
+             btn_hold: Option<&mut bool>,
+             tokens: Md3Tokens| {
+                let groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
+                    group_motions_by_source(&app.motion_registry, event_kind)
+                        .into_iter()
+                        .map(|(src, ms)| (src, ms.into_iter().cloned().collect()))
+                        .collect();
+                let mut selected_motion_id = app
+                    .config
+                    .bound_motion_id(slot)
+                    .map(str::to_owned)
+                    .filter(|id| groups.iter().any(|(_, ms)| ms.iter().any(|m| &m.id == id)))
+                    .or_else(|| {
+                        groups
+                            .first()
+                            .and_then(|(_, ms)| ms.first())
+                            .map(|m| m.id.clone())
+                    });
+
+                md3_card(ui, tokens, |ui| {
+                    section_caption(ui, card_title, tokens);
+                    if is_long_press {
+                        slider_label(ui, "长按触发阈值", tokens);
+                        let mut lp_ms = app.config.gestures.long_press_ms as f32;
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut lp_ms, 200.0..=1500.0)
+                                    .step_by(10.0)
+                                    .suffix(" ms"),
+                            )
+                            .changed()
+                        {
+                            app.config.gestures.long_press_ms = lp_ms.round() as u32;
+                            app.dirty = true;
+                        }
+                        ui.add_space(4.0);
+                        slider_label(ui, "拖拽取消容差", tokens);
+                        if ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut app.config.gestures.drag_cancel_px,
+                                    2.0..=32.0,
+                                )
+                                .step_by(1.0)
+                                .suffix(" px"),
+                            )
+                            .changed()
+                        {
+                            app.dirty = true;
+                        }
+                        if let Some(hold_flag) = btn_hold {
+                            ui.add_space(4.0);
+                            if md3_switch_row(
+                                ui,
+                                "按住保持（松开回弹）",
+                                "关闭后达到长按阈值仅触发一次脉冲动画",
+                                hold_flag,
+                                tokens,
+                            ) {
+                                app.dirty = true;
+                            }
+                        }
+                    } else {
+                        if md3_switch_row(
+                            ui,
+                            "跟随系统双击时间",
+                            "使用系统双击间隔（不可用时回退至下方自定义值）",
+                            &mut app.config.gestures.double_click_follow_system,
+                            tokens,
+                        ) {
+                            app.dirty = true;
+                        }
+                        ui.add_enabled_ui(!app.config.gestures.double_click_follow_system, |ui| {
+                            slider_label(ui, "自定义双击窗口", tokens);
+                            let mut dc_ms = app.config.gestures.double_click_ms as f32;
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut dc_ms, 150.0..=1000.0)
+                                        .step_by(10.0)
+                                        .suffix(" ms"),
+                                )
+                                .changed()
+                            {
+                                app.config.gestures.double_click_ms = dc_ms.round() as u32;
+                                app.dirty = true;
+                            }
+                        });
+                        ui.add_space(4.0);
+                        slider_label(ui, "双击位置容差", tokens);
+                        if ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut app.config.gestures.drag_cancel_px,
+                                    2.0..=32.0,
+                                )
+                                .step_by(1.0)
+                                .suffix(" px"),
+                            )
+                            .changed()
+                        {
+                            app.dirty = true;
+                        }
+                    }
+
+                    for (group_idx, (pack_source, motions)) in groups.iter().enumerate() {
+                        ui.add_space(if group_idx == 0 { 6.0 } else { 6.0 });
+                        let items: Vec<(usize, &str)> = motions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, m)| (i, m.name.as_str()))
+                            .collect();
+                        let selected_idx = selected_motion_id
+                            .as_deref()
+                            .and_then(|id| motions.iter().position(|m| m.id == id));
+                        if let Some(clicked) = dashed_collapsible_chip_box(
+                            ui,
+                            &format!("{slot}_chips_{pack_source}"),
+                            &items,
+                            selected_idx,
+                            pack_source,
+                            tokens,
+                        ) {
+                            let new_id = motions[clicked].id.clone();
+                            selected_motion_id = Some(new_id.clone());
+                            app.config
+                                .motion_bindings
+                                .insert(slot.to_owned(), new_id);
+                            app.dirty = true;
+                        }
+                    }
+
+                    if let Some(sel_id) = selected_motion_id.as_deref() {
+                        if let Some(motion) = groups
+                            .iter()
+                            .flat_map(|(_, ms)| ms.iter())
+                            .find(|m| m.id == sel_id)
+                        {
+                            if !motion.params.is_empty() {
+                                ui.add_space(8.0);
+                                let mut resolved = app.config.effective_motion_params(motion);
+                                let mut changed = false;
+                                for param in &motion.params {
+                                    let enabled = param.is_enabled(&resolved);
+                                    let entry = resolved
+                                        .entry(param.key.clone())
+                                        .or_insert_with(|| param.default_value());
+                                    if render_param_schema_row(
+                                        ui,
+                                        slot,
+                                        param,
+                                        entry,
+                                        enabled,
+                                        tokens,
+                                    ) {
+                                        changed = true;
+                                    }
+                                }
+                                if changed {
+                                    app.config
+                                        .motion_param_overrides
+                                        .insert(motion.id.clone(), resolved);
+                                    app.dirty = true;
+                                }
+                            }
+                        }
+                    }
+                });
+            };
+
         let click_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Click);
-        match self.button_tab {
-            ButtonAnimTab::Left => {
+        match (self.button_tab, self.button_event_tab) {
+            (ButtonAnimTab::Left, ButtonEventSubTab::Click) => {
                 self.dirty |= button_anim_card(
                     ui,
                     "left_anim",
                     "click_left",
-                    "左键点击",
+                    "左键单击",
                     "主要点按与拖拽触发",
                     &click_groups,
                     &mut self.config.motion_bindings,
@@ -1631,27 +1842,12 @@ impl SettingsApp {
                     tokens,
                 );
             }
-            ButtonAnimTab::Middle => {
-                self.dirty |= button_anim_card(
-                    ui,
-                    "middle_anim",
-                    "click_middle",
-                    "中键点击",
-                    "滚轮按下与中键操作",
-                    &click_groups,
-                    &mut self.config.motion_bindings,
-                    &mut self.config.click_feedback.middle,
-                    &mut self.config.click_feedback.middle_curve,
-                    &mut self.config.click_feedback.middle_strength,
-                    tokens,
-                );
-            }
-            ButtonAnimTab::Right => {
+            (ButtonAnimTab::Right, ButtonEventSubTab::Click) => {
                 self.dirty |= button_anim_card(
                     ui,
                     "right_anim",
                     "click_right",
-                    "右键点击",
+                    "右键单击",
                     "菜单呼出与次要操作",
                     &click_groups,
                     &mut self.config.motion_bindings,
@@ -1661,7 +1857,109 @@ impl SettingsApp {
                     tokens,
                 );
             }
-            ButtonAnimTab::Scroll => {
+            (ButtonAnimTab::Middle, ButtonEventSubTab::Click) => {
+                self.dirty |= button_anim_card(
+                    ui,
+                    "middle_anim",
+                    "click_middle",
+                    "中键单击",
+                    "滚轮按下与中键操作",
+                    &click_groups,
+                    &mut self.config.motion_bindings,
+                    &mut self.config.click_feedback.middle,
+                    &mut self.config.click_feedback.middle_curve,
+                    &mut self.config.click_feedback.middle_strength,
+                    tokens,
+                );
+            }
+            (ButtonAnimTab::Left, ButtonEventSubTab::DoubleClick) => {
+                render_gesture_card(
+                    ui,
+                    self,
+                    MotionEventKind::DoubleClick,
+                    "double_click_left",
+                    "左键双击",
+                    false,
+                    None,
+                    tokens,
+                );
+            }
+            (ButtonAnimTab::Right, ButtonEventSubTab::DoubleClick) => {
+                render_gesture_card(
+                    ui,
+                    self,
+                    MotionEventKind::DoubleClick,
+                    "double_click_right",
+                    "右键双击",
+                    false,
+                    None,
+                    tokens,
+                );
+            }
+            (ButtonAnimTab::Middle, ButtonEventSubTab::DoubleClick) => {
+                render_gesture_card(
+                    ui,
+                    self,
+                    MotionEventKind::DoubleClick,
+                    "double_click_middle",
+                    "中键双击",
+                    false,
+                    None,
+                    tokens,
+                );
+            }
+            (ButtonAnimTab::Left, ButtonEventSubTab::LongPress) => {
+                let mut hold = self.config.gestures.long_press_hold_left;
+                render_gesture_card(
+                    ui,
+                    self,
+                    MotionEventKind::LongPress,
+                    "long_press_left",
+                    "左键长按",
+                    true,
+                    Some(&mut hold),
+                    tokens,
+                );
+                if hold != self.config.gestures.long_press_hold_left {
+                    self.config.gestures.long_press_hold_left = hold;
+                    self.dirty = true;
+                }
+            }
+            (ButtonAnimTab::Right, ButtonEventSubTab::LongPress) => {
+                let mut hold = self.config.gestures.long_press_hold_right;
+                render_gesture_card(
+                    ui,
+                    self,
+                    MotionEventKind::LongPress,
+                    "long_press_right",
+                    "右键长按",
+                    true,
+                    Some(&mut hold),
+                    tokens,
+                );
+                if hold != self.config.gestures.long_press_hold_right {
+                    self.config.gestures.long_press_hold_right = hold;
+                    self.dirty = true;
+                }
+            }
+            (ButtonAnimTab::Middle, ButtonEventSubTab::LongPress) => {
+                let mut hold = self.config.gestures.long_press_hold_middle;
+                render_gesture_card(
+                    ui,
+                    self,
+                    MotionEventKind::LongPress,
+                    "long_press_middle",
+                    "中键长按",
+                    true,
+                    Some(&mut hold),
+                    tokens,
+                );
+                if hold != self.config.gestures.long_press_hold_middle {
+                    self.config.gestures.long_press_hold_middle = hold;
+                    self.dirty = true;
+                }
+            }
+            (ButtonAnimTab::Middle, ButtonEventSubTab::Scroll) => {
                 let scroll_groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
                     group_motions_by_source(&self.motion_registry, MotionEventKind::Scroll)
                         .into_iter()
@@ -1834,7 +2132,7 @@ impl SettingsApp {
                     }
                 });
             }
-            ButtonAnimTab::Finder => {
+            (ButtonAnimTab::Finder, _) => {
                 let finder_groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
                     group_motions_by_source(&self.motion_registry, MotionEventKind::Finder)
                         .into_iter()
@@ -1948,9 +2246,11 @@ impl SettingsApp {
                     }
                 });
             }
+            (ButtonAnimTab::Left, ButtonEventSubTab::Scroll)
+            | (ButtonAnimTab::Right, ButtonEventSubTab::Scroll) => {}
         }
 
-        if !matches!(self.button_tab, ButtonAnimTab::Scroll | ButtonAnimTab::Finder) {
+        if !matches!(self.button_tab, ButtonAnimTab::Finder) && self.button_event_tab == ButtonEventSubTab::Click {
             ui.add_space(10.0);
             md3_card(ui, tokens, |ui| {
                 section_caption(ui, "全局点击参数", tokens);

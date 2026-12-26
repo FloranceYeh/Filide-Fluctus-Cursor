@@ -158,6 +158,76 @@ fn default_true() -> bool {
     true
 }
 
+fn default_gesture_double_click_ms() -> u32 {
+    450
+}
+
+fn default_gesture_long_press_ms() -> u32 {
+    450
+}
+
+fn default_gesture_drag_cancel_px() -> f32 {
+    6.0
+}
+
+/// Configurable thresholds and per-button hold modes for double-click and long-press gestures.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GestureConfig {
+    /// Use the OS double-click interval when available (falls back to `double_click_ms`).
+    #[serde(default = "default_true")]
+    pub double_click_follow_system: bool,
+    /// Custom double-click window in milliseconds (`150..=1000`).
+    #[serde(default = "default_gesture_double_click_ms")]
+    pub double_click_ms: u32,
+    /// Hold duration before long-press fires in milliseconds (`200..=1500`).
+    #[serde(default = "default_gesture_long_press_ms")]
+    pub long_press_ms: u32,
+    /// Pointer travel tolerance in logical pixels before canceling long-press or double-click (`2.0..=32.0`).
+    #[serde(default = "default_gesture_drag_cancel_px")]
+    pub drag_cancel_px: f32,
+    /// `true`: hold long-press deformation until button release; `false`: play once when threshold is reached.
+    #[serde(default = "default_true")]
+    pub long_press_hold_left: bool,
+    #[serde(default = "default_true")]
+    pub long_press_hold_right: bool,
+    #[serde(default = "default_true")]
+    pub long_press_hold_middle: bool,
+}
+
+impl Default for GestureConfig {
+    fn default() -> Self {
+        Self {
+            double_click_follow_system: true,
+            double_click_ms: default_gesture_double_click_ms(),
+            long_press_ms: default_gesture_long_press_ms(),
+            drag_cancel_px: default_gesture_drag_cancel_px(),
+            long_press_hold_left: true,
+            long_press_hold_right: true,
+            long_press_hold_middle: true,
+        }
+    }
+}
+
+impl GestureConfig {
+    pub fn effective_double_click_ms(&self, system_double_click_ms: Option<u32>) -> u32 {
+        let raw = if self.double_click_follow_system {
+            system_double_click_ms.unwrap_or(self.double_click_ms)
+        } else {
+            self.double_click_ms
+        };
+        raw.clamp(150, 1000)
+    }
+
+    pub fn effective_long_press_ms(&self) -> u32 {
+        self.long_press_ms.clamp(200, 1500)
+    }
+
+    pub fn effective_drag_cancel_px(&self) -> f32 {
+        self.drag_cancel_px.clamp(2.0, 32.0)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClickFeedbackConfig {
@@ -376,6 +446,8 @@ pub struct Config {
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
     pub click_feedback: ClickFeedbackConfig,
+    #[serde(default)]
+    pub gestures: GestureConfig,
     pub finder: FinderConfig,
     pub transition: TransitionConfig,
     pub scroll: ScrollAnimConfig,
@@ -411,6 +483,7 @@ impl Default for Config {
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),
             click_feedback: ClickFeedbackConfig::default(),
+            gestures: GestureConfig::default(),
             finder: FinderConfig::default(),
             transition: TransitionConfig::default(),
             scroll: ScrollAnimConfig::default(),
