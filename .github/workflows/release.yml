@@ -19,6 +19,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve version and verify tag
         id: meta
@@ -71,6 +73,9 @@ jobs:
           path: |
             dist/*.zip
             dist/*.sha256
+            assets/packs/filide-cursor.ffcpack
+            assets/packs/fluctus-motion.ffmpack
+            assets/packs/fluctus-extra.ffmpack
 
       - name: Extract release notes from CHANGELOG.md
         id: notes
@@ -83,6 +88,15 @@ jobs:
           $pattern = "(?ms)^## \[$escaped\][^\r\n]*\r?\n(.*?)(?=^## \[|\Z)"
           if ($changelog -match $pattern) {
             $notes = $Matches[1].Trim()
+            $currentTag = "${{ steps.meta.outputs.tag }}"
+            $prevTag = git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
+            $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
+            $contributors = @(git log $range --no-merges --format='%aN' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
+            if ($contributors.Count -gt 0) {
+              $contribLines = ($contributors | ForEach-Object { "- $_" }) -join "`n"
+              $notes = "$notes`n`n## 贡献者`n`n$contribLines"
+              Write-Host "Added $($contributors.Count) contributor(s) from $range"
+            }
             Set-Content -Path "dist/release-notes.md" -Value $notes -Encoding utf8
             "has_notes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Write-Host "Extracted release notes for v$version from CHANGELOG.md"
@@ -101,6 +115,9 @@ jobs:
           files: |
             dist/*.zip
             dist/*.sha256
+            assets/packs/filide-cursor.ffcpack
+            assets/packs/fluctus-motion.ffmpack
+            assets/packs/fluctus-extra.ffmpack
 
       - name: Publish GitHub Release (auto-generated notes)
         if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release) && steps.notes.outputs.has_notes != 'true'
@@ -111,3 +128,6 @@ jobs:
           files: |
             dist/*.zip
             dist/*.sha256
+            assets/packs/filide-cursor.ffcpack
+            assets/packs/fluctus-motion.ffmpack
+            assets/packs/fluctus-extra.ffmpack
