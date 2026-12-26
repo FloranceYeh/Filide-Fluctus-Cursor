@@ -353,6 +353,8 @@ pub struct Config {
     pub launch_on_startup: bool,
     #[serde(default = "default_true")]
     pub associate_ffcpack: bool,
+    #[serde(default = "default_true")]
+    pub associate_ffmpack: bool,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
@@ -384,6 +386,7 @@ impl Default for Config {
             yield_on_elevated: true,
             launch_on_startup: false,
             associate_ffcpack: true,
+            associate_ffmpack: true,
             max_fps: 144,
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),
@@ -407,6 +410,7 @@ mod tests {
             Ok(Config {
                 launch_on_startup: false,
                 associate_ffcpack: true,
+                associate_ffmpack: true,
                 cursor_size_scale: 1.0,
                 ..
             })

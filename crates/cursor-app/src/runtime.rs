@@ -66,6 +66,7 @@ impl AppRuntime {
     pub fn new(config: Config, config_path: PathBuf) -> Result<Self> {
         sync_startup_registration(config.launch_on_startup, &config_path);
         sync_file_association(config.associate_ffcpack);
+        sync_motion_file_association(config.associate_ffmpack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let finder = PointerFinder::new(
             config.finder.window_ms as f64 / 1000.0,
@@ -177,6 +178,7 @@ impl AppRuntime {
         sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
         self.tray.set_hotkeys(self.config.hotkeys.clone());
         sync_file_association(self.config.associate_ffcpack);
+        sync_motion_file_association(self.config.associate_ffmpack);
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
     }
@@ -830,6 +832,21 @@ fn sync_file_association(enabled: bool) {
 
 #[cfg(not(windows))]
 fn sync_file_association(_enabled: bool) {}
+
+#[cfg(windows)]
+fn sync_motion_file_association(enabled: bool) {
+    // Icon index 2 is our embedded `assets/ffmpack-file-icon.ico` resource (id "3").
+    if let Err(err) = cursor_platform_win::file_assoc::sync_motion_pack_association(enabled, 2) {
+        tracing::error!(
+            ?err,
+            enabled,
+            "failed to sync HKCU .ffmpack file association"
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn sync_motion_file_association(_enabled: bool) {}
 
 fn wrap_angle(angle: f32) -> f32 {
     let pi = std::f32::consts::PI;
