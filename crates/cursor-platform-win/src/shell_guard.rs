@@ -1,4 +1,9 @@
 use std::collections::HashSet;
+#[cfg(windows)]
+use std::{
+    cell::{Cell, RefCell},
+    time::{Duration, Instant},
+};
 
 use cursor_core::VisibilityContext;
 
@@ -103,7 +108,8 @@ const EX_STYLE_TRANSPARENT: u32 = 0x0000_0020;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShellInspection {
     pub visibility: VisibilityContext,
-    pub needs_topmost_raise: bool,
+    /// Opaque identity for debouncing same-band occlusion. Never use as a live handle.
+    pub topmost_blocker: Option<isize>,
 }
 
 #[cfg(windows)]
@@ -111,7 +117,56 @@ pub struct ShellInspection {
 struct AboveOverlayScan {
     protected_shell: bool,
     elevated_window: bool,
-    same_band_occluded: bool,
+    same_band_blocker: Option<isize>,
+}
+
+#[cfg(windows)]
+impl AboveOverlayScan {
+    fn inspection(self, visibility: VisibilityContext) -> ShellInspection {
+        ShellInspection {
+            visibility,
+            topmost_blocker: if visibility.protected_shell || visibility.elevated_window {
+                None
+            } else {
+                self.same_band_blocker
+            },
+        }
+    }
+}
+
+#[cfg(windows)]
+type Bounds = (i32, i32, i32, i32);
+
+#[cfg(windows)]
+const SCAN_TTL: Duration = Duration::from_millis(32);
+
+/// Record each geometric decision, including misses. A one-pixel move across
+/// a window edge invalidates the result even within the refresh interval.
+#[cfg(windows)]
+#[derive(Debug, Default)]
+struct ScanCache {
+    sampled: Option<Instant>,
+    foreground: isize,
+    bounds: Vec<(Bounds, bool)>,
+    result: AboveOverlayScan,
+}
+
+#[cfg(windows)]
+impl ScanCache {
+    fn matches(&self, now: Instant, foreground: isize, cursor: Bounds) -> bool {
+        self.foreground == foreground
+            && self.sampled.is_some_and(|at| now.duration_since(at) < SCAN_TTL)
+            && self
+                .bounds
+                .iter()
+                .all(|&(rect, hit)| rects_overlap(rect, cursor) == hit)
+    }
+
+    fn overlaps(&mut self, rect: Bounds, cursor: Bounds) -> bool {
+        let hit = rects_overlap(rect, cursor);
+        self.bounds.push((rect, hit));
+        hit
+    }
 }
 
 /// Detects Start menu, taskbar, Alt+Tab switcher, ShellHost quick settings, IME candidate windows,
@@ -124,6 +179,14 @@ pub struct ShellGuard {
     overlay_hwnd: Option<windows::Win32::Foundation::HWND>,
     #[cfg(windows)]
     overlay_band: u32,
+    #[cfg(windows)]
+    window_band: Option<GetWindowBandFn>,
+    #[cfg(windows)]
+    last_band: Cell<Option<(isize, Instant, u32)>>,
+    #[cfg(windows)]
+    scan: RefCell<ScanCache>,
+    #[cfg(windows)]
+    last_integrity: Cell<Option<(u32, Instant, bool)>>,
     cursor_margin_px: i32,
     extra_classes: HashSet<String>,
     disabled_classes: HashSet<String>,
@@ -144,6 +207,14 @@ impl ShellGuard {
             overlay_hwnd: None,
             #[cfg(windows)]
             overlay_band: ZBID_DESKTOP,
+            #[cfg(windows)]
+            window_band: load_window_band(),
+            #[cfg(windows)]
+            last_band: Cell::default(),
+            #[cfg(windows)]
+            scan: RefCell::default(),
+            #[cfg(windows)]
+            last_integrity: Cell::default(),
             cursor_margin_px: cursor_margin_for_scale(1.0),
             extra_classes: HashSet::new(),
             disabled_classes: HashSet::new(),
@@ -152,6 +223,7 @@ impl ShellGuard {
 
     /// Registers the dynamic overlay HWND so Z-order occlusion above it can be inspected.
     pub fn set_overlay_hwnd(&mut self, raw_hwnd: isize) {
+        self.invalidate_z_order();
         #[cfg(windows)]
         {
             use windows::Win32::Foundation::HWND;
@@ -162,7 +234,7 @@ impl ShellGuard {
             } else {
                 let hwnd = HWND(raw_hwnd as *mut std::ffi::c_void);
                 self.overlay_hwnd = Some(hwnd);
-                self.overlay_band = query_window_band(hwnd).unwrap_or(ZBID_DESKTOP);
+                self.overlay_band = self.query_window_band(hwnd).unwrap_or(ZBID_DESKTOP);
             }
         }
         #[cfg(not(windows))]
@@ -173,13 +245,25 @@ impl ShellGuard {
 
     /// Updates the visual cursor bounding-box margin used during Z-order overlap checks.
     pub fn set_cursor_scale(&mut self, scale: f32) {
+        self.invalidate_z_order();
         self.cursor_margin_px = cursor_margin_for_scale(scale);
     }
 
     /// Replaces user-configured shell class additions and exclusions (trimmed, ignoring empty items).
     pub fn set_class_overrides(&mut self, extra: &[String], disabled: &[String]) {
+        self.invalidate_z_order();
         self.extra_classes = normalize_class_set(extra);
         self.disabled_classes = normalize_class_set(disabled);
+    }
+
+    /// Recheck the stack on the next frame after repositioning in Z-order or switching desktops.
+    pub fn invalidate_z_order(&mut self) {
+        #[cfg(windows)]
+        {
+            self.scan.get_mut().sampled = None;
+            self.last_band.set(None);
+            self.last_integrity.set(None);
+        }
     }
 
     pub fn is_protected_class(&self, class: &str) -> bool {
@@ -249,28 +333,26 @@ impl ShellGuard {
             // SAFETY: Resolves the top-level root owner window of `fg`.
             let fg_root = unsafe { GetAncestor(fg, GA_ROOT) };
             let fg_target = if fg_root.0.is_null() { fg } else { fg_root };
-            if is_window_effectively_visible(fg_target) {
-                let fg_root_class = read_window_class(fg_target);
-                let fg_hit = self.is_active_task_switcher_class(&fg_root_class)
-                    || (fg != fg_target
-                        && self.is_active_task_switcher_class(&read_window_class(fg)));
-                if fg_hit {
-                    return ShellInspection {
-                        visibility: VisibilityContext {
-                            animation_enabled,
-                            protected_shell: true,
-                            ..Default::default()
-                        },
-                        needs_topmost_raise: false,
-                    };
-                }
+            let fg_hit = self.is_active_task_switcher_class(&read_window_class(fg_target))
+                || (fg != fg_target && self.is_active_task_switcher_class(&read_window_class(fg)));
+            if fg_hit && is_window_effectively_visible(fg_target) {
+                self.scan.borrow_mut().sampled = None;
+                return ShellInspection {
+                    visibility: VisibilityContext {
+                        animation_enabled,
+                        protected_shell: true,
+                        ..Default::default()
+                    },
+                    topmost_blocker: None,
+                };
             }
         }
 
         // Layer B: scan windows stacked above our overlay in Z-order overlapping the cursor bounding box.
+        let now = Instant::now();
         let above = self
             .overlay_hwnd
-            .map(|overlay_hwnd| self.inspect_above_overlay(overlay_hwnd, x, y))
+            .map(|overlay| self.inspect_above_overlay(overlay, fg.0 as isize, x, y, now))
             .unwrap_or_default();
 
         // Layer C: inspect the native move/size owner or window under the pointer hotspot.
@@ -289,18 +371,12 @@ impl ShellGuard {
         };
         let hwnd = moving.unwrap_or_else(|| unsafe { WindowFromPoint(pt) });
         if hwnd.0.is_null() {
-            let protected_shell = above.protected_shell;
-            return ShellInspection {
-                visibility: VisibilityContext {
-                    animation_enabled,
-                    secure_desktop: false,
-                    protected_shell,
-                    elevated_window: above.elevated_window,
-                    fullscreen_app: false,
-                    ..Default::default()
-                },
-                needs_topmost_raise: !protected_shell && above.same_band_occluded,
-            };
+            return above.inspection(VisibilityContext {
+                animation_enabled,
+                protected_shell: above.protected_shell,
+                elevated_window: above.elevated_window,
+                ..Default::default()
+            });
         }
 
         // SAFETY: Resolves the top-level root owner window of `hwnd`.
@@ -308,38 +384,78 @@ impl ShellGuard {
         let target = if root.0.is_null() { hwnd } else { root };
 
         let class_name = read_window_class(hwnd);
-        let root_class = read_window_class(target);
-        let target_higher_band = !self.is_class_disabled(&class_name)
-            && !self.is_class_disabled(&root_class)
-            && query_window_band(target)
-                .is_some_and(|band| is_higher_z_band(band, self.overlay_band));
+        let root_name = (hwnd != target).then(|| read_window_class(target));
+        let root_class = root_name.as_deref().unwrap_or(&class_name);
         let protected_shell = above.protected_shell
             || self.is_protected_class(&class_name)
-            || self.is_protected_class(&root_class)
-            || target_higher_band;
-        let elevated_window =
-            above.elevated_window || is_higher_integrity(target, self.current_integrity_rid);
-        let fullscreen_app = is_fullscreen_window(target, pt, &root_class);
+            || self.is_protected_class(root_class)
+            || (!self.is_class_disabled(&class_name)
+                && !self.is_class_disabled(root_class)
+                && self.higher_band(target, now));
 
-        ShellInspection {
-            visibility: VisibilityContext {
-                animation_enabled,
-                secure_desktop: false,
-                protected_shell,
-                elevated_window,
-                fullscreen_app,
-                ..Default::default()
-            },
-            needs_topmost_raise: !protected_shell && above.same_band_occluded,
+        above.inspection(VisibilityContext {
+            animation_enabled,
+            protected_shell,
+            elevated_window: above.elevated_window || self.higher_integrity(target, now),
+            fullscreen_app: is_fullscreen_window(target, pt, root_class),
+            ..Default::default()
+        })
+    }
+
+    #[cfg(windows)]
+    fn query_window_band(&self, hwnd: windows::Win32::Foundation::HWND) -> Option<u32> {
+        let func = self.window_band?;
+        let mut band = 0;
+        // SAFETY: The optional user32 export writes a DWORD into a local u32.
+        unsafe { func(hwnd, &mut band) }
+            .as_bool()
+            .then_some(band)
+            .filter(|&b| b != 0)
+    }
+
+    #[cfg(windows)]
+    fn higher_band(&self, hwnd: windows::Win32::Foundation::HWND, now: Instant) -> bool {
+        let id = hwnd.0 as isize;
+        if let Some((last_id, sampled, band)) = self.last_band.get() {
+            if id == last_id && now.duration_since(sampled) < SCAN_TTL {
+                return is_higher_z_band(band, self.overlay_band);
+            }
         }
+        let Some(band) = self.query_window_band(hwnd) else {
+            return false;
+        };
+        self.last_band.set(Some((id, now, band)));
+        is_higher_z_band(band, self.overlay_band)
+    }
+
+    #[cfg(windows)]
+    fn higher_integrity(&self, hwnd: windows::Win32::Foundation::HWND, now: Instant) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+
+        let mut pid = 0;
+        // SAFETY: The process ID is written to a local u32. Check ownership even on cache hits.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 {
+            return false;
+        }
+        if let Some((last_pid, sampled, higher)) = self.last_integrity.get() {
+            if last_pid == pid && now.duration_since(sampled) < Duration::from_secs(1) {
+                return higher;
+            }
+        }
+        let higher = is_higher_integrity(pid, self.current_integrity_rid);
+        self.last_integrity.set(Some((pid, now, higher)));
+        higher
     }
 
     #[cfg(windows)]
     fn inspect_above_overlay(
         &self,
         overlay_hwnd: windows::Win32::Foundation::HWND,
+        foreground: isize,
         x: i32,
         y: i32,
+        now: Instant,
     ) -> AboveOverlayScan {
         use std::ffi::c_void;
         use std::mem::size_of;
@@ -357,6 +473,11 @@ impl ShellGuard {
             x.saturating_add(margin),
             y.saturating_add(margin),
         );
+        let mut cache = self.scan.borrow_mut();
+        if cache.matches(now, foreground, cursor_rect) {
+            return cache.result;
+        }
+        cache.bounds.clear();
         let mut above = AboveOverlayScan::default();
         let mut cur = overlay_hwnd;
 
@@ -381,7 +502,7 @@ impl ShellGuard {
                 continue;
             }
             let rect_tuple = (rect.left, rect.top, rect.right, rect.bottom);
-            if is_trivial_rect(rect_tuple) || !rects_overlap(rect_tuple, cursor_rect) {
+            if is_trivial_rect(rect_tuple) || !cache.overlaps(rect_tuple, cursor_rect) {
                 continue;
             }
 
@@ -398,7 +519,7 @@ impl ShellGuard {
             .is_ok();
             if has_ext {
                 let ext_tuple = (ext_rect.left, ext_rect.top, ext_rect.right, ext_rect.bottom);
-                if !is_trivial_rect(ext_tuple) && !rects_overlap(ext_tuple, cursor_rect) {
+                if !is_trivial_rect(ext_tuple) && !cache.overlaps(ext_tuple, cursor_rect) {
                     continue;
                 }
             }
@@ -425,23 +546,24 @@ impl ShellGuard {
                 continue;
             }
 
-            if let Some(band) = query_window_band(next) {
-                if band != self.overlay_band && is_higher_z_band(band, self.overlay_band) {
-                    if !self.is_class_disabled(&cls) {
-                        above.protected_shell = true;
-                        break;
-                    }
-                    continue;
+            if self.higher_band(next, now) {
+                if !self.is_class_disabled(&cls) {
+                    above.protected_shell = true;
+                    break;
                 }
+                continue;
             }
 
-            if is_higher_integrity(next, self.current_integrity_rid) {
+            if self.higher_integrity(next, now) {
                 above.elevated_window = true;
             } else {
-                above.same_band_occluded = true;
+                above.same_band_blocker.get_or_insert(next.0 as isize);
             }
         }
 
+        cache.sampled = Some(now);
+        cache.foreground = foreground;
+        cache.result = above;
         above
     }
 
@@ -455,7 +577,7 @@ impl ShellGuard {
     ) -> ShellInspection {
         ShellInspection {
             visibility: self.inspect_under_pointer(animation_enabled),
-            needs_topmost_raise: false,
+            topmost_blocker: None,
         }
     }
 
@@ -593,30 +715,26 @@ type GetWindowBandFn = unsafe extern "system" fn(
 ) -> windows::Win32::Foundation::BOOL;
 
 #[cfg(windows)]
-fn query_window_band(hwnd: windows::Win32::Foundation::HWND) -> Option<u32> {
+fn load_window_band() -> Option<GetWindowBandFn> {
     use std::mem::transmute;
     use std::sync::OnceLock;
     use windows::core::{s, w};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 
     static GET_WINDOW_BAND: OnceLock<Option<GetWindowBandFn>> = OnceLock::new();
-    let func = (*GET_WINDOW_BAND.get_or_init(|| {
+    *GET_WINDOW_BAND.get_or_init(|| {
         // SAFETY: `user32.dll` is loaded for the lifetime of GUI/Win32 processes;
         // `GetModuleHandleW` does not increment the module reference count.
         let module = unsafe { GetModuleHandleW(w!("user32.dll")) }.ok()?;
-        let proc_addr = unsafe { GetProcAddress(module, s!("GetWindowBand")) }?;
+        let Some(proc_addr) = (unsafe { GetProcAddress(module, s!("GetWindowBand")) }) else {
+            tracing::debug!("GetWindowBand unavailable, using shell classes and Z-order checks");
+            return None;
+        };
         // SAFETY: Signature matches Windows' `BOOL WINAPI GetWindowBand(HWND, PDWORD)`.
         Some(unsafe {
             transmute::<unsafe extern "system" fn() -> isize, GetWindowBandFn>(proc_addr)
         })
-    }))?;
-
-    let mut band: u32 = 0;
-    // SAFETY: `band` is a valid writable out-pointer.
-    unsafe { func(hwnd, &mut band) }
-        .as_bool()
-        .then_some(band)
-        .filter(|&b| b != 0)
+    })
 }
 
 #[cfg(windows)]
@@ -713,17 +831,9 @@ fn query_current_process_integrity_rid() -> u32 {
 }
 
 #[cfg(windows)]
-fn is_higher_integrity(hwnd: windows::Win32::Foundation::HWND, self_rid: u32) -> bool {
+fn is_higher_integrity(pid: u32, self_rid: u32) -> bool {
     use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-
-    let mut pid: u32 = 0;
-    // SAFETY: `pid` is a valid out pointer.
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    if pid == 0 {
-        return false;
-    }
 
     // SAFETY: Requesting minimal query-limited access to read the target token integrity level.
     match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
