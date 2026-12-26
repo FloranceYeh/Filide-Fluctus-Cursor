@@ -46,7 +46,6 @@ pub struct AppRuntime {
     gui_children: Vec<std::process::Child>,
     import_ipc: ImportPipeServer,
     last_mode: Option<CursorDisplayMode>,
-    last_topmost_sec: f64,
     last_config_poll_sec: f64,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
@@ -62,7 +61,7 @@ impl AppRuntime {
             config.finder.window_ms as f64 / 1000.0,
             config.finder.required_reversals,
         );
-        let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         if let Err(err) = overlay.set_exclude_from_capture(config.exclude_from_capture) {
             tracing::warn!(
                 ?err,
@@ -122,7 +121,6 @@ impl AppRuntime {
             gui_children: Vec::new(),
             import_ipc: ImportPipeServer::start(),
             last_mode: None,
-            last_topmost_sec: 0.0,
             last_config_poll_sec: 0.0,
             applied_static_revision: 0,
             synced_static_cursors: None,
@@ -177,6 +175,9 @@ impl AppRuntime {
                     "failed to update overlay display affinity"
                 );
             }
+        }
+        if self.config.hide_native_cursor != next.hide_native_cursor {
+            self.last_mode = None;
         }
         self.config = next;
         if sync_requested {
@@ -438,6 +439,7 @@ impl AppRuntime {
             .inspect_under_pointer(!self.tray.is_paused());
         ctx.fullscreen_app &= self.config.yield_on_fullscreen;
         ctx.elevated_window &= self.config.yield_on_elevated;
+        ctx.cursor_hidden = !snap.visible;
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
         let hide_extended = mode == CursorDisplayMode::DynamicOverlay
@@ -445,23 +447,29 @@ impl AppRuntime {
             && (snap.kind.is_extended() || self.tracker.last_source_is_custom());
         self.extended_hider.set_hidden(hide_extended);
 
-        if self.last_mode != Some(mode) {
+        let mode_changed = self.last_mode != Some(mode);
+        if mode_changed {
             let mut mode_applied = true;
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
-                    if self.config.hide_native_cursor {
-                        match self.cursor_lease.hide_native() {
-                            Ok(()) => self.overlay.show(),
-                            Err(err) => {
-                                tracing::error!(?err, "failed to hide native cursor; keeping overlay hidden to avoid double cursors");
-                                self.overlay.hide();
-                                self.last_mode = Some(CursorDisplayMode::StaticFallback);
-                                return Ok(self.pacer.mode());
-                            }
-                        }
+                    let result = if self.config.hide_native_cursor {
+                        self.cursor_lease.hide_native()
                     } else {
-                        self.overlay.show();
+                        self.cursor_lease.restore()
+                    };
+                    if let Err(err) = result {
+                        tracing::error!(
+                            ?err,
+                            "failed to prepare native cursors for overlay; will retry"
+                        );
+                        self.extended_hider.set_hidden(false);
+                        self.overlay.hide();
+                        self.last_mode = None;
+                        return Ok(self.pacer.mode());
                     }
+                    // The target may have changed while hidden. Start with its current pose.
+                    self.transition = TransitionAnimator::new(snap.kind);
+                    self.overlay.show();
                 }
                 CursorDisplayMode::StaticFallback => {
                     self.overlay.hide();
@@ -496,22 +504,17 @@ impl AppRuntime {
                         mode_applied = false;
                     }
                 }
+                CursorDisplayMode::Hidden => self.overlay.hide(),
             }
             self.last_mode = mode_applied.then_some(mode);
+            if mode != CursorDisplayMode::DynamicOverlay {
+                self.pointer.reset();
+            }
         }
 
-        if self.tray.is_paused() {
-            self.pointer.movement.reset();
-            self.overlay.hide();
-            if let Err(err) = self.cursor_lease.restore() {
-                tracing::error!(
-                    ?err,
-                    "failed to restore native cursor while paused; will retry"
-                );
-                self.last_mode = None;
-            }
-            let pace = self.pacer.update(now_sec, false, true);
-            self.timer.set_active(false);
+        if mode != CursorDisplayMode::DynamicOverlay {
+            let pace = self.pacer.update(now_sec, false, self.tray.is_paused());
+            self.timer.set_active(pace == PaceMode::Active);
             return Ok(pace);
         }
 
@@ -521,7 +524,7 @@ impl AppRuntime {
             &self.config,
             &self.motion_registry,
             &self.renderer,
-            mode == CursorDisplayMode::DynamicOverlay,
+            true,
         );
 
         let finder_motion = self
@@ -568,7 +571,8 @@ impl AppRuntime {
             &self.motion_registry,
             |kind| self.renderer.center_offset(kind, transform.angle_rad),
         );
-        let has_activity = pointer_active
+        let has_activity = mode_changed
+            || pointer_active
             || tr.active
             || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
             || finder_scale > 1.01;
@@ -578,7 +582,7 @@ impl AppRuntime {
             .update(now_sec, has_activity, self.tray.is_paused());
         self.timer.set_active(pace == PaceMode::Active);
 
-        if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
+        if pace == PaceMode::Active {
             if let Some(motion) =
                 finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
             {
@@ -600,11 +604,6 @@ impl AppRuntime {
                 dst_x,
                 dst_y,
             )?;
-
-            if now_sec - self.last_topmost_sec >= 0.05 {
-                let _ = self.overlay.ensure_topmost();
-                self.last_topmost_sec = now_sec;
-            }
         }
 
         Ok(pace)
