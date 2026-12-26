@@ -700,6 +700,7 @@ impl SettingsApp {
         });
     }
 
+    #[allow(dead_code)]
     fn active_motion_pack_name(&self) -> String {
         self.config
             .motion_pack_path
@@ -845,27 +846,30 @@ impl SettingsApp {
                         tokens,
                     );
                     ui.add_space(6.0);
-                    let pack_source = self.preview_renderer.active_pack().name.clone();
-                    let available_kinds = self
+                    let grouped_kinds = self
                         .preview_renderer
-                        .active_pack()
-                        .cursors
-                        .available_kinds(self.config.theme);
-                    let items: Vec<(CursorKind, &'static str)> = available_kinds
-                        .into_iter()
-                        .map(|k| (k, cursor_kind_label(k)))
-                        .collect();
-                    if let Some(selected_kind) = dashed_collapsible_chip_box(
-                        ui,
-                        "preview_cursor_chips",
-                        &items,
-                        self.preview_kind,
-                        &pack_source,
-                        tokens,
-                    ) {
-                        if self.preview_kind != selected_kind {
-                            self.preview_kind = selected_kind;
-                            ui.ctx().request_repaint();
+                        .grouped_cursor_kinds(self.config.theme);
+                    for (group_idx, (pack_source, kinds)) in grouped_kinds.iter().enumerate() {
+                        if group_idx > 0 {
+                            ui.add_space(6.0);
+                        }
+                        let items: Vec<(CursorKind, &'static str)> = kinds
+                            .iter()
+                            .copied()
+                            .map(|k| (k, cursor_kind_label(k)))
+                            .collect();
+                        if let Some(selected_kind) = dashed_collapsible_chip_box(
+                            ui,
+                            &format!("preview_cursor_chips_{pack_source}"),
+                            &items,
+                            Some(self.preview_kind),
+                            pack_source,
+                            tokens,
+                        ) {
+                            if self.preview_kind != selected_kind {
+                                self.preview_kind = selected_kind;
+                                ui.ctx().request_repaint();
+                            }
                         }
                     }
                 });
@@ -891,24 +895,47 @@ impl SettingsApp {
 
             ui.add_space(8.0);
             field_label(ui, "切换动画种类", tokens);
-            let motion_source = self.active_motion_pack_name();
-            let tr_items = [
-                (TransitionStyle::PathMorph, "轮廓变形"),
-                (TransitionStyle::AxialSquash, "轴向展缩"),
-                (TransitionStyle::PerpSquash, "垂直展缩"),
-                (TransitionStyle::ScalePop, "缩放弹跳"),
-            ];
-            if let Some(style) = dashed_collapsible_chip_box(
-                ui,
-                "transition_style_chips",
-                &tr_items,
-                self.config.transition.style,
-                &motion_source,
-                tokens,
-            ) {
-                if self.config.transition.style != style {
-                    self.config.transition.style = style;
-                    self.dirty = true;
+            let tr_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Switch);
+            let tr_sel_id = egui::Id::new("switch_selected_motion_id");
+            let mut tr_selected_id = ui
+                .ctx()
+                .data(|d| d.get_temp::<String>(tr_sel_id))
+                .or_else(|| self.config.transition.style.motion_id().map(str::to_owned));
+            if let Some(ref cur) = tr_selected_id {
+                if self.motion_registry.get(cur).is_none() {
+                    tr_selected_id = self.config.transition.style.motion_id().map(str::to_owned);
+                }
+            }
+            for (group_idx, (pack_source, motions)) in tr_groups.iter().enumerate() {
+                if group_idx > 0 {
+                    ui.add_space(6.0);
+                }
+                let items: Vec<(usize, &str)> = motions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| (i, m.name.as_str()))
+                    .collect();
+                let selected_idx = tr_selected_id
+                    .as_deref()
+                    .and_then(|id| motions.iter().position(|m| m.id == id));
+                if let Some(clicked_idx) = dashed_collapsible_chip_box(
+                    ui,
+                    &format!("transition_style_chips_{pack_source}"),
+                    &items,
+                    selected_idx,
+                    pack_source,
+                    tokens,
+                ) {
+                    let chosen = motions[clicked_idx];
+                    tr_selected_id = Some(chosen.id.clone());
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(tr_sel_id, chosen.id.clone()));
+                    if let Some(builtin_style) = transition_style_for_motion_id(&chosen.id) {
+                        if self.config.transition.style != builtin_style {
+                            self.config.transition.style = builtin_style;
+                            self.dirty = true;
+                        }
+                    }
                 }
             }
 
@@ -1389,24 +1416,47 @@ impl SettingsApp {
 
             ui.add_space(10.0);
             field_label(ui, "移动动画种类", tokens);
-            let motion_source = self.active_motion_pack_name();
-            let move_items = [
-                (MotionStyle::AnchoredDrag, "锚定拖拽"),
-                (MotionStyle::ElasticBend, "弹性弯折"),
-                (MotionStyle::GlideTilt, "轻盈倾侧"),
-                (MotionStyle::FollowHeading, "转向跟随"),
-            ];
-            if let Some(style) = dashed_collapsible_chip_box(
-                ui,
-                "move_style_chips",
-                &move_items,
-                self.config.inertia.style,
-                &motion_source,
-                tokens,
-            ) {
-                if self.config.inertia.style != style {
-                    self.config.inertia.style = style;
-                    self.dirty = true;
+            let move_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Move);
+            let move_sel_id = egui::Id::new("move_selected_motion_id");
+            let mut move_selected_id = ui
+                .ctx()
+                .data(|d| d.get_temp::<String>(move_sel_id))
+                .or_else(|| self.config.inertia.style.motion_id().map(str::to_owned));
+            if let Some(ref cur) = move_selected_id {
+                if self.motion_registry.get(cur).is_none() {
+                    move_selected_id = self.config.inertia.style.motion_id().map(str::to_owned);
+                }
+            }
+            for (group_idx, (pack_source, motions)) in move_groups.iter().enumerate() {
+                if group_idx > 0 {
+                    ui.add_space(6.0);
+                }
+                let items: Vec<(usize, &str)> = motions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| (i, m.name.as_str()))
+                    .collect();
+                let selected_idx = move_selected_id
+                    .as_deref()
+                    .and_then(|id| motions.iter().position(|m| m.id == id));
+                if let Some(clicked_idx) = dashed_collapsible_chip_box(
+                    ui,
+                    &format!("move_style_chips_{pack_source}"),
+                    &items,
+                    selected_idx,
+                    pack_source,
+                    tokens,
+                ) {
+                    let chosen = motions[clicked_idx];
+                    move_selected_id = Some(chosen.id.clone());
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(move_sel_id, chosen.id.clone()));
+                    if let Some(builtin_style) = motion_style_for_motion_id(&chosen.id) {
+                        if self.config.inertia.style != builtin_style {
+                            self.config.inertia.style = builtin_style;
+                            self.dirty = true;
+                        }
+                    }
                 }
             }
 
@@ -1502,7 +1552,7 @@ impl SettingsApp {
         );
         ui.add_space(10.0);
 
-        let motion_source = self.active_motion_pack_name();
+        let click_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Click);
         match self.button_tab {
             ButtonAnimTab::Left => {
                 self.dirty |= button_anim_card(
@@ -1510,7 +1560,7 @@ impl SettingsApp {
                     "left_anim",
                     "左键点击",
                     "主要点按与拖拽触发",
-                    &motion_source,
+                    &click_groups,
                     &mut self.config.click_feedback.left,
                     &mut self.config.click_feedback.left_curve,
                     &mut self.config.click_feedback.left_strength,
@@ -1523,7 +1573,7 @@ impl SettingsApp {
                     "middle_anim",
                     "中键点击",
                     "滚轮按下与中键操作",
-                    &motion_source,
+                    &click_groups,
                     &mut self.config.click_feedback.middle,
                     &mut self.config.click_feedback.middle_curve,
                     &mut self.config.click_feedback.middle_strength,
@@ -1536,7 +1586,7 @@ impl SettingsApp {
                     "right_anim",
                     "右键点击",
                     "菜单呼出与次要操作",
-                    &motion_source,
+                    &click_groups,
                     &mut self.config.click_feedback.right,
                     &mut self.config.click_feedback.right_curve,
                     &mut self.config.click_feedback.right_strength,
@@ -1544,28 +1594,26 @@ impl SettingsApp {
                 );
             }
             ButtonAnimTab::Scroll => {
-                let scroll_motions: Vec<cursor_core::MotionDef> = self
-                    .motion_registry
-                    .motions_for(MotionEventKind::Scroll)
-                    .into_iter()
-                    .cloned()
-                    .collect();
-                let scroll_items: Vec<(usize, &str)> = scroll_motions
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, m)| (idx, m.name.as_str()))
-                    .collect();
-                let selected_id = egui::Id::new("scroll_selected_motion_idx");
-                let mut selected_idx = ui
+                let scroll_groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
+                    group_motions_by_source(&self.motion_registry, MotionEventKind::Scroll)
+                        .into_iter()
+                        .map(|(src, ms)| (src, ms.into_iter().cloned().collect()))
+                        .collect();
+                let selected_key = egui::Id::new("scroll_selected_motion_id");
+                let mut selected_motion_id = ui
                     .ctx()
-                    .data(|d| d.get_temp::<usize>(selected_id))
-                    .unwrap_or(0)
-                    .min(scroll_motions.len().saturating_sub(1));
-                let active_motion = scroll_motions.get(selected_idx);
-                let scroll_source = active_motion
-                    .and_then(|m| self.motion_registry.source_of(&m.id))
-                    .unwrap_or(&motion_source)
-                    .to_owned();
+                    .data(|d| d.get_temp::<String>(selected_key))
+                    .filter(|id| {
+                        scroll_groups
+                            .iter()
+                            .any(|(_, ms)| ms.iter().any(|m| &m.id == id))
+                    })
+                    .or_else(|| {
+                        scroll_groups
+                            .first()
+                            .and_then(|(_, ms)| ms.first())
+                            .map(|m| m.id.clone())
+                    });
 
                 md3_card(ui, tokens, |ui| {
                     section_caption(ui, "滚轮动画", tokens);
@@ -1578,21 +1626,37 @@ impl SettingsApp {
                     ) {
                         self.dirty = true;
                     }
-                    if !scroll_items.is_empty() {
-                        ui.add_space(4.0);
+                    for (group_idx, (pack_source, motions)) in scroll_groups.iter().enumerate() {
+                        ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
+                        let items: Vec<(usize, &str)> = motions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, m)| (i, m.name.as_str()))
+                            .collect();
+                        let selected_idx = selected_motion_id
+                            .as_deref()
+                            .and_then(|id| motions.iter().position(|m| m.id == id));
                         if let Some(clicked) = dashed_collapsible_chip_box(
                             ui,
-                            "scroll_motion_chips",
-                            &scroll_items,
+                            &format!("scroll_motion_chips_{pack_source}"),
+                            &items,
                             selected_idx,
-                            &scroll_source,
+                            pack_source,
                             tokens,
                         ) {
-                            selected_idx = clicked;
-                            ui.ctx().data_mut(|d| d.insert_temp(selected_id, selected_idx));
+                            let new_id = motions[clicked].id.clone();
+                            selected_motion_id = Some(new_id.clone());
+                            ui.ctx()
+                                .data_mut(|d| d.insert_temp(selected_key, new_id));
                         }
                     }
 
+                    let active_motion = selected_motion_id.as_deref().and_then(|id| {
+                        scroll_groups
+                            .iter()
+                            .flat_map(|(_, ms)| ms.iter())
+                            .find(|m| m.id == id)
+                    });
                     if let Some(motion) = active_motion {
                         let mut resolved = if motion.id == "scroll-spinner" {
                             let mut map = std::collections::BTreeMap::new();
@@ -3389,6 +3453,7 @@ fn curve_label(curve: MotionCurve) -> &'static str {
     }
 }
 
+#[allow(dead_code)]
 fn action_label(action: ButtonAction) -> &'static str {
     match action {
         ButtonAction::Primary => "轴向按压",
@@ -3723,7 +3788,7 @@ fn button_anim_card(
     id_salt: &str,
     title: &str,
     subtitle: &str,
-    motion_source: &str,
+    click_groups: &[(String, Vec<&cursor_core::MotionDef>)],
     action: &mut ButtonAction,
     curve: &mut MotionCurve,
     strength: &mut f32,
@@ -3760,22 +3825,46 @@ fn button_anim_card(
             changed = true;
         }
         ui.add_space(4.0);
-        let btn_items: Vec<(ButtonAction, &'static str)> = ButtonAction::ALL
-            .into_iter()
-            .filter(|a| *a != ButtonAction::None)
-            .map(|a| (a, action_label(a)))
-            .collect();
-        if let Some(item) = dashed_collapsible_chip_box(
-            ui,
-            &format!("btn_action_chips_{id_salt}"),
-            &btn_items,
-            *action,
-            motion_source,
-            tokens,
-        ) {
-            if *action != item {
-                *action = item;
-                changed = true;
+        let sel_id = egui::Id::new(format!("click_selected_motion_id_{id_salt}"));
+        let mut selected_motion_id = ui
+            .ctx()
+            .data(|d| d.get_temp::<String>(sel_id))
+            .filter(|id| {
+                click_groups
+                    .iter()
+                    .any(|(_, ms)| ms.iter().any(|m| &m.id == id))
+            })
+            .or_else(|| action.motion_id().map(str::to_owned));
+        for (group_idx, (pack_source, motions)) in click_groups.iter().enumerate() {
+            if group_idx > 0 {
+                ui.add_space(6.0);
+            }
+            let items: Vec<(usize, &str)> = motions
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (i, m.name.as_str()))
+                .collect();
+            let selected_idx = selected_motion_id
+                .as_deref()
+                .and_then(|id| motions.iter().position(|m| m.id == id));
+            if let Some(clicked_idx) = dashed_collapsible_chip_box(
+                ui,
+                &format!("btn_action_chips_{id_salt}_{pack_source}"),
+                &items,
+                selected_idx,
+                pack_source,
+                tokens,
+            ) {
+                let chosen = motions[clicked_idx];
+                selected_motion_id = Some(chosen.id.clone());
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(sel_id, chosen.id.clone()));
+                if let Some(builtin_action) = button_action_for_motion_id(&chosen.id) {
+                    if *action != builtin_action {
+                        *action = builtin_action;
+                        changed = true;
+                    }
+                }
             }
         }
         ui.add_space(6.0);
@@ -4139,6 +4228,56 @@ fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, 
 }
 
 
+
+fn group_motions_by_source<'a>(
+    registry: &'a MotionRegistry,
+    event: MotionEventKind,
+) -> Vec<(String, Vec<&'a cursor_core::MotionDef>)> {
+    let mut groups: Vec<(String, Vec<&'a cursor_core::MotionDef>)> = Vec::new();
+    for motion in registry.motions_for(event) {
+        let source = registry
+            .source_of(&motion.id)
+            .unwrap_or("Fluctus Motion")
+            .to_owned();
+        if let Some((_, list)) = groups.iter_mut().find(|(name, _)| name == &source) {
+            list.push(motion);
+        } else {
+            groups.push((source, vec![motion]));
+        }
+    }
+    groups
+}
+
+fn motion_style_for_motion_id(id: &str) -> Option<MotionStyle> {
+    match id {
+        "anchored-drag" => Some(MotionStyle::AnchoredDrag),
+        "elastic-bend" => Some(MotionStyle::ElasticBend),
+        "glide-tilt" => Some(MotionStyle::GlideTilt),
+        "follow-heading" => Some(MotionStyle::FollowHeading),
+        _ => None,
+    }
+}
+
+fn transition_style_for_motion_id(id: &str) -> Option<TransitionStyle> {
+    match id {
+        "path-morph" => Some(TransitionStyle::PathMorph),
+        "axial-squash" => Some(TransitionStyle::AxialSquash),
+        "perp-squash" => Some(TransitionStyle::PerpSquash),
+        "scale-pop" => Some(TransitionStyle::ScalePop),
+        _ => None,
+    }
+}
+
+fn button_action_for_motion_id(id: &str) -> Option<ButtonAction> {
+    match id {
+        "primary-press" => Some(ButtonAction::Primary),
+        "squeeze" => Some(ButtonAction::Squeeze),
+        "secondary-wing" => Some(ButtonAction::Secondary),
+        "rotate-tap" => Some(ButtonAction::RotateTap),
+        _ => None,
+    }
+}
+
 fn render_param_schema_row(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -4221,7 +4360,7 @@ fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id_salt: &str,
     items: &[(T, &str)],
-    selected: T,
+    selected: Option<T>,
     source_label: &str,
     tokens: Md3Tokens,
 ) -> Option<T> {
@@ -4314,7 +4453,7 @@ fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
             ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 for &(value, label) in items.iter().take(visible_count) {
-                    if chip_button(ui, selected == value, label, tokens).clicked() {
+                    if chip_button(ui, selected == Some(value), label, tokens).clicked() {
                         clicked_item = Some(value);
                     }
                 }
