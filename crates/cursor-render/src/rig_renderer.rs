@@ -30,7 +30,7 @@ pub struct RigVectorRenderer {
     seed_color: [u8; 3],
     base_scale: f32,
     default_pack: CursorPack,
-    active_pack: Option<CursorPack>,
+    extra_packs: Vec<CursorPack>,
 }
 
 impl RigVectorRenderer {
@@ -46,7 +46,7 @@ impl RigVectorRenderer {
             seed_color: default_pack.palette.default_seed,
             base_scale: 1.0,
             default_pack,
-            active_pack: None,
+            extra_packs: Vec::new(),
         })
     }
 
@@ -58,18 +58,52 @@ impl RigVectorRenderer {
         self.seed_color = seed_color;
     }
 
-    /// Loads a custom `.ffcpack` cursor pack; any missing cursor falls back to the built-in pack.
+    /// Loads a single custom `.ffcpack` cursor pack; any missing cursor falls back to the built-in pack.
     pub fn set_pack(&mut self, pack: CursorPack) {
-        self.active_pack = Some(pack);
+        self.extra_packs = vec![pack];
+    }
+
+    /// Loads multiple custom `.ffcpack` cursor packs in order (later overrides earlier).
+    pub fn set_packs(&mut self, packs: Vec<CursorPack>) {
+        self.extra_packs = packs;
     }
 
     /// Restores the built-in FIlide Cursor `.ffcpack` template.
     pub fn reset_default_pack(&mut self) {
-        self.active_pack = None;
+        self.extra_packs.clear();
     }
 
+    /// Returns the highest-priority active pack (or the built-in pack if none are enabled).
     pub fn active_pack(&self) -> &CursorPack {
-        self.active_pack.as_ref().unwrap_or(&self.default_pack)
+        self.extra_packs.last().unwrap_or(&self.default_pack)
+    }
+
+    /// Returns the source pack name that currently provides `kind` for `theme`.
+    pub fn cursor_source(&self, theme: ThemeVariant, kind: CursorKind) -> &str {
+        for pack in self.extra_packs.iter().rev() {
+            if pack.lookup(theme, kind).is_some() {
+                return &pack.name;
+            }
+        }
+        &self.default_pack.name
+    }
+
+    /// Returns all available cursors for `theme`, grouped by the source pack that actually provides them.
+    pub fn grouped_cursor_kinds(&self, theme: ThemeVariant) -> Vec<(String, Vec<CursorKind>)> {
+        let mut order: Vec<String> = Vec::new();
+        let mut groups: std::collections::BTreeMap<String, Vec<CursorKind>> =
+            std::collections::BTreeMap::new();
+        for &kind in &CursorKind::ALL_KNOWN {
+            let source = self.cursor_source(theme, kind).to_owned();
+            if !groups.contains_key(&source) {
+                order.push(source.clone());
+            }
+            groups.entry(source).or_default().push(kind);
+        }
+        order
+            .into_iter()
+            .filter_map(|name| groups.remove(&name).map(|kinds| (name, kinds)))
+            .collect()
     }
 
     pub fn pack_supports_seed(&self) -> bool {
@@ -81,7 +115,7 @@ impl RigVectorRenderer {
     }
 
     fn lookup_pack_cursor(&self, kind: CursorKind) -> Option<(&PackCursor, &PackPalette)> {
-        if let Some(pack) = &self.active_pack {
+        for pack in self.extra_packs.iter().rev() {
             if let Some(c) = pack.lookup(self.theme, kind) {
                 return Some((c, &pack.palette));
             }

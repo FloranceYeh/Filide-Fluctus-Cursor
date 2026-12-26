@@ -325,9 +325,15 @@ impl Default for HotkeyConfig {
 pub struct Config {
     pub schema_version: u32,
     pub pack_path: Option<String>,
-    /// Optional external `.ffmpack` motion pack path overlaid onto the built-in pack.
+    /// Optional external `.ffmpack` motion pack path overlaid onto the built-in pack (legacy single-pack field).
     #[serde(default)]
     pub motion_pack_path: Option<String>,
+    /// Ordered list of enabled external `.ffcpack` cursor pack paths (later overrides earlier).
+    #[serde(default)]
+    pub enabled_cursor_packs: Vec<String>,
+    /// Ordered list of enabled external `.ffmpack` motion pack paths (later overrides earlier).
+    #[serde(default)]
+    pub enabled_motion_packs: Vec<String>,
     /// Per-motion parameter overrides keyed by `motion_id -> param_key -> ParamValue`.
     #[serde(default)]
     pub motion_param_overrides: BTreeMap<String, BTreeMap<String, ParamValue>>,
@@ -371,6 +377,8 @@ impl Default for Config {
             schema_version: 2,
             pack_path: None,
             motion_pack_path: None,
+            enabled_cursor_packs: Vec::new(),
+            enabled_motion_packs: Vec::new(),
             motion_param_overrides: BTreeMap::new(),
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
@@ -396,6 +404,48 @@ impl Default for Config {
             scroll: ScrollAnimConfig::default(),
             hotkeys: HotkeyConfig::default(),
         }
+    }
+}
+
+impl Config {
+    /// Returns the ordered list of enabled external `.ffcpack` paths, falling back to legacy `pack_path`.
+    pub fn active_cursor_pack_paths(&self) -> Vec<String> {
+        let multi: Vec<String> = self
+            .enabled_cursor_packs
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !multi.is_empty() {
+            return multi;
+        }
+        self.pack_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| vec![s.to_owned()])
+            .unwrap_or_default()
+    }
+
+    /// Returns the ordered list of enabled external `.ffmpack` paths, falling back to legacy `motion_pack_path`.
+    pub fn active_motion_pack_paths(&self) -> Vec<String> {
+        let multi: Vec<String> = self
+            .enabled_motion_packs
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if !multi.is_empty() {
+            return multi;
+        }
+        self.motion_pack_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| vec![s.to_owned()])
+            .unwrap_or_default()
     }
 }
 
