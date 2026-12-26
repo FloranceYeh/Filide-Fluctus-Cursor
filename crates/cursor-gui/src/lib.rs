@@ -725,6 +725,11 @@ impl SettingsApp {
                 &mut self.config.transition.enabled,
                 tokens,
             ) {
+                if self.config.transition.enabled
+                    && self.config.transition.style == TransitionStyle::Off
+                {
+                    self.config.transition.style = TransitionStyle::PathMorph;
+                }
                 self.dirty = true;
             }
 
@@ -736,7 +741,6 @@ impl SettingsApp {
                 (TransitionStyle::AxialSquash, "轴向展缩"),
                 (TransitionStyle::PerpSquash, "垂直展缩"),
                 (TransitionStyle::ScalePop, "缩放弹跳"),
-                (TransitionStyle::Off, "关闭"),
             ];
             if let Some(style) = dashed_collapsible_chip_box(
                 ui,
@@ -1220,6 +1224,9 @@ impl SettingsApp {
                 &mut self.config.inertia.enabled,
                 tokens,
             ) {
+                if self.config.inertia.enabled && self.config.inertia.style == MotionStyle::Off {
+                    self.config.inertia.style = MotionStyle::AnchoredDrag;
+                }
                 self.dirty = true;
             }
 
@@ -1231,7 +1238,6 @@ impl SettingsApp {
                 (MotionStyle::ElasticBend, "弹性弯折"),
                 (MotionStyle::GlideTilt, "轻盈倾侧"),
                 (MotionStyle::FollowHeading, "转向跟随"),
-                (MotionStyle::Off, "关闭"),
             ];
             if let Some(style) = dashed_collapsible_chip_box(
                 ui,
@@ -3484,8 +3490,24 @@ fn button_anim_card(
             );
         });
         ui.add_space(4.0);
+        let default_action = match id_salt {
+            "middle_anim" => ButtonAction::Squeeze,
+            "right_anim" => ButtonAction::Secondary,
+            _ => ButtonAction::Primary,
+        };
+        let mut enabled = *action != ButtonAction::None;
+        if md3_switch_row(ui, "启用点击动画", "", &mut enabled, tokens) {
+            *action = if enabled {
+                default_action
+            } else {
+                ButtonAction::None
+            };
+            changed = true;
+        }
+        ui.add_space(4.0);
         let btn_items: Vec<(ButtonAction, &'static str)> = ButtonAction::ALL
             .into_iter()
+            .filter(|a| *a != ButtonAction::None)
             .map(|a| (a, action_label(a)))
             .collect();
         if let Some(item) = dashed_collapsible_chip_box(
@@ -3875,7 +3897,7 @@ fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
 
     // Pass 2: if overflowing and collapsed, pack items into 2 rows leaving exact room on row 2 for the toggle button.
     let visible_count = if overflows && !expanded {
-        let toggle_sample = format!("▾ 展开 (+{})", items.len());
+        let toggle_sample = format!("+ 展开 ({})", items.len());
         let toggle_w = measure_chip(ui, &toggle_sample) + 6.0;
         let mut r = 0usize;
         let mut rx = 0.0_f32;
@@ -3923,9 +3945,9 @@ fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
                 }
                 if overflows {
                     let toggle_text = if expanded {
-                        "▴ 收起".to_owned()
+                        "− 收起".to_owned()
                     } else {
-                        format!("▾ 展开 (+{})", items.len() - visible_count)
+                        format!("+ 展开 ({})", items.len() - visible_count)
                     };
                     let toggle_resp = ui.add(
                         egui::Button::new(
