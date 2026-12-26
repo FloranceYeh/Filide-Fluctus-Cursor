@@ -315,7 +315,7 @@ impl RigVectorRenderer {
             let Some(path) = pb.finish() else {
                 continue;
             };
-            let alpha = (shape.opacity * transform.opacity * opacity_mul).clamp(0.0, 1.0);
+            let alpha = (shape.opacity * transform.opacity * transform.motion_sample.opacity * opacity_mul).clamp(0.0, 1.0);
             let alpha_u8 = (alpha * 255.0).round() as u8;
 
             if let Some(color_ref) = &shape.fill {
@@ -449,7 +449,7 @@ impl RigVectorRenderer {
 
         if let Some(path) = pb.finish() {
             let alpha_u8 =
-                ((morph_alpha * transform.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
+                ((morph_alpha * transform.opacity * transform.motion_sample.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
             if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(

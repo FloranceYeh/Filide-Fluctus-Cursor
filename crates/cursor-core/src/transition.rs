@@ -52,6 +52,15 @@ impl TransitionAnimator {
         }
     }
 
+    /// Normalized transition progress in `0.0..=1.0` (`1.0` when settled).
+    pub fn progress(&self, cfg: &TransitionConfig) -> f32 {
+        if !self.active {
+            return 1.0;
+        }
+        let duration = (cfg.duration_ms.max(40) as f32) / 1000.0;
+        (self.elapsed_sec / duration).clamp(0.0, 1.0)
+    }
+
     /// Triggers a seamless transition whenever `target` differs from the active target.
     pub fn update(
         &mut self,
