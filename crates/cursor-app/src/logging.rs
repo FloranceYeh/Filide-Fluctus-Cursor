@@ -28,3 +28,7 @@ pub fn init() {
         let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
     }
 }
+
+#[cfg(test)]
+#[path = "tests/logging.rs"]
+mod tests;

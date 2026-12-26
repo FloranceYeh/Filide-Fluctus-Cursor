@@ -204,3 +204,7 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "tests/main.rs"]
+mod tests;

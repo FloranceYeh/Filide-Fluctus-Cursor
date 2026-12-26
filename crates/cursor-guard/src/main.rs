@@ -45,3 +45,7 @@ fn main() -> ExitCode {
 
     ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+#[path = "tests/main.rs"]
+mod tests;
