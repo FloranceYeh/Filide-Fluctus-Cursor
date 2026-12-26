@@ -118,6 +118,7 @@ pub struct SystemCursorLease {
     backup_path: PathBuf,
     session_id: String,
     active: bool,
+    blank: bool,
 }
 
 impl SystemCursorLease {
@@ -126,6 +127,7 @@ impl SystemCursorLease {
             backup_path,
             session_id,
             active: false,
+            blank: false,
         }
     }
 
@@ -144,6 +146,10 @@ impl SystemCursorLease {
     /// Saves the current cursor scheme backup to disk (if not already active), then replaces
     /// standard system cursors with a 1x1-hotspot transparent 32x32 cursor.
     pub fn hide_native(&mut self) -> Result<(), PlatformError> {
+        // Returning from OS-hidden mode must not reinstall the transparent scheme.
+        if self.blank {
+            return Ok(());
+        }
         if !self.active {
             let backup = CursorSchemeBackup::capture_current(self.session_id.clone())?;
             backup.write_to(&self.backup_path)?;
@@ -152,6 +158,7 @@ impl SystemCursorLease {
 
         #[cfg(windows)]
         replace_standard_cursors_with_blank()?;
+        self.blank = true;
 
         Ok(())
     }
@@ -168,6 +175,7 @@ impl SystemCursorLease {
             self.active = true;
         }
 
+        self.blank = false;
         #[cfg(windows)]
         replace_standard_cursors_with_rgba(cursors)?;
 
@@ -189,6 +197,7 @@ impl SystemCursorLease {
                 "cursor backup was missing or belonged to another session".to_owned(),
             ));
         }
+        self.blank = false;
         self.active = false;
         Ok(())
     }

@@ -6,6 +6,7 @@
   "cursor_size_scale": 1.0,
   "static_sync_revision": 0,
   "hide_native_cursor": true,
+  "exclude_from_capture": true,
   "shell_cursor_fallback": true,
   "yield_on_fullscreen": true,
   "yield_on_elevated": true,

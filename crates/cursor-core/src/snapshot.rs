@@ -19,7 +19,7 @@ impl ButtonMask {
 }
 
 /// Small immutable frame snapshot produced by the platform input tracker.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CursorSnapshot {
     /// Cursor position in DPI-independent pixels (DIPs).
     pub position: Vec2,
@@ -31,6 +31,22 @@ pub struct CursorSnapshot {
     pub buttons: ButtonMask,
     /// Accumulated mouse wheel delta since the previous frame (`120` = one notch).
     pub wheel_delta: i32,
+    /// Whether the OS cursor is currently visible (`CURSOR_SHOWING` is set).
+    pub visible: bool,
     /// Monotonic timestamp in seconds.
     pub timestamp_sec: f64,
+}
+
+impl Default for CursorSnapshot {
+    fn default() -> Self {
+        Self {
+            position: Vec2::default(),
+            velocity: Vec2::default(),
+            kind: CursorKind::default(),
+            buttons: ButtonMask::default(),
+            wheel_delta: 0,
+            visible: true,
+            timestamp_sec: 0.0,
+        }
+    }
 }
