@@ -24,7 +24,7 @@ pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{
     ChannelTrack, EventBinding, MotionChannel, MotionDef, MotionEventKind, MotionPack,
-    MotionRegistry, MotionSample,
+    MotionRegistry, MotionSample, SlotPlayer,
     ParamKind, ParamOption, ParamSchema, ParamValue, MOTION_PACK_FORMAT_VERSION,
 };
 pub use pacer::{FramePacer, PaceMode};

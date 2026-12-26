@@ -621,6 +621,58 @@ impl MotionRegistry {
     }
 }
 
+
+/// Independent normalized-time playback cursor (`u` in `0.0..=1.0`) for declarative motions.
+///
+/// Decoupled from legacy physics (`ScrollSpinner`, `Spring1D`, `TransitionAnimator`) so
+/// external `.ffmpack` keyframes always play cleanly forward from `0.0` to `1.0` without
+/// being reversed, clamped, or masked by another animation's state.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SlotPlayer {
+    elapsed_sec: f32,
+    duration_sec: f32,
+    sign: f32,
+    active: bool,
+}
+
+impl SlotPlayer {
+    /// Starts (or restarts) a one-shot forward playback with optional direction `sign`.
+    pub fn trigger(&mut self, duration_ms: u32, sign: f32) {
+        self.elapsed_sec = 0.0;
+        self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
+        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
+        self.active = true;
+    }
+
+    /// Stops playback immediately and resets to idle.
+    pub fn cancel(&mut self) {
+        self.elapsed_sec = 0.0;
+        self.active = false;
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    pub fn sign(&self) -> f32 {
+        self.sign
+    }
+
+    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing, `None` when settled.
+    pub fn step(&mut self, dt: f32) -> Option<(f32, f32)> {
+        if !self.active {
+            return None;
+        }
+        self.elapsed_sec += dt.clamp(0.0, 0.05);
+        let u = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
+        if self.elapsed_sec >= self.duration_sec {
+            self.active = false;
+            return None;
+        }
+        Some((u, self.sign))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -880,5 +932,24 @@ mod tests {
             }]
         }"#;
         assert!(MotionPack::from_json_str(self_ref).is_err());
+    }
+
+    #[test]
+    fn slot_player_advances_signs_and_settles() {
+        let mut p = SlotPlayer::default();
+        assert!(!p.is_active());
+        assert_eq!(p.step(0.016), None);
+
+        p.trigger(200, -1.0);
+        assert!(p.is_active());
+        let (u1, s1) = p.step(0.05).expect("playing");
+        assert!((u1 - 0.25).abs() < 1e-4);
+        assert_eq!(s1, -1.0);
+
+        p.step(0.05);
+        p.step(0.05);
+        // Reaches duration_sec (0.20) -> settles cleanly
+        assert_eq!(p.step(0.05), None);
+        assert!(!p.is_active());
     }
 }
