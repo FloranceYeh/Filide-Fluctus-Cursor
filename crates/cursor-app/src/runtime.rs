@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig,
-    FramePacer, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D,
+    FramePacer, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, SlotPlayer, Spring1D,
     ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
@@ -48,6 +48,14 @@ pub struct AppRuntime {
     transition: TransitionAnimator,
     scroll_spinner: ScrollSpinner,
     scroll_return_pending: bool,
+    switch_player: SlotPlayer,
+    click_left_player: SlotPlayer,
+    click_middle_player: SlotPlayer,
+    click_right_player: SlotPlayer,
+    scroll_player: SlotPlayer,
+    prev_left_down: bool,
+    prev_middle_down: bool,
+    prev_right_down: bool,
     last_kind: CursorKind,
     renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
@@ -122,6 +130,14 @@ impl AppRuntime {
             transition: TransitionAnimator::new(CursorKind::Normal),
             scroll_spinner: ScrollSpinner::default(),
             scroll_return_pending: false,
+            switch_player: SlotPlayer::default(),
+            click_left_player: SlotPlayer::default(),
+            click_middle_player: SlotPlayer::default(),
+            click_right_player: SlotPlayer::default(),
+            scroll_player: SlotPlayer::default(),
+            prev_left_down: false,
+            prev_middle_down: false,
+            prev_right_down: false,
             last_kind: CursorKind::Normal,
             renderer,
             motion_registry,
@@ -510,22 +526,20 @@ impl AppRuntime {
         let kind_changed = snap.kind != self.last_kind;
         self.last_kind = snap.kind;
         let mouse_moved = snap.velocity.length() > 28.0;
-        let mut effective_move_style = self.config.inertia.style;
-        if let Some(move_id) = self.config.bound_motion_id("move") {
-            if let Some(motion) = self.motion_registry.get(move_id) {
-                if let Some(op) = motion.operator.as_deref() {
-                    effective_move_style = match op {
-                        "anchored_drag" => MotionStyle::AnchoredDrag,
-                        "elastic_bend" => MotionStyle::ElasticBend,
-                        "glide_tilt" => MotionStyle::GlideTilt,
-                        "follow_heading" => MotionStyle::FollowHeading,
-                        _ => effective_move_style,
-                    };
-                }
-            }
-        }
-        let follow_enabled =
-            self.config.inertia.enabled && effective_move_style == MotionStyle::FollowHeading;
+        let move_motion = self
+            .config
+            .effective_motion_id("move")
+            .and_then(|id| self.motion_registry.get(id));
+        let move_operator = move_motion.and_then(|m| m.operator.as_deref());
+        let effective_move_style = match move_operator {
+            Some("anchored_drag") => MotionStyle::AnchoredDrag,
+            Some("elastic_bend") => MotionStyle::ElasticBend,
+            Some("glide_tilt") => MotionStyle::GlideTilt,
+            Some("follow_heading") => MotionStyle::FollowHeading,
+            _ => self.config.inertia.style,
+        };
+        let follow_enabled = self.config.inertia.enabled
+            && move_operator == Some("follow_heading");
         if follow_enabled {
             let speed = snap.velocity.length();
             let target_angle = if force_upright {
@@ -553,24 +567,114 @@ impl AppRuntime {
             self.heading_vel = 0.0;
         }
 
-        // Additive layer (`scroll_offset`): holds its angle while scrolling/idle,
-        // and returns smoothly only when state changes (cursor switches or mouse moves) or forced upright.
-        if snap.wheel_delta != 0 && !force_upright && !snap.kind.is_radial() {
+        // Scroll slot dispatch: strictly exclusive between `scroll_spinner` operator and declarative motions.
+        let scroll_motion_id = self.config.effective_motion_id("scroll").map(str::to_owned);
+        let scroll_motion_def = scroll_motion_id
+            .as_deref()
+            .and_then(|id| self.motion_registry.get(id));
+        let scroll_uses_spinner = self.config.scroll.enabled
+            && scroll_motion_def.is_some_and(|m| m.operator.as_deref() == Some("scroll_spinner"));
+        let scroll_uses_declarative = self.config.scroll.enabled
+            && scroll_motion_def.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+
+        let scroll_offset = if scroll_uses_spinner {
+            self.scroll_player.cancel();
+            if snap.wheel_delta != 0 && !force_upright && !snap.kind.is_radial() {
+                self.scroll_return_pending = false;
+                self.scroll_spinner
+                    .impulse(snap.wheel_delta, &self.config.scroll);
+            } else if self.config.scroll.auto_return && (kind_changed || mouse_moved) {
+                self.scroll_return_pending = true;
+            }
+            let offset = self.scroll_spinner.step_with_return(
+                dt,
+                &self.config.scroll,
+                self.scroll_return_pending || force_upright,
+            );
+            if self.scroll_spinner.is_settled() {
+                self.scroll_return_pending = false;
+            }
+            offset
+        } else {
             self.scroll_return_pending = false;
-            self.scroll_spinner
-                .impulse(snap.wheel_delta, &self.config.scroll);
-        } else if self.config.scroll.auto_return && (kind_changed || mouse_moved) {
-            self.scroll_return_pending = true;
-        }
-        let scroll_offset = self.scroll_spinner.step_with_return(
-            dt,
-            &self.config.scroll,
-            self.scroll_return_pending || force_upright,
-        );
-        if self.scroll_spinner.is_settled() {
-            self.scroll_return_pending = false;
-        }
+            self.scroll_spinner.reset();
+            if scroll_uses_declarative
+                && snap.wheel_delta != 0
+                && !force_upright
+                && !snap.kind.is_radial()
+            {
+                let sign = if snap.wheel_delta < 0 { -1.0 } else { 1.0 };
+                self.scroll_player.trigger(360, sign);
+            }
+            0.0
+        };
+        let scroll_sample_state = if scroll_uses_declarative {
+            self.scroll_player.step(dt)
+        } else {
+            None
+        };
         let pose_angle = self.heading_angle + scroll_offset;
+
+        // Declarative click slot edges (never borrow legacy Spring1D state).
+        let left_edge = snap.buttons.left && !self.prev_left_down;
+        let middle_edge = snap.buttons.middle && !self.prev_middle_down;
+        let right_edge = snap.buttons.right && !self.prev_right_down;
+        self.prev_left_down = snap.buttons.left;
+        self.prev_middle_down = snap.buttons.middle;
+        self.prev_right_down = snap.buttons.right;
+
+        let slot_is_declarative = |slot: &str| -> bool {
+            self.config
+                .effective_motion_id(slot)
+                .and_then(|id| self.motion_registry.get(id))
+                .is_some_and(|m| m.operator.is_none() && !m.channels.is_empty())
+        };
+        let left_decl = self.config.click_feedback.left != ButtonAction::None
+            && slot_is_declarative("click_left");
+        let middle_decl = self.config.click_feedback.middle != ButtonAction::None
+            && slot_is_declarative("click_middle");
+        let right_decl = self.config.click_feedback.right != ButtonAction::None
+            && slot_is_declarative("click_right");
+        if left_decl && left_edge {
+            self.click_left_player.trigger(180, 1.0);
+        }
+        if middle_decl && middle_edge {
+            self.click_middle_player.trigger(180, 1.0);
+        }
+        if right_decl && right_edge {
+            self.click_right_player.trigger(180, 1.0);
+        }
+        let left_decl_state = if left_decl {
+            self.click_left_player.step(dt)
+        } else {
+            self.click_left_player.cancel();
+            None
+        };
+        let middle_decl_state = if middle_decl {
+            self.click_middle_player.step(dt)
+        } else {
+            self.click_middle_player.cancel();
+            None
+        };
+        let right_decl_state = if right_decl {
+            self.click_right_player.step(dt)
+        } else {
+            self.click_right_player.cancel();
+            None
+        };
+
+        // Declarative switch slot player (never borrows legacy TransitionAnimator morph_t).
+        let switch_decl = self.config.transition.enabled && slot_is_declarative("switch");
+        if switch_decl && kind_changed {
+            self.switch_player
+                .trigger(self.config.transition.duration_ms, 1.0);
+        }
+        let switch_decl_state = if switch_decl {
+            self.switch_player.step(dt)
+        } else {
+            self.switch_player.cancel();
+            None
+        };
 
         let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;
 
@@ -633,6 +737,11 @@ impl AppRuntime {
         let has_activity = continuous_anim
             || tr.active
             || self.scroll_spinner.is_moving()
+            || self.scroll_player.is_active()
+            || self.switch_player.is_active()
+            || self.click_left_player.is_active()
+            || self.click_middle_player.is_active()
+            || self.click_right_player.is_active()
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
             || (follow_enabled
@@ -651,143 +760,98 @@ impl AppRuntime {
 
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
             let mut motion_sample = MotionSample::default();
-            let mut out_primary = primary_press;
-            let mut out_squeeze = squeeze_press;
-            let mut out_secondary = secondary_press;
-            let mut out_rotate_tap = rotate_tap_press;
-            let mut out_scroll_angle = scroll_offset;
-            let mut out_pose_angle = pose_angle;
-            let mut out_switch_scale = tr.scale_xy;
-            let mut out_morph_from = tr.morph_from;
-            let mut out_opacity = tr.opacity;
-            let mut out_motion_style = effective_move_style;
-
-            // Sample declarative motions bound to external pack IDs.
             let sample_slot = |slot: &str, u: f32| -> Option<MotionSample> {
-                let id = self.config.bound_motion_id(slot)?;
+                let id = self.config.effective_motion_id(slot)?;
                 let motion = self.motion_registry.get(id)?;
                 if motion.channels.is_empty() {
                     return None;
                 }
-                let overrides = self
-                    .config
-                    .motion_param_overrides
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_default();
-                let params = motion.resolve_params(&overrides);
+                let params = self.config.effective_motion_params(motion);
                 Some(motion.sample(u.clamp(0.0, 1.0), &params))
             };
 
-            let is_external_declarative = |slot: &str, builtins: &[&str]| -> bool {
-                self.config.bound_motion_id(slot).is_some_and(|id| {
-                    !builtins.contains(&id)
-                        && self
-                            .motion_registry
-                            .get(id)
-                            .is_some_and(|m| !m.channels.is_empty())
-                })
-            };
+            let out_primary = if left_decl { 0.0 } else { primary_press };
+            let out_squeeze = if middle_decl { 0.0 } else { squeeze_press };
+            let out_secondary = if right_decl { 0.0 } else { secondary_press };
+            let out_rotate_tap = if right_decl { 0.0 } else { rotate_tap_press };
 
-            // Map bound move motion operator (e.g. external `glide_tilt`) to the runtime style.
-            if let Some(move_id) = self.config.bound_motion_id("move") {
-                if let Some(motion) = self.motion_registry.get(move_id) {
-                    if let Some(op) = motion.operator.as_deref() {
-                        out_motion_style = match op {
-                            "anchored_drag" => MotionStyle::AnchoredDrag,
-                            "elastic_bend" => MotionStyle::ElasticBend,
-                            "glide_tilt" => MotionStyle::GlideTilt,
-                            "follow_heading" => MotionStyle::FollowHeading,
-                            _ => out_motion_style,
-                        };
-                    }
+            if let Some((u, _)) = left_decl_state {
+                if let Some(s) = sample_slot("click_left", u) {
+                    motion_sample = motion_sample.combine(&s);
                 }
             }
-
-            const BUILTIN_CLICKS: &[&str] = &[
-                "primary-press",
-                "squeeze",
-                "secondary-wing",
-                "rotate-tap",
-            ];
-            for (slot, raw_u) in [
-                ("click_left", self.left_spring.value.abs()),
-                ("click_middle", self.middle_spring.value.abs()),
-                ("click_right", self.right_spring.value.abs()),
-            ] {
-                if raw_u > 1e-3 && is_external_declarative(slot, BUILTIN_CLICKS) {
-                    if let Some(s) = sample_slot(slot, raw_u) {
-                        motion_sample = motion_sample.combine(&s);
-                        match slot {
-                            "click_left" => out_primary = 0.0,
-                            "click_middle" => out_squeeze = 0.0,
-                            "click_right" => {
-                                out_secondary = 0.0;
-                                out_rotate_tap = 0.0;
-                            }
-                            _ => {}
-                        }
-                    }
+            if let Some((u, _)) = middle_decl_state {
+                if let Some(s) = sample_slot("click_middle", u) {
+                    motion_sample = motion_sample.combine(&s);
                 }
             }
-
-            if is_external_declarative(
-                "switch",
-                &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
-            ) {
-                if tr.active {
-                    let sw_u = self.transition.progress(&self.config.transition);
-                    if let Some(s) = sample_slot("switch", sw_u) {
-                        motion_sample = motion_sample.combine(&s);
-                    }
-                    // Suppress built-in morph/squash so only the external motion plays.
-                    out_switch_scale = FrameTransform::default().switch_scale;
-                    out_morph_from = None;
-                    out_opacity = 1.0;
-                }
-            }
-
-            if is_external_declarative("scroll", &["scroll-spinner"]) {
-                // Suppress built-in scroll rotation (including inside `pose_angle`) so only the external motion plays.
-                out_scroll_angle = 0.0;
-                out_pose_angle = self.heading_angle;
-                if scroll_offset.abs() > 1e-4 {
-                    let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
-                    let u = (scroll_offset.abs() / max_rad).clamp(0.0, 1.0);
-                    if let Some(mut s) = sample_slot("scroll", u) {
-                        if scroll_offset < 0.0 {
-                            s.rotate_deg = -s.rotate_deg;
-                            s.bend_tail = -s.bend_tail;
-                        }
-                        motion_sample = motion_sample.combine(&s);
-                    }
-                }
-            }
-
-            if lag.length() > 0.1
-                && is_external_declarative(
-                    "move",
-                    &["anchored-drag", "elastic-bend", "glide-tilt", "follow-heading"],
-                )
-            {
-                let u = (lag.length() / self.config.inertia.max_drag_px.max(1.0)).clamp(0.0, 1.0);
-                if let Some(s) = sample_slot("move", u) {
+            if let Some((u, _)) = right_decl_state {
+                if let Some(s) = sample_slot("click_right", u) {
                     motion_sample = motion_sample.combine(&s);
                 }
             }
 
+            let (out_switch_scale, out_morph_from, out_opacity, out_switch_progress) =
+                if switch_decl {
+                    if let Some((u, _)) = switch_decl_state {
+                        if let Some(s) = sample_slot("switch", u) {
+                            motion_sample = motion_sample.combine(&s);
+                        }
+                        (
+                            FrameTransform::default().switch_scale,
+                            None,
+                            1.0,
+                            u,
+                        )
+                    } else {
+                        (
+                            FrameTransform::default().switch_scale,
+                            None,
+                            1.0,
+                            1.0,
+                        )
+                    }
+                } else {
+                    (
+                        tr.scale_xy,
+                        tr.morph_from,
+                        tr.opacity,
+                        self.transition.progress(&self.config.transition),
+                    )
+                };
+
+            if let Some((u, sign)) = scroll_sample_state {
+                if let Some(mut s) = sample_slot("scroll", u) {
+                    s.rotate_deg *= sign;
+                    s.bend_tail *= sign;
+                    motion_sample = motion_sample.combine(&s);
+                }
+            }
+
+            let out_drag_offset = if move_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty()) {
+                let u = (snap.velocity.length() / 1200.0).clamp(0.0, 1.0);
+                if u > 0.01 {
+                    if let Some(s) = sample_slot("move", u) {
+                        motion_sample = motion_sample.combine(&s);
+                    }
+                }
+                FrameTransform::default().drag_offset
+            } else {
+                drag_offset
+            };
+
             let transform = FrameTransform {
-                drag_offset,
-                angle_rad: out_pose_angle,
+                drag_offset: out_drag_offset,
+                angle_rad: pose_angle,
                 heading_angle: self.heading_angle,
-                scroll_angle: out_scroll_angle,
-                motion_style: out_motion_style,
+                scroll_angle: scroll_offset,
+                motion_style: effective_move_style,
                 scale: finder_scale,
                 switch_scale: out_switch_scale,
                 morph_from: out_morph_from,
                 morph_t: tr.morph_t,
                 morph_by_center: self.config.transition.morph_by_center,
-                switch_progress: self.transition.progress(&self.config.transition),
+                switch_progress: out_switch_progress,
                 opacity: out_opacity,
                 primary_press: out_primary,
                 squeeze_press: out_squeeze,

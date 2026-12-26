@@ -146,6 +146,8 @@ struct SettingsApp {
     motion_registry: MotionRegistry,
     preview_transition: TransitionAnimator,
     preview_scroll: ScrollSpinner,
+    preview_switch_player: cursor_core::SlotPlayer,
+    preview_scroll_player: cursor_core::SlotPlayer,
     preview_texture: Option<egui::TextureHandle>,
     show_hotspot: bool,
     preview_scroll_returning: bool,
@@ -215,6 +217,8 @@ impl SettingsApp {
             motion_registry,
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
             preview_scroll: ScrollSpinner::default(),
+            preview_switch_player: cursor_core::SlotPlayer::default(),
+            preview_scroll_player: cursor_core::SlotPlayer::default(),
             preview_texture: None,
             show_hotspot: false,
             preview_scroll_returning: false,
@@ -745,89 +749,99 @@ impl SettingsApp {
         let force_upright = tr.kind.is_radial()
             || (tr.kind.is_resize() && self.config.resize_auto_upright)
             || (tr.kind == CursorKind::Text && self.config.text_auto_upright);
-        if self.preview_kind != self.preview_last_kind {
+        let kind_changed = self.preview_kind != self.preview_last_kind;
+        if kind_changed {
             self.preview_last_kind = self.preview_kind;
             if self.config.scroll.auto_return {
                 self.preview_scroll_returning = true;
             }
         }
-        let scroll_angle = self.preview_scroll.step_with_return(
-            dt,
-            &self.config.scroll,
-            self.preview_scroll_returning || force_upright,
-        );
-        if self.preview_scroll.is_settled() {
+        let sc_motion = self
+            .config
+            .effective_motion_id("scroll")
+            .and_then(|id| self.motion_registry.get(id));
+        let sc_uses_spinner = self.config.scroll.enabled
+            && sc_motion.is_some_and(|m| m.operator.as_deref() == Some("scroll_spinner"));
+        let sc_uses_decl = self.config.scroll.enabled
+            && sc_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+
+        let scroll_angle = if sc_uses_spinner {
+            self.preview_scroll_player.cancel();
+            let a = self.preview_scroll.step_with_return(
+                dt,
+                &self.config.scroll,
+                self.preview_scroll_returning || force_upright,
+            );
+            if self.preview_scroll.is_settled() {
+                self.preview_scroll_returning = false;
+            }
+            a
+        } else {
             self.preview_scroll_returning = false;
+            self.preview_scroll.reset();
+            0.0
+        };
+        let sc_decl_state = if sc_uses_decl {
+            self.preview_scroll_player.step(dt)
+        } else {
+            None
+        };
+
+        let sw_motion = self
+            .config
+            .effective_motion_id("switch")
+            .and_then(|id| self.motion_registry.get(id));
+        let sw_decl = self.config.transition.enabled
+            && sw_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+        if sw_decl && kind_changed {
+            self.preview_switch_player
+                .trigger(self.config.transition.duration_ms, 1.0);
         }
+        let sw_decl_state = if sw_decl {
+            self.preview_switch_player.step(dt)
+        } else {
+            self.preview_switch_player.cancel();
+            None
+        };
 
         let mut motion_sample = cursor_core::MotionSample::default();
-        let mut out_angle = scroll_angle;
-        let mut out_switch_scale = tr.scale_xy;
-        let mut out_morph_from = tr.morph_from;
-        let mut out_opacity = tr.opacity;
-
-        let is_ext_decl = |slot: &str, builtins: &[&str]| -> bool {
-            self.config.bound_motion_id(slot).is_some_and(|id| {
-                !builtins.contains(&id)
-                    && self
-                        .motion_registry
-                        .get(id)
-                        .is_some_and(|m| !m.channels.is_empty())
-            })
-        };
-        let sample_preview_slot = |slot: &str, u: f32| -> Option<cursor_core::MotionSample> {
-            let id = self.config.bound_motion_id(slot)?;
-            let motion = self.motion_registry.get(id)?;
-            if motion.channels.is_empty() {
-                return None;
-            }
-            let overrides = self
-                .config
-                .motion_param_overrides
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
-            let params = motion.resolve_params(&overrides);
-            Some(motion.sample(u.clamp(0.0, 1.0), &params))
-        };
-
-        if is_ext_decl(
-            "switch",
-            &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
-        ) && tr.active
-        {
-            let sw_u = self.preview_transition.progress(&self.config.transition);
-            if let Some(s) = sample_preview_slot("switch", sw_u) {
-                motion_sample = motion_sample.combine(&s);
-            }
-            out_switch_scale = FrameTransform::default().switch_scale;
-            out_morph_from = None;
-            out_opacity = 1.0;
-        }
-        if is_ext_decl("scroll", &["scroll-spinner"]) {
-            out_angle = 0.0;
-            if scroll_angle.abs() > 1e-4 {
-                let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
-                let u = (scroll_angle.abs() / max_rad).clamp(0.0, 1.0);
-                if let Some(mut s) = sample_preview_slot("scroll", u) {
-                    if scroll_angle < 0.0 {
-                        s.rotate_deg = -s.rotate_deg;
-                        s.bend_tail = -s.bend_tail;
-                    }
-                    motion_sample = motion_sample.combine(&s);
+        let (out_switch_scale, out_morph_from, out_opacity, out_switch_progress) = if sw_decl {
+            if let Some((u, _)) = sw_decl_state {
+                if let Some(m) = sw_motion {
+                    let params = self.config.effective_motion_params(m);
+                    motion_sample = motion_sample.combine(&m.sample(u, &params));
                 }
+                (FrameTransform::default().switch_scale, None, 1.0, u)
+            } else {
+                (FrameTransform::default().switch_scale, None, 1.0, 1.0)
+            }
+        } else {
+            (
+                tr.scale_xy,
+                tr.morph_from,
+                tr.opacity,
+                self.preview_transition.progress(&self.config.transition),
+            )
+        };
+        if let Some((u, sign)) = sc_decl_state {
+            if let Some(m) = sc_motion {
+                let params = self.config.effective_motion_params(m);
+                let mut s = m.sample(u, &params);
+                s.rotate_deg *= sign;
+                s.bend_tail *= sign;
+                motion_sample = motion_sample.combine(&s);
             }
         }
 
         let transform = FrameTransform {
             scale: 1.0,
-            angle_rad: out_angle,
-            scroll_angle: out_angle,
+            angle_rad: scroll_angle,
+            scroll_angle,
             switch_scale: out_switch_scale,
             morph_from: out_morph_from,
             morph_t: tr.morph_t,
             morph_by_center: self.config.transition.morph_by_center,
-            switch_progress: self.preview_transition.progress(&self.config.transition),
+            switch_progress: out_switch_progress,
             opacity: out_opacity,
             motion_sample,
             time_sec,
@@ -857,6 +871,8 @@ impl SettingsApp {
 
         if tr.active
             || !self.preview_scroll.is_settled()
+            || self.preview_switch_player.is_active()
+            || self.preview_scroll_player.is_active()
             || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
         {
             ui.ctx().request_repaint();
@@ -883,7 +899,17 @@ impl SettingsApp {
                                 let delta = (dy / 40.0 * 120.0).round() as i32;
                                 if !self.preview_kind.is_radial() {
                                     self.preview_scroll_returning = false;
-                                    self.preview_scroll.impulse(delta, &self.config.scroll);
+                                    let sc_decl = self
+                                        .config
+                                        .effective_motion_id("scroll")
+                                        .and_then(|id| self.motion_registry.get(id))
+                                        .is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+                                    if sc_decl {
+                                        let sign = if delta < 0 { -1.0 } else { 1.0 };
+                                        self.preview_scroll_player.trigger(360, sign);
+                                    } else {
+                                        self.preview_scroll.impulse(delta, &self.config.scroll);
+                                    }
                                 }
                                 ui.ctx().request_repaint();
                             }

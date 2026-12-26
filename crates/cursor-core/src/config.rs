@@ -421,6 +421,35 @@ impl Config {
             .filter(|s| !s.is_empty())
     }
 
+    /// Resolves the effective motion ID for an event slot, falling back to legacy preset
+    /// enums only when `motion_bindings` has no explicit entry for that slot yet.
+    pub fn effective_motion_id(&self, slot: &str) -> Option<&str> {
+        if let Some(id) = self.bound_motion_id(slot) {
+            return Some(id);
+        }
+        match slot {
+            "move" => self.inertia.style.motion_id(),
+            "switch" => self.transition.style.motion_id(),
+            "click_left" => self.click_feedback.left.motion_id(),
+            "click_middle" => self.click_feedback.middle.motion_id(),
+            "click_right" => self.click_feedback.right.motion_id(),
+            "scroll" if self.scroll.enabled => Some("scroll-spinner"),
+            _ => None,
+        }
+    }
+
+    /// Resolves effective parameters for a `MotionDef` using `motion_param_overrides`
+    /// overlaid onto the motion's declared schema defaults.
+    pub fn effective_motion_params(
+        &self,
+        motion: &crate::MotionDef,
+    ) -> BTreeMap<String, ParamValue> {
+        match self.motion_param_overrides.get(&motion.id) {
+            Some(overrides) => motion.resolve_params(overrides),
+            None => motion.resolve_params(&BTreeMap::new()),
+        }
+    }
+
     /// Returns the ordered list of enabled external `.ffcpack` paths, falling back to legacy `pack_path`.
     pub fn active_cursor_pack_paths(&self) -> Vec<String> {
         let multi: Vec<String> = self

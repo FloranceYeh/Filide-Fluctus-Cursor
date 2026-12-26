@@ -9,6 +9,10 @@ pub struct ScrollSpinner {
 }
 
 impl ScrollSpinner {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
     pub fn angle_rad(&self) -> f32 {
         self.angle_deg.to_radians()
     }
