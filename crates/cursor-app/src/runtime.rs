@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig,
-    FramePacer, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D, ThemeVariant,
+    FramePacer, MotionRegistry, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D,
+    ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
@@ -49,6 +50,7 @@ pub struct AppRuntime {
     scroll_return_pending: bool,
     last_kind: CursorKind,
     renderer: RigVectorRenderer,
+    motion_registry: MotionRegistry,
     dpi_scale: f32,
     tray: TrayController,
     gui_children: Vec<std::process::Child>,
@@ -72,6 +74,7 @@ impl AppRuntime {
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
         apply_pack_to_renderer(&mut renderer, config.pack_path.as_deref());
+        let motion_registry = load_motion_registry(config.motion_pack_path.as_deref());
         renderer.set_seed_color(config.cursor_seed_color);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         renderer.set_base_scale(dpi_scale * config.cursor_size_scale);
@@ -118,6 +121,7 @@ impl AppRuntime {
             scroll_return_pending: false,
             last_kind: CursorKind::Normal,
             renderer,
+            motion_registry,
             dpi_scale,
             tray,
             gui_children: Vec::new(),
@@ -151,6 +155,9 @@ impl AppRuntime {
         );
         if self.config.pack_path != next.pack_path {
             apply_pack_to_renderer(&mut self.renderer, next.pack_path.as_deref());
+        }
+        if self.config.motion_pack_path != next.motion_pack_path {
+            self.motion_registry = load_motion_registry(next.motion_pack_path.as_deref());
         }
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
@@ -834,6 +841,21 @@ fn wrap_angle(angle: f32) -> f32 {
         a += 2.0 * pi;
     }
     a
+}
+
+fn load_motion_registry(pack_path: Option<&str>) -> MotionRegistry {
+    match MotionRegistry::with_optional_pack_path(pack_path) {
+        Ok(registry) => {
+            if let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) {
+                tracing::info!(path = %raw, "loaded external .ffmpack motion pack");
+            }
+            registry
+        }
+        Err(err) => {
+            tracing::warn!(?err, "failed to load motion pack; falling back to built-in Fluctus Motion");
+            MotionRegistry::with_builtin()
+        }
+    }
 }
 
 fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) {
