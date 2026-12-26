@@ -80,6 +80,14 @@ struct PackListEntry {
 }
 
 #[derive(Debug, Clone)]
+struct MotionPackListEntry {
+    path: Option<PathBuf>,
+    name: String,
+    motion_count: usize,
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 struct PendingPackImport {
     source: PathBuf,
     file_name: String,
@@ -118,6 +126,7 @@ struct SettingsApp {
     config_path: PathBuf,
     packs_dir: PathBuf,
     installed_packs: Vec<PackListEntry>,
+    installed_motion_packs: Vec<MotionPackListEntry>,
     page: NavPage,
     button_tab: ButtonAnimTab,
     fp_tab: FingerprintTab,
@@ -163,6 +172,7 @@ impl SettingsApp {
             .unwrap_or_else(|| Path::new("."))
             .join("packs");
         let installed_packs = scan_packs_dir(&packs_dir);
+        let installed_motion_packs = scan_motion_packs_dir(&packs_dir);
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
         apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
@@ -183,6 +193,7 @@ impl SettingsApp {
             config_path,
             packs_dir,
             installed_packs,
+            installed_motion_packs,
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
             fp_tab: FingerprintTab::Custom,
@@ -746,10 +757,10 @@ impl SettingsApp {
     }
 
     fn render_appearance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "外观与光标包", tokens);
+        page_heading(ui, "外观、光标包与动效包", tokens);
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "主题与光标包", tokens);
+            section_caption(ui, "主题、光标包与动效包", tokens);
             field_label(ui, "主题模式", tokens);
             ui.horizontal(|ui| {
                 for (variant, label) in [
@@ -897,6 +908,164 @@ impl SettingsApp {
                 )
                 .wrap(),
             );
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                field_label(ui, "动效包 (.ffmpack)", tokens);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if chip_button(ui, false, "打开目录", tokens).clicked() {
+                        open_folder(&self.packs_dir);
+                    }
+                    if chip_button(ui, false, "刷新", tokens).clicked() {
+                        self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
+                        self.status_text = format!(
+                            "已刷新动效包列表（共 {} 个外部包）",
+                            self.installed_motion_packs.len()
+                        );
+                    }
+                    if chip_button(ui, false, "导入动效包", tokens).clicked() {
+                        if let Some(selected) = pick_ffmpack_dialog() {
+                            match import_motion_pack_file(&selected, &self.packs_dir) {
+                                Ok((dest, pack)) => {
+                                    let dest_str = dest.to_string_lossy().into_owned();
+                                    self.config.motion_pack_path = Some(dest_str);
+                                    self.installed_motion_packs =
+                                        scan_motion_packs_dir(&self.packs_dir);
+                                    let (reg, _) = load_motion_registry_for_gui(
+                                        self.config.motion_pack_path.as_deref(),
+                                    );
+                                    self.motion_registry = reg;
+                                    self.status_text = format!(
+                                        "已导入并启用动效包：{}（{} 个动效）",
+                                        pack.name,
+                                        pack.motions.len()
+                                    );
+                                    self.dirty = true;
+                                }
+                                Err(err) => {
+                                    self.status_text = format!("动效包导入失败：{err}");
+                                }
+                            }
+                        } else {
+                            self.status_text =
+                                "已取消导入，也可直接将 .ffmpack 放入光标包目录后点击「刷新」"
+                                    .to_owned();
+                        }
+                    }
+                });
+            });
+
+            // Built-in motion pack + scanned .ffmpack packs from packs_dir
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let builtin_motion_selected = self
+                    .config
+                    .motion_pack_path
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none_or(str::is_empty);
+                if chip_button(
+                    ui,
+                    builtin_motion_selected,
+                    "Fluctus Motion（内置）",
+                    tokens,
+                )
+                .clicked()
+                    && !builtin_motion_selected
+                {
+                    self.config.motion_pack_path = None;
+                    let (reg, msg) = load_motion_registry_for_gui(None);
+                    self.motion_registry = reg;
+                    self.status_text = msg;
+                    self.dirty = true;
+                }
+
+                let motion_packs_snapshot = self.installed_motion_packs.clone();
+                for entry in motion_packs_snapshot {
+                    let Some(entry_path) = entry.path else {
+                        continue;
+                    };
+                    let entry_path_str = entry_path.to_string_lossy().into_owned();
+                    let is_selected = self
+                        .config
+                        .motion_pack_path
+                        .as_deref()
+                        .map(str::trim)
+                        .is_some_and(|p| p == entry_path_str);
+                    let label = if entry.error.is_some() {
+                        format!("{}（无效）", entry.name)
+                    } else {
+                        format!("{}（{} 项）", entry.name, entry.motion_count)
+                    };
+                    let btn = chip_button(ui, is_selected, &label, tokens);
+                    if let Some(err) = entry.error {
+                        btn.on_hover_text(format!("解析失败：{err}"));
+                    } else if btn
+                        .on_hover_text(format!(
+                            "{} 个动效
+{entry_path_str}",
+                            entry.motion_count
+                        ))
+                        .clicked()
+                        && !is_selected
+                    {
+                        self.config.motion_pack_path = Some(entry_path_str.clone());
+                        let (reg, msg) = load_motion_registry_for_gui(
+                            self.config.motion_pack_path.as_deref(),
+                        );
+                        self.motion_registry = reg;
+                        self.status_text = msg;
+                        self.dirty = true;
+                    }
+                }
+            });
+
+            ui.add_space(8.0);
+            let move_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Move)
+                .len();
+            let switch_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Switch)
+                .len();
+            let click_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Click)
+                .len();
+            let scroll_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Scroll)
+                .len();
+            let active_motion_label = self
+                .config
+                .motion_pack_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|p| {
+                    self.installed_motion_packs
+                        .iter()
+                        .find(|e| {
+                            e.path
+                                .as_deref()
+                                .is_some_and(|ep| ep.to_string_lossy() == p)
+                        })
+                        .map(|e| e.name.as_str())
+                        .or_else(|| Path::new(p).file_stem().and_then(|s| s.to_str()))
+                })
+                .unwrap_or("Fluctus Motion");
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!(
+                        "当前加载：{active_motion_label}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n}）"
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!("扫描目录：{}", self.packs_dir.display()))
@@ -1008,88 +1177,18 @@ impl SettingsApp {
         page_heading(ui, "移动与曲线", tokens);
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "动效包", tokens);
-            let builtin_selected = self
-                .config
-                .motion_pack_path
-                .as_deref()
-                .map(str::trim)
-                .is_none_or(str::is_empty);
-            ui.horizontal_wrapped(|ui| {
-                if chip_button(ui, builtin_selected, "Fluctus Motion（内置）", tokens).clicked()
-                    && !builtin_selected
-                {
-                    self.config.motion_pack_path = None;
-                    let (reg, msg) = load_motion_registry_for_gui(None);
-                    self.motion_registry = reg;
-                    self.status_text = msg;
-                    self.dirty = true;
-                }
-                if chip_button(ui, false, "导入动效包", tokens).clicked() {
-                    if let Some(selected) = pick_ffmpack_dialog() {
-                        match import_motion_pack_file(&selected, &self.packs_dir) {
-                            Ok((dest, pack)) => {
-                                let dest_str = dest.to_string_lossy().into_owned();
-                                self.config.motion_pack_path = Some(dest_str);
-                                let (reg, _) = load_motion_registry_for_gui(
-                                    self.config.motion_pack_path.as_deref(),
-                                );
-                                self.motion_registry = reg;
-                                self.status_text = format!(
-                                    "已导入并启用动效包：{}（{} 个动效）",
-                                    pack.name,
-                                    pack.motions.len()
-                                );
-                                self.dirty = true;
-                            }
-                            Err(err) => {
-                                self.status_text = format!("动效包导入失败：{err}");
-                            }
-                        }
-                    } else {
-                        self.status_text = "已取消导入 .ffmpack 动效包".to_owned();
-                    }
-                }
-            });
-            if let Some(raw_path) = self
-                .config
-                .motion_pack_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let file_name = Path::new(raw_path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(raw_path);
-                ui.add_space(4.0);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(format!("当前叠加外部动效包：{file_name}"))
-                            .size(11.0)
-                            .color(tokens.primary),
-                    )
-                    .wrap(),
-                );
-            }
-            ui.add_space(6.0);
-            let move_n = self.motion_registry.motions_for(MotionEventKind::Move).len();
-            let switch_n = self.motion_registry.motions_for(MotionEventKind::Switch).len();
-            let click_n = self.motion_registry.motions_for(MotionEventKind::Click).len();
-            let scroll_n = self.motion_registry.motions_for(MotionEventKind::Scroll).len();
+            section_caption(ui, "动效包参数微调", tokens);
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(format!(
-                        "已加载：移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n}"
-                    ))
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
+                    egui::RichText::new("在「外观、光标包与动效包」页切换或导入 .ffmpack，此处按参数 Schema 自动生成控件")
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
                 )
                 .wrap(),
             );
             ui.add_space(4.0);
             egui::CollapsingHeader::new(
-                egui::RichText::new("查看与调整已注册动效参数")
+                egui::RichText::new("展开已注册动效与参数")
                     .size(11.5)
                     .color(tokens.on_surface_variant),
             )
@@ -3623,6 +3722,47 @@ fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&s
             format!("光标包加载失败，已回退内置包：{err}")
         }
     }
+}
+
+fn scan_motion_packs_dir(dir: &Path) -> Vec<MotionPackListEntry> {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = read_dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("ffmpack"))
+        })
+        .collect();
+    paths.sort();
+
+    paths
+        .into_iter()
+        .map(|path| match MotionPack::from_file(&path) {
+            Ok(pack) => MotionPackListEntry {
+                path: Some(path),
+                name: pack.name,
+                motion_count: pack.motions.len(),
+                error: None,
+            },
+            Err(err) => {
+                let fallback_name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("unknown")
+                    .to_owned();
+                MotionPackListEntry {
+                    path: Some(path),
+                    name: fallback_name,
+                    motion_count: 0,
+                    error: Some(err),
+                }
+            }
+        })
+        .collect()
 }
 
 fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
