@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::{Duration, SystemTime};
 
 use cursor_core::{CursorPack, MotionPack, ThemeVariant};
 use cursor_platform_win::http::http_get_bytes;
@@ -26,6 +27,7 @@ pub const SUBMIT_ISSUE_URL: &str =
 const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PACK_BYTES: usize = 5 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
+const PREVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -287,15 +289,23 @@ impl MarketplaceState {
         self.started_initial_load = true;
         self.loading_index = true;
         self.last_error = None;
+        let cache_dir = default_cache_dir();
+        if self.index.is_none() {
+            if let Some(cached) = read_cached_index(&cache_dir) {
+                self.index = Some(cached);
+            }
+        }
         let tx = self.tx.clone();
         let repaint_ctx = ctx.clone();
         thread::spawn(move || {
             let result = http_get_bytes(DEFAULT_INDEX_URL, MAX_INDEX_BYTES)
                 .map_err(|e| format!("网络请求失败：{e}"))
                 .and_then(|bytes| {
-                    serde_json::from_slice::<CommunityIndex>(&bytes)
+                    let parsed = serde_json::from_slice::<CommunityIndex>(&bytes)
                         .map(Box::new)
-                        .map_err(|e| format!("索引 JSON 解析失败：{e}"))
+                        .map_err(|e| format!("索引 JSON 解析失败：{e}"))?;
+                    let _ = write_cached_index(&cache_dir, &bytes);
+                    Ok(parsed)
                 });
             let _ = tx.send(MarketMessage::IndexLoaded(result));
             repaint_ctx.request_repaint();
@@ -309,19 +319,33 @@ impl MarketplaceState {
         let owned_url = url.to_owned();
         self.previews
             .insert(owned_url.clone(), PreviewEntry::Loading);
+        let cache_dir = default_cache_dir();
         let tx = self.tx.clone();
         let repaint_ctx = ctx.clone();
         thread::spawn(move || {
-            let result = http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
-                .map_err(|e| format!("预览图下载失败：{e}"))
-                .and_then(|bytes| {
-                    let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
-                        .map_err(|e| format!("预览图解码失败：{e}"))?;
-                    Ok((
+            let result = read_cached_preview(&cache_dir, &owned_url, PREVIEW_CACHE_MAX_AGE)
+                .and_then(|bytes| tiny_skia::Pixmap::decode_png(&bytes).ok())
+                .map(|pixmap| {
+                    (
                         pixmap.width() as usize,
                         pixmap.height() as usize,
                         pixmap.data().to_vec(),
-                    ))
+                    )
+                })
+                .map(Ok)
+                .unwrap_or_else(|| {
+                    http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
+                        .map_err(|e| format!("预览图下载失败：{e}"))
+                        .and_then(|bytes| {
+                            let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
+                                .map_err(|e| format!("预览图解码失败：{e}"))?;
+                            let _ = write_cached_preview(&cache_dir, &owned_url, &bytes);
+                            Ok((
+                                pixmap.width() as usize,
+                                pixmap.height() as usize,
+                                pixmap.data().to_vec(),
+                            ))
+                        })
                 });
             let _ = tx.send(MarketMessage::PreviewLoaded {
                 url: owned_url,
@@ -410,6 +434,76 @@ impl MarketplaceState {
         }
         installed
     }
+}
+
+pub fn default_cache_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("FilideFluctusCursor").join("cache")
+}
+
+fn cached_index_path(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("index.json")
+}
+
+pub fn preview_cache_path(cache_dir: &Path, url: &str) -> PathBuf {
+    cache_dir
+        .join("previews")
+        .join(format!("{}.png", sha256_hex(url.as_bytes())))
+}
+
+fn write_bytes_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("无法创建缓存目录：{e}"))?;
+    }
+    let tmp = dest.with_extension("tmp");
+    fs::write(&tmp, bytes).map_err(|e| format!("写入缓存临时文件失败：{e}"))?;
+    if let Err(err) = fs::rename(&tmp, dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("提交缓存文件失败：{err}"));
+    }
+    Ok(())
+}
+
+pub fn read_cached_index(cache_dir: &Path) -> Option<CommunityIndex> {
+    let path = cached_index_path(cache_dir);
+    let meta = fs::metadata(&path).ok()?;
+    if meta.len() == 0 || meta.len() as usize > MAX_INDEX_BYTES {
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    serde_json::from_slice::<CommunityIndex>(&bytes).ok()
+}
+
+pub fn write_cached_index(cache_dir: &Path, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() || bytes.len() > MAX_INDEX_BYTES {
+        return Err("索引缓存大小超出限制".to_owned());
+    }
+    write_bytes_atomic(&cached_index_path(cache_dir), bytes)
+}
+
+pub fn read_cached_preview(cache_dir: &Path, url: &str, max_age: Duration) -> Option<Vec<u8>> {
+    let path = preview_cache_path(cache_dir, url);
+    let meta = fs::metadata(&path).ok()?;
+    if meta.len() == 0 || meta.len() as usize > MAX_PREVIEW_BYTES {
+        return None;
+    }
+    if let Ok(modified) = meta.modified() {
+        if let Ok(age) = SystemTime::now().duration_since(modified) {
+            if age > max_age {
+                return None;
+            }
+        }
+    }
+    fs::read(&path).ok()
+}
+
+pub fn write_cached_preview(cache_dir: &Path, url: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() || bytes.len() > MAX_PREVIEW_BYTES {
+        return Err("预览图缓存大小超出限制".to_owned());
+    }
+    write_bytes_atomic(&preview_cache_path(cache_dir, url), bytes)
 }
 
 pub fn resolve_repo_relative_url(rel: &str) -> Result<String, String> {
