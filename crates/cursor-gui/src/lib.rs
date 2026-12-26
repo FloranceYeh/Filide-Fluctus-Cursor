@@ -8,7 +8,8 @@ use anyhow::Result;
 use std::time::Instant;
 
 use cursor_core::{
-    ButtonAction, Config, CursorKind, MotionCurve, MotionStyle, ScrollSpinner, ThemeVariant,
+    ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionRegistry,
+    MotionStyle, ScrollSpinner, ThemeVariant,
     TransitionAnimator, TransitionStyle,
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
@@ -131,6 +132,7 @@ struct SettingsApp {
     status_text: String,
     preview_kind: CursorKind,
     preview_renderer: RigVectorRenderer,
+    motion_registry: MotionRegistry,
     preview_transition: TransitionAnimator,
     preview_scroll: ScrollSpinner,
     preview_texture: Option<egui::TextureHandle>,
@@ -164,6 +166,7 @@ impl SettingsApp {
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
         apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
+        let (motion_registry, _) = load_motion_registry_for_gui(config.motion_pack_path.as_deref());
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_synced_static = if config.shell_cursor_fallback {
@@ -194,6 +197,7 @@ impl SettingsApp {
             status_text: "已就绪".to_owned(),
             preview_kind: CursorKind::Normal,
             preview_renderer,
+            motion_registry,
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
             preview_scroll: ScrollSpinner::default(),
             preview_texture: None,
@@ -1002,6 +1006,82 @@ impl SettingsApp {
 
     fn render_motion(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "移动与曲线", tokens);
+
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "动效包", tokens);
+            let builtin_selected = self
+                .config
+                .motion_pack_path
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty);
+            ui.horizontal_wrapped(|ui| {
+                if chip_button(ui, builtin_selected, "Fluctus Motion（内置）", tokens).clicked()
+                    && !builtin_selected
+                {
+                    self.config.motion_pack_path = None;
+                    let (reg, msg) = load_motion_registry_for_gui(None);
+                    self.motion_registry = reg;
+                    self.status_text = msg;
+                    self.dirty = true;
+                }
+            });
+            ui.add_space(6.0);
+            let move_n = self.motion_registry.motions_for(MotionEventKind::Move).len();
+            let switch_n = self.motion_registry.motions_for(MotionEventKind::Switch).len();
+            let click_n = self.motion_registry.motions_for(MotionEventKind::Click).len();
+            let scroll_n = self.motion_registry.motions_for(MotionEventKind::Scroll).len();
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!(
+                        "已加载：移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n}"
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(
+                egui::RichText::new("查看已注册动效与参数")
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+            )
+            .id_salt("motion_registry_list")
+            .default_open(false)
+            .show(ui, |ui| {
+                for (event, label) in [
+                    (MotionEventKind::Move, "移动"),
+                    (MotionEventKind::Switch, "切换"),
+                    (MotionEventKind::Click, "点击"),
+                    (MotionEventKind::Scroll, "滚轮"),
+                ] {
+                    let list = self.motion_registry.motions_for(event);
+                    let names: Vec<String> = list
+                        .iter()
+                        .map(|m| {
+                            let param_labels: Vec<&str> =
+                                m.params.iter().map(|p| p.label.as_str()).collect();
+                            if param_labels.is_empty() {
+                                m.name.clone()
+                            } else {
+                                format!("{}（{}）", m.name, param_labels.join(" / "))
+                            }
+                        })
+                        .collect();
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("{label}：{}", names.join("，")))
+                                .size(11.0)
+                                .color(tokens.on_surface_variant),
+                        )
+                        .wrap(),
+                    );
+                }
+            });
+        });
+
+        ui.add_space(12.0);
 
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "移动惯性", tokens);
@@ -3399,6 +3479,22 @@ fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
 
 #[cfg(not(target_os = "windows"))]
 fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {}
+
+fn load_motion_registry_for_gui(pack_path: Option<&str>) -> (MotionRegistry, String) {
+    match MotionRegistry::with_optional_pack_path(pack_path) {
+        Ok(registry) => {
+            let msg = match pack_path.map(str::trim).filter(|s| !s.is_empty()) {
+                Some(raw) => format!("已加载动效包：{raw}"),
+                None => "已切换为内置 Fluctus Motion 动效包".to_owned(),
+            };
+            (registry, msg)
+        }
+        Err(err) => (
+            MotionRegistry::with_builtin(),
+            format!("动效包加载失败，已回退至内置：{err}"),
+        ),
+    }
+}
 
 fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) -> String {
     let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
