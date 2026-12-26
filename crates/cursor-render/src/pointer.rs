@@ -29,6 +29,15 @@ struct ButtonPlayers {
 }
 
 impl PointerAnimator {
+    /// Discard input and trail history while retaining the configured move binding.
+    pub fn reset(&mut self) {
+        self.movement.reset();
+        *self = Self {
+            movement: std::mem::take(&mut self.movement),
+            ..Default::default()
+        };
+    }
+
     /// Return a frame borrowing the current trail and whether playback needs another tick.
     pub fn step<'a>(
         &'a mut self,
