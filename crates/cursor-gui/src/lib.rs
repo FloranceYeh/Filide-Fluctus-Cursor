@@ -554,8 +554,8 @@ impl SettingsApp {
                                                     self.config.motion_pack_path = Some(dest_str);
                                                     self.installed_motion_packs =
                                                         scan_motion_packs_dir(&self.packs_dir);
-                                                    let (reg, _) = load_motion_registry_for_gui(
-                                                        self.config.motion_pack_path.as_deref(),
+                                                    let (reg, _) = load_motion_registry_paths_for_gui(
+                                                        &self.config.active_motion_pack_paths(),
                                                     );
                                                     self.motion_registry = reg;
                                                     self.status_text = format!(
@@ -703,32 +703,6 @@ impl SettingsApp {
                 }
             });
         });
-    }
-
-    #[allow(dead_code)]
-    fn active_motion_pack_name(&self) -> String {
-        self.config
-            .motion_pack_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .and_then(|p| {
-                self.installed_motion_packs
-                    .iter()
-                    .find(|e| {
-                        e.path
-                            .as_deref()
-                            .is_some_and(|ep| ep.to_string_lossy() == p)
-                    })
-                    .map(|e| e.name.clone())
-                    .or_else(|| {
-                        Path::new(p)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .map(str::to_owned)
-                    })
-            })
-            .unwrap_or_else(|| "Fluctus Motion".to_owned())
     }
 
     fn render_preview(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
@@ -1251,8 +1225,8 @@ impl SettingsApp {
                                     self.config.motion_pack_path = Some(dest_str);
                                     self.installed_motion_packs =
                                         scan_motion_packs_dir(&self.packs_dir);
-                                    let (reg, _) = load_motion_registry_for_gui(
-                                        self.config.motion_pack_path.as_deref(),
+                                    let (reg, _) = load_motion_registry_paths_for_gui(
+                                        &self.config.active_motion_pack_paths(),
                                     );
                                     self.motion_registry = reg;
                                     self.status_text = format!(
@@ -1634,7 +1608,7 @@ impl SettingsApp {
                 (ButtonAnimTab::Middle, "中键点击"),
                 (ButtonAnimTab::Right, "右键点击"),
                 (ButtonAnimTab::Scroll, "滚轮动画"),
-                (ButtonAnimTab::Finder, "寻针放大"),
+                (ButtonAnimTab::Finder, "寻针动画"),
             ],
             tokens,
         );
@@ -1883,7 +1857,7 @@ impl SettingsApp {
                     });
 
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "寻针放大", tokens);
+                    section_caption(ui, "寻针动画", tokens);
                     if md3_switch_row(
                         ui,
                         "晃动寻找指针",
@@ -1954,7 +1928,7 @@ impl SettingsApp {
                             }
                         }
                         if any_changed {
-                            if motion.operator.as_deref() == Some("shake_magnify") {
+                            if motion.operator.as_deref() == Some("magnify_focus") {
                                 if let Some(cursor_core::ParamValue::Float(v)) =
                                     resolved.get("max_scale")
                                 {
@@ -3641,17 +3615,6 @@ fn curve_label(curve: MotionCurve) -> &'static str {
     }
 }
 
-#[allow(dead_code)]
-fn action_label(action: ButtonAction) -> &'static str {
-    match action {
-        ButtonAction::Primary => "轴向按压",
-        ButtonAction::Squeeze => "中心收缩",
-        ButtonAction::Secondary => "侧翼内收",
-        ButtonAction::RotateTap => "轻旋点按",
-        ButtonAction::None => "无",
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn hotkey_row(
     ui: &mut egui::Ui,
@@ -4213,42 +4176,6 @@ fn apply_packs_to_renderer_gui(renderer: &mut RigVectorRenderer, paths: &[String
         "当前使用内置 FIlide Cursor 光标包".to_owned()
     } else {
         format!("已叠加启用 {} 个外部光标包", paths.len())
-    }
-}
-
-#[allow(dead_code)]
-fn load_motion_registry_for_gui(pack_path: Option<&str>) -> (MotionRegistry, String) {
-    match MotionRegistry::with_optional_pack_path(pack_path) {
-        Ok(registry) => {
-            let msg = match pack_path.map(str::trim).filter(|s| !s.is_empty()) {
-                Some(raw) => format!("已加载动效包：{raw}"),
-                None => "已切换为内置 Fluctus Motion 动效包".to_owned(),
-            };
-            (registry, msg)
-        }
-        Err(err) => (
-            MotionRegistry::with_builtin(),
-            format!("动效包加载失败，已回退至内置：{err}"),
-        ),
-    }
-}
-
-#[allow(dead_code)]
-fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) -> String {
-    let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
-        renderer.reset_default_pack();
-        return "已切换到内置 FIlide Cursor 光标包".to_owned();
-    };
-    match cursor_core::CursorPack::from_file(raw) {
-        Ok(pack) => {
-            let msg = format!("已加载光标包：{} v{}", pack.name, pack.version);
-            renderer.set_pack(pack);
-            msg
-        }
-        Err(err) => {
-            renderer.reset_default_pack();
-            format!("光标包加载失败，已回退内置包：{err}")
-        }
     }
 }
 

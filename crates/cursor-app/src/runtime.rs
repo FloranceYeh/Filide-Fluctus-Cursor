@@ -728,7 +728,7 @@ impl AppRuntime {
         let finder_uses_decl = self.config.finder.enabled
             && finder_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
         let (finder_max_scale, finder_sensitivity) = if let Some(m) = finder_motion {
-            if m.operator.as_deref() == Some("shake_magnify") {
+            if m.operator.as_deref() == Some("magnify_focus") {
                 let params = self.config.effective_motion_params(m);
                 let ms = match params.get("max_scale") {
                     Some(cursor_core::ParamValue::Float(v)) => *v,
@@ -1138,36 +1138,3 @@ fn apply_packs_to_renderer(renderer: &mut RigVectorRenderer, paths: &[String]) {
     }
 }
 
-#[allow(dead_code)]
-fn load_motion_registry(pack_path: Option<&str>) -> MotionRegistry {
-    match MotionRegistry::with_optional_pack_path(pack_path) {
-        Ok(registry) => {
-            if let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) {
-                tracing::info!(path = %raw, "loaded external .ffmpack motion pack");
-            }
-            registry
-        }
-        Err(err) => {
-            tracing::warn!(?err, "failed to load motion pack; falling back to built-in Fluctus Motion");
-            MotionRegistry::with_builtin()
-        }
-    }
-}
-
-#[allow(dead_code)]
-fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) {
-    let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
-        renderer.reset_default_pack();
-        return;
-    };
-    match cursor_core::CursorPack::from_file(raw) {
-        Ok(pack) => {
-            tracing::info!(name = %pack.name, version = %pack.version, path = %raw, "loaded .ffcpack cursor pack");
-            renderer.set_pack(pack);
-        }
-        Err(err) => {
-            tracing::warn!(?err, path = %raw, "failed to load .ffcpack cursor pack, falling back to built-in pack");
-            renderer.reset_default_pack();
-        }
-    }
-}
