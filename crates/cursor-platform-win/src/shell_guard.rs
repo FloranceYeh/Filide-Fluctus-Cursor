@@ -65,9 +65,7 @@ impl ShellGuard {
     #[cfg(windows)]
     pub fn inspect_under_pointer(&self, animation_enabled: bool) -> VisibilityContext {
         use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GetAncestor, GetCursorPos, WindowFromPoint, GA_ROOT,
-        };
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
         let mut pt = POINT::default();
         // SAFETY: `pt` is a valid mutable stack value.
@@ -78,8 +76,23 @@ impl ShellGuard {
             };
         }
 
-        // SAFETY: Queries the window containing screen point `pt`.
-        let hwnd = unsafe { WindowFromPoint(pt) };
+        self.inspect_at(animation_enabled, pt.x, pt.y, true)
+    }
+
+    /// During a *native* move/size operation, input belongs to the moving window, not
+    /// to whatever happens to be under the cursor from the preceding compositor frame.
+    /// Ordinary capture (painting, text selection, sliders, etc.) must retain normal hit-testing.
+    #[cfg(windows)]
+    pub fn inspect_at(&self, animation_enabled: bool, x: i32, y: i32, button_down: bool) -> VisibilityContext {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetGUIThreadInfo, WindowFromPoint, GUITHREADINFO, GA_ROOT};
+        let pt = POINT { x, y };
+        let moving = if button_down {
+            let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            // Zero selects the foreground GUI thread; never attach input queues or message a foreign HWND.
+            unsafe { GetGUIThreadInfo(0, &mut info) }.ok().and_then(|_| move_size_target(&info))
+        } else { None };
+        let hwnd = moving.unwrap_or_else(|| unsafe { WindowFromPoint(pt) });
         if hwnd.0.is_null() {
             return VisibilityContext {
                 animation_enabled,
@@ -109,12 +122,23 @@ impl ShellGuard {
     }
 
     #[cfg(not(windows))]
+    pub fn inspect_at(&self, animation_enabled: bool, _x: i32, _y: i32, _button_down: bool) -> VisibilityContext {
+        self.inspect_under_pointer(animation_enabled)
+    }
+
+    #[cfg(not(windows))]
     pub fn inspect_under_pointer(&self, animation_enabled: bool) -> VisibilityContext {
         VisibilityContext {
             animation_enabled,
             ..Default::default()
         }
     }
+}
+
+#[cfg(windows)]
+fn move_size_target(info: &windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::GUI_INMOVESIZE;
+    (info.flags.contains(GUI_INMOVESIZE) && !info.hwndMoveSize.is_invalid()).then_some(info.hwndMoveSize)
 }
 
 fn normalize_class_set(items: &[String]) -> HashSet<String> {

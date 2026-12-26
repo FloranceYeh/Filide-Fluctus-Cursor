@@ -551,6 +551,9 @@ pub struct Config {
     /// the cursor bounding box back to 1x to smooth edges on white backgrounds and fractional DPI.
     #[serde(default)]
     pub supersample_2x: bool,
+    /// None denotes a legacy manual-cap configuration, including 144 Hz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_display_refresh: Option<bool>,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
@@ -590,6 +593,7 @@ impl Default for Config {
             associate_ffmpack: true,
             exclude_from_capture: true,
             supersample_2x: false,
+            follow_display_refresh: Some(true),
             max_fps: 144,
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),
@@ -604,6 +608,27 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn follows_display_refresh(&self) -> bool {
+        self.follow_display_refresh.unwrap_or(false)
+    }
+
+    /// Manual FPS retains the original cap; automatic mode uses the active monitor.
+    pub fn active_frame_period(&self, screen_hz: f64) -> std::time::Duration {
+        let hz = if self.follows_display_refresh() { screen_hz }
+            else { self.max_fps.max(30) as f64 };
+        std::time::Duration::from_secs_f64(1.0 / hz)
+    }
+
+    /// Keep input sampling and simulation at least 60 Hz even when the reported display
+    /// mode or manual cap is slow. Use a whole number of simulation steps per output period.
+    pub fn active_update_period(&self, screen_hz:f64) -> std::time::Duration {
+        let present=self.active_frame_period(screen_hz);
+        let min_update=std::time::Duration::from_secs_f64(1.0/60.0);
+        if present<=min_update { return present; }
+        let subdivisions=(present.as_secs_f64()*60.0-1e-6).ceil().max(1.0);
+        present.div_f64(subdivisions)
+    }
+
     /// Returns the persisted motion ID bound to an event slot, if non-empty.
     pub fn bound_motion_id(&self, slot: &str) -> Option<&str> {
         self.motion_bindings
