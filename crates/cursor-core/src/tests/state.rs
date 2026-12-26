@@ -9,7 +9,10 @@ fn canonical_ids_round_trip_for_all_known_kinds() {
         }
     }
     assert_eq!(CursorKind::from_id("openhand"), Some(CursorKind::Grab));
-    assert_eq!(CursorKind::from_id("closedhand"), Some(CursorKind::Grabbing));
+    assert_eq!(
+        CursorKind::from_id("closedhand"),
+        Some(CursorKind::Grabbing)
+    );
     assert_eq!(CursorKind::from_id("nwpen"), Some(CursorKind::Pen));
     assert_eq!(CursorKind::from_id("nonexistent-cursor"), None);
 }

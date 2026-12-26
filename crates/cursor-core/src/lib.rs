@@ -18,23 +18,24 @@ pub mod state;
 pub mod transition;
 
 pub use config::{
-    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig, InertiaConfig,
-    MotionCurve, MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionCenterMode, TransitionConfig,
-    TransitionStyle,
+    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig,
+    InertiaConfig, MotionCurve, MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionCenterMode,
+    TransitionConfig, TransitionStyle,
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{
     ButtonGestureEvents, ChannelTrack, EventBinding, GestureButton, Interpolation, MotionChannel,
-    MotionDef, MotionEventKind, MotionPack, MotionRegistry, MotionSample, MoveDriver, ParamKind,
-    ParamOption, ParamSchema, ParamValue, PointerGestureDetector, SlotPlayer, MOTION_PACK_FORMAT_VERSION,
+    MotionDef, MotionEventKind, MotionPack, MotionPivot, MotionRegistry, MotionSample, MoveDriver,
+    ParamKind, ParamOption, ParamSchema, ParamValue, PointerGestureDetector, SlotPlayer,
+    MOTION_PACK_FORMAT_VERSION,
 };
 pub use move_player::{MovePlayer, TrailPoint};
+pub use pacer::{FramePacer, PaceMode};
 pub use pack::{
     ColorRef, CursorPack, MaterialRole, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette,
     PackShape, PackThemes,
 };
-pub use pacer::{FramePacer, PaceMode};
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
 pub use scroll::ScrollSpinner;

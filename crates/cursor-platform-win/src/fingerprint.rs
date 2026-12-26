@@ -193,7 +193,8 @@ impl CursorFingerprint {
                         for x in sx0..sx1 {
                             if row[x] >= ALPHA_THRESHOLD {
                                 let p = &buf[(y * width + x) * 4..(y * width + x) * 4 + 4];
-                                let l = 0.114 * p[0] as f32 + 0.587 * p[1] as f32 + 0.299 * p[2] as f32;
+                                let l =
+                                    0.114 * p[0] as f32 + 0.587 * p[1] as f32 + 0.299 * p[2] as f32;
                                 csum += l;
                                 ccnt += 1;
                             }
@@ -621,8 +622,7 @@ pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
                         for (i, (&m, dst)) in mask_a.iter().zip(a.iter_mut()).enumerate() {
                             if m > *dst {
                                 *dst = m;
-                                buf[i * 4..i * 4 + 4]
-                                    .copy_from_slice(&mask_bgra[i * 4..i * 4 + 4]);
+                                buf[i * 4..i * 4 + 4].copy_from_slice(&mask_bgra[i * 4..i * 4 + 4]);
                             }
                         }
                     }
@@ -630,7 +630,8 @@ pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
                 a
             }
         } else {
-            let Some((mask_a, mask_bgra)) = read_mask_alpha(hdc, info.hbmMask, width, height) else {
+            let Some((mask_a, mask_bgra)) = read_mask_alpha(hdc, info.hbmMask, width, height)
+            else {
                 unsafe {
                     let _ = DeleteDC(hdc);
                 }

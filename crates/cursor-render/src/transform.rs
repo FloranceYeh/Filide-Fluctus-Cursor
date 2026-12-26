@@ -1,4 +1,6 @@
-use cursor_core::{CursorKind, MotionSample, MotionStyle, TrailPoint, TransitionFrame};
+use cursor_core::{
+    CursorKind, MotionPivot, MotionSample, MotionStyle, TrailPoint, TransitionFrame,
+};
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
@@ -28,6 +30,8 @@ pub struct FrameTransform<'a> {
     pub switch_center: Option<Vec2>,
     /// Only switch channels pivot around the visual center.
     pub center_sample: MotionSample,
+    /// Pivot selected by the event motion definition for its sample.
+    pub motion_pivot: MotionPivot,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
     pub primary_press: f32,
@@ -51,11 +55,14 @@ impl FrameTransform<'_> {
         self.switch_center = frame.center_offset;
         self.opacity *= frame.opacity;
         let mut sample = frame.sample;
+        self.motion_pivot = frame.pivot;
         if self.switch_center.is_some() {
             self.center_sample = sample;
             // Keep opacity and dot/trail channels in the normal composite.
             sample = MotionSample {
                 opacity: sample.opacity,
+                translate_screen_x: sample.translate_screen_x,
+                translate_screen_y: sample.translate_screen_y,
                 dot_morph: sample.dot_morph,
                 dot_radius: sample.dot_radius,
                 trail_opacity: sample.trail_opacity,
@@ -83,6 +90,7 @@ impl Default for FrameTransform<'_> {
             morph_t: 1.0,
             switch_center: None,
             center_sample: MotionSample::default(),
+            motion_pivot: MotionPivot::Hotspot,
             opacity: 1.0,
             primary_press: 0.0,
             squeeze_press: 0.0,

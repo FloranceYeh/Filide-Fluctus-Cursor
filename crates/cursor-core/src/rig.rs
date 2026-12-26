@@ -67,20 +67,16 @@ impl CursorRig {
             CursorKind::EwResize | CursorKind::ColResize | CursorKind::VerticalText => {
                 Self::with_axis(Vec2::new(16.0, 16.0), Vec2::new(16.0, 16.0), Vec2::X)
             }
-            CursorKind::NwseResize => {
-                Self::with_axis(
-                    Vec2::new(16.0, 16.0),
-                    Vec2::new(16.0, 16.0),
-                    Vec2::new(1.0, 1.0),
-                )
-            }
-            CursorKind::NeswResize => {
-                Self::with_axis(
-                    Vec2::new(16.0, 16.0),
-                    Vec2::new(16.0, 16.0),
-                    Vec2::new(-1.0, 1.0),
-                )
-            }
+            CursorKind::NwseResize => Self::with_axis(
+                Vec2::new(16.0, 16.0),
+                Vec2::new(16.0, 16.0),
+                Vec2::new(1.0, 1.0),
+            ),
+            CursorKind::NeswResize => Self::with_axis(
+                Vec2::new(16.0, 16.0),
+                Vec2::new(16.0, 16.0),
+                Vec2::new(-1.0, 1.0),
+            ),
             _ => Self::new(Vec2::new(16.0, 16.0), Vec2::new(16.0, 16.0)),
         }
     }

@@ -31,7 +31,10 @@ pub fn set_enabled_with_elevation(
         let command = format_startup_command(&executable, config_path);
         create_elevated_logon_task(&command)?;
         if let Err(err) = set_run_key(None) {
-            tracing::warn!(?err, "failed to remove legacy Run key after creating elevated task");
+            tracing::warn!(
+                ?err,
+                "failed to remove legacy Run key after creating elevated task"
+            );
         }
         return Ok(());
     }
@@ -74,16 +77,7 @@ fn create_elevated_logon_task(command: &str) -> Result<(), PlatformError> {
 
     let output = Command::new("schtasks")
         .args([
-            "/Create",
-            "/F",
-            "/TN",
-            TASK_NAME,
-            "/SC",
-            "ONLOGON",
-            "/RL",
-            "HIGHEST",
-            "/TR",
-            command,
+            "/Create", "/F", "/TN", TASK_NAME, "/SC", "ONLOGON", "/RL", "HIGHEST", "/TR", command,
         ])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
@@ -155,9 +149,8 @@ fn set_run_key(command: Option<&str>) -> Result<(), PlatformError> {
             let mut utf16: Vec<u16> = cmd.encode_utf16().collect();
             utf16.push(0);
             // SAFETY: `utf16` is a null-terminated UTF-16 REG_SZ value.
-            let bytes = unsafe {
-                std::slice::from_raw_parts(utf16.as_ptr().cast::<u8>(), utf16.len() * 2)
-            };
+            let bytes =
+                unsafe { std::slice::from_raw_parts(utf16.as_ptr().cast::<u8>(), utf16.len() * 2) };
             // SAFETY: `key` is open with KEY_SET_VALUE and `bytes` remains valid for this call.
             let status = unsafe { RegSetValueExW(key, VALUE_NAME, 0, REG_SZ, Some(bytes)) };
             if status.is_err() {

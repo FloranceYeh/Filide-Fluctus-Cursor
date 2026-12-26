@@ -73,28 +73,31 @@ fn rect_cursor(pts: [[f32; 2]; 4], explicit_axis: Option<[f32; 2]>) -> PackCurso
 #[test]
 fn pca_resolves_diagonal_and_horizontal_symmetric_axes() {
     // NW-SE elongated bar centered at (16, 16)
-    let nwse = rect_cursor(
-        [[8.0, 10.0], [10.0, 8.0], [24.0, 22.0], [22.0, 24.0]],
-        None,
-    )
-    .resolved_rig();
-    assert!((nwse.axis.x - nwse.axis.y).abs() < 1e-2, "nwse={:?}", nwse.axis);
+    let nwse =
+        rect_cursor([[8.0, 10.0], [10.0, 8.0], [24.0, 22.0], [22.0, 24.0]], None).resolved_rig();
+    assert!(
+        (nwse.axis.x - nwse.axis.y).abs() < 1e-2,
+        "nwse={:?}",
+        nwse.axis
+    );
 
     // NE-SW elongated bar centered at (16, 16)
-    let nesw = rect_cursor(
-        [[22.0, 8.0], [24.0, 10.0], [10.0, 24.0], [8.0, 22.0]],
-        None,
-    )
-    .resolved_rig();
-    assert!((nesw.axis.x + nesw.axis.y).abs() < 1e-2, "nesw={:?}", nesw.axis);
+    let nesw =
+        rect_cursor([[22.0, 8.0], [24.0, 10.0], [10.0, 24.0], [8.0, 22.0]], None).resolved_rig();
+    assert!(
+        (nesw.axis.x + nesw.axis.y).abs() < 1e-2,
+        "nesw={:?}",
+        nesw.axis
+    );
 
     // EW horizontal bar centered at (16, 16)
-    let ew = rect_cursor(
-        [[6.0, 14.0], [26.0, 14.0], [26.0, 18.0], [6.0, 18.0]],
-        None,
-    )
-    .resolved_rig();
-    assert!(ew.axis.x.abs() > 0.99 && ew.axis.y.abs() < 1e-2, "ew={:?}", ew.axis);
+    let ew =
+        rect_cursor([[6.0, 14.0], [26.0, 14.0], [26.0, 18.0], [6.0, 18.0]], None).resolved_rig();
+    assert!(
+        ew.axis.x.abs() > 0.99 && ew.axis.y.abs() < 1e-2,
+        "ew={:?}",
+        ew.axis
+    );
 
     // Isotropic square centered at (16, 16) falls back to vertical
     let iso = rect_cursor(
@@ -102,7 +105,11 @@ fn pca_resolves_diagonal_and_horizontal_symmetric_axes() {
         None,
     )
     .resolved_rig();
-    assert!(iso.axis.x.abs() < 1e-2 && iso.axis.y.abs() > 0.99, "iso={:?}", iso.axis);
+    assert!(
+        iso.axis.x.abs() < 1e-2 && iso.axis.y.abs() > 0.99,
+        "iso={:?}",
+        iso.axis
+    );
 
     // Explicit axis overrides PCA
     let overridden = rect_cursor(

@@ -106,7 +106,10 @@ impl ParamSchema {
         match &self.kind {
             ParamKind::Float { min, max, step, .. } => {
                 if !min.is_finite() || !max.is_finite() || min > max {
-                    return Err(format!("parameter '{}' has invalid bounds [{min}, {max}]", self.key));
+                    return Err(format!(
+                        "parameter '{}' has invalid bounds [{min}, {max}]",
+                        self.key
+                    ));
                 }
                 if let Some(s) = step {
                     if !s.is_finite() || *s <= 0.0 {
@@ -116,7 +119,10 @@ impl ParamSchema {
             }
             ParamKind::Enum { default, options } => {
                 if options.is_empty() {
-                    return Err(format!("enum parameter '{}' must declare at least one option", self.key));
+                    return Err(format!(
+                        "enum parameter '{}' must declare at least one option",
+                        self.key
+                    ));
                 }
                 if !options.iter().any(|opt| &opt.value == default) {
                     return Err(format!(
@@ -147,13 +153,29 @@ pub enum ParamValue {
 pub enum MotionChannel {
     ScaleAlong,
     ScaleAcross,
+    ScaleUniform,
     TranslateAlong,
     TranslateAcross,
+    TranslateScreenX,
+    TranslateScreenY,
     RotateDeg,
+    Shear,
+    TwistDeg,
+    WaveAmplitude,
+    WaveFrequency,
     BendTail,
     Opacity,
     DotMorph,
     TrailOpacity,
+}
+
+/// Pivot used by a motion's geometric transform channels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MotionPivot {
+    #[default]
+    Hotspot,
+    VisualCenter,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,7 +237,9 @@ impl ChannelTrack {
 
     pub fn validate(&self, channel: MotionChannel) -> Result<(), String> {
         if self.keys.is_empty() {
-            return Err(format!("channel '{channel:?}' must have at least one keyframe"));
+            return Err(format!(
+                "channel '{channel:?}' must have at least one keyframe"
+            ));
         }
         let mut prev_u = -f32::INFINITY;
         for &[u, v] in &self.keys {
@@ -225,7 +249,9 @@ impl ChannelTrack {
                 ));
             }
             if u < prev_u {
-                return Err(format!("channel '{channel:?}' keyframes must be sorted by time"));
+                return Err(format!(
+                    "channel '{channel:?}' keyframes must be sorted by time"
+                ));
             }
             prev_u = u;
         }
@@ -241,6 +267,9 @@ pub struct MotionDef {
     #[serde(default)]
     pub description: Option<String>,
     pub applies_to: Vec<MotionEventKind>,
+    /// Pivot for geometric channels. Omitted in format v1 packs means hotspot.
+    #[serde(default)]
+    pub pivot: MotionPivot,
     /// Optional built-in operator name for stateful/topological motions (e.g. `path_morph`, `anchored_drag`).
     #[serde(default)]
     pub operator: Option<String>,
@@ -257,9 +286,16 @@ pub struct MotionDef {
 pub struct MotionSample {
     pub scale_along: f32,
     pub scale_across: f32,
+    pub scale_uniform: f32,
     pub translate_along: f32,
     pub translate_across: f32,
+    pub translate_screen_x: f32,
+    pub translate_screen_y: f32,
     pub rotate_deg: f32,
+    pub shear: f32,
+    pub twist_deg: f32,
+    pub wave_amplitude: f32,
+    pub wave_frequency: f32,
     pub bend_tail: f32,
     pub opacity: f32,
     pub dot_morph: f32,
@@ -272,9 +308,16 @@ impl Default for MotionSample {
         Self {
             scale_along: 1.0,
             scale_across: 1.0,
+            scale_uniform: 1.0,
             translate_along: 0.0,
             translate_across: 0.0,
+            translate_screen_x: 0.0,
+            translate_screen_y: 0.0,
             rotate_deg: 0.0,
+            shear: 0.0,
+            twist_deg: 0.0,
+            wave_amplitude: 0.0,
+            wave_frequency: 1.0,
             bend_tail: 0.0,
             opacity: 1.0,
             dot_morph: 0.0,
@@ -289,9 +332,16 @@ impl MotionSample {
     pub fn is_neutral(&self) -> bool {
         (self.scale_along - 1.0).abs() < 1e-4
             && (self.scale_across - 1.0).abs() < 1e-4
+            && (self.scale_uniform - 1.0).abs() < 1e-4
             && self.translate_along.abs() < 1e-4
             && self.translate_across.abs() < 1e-4
+            && self.translate_screen_x.abs() < 1e-4
+            && self.translate_screen_y.abs() < 1e-4
             && self.rotate_deg.abs() < 1e-4
+            && self.shear.abs() < 1e-4
+            && self.twist_deg.abs() < 1e-4
+            && self.wave_amplitude.abs() < 1e-4
+            && (self.wave_frequency - 1.0).abs() < 1e-4
             && self.bend_tail.abs() < 1e-4
             && (self.opacity - 1.0).abs() < 1e-4
             && self.dot_morph < 1e-4
@@ -303,9 +353,16 @@ impl MotionSample {
         Self {
             scale_along: self.scale_along * other.scale_along,
             scale_across: self.scale_across * other.scale_across,
+            scale_uniform: self.scale_uniform * other.scale_uniform,
             translate_along: self.translate_along + other.translate_along,
             translate_across: self.translate_across + other.translate_across,
+            translate_screen_x: self.translate_screen_x + other.translate_screen_x,
+            translate_screen_y: self.translate_screen_y + other.translate_screen_y,
             rotate_deg: self.rotate_deg + other.rotate_deg,
+            shear: self.shear + other.shear,
+            twist_deg: self.twist_deg + other.twist_deg,
+            wave_amplitude: self.wave_amplitude + other.wave_amplitude,
+            wave_frequency: self.wave_frequency * other.wave_frequency,
             bend_tail: self.bend_tail + other.bend_tail,
             opacity: (self.opacity * other.opacity).clamp(0.0, 1.0),
             dot_morph: self.dot_morph.max(other.dot_morph),
@@ -332,7 +389,9 @@ impl MotionDef {
         let mut resolved = BTreeMap::new();
         for schema in &self.params {
             let value = match (overrides.get(&schema.key), &schema.kind) {
-                (Some(ParamValue::Float(v)), ParamKind::Float { min, max, .. }) if v.is_finite() => {
+                (Some(ParamValue::Float(v)), ParamKind::Float { min, max, .. })
+                    if v.is_finite() =>
+                {
                     ParamValue::Float(v.clamp(*min, *max))
                 }
                 (Some(ParamValue::Bool(v)), ParamKind::Bool { .. }) => ParamValue::Bool(*v),
@@ -354,11 +413,7 @@ impl MotionDef {
     /// Tracks gated by a `when` bool parameter resolving to `false` are skipped.
     /// Tracks referencing an `amount` float parameter scale deviation relative to the channel's
     /// neutral value (`1.0` for scale/opacity, `0.0` for translation/rotation/bend).
-    pub fn sample(
-        &self,
-        u: f32,
-        resolved_params: &BTreeMap<String, ParamValue>,
-    ) -> MotionSample {
+    pub fn sample(&self, u: f32, resolved_params: &BTreeMap<String, ParamValue>) -> MotionSample {
         let mut out = MotionSample::default();
         let u = u.clamp(0.0, 1.0);
         for (channel, track) in &self.channels {
@@ -369,12 +424,19 @@ impl MotionDef {
             }
             let raw = track.sample_normalized(u);
             let neutral = match channel {
-                MotionChannel::ScaleAlong | MotionChannel::ScaleAcross | MotionChannel::Opacity => {
-                    1.0
-                }
+                MotionChannel::ScaleAlong
+                | MotionChannel::ScaleAcross
+                | MotionChannel::ScaleUniform
+                | MotionChannel::Opacity => 1.0,
+                MotionChannel::WaveFrequency => 1.0,
                 MotionChannel::TranslateAlong
                 | MotionChannel::TranslateAcross
+                | MotionChannel::TranslateScreenX
+                | MotionChannel::TranslateScreenY
                 | MotionChannel::RotateDeg
+                | MotionChannel::Shear
+                | MotionChannel::TwistDeg
+                | MotionChannel::WaveAmplitude
                 | MotionChannel::BendTail
                 | MotionChannel::DotMorph
                 | MotionChannel::TrailOpacity => 0.0,
@@ -391,9 +453,16 @@ impl MotionDef {
             match channel {
                 MotionChannel::ScaleAlong => out.scale_along = value,
                 MotionChannel::ScaleAcross => out.scale_across = value,
+                MotionChannel::ScaleUniform => out.scale_uniform = value,
                 MotionChannel::TranslateAlong => out.translate_along = value,
                 MotionChannel::TranslateAcross => out.translate_across = value,
+                MotionChannel::TranslateScreenX => out.translate_screen_x = value,
+                MotionChannel::TranslateScreenY => out.translate_screen_y = value,
                 MotionChannel::RotateDeg => out.rotate_deg = value,
+                MotionChannel::Shear => out.shear = value,
+                MotionChannel::TwistDeg => out.twist_deg = value,
+                MotionChannel::WaveAmplitude => out.wave_amplitude = value,
+                MotionChannel::WaveFrequency => out.wave_frequency = value.max(0.0),
                 MotionChannel::BendTail => out.bend_tail = value,
                 MotionChannel::Opacity => out.opacity = value.clamp(0.0, 1.0),
                 MotionChannel::DotMorph => {
@@ -680,7 +749,6 @@ impl MotionRegistry {
         Some(motion.sample(u, &params))
     }
 }
-
 
 /// Independent normalized-time playback cursor (`u` in `0.0..=1.0`) for declarative motions.
 ///

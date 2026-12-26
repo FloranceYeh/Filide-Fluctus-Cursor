@@ -19,13 +19,9 @@ fn empty_alpha_returns_none() {
 #[test]
 fn exact_hash_hit_returns_full_score() {
     let mut reg = FingerprintRegistry::new();
-    let fp = CursorFingerprint::from_alpha_grid(
-        32,
-        32,
-        &make_rect_alpha(32, 8, 6, 24, 26),
-        (16, 16),
-    )
-    .unwrap();
+    let fp =
+        CursorFingerprint::from_alpha_grid(32, 32, &make_rect_alpha(32, 8, 6, 24, 26), (16, 16))
+            .unwrap();
     reg.register(CursorKind::Grab, "grab-32", fp);
 
     let matched = reg.match_fingerprint(&fp);
@@ -35,13 +31,9 @@ fn exact_hash_hit_returns_full_score() {
 #[test]
 fn scaled_silhouette_matches_above_threshold() {
     let mut reg = FingerprintRegistry::new();
-    let base = CursorFingerprint::from_alpha_grid(
-        32,
-        32,
-        &make_rect_alpha(32, 8, 8, 24, 24),
-        (16, 16),
-    )
-    .unwrap();
+    let base =
+        CursorFingerprint::from_alpha_grid(32, 32, &make_rect_alpha(32, 8, 8, 24, 24), (16, 16))
+            .unwrap();
     // Same square scaled to 48×48 with 1px missing corner (simulates DPI / AA drift).
     let mut scaled_alpha = make_rect_alpha(48, 12, 12, 36, 36);
     scaled_alpha[12 * 48 + 12] = 0;
@@ -58,20 +50,12 @@ fn scaled_silhouette_matches_above_threshold() {
 #[test]
 fn different_shape_is_rejected() {
     let mut reg = FingerprintRegistry::new();
-    let tall_bar = CursorFingerprint::from_alpha_grid(
-        32,
-        32,
-        &make_rect_alpha(32, 14, 2, 18, 30),
-        (16, 16),
-    )
-    .unwrap();
-    let wide_bar = CursorFingerprint::from_alpha_grid(
-        32,
-        32,
-        &make_rect_alpha(32, 2, 14, 30, 18),
-        (16, 16),
-    )
-    .unwrap();
+    let tall_bar =
+        CursorFingerprint::from_alpha_grid(32, 32, &make_rect_alpha(32, 14, 2, 18, 30), (16, 16))
+            .unwrap();
+    let wide_bar =
+        CursorFingerprint::from_alpha_grid(32, 32, &make_rect_alpha(32, 2, 14, 30, 18), (16, 16))
+            .unwrap();
 
     reg.register(CursorKind::ColResize, "col-bar", tall_bar);
     assert_eq!(reg.match_fingerprint(&wide_bar), None);
@@ -79,13 +63,9 @@ fn different_shape_is_rejected() {
 
 #[test]
 fn format_rust_literal_contains_hash_and_silhouette() {
-    let fp = CursorFingerprint::from_alpha_grid(
-        32,
-        32,
-        &make_rect_alpha(32, 8, 8, 24, 24),
-        (16, 16),
-    )
-    .unwrap();
+    let fp =
+        CursorFingerprint::from_alpha_grid(32, 32, &make_rect_alpha(32, 8, 8, 24, 24), (16, 16))
+            .unwrap();
     let text = fp.format_rust_literal("grab");
     assert!(text.contains("CursorFingerprint {"));
     assert!(text.contains(&format!("0x{:016x}", fp.exact_hash)));
@@ -95,7 +75,10 @@ fn format_rust_literal_contains_hash_and_silhouette() {
 #[test]
 fn builtin_templates_self_match() {
     let reg = FingerprintRegistry::with_builtin_templates();
-    assert_eq!(reg.len(), crate::cursor_mappings::BUILTIN_FINGERPRINTS.len());
+    assert_eq!(
+        reg.len(),
+        crate::cursor_mappings::BUILTIN_FINGERPRINTS.len()
+    );
     for tpl in &reg.templates {
         assert_eq!(
             reg.match_fingerprint(&tpl.fingerprint),
@@ -149,10 +132,11 @@ fn solid_zoom_plus_and_minus_have_distinct_luma_masks_and_hashes() {
         let i = (y as usize) * w + (cx as usize);
         bgra_plus[i * 4..i * 4 + 4].copy_from_slice(&[20, 20, 20, 255]);
     }
-    let fp_plus = CursorFingerprint::from_bgra_grid(w, h, Some(&bgra_plus), &alpha, (15, 15)).unwrap();
-    let fp_minus = CursorFingerprint::from_bgra_grid(w, h, Some(&bgra_minus), &alpha, (15, 15)).unwrap();
+    let fp_plus =
+        CursorFingerprint::from_bgra_grid(w, h, Some(&bgra_plus), &alpha, (15, 15)).unwrap();
+    let fp_minus =
+        CursorFingerprint::from_bgra_grid(w, h, Some(&bgra_minus), &alpha, (15, 15)).unwrap();
     assert_eq!(fp_plus.silhouette, fp_minus.silhouette);
     assert_ne!(fp_plus.luma_mask, fp_minus.luma_mask);
     assert_ne!(fp_plus.exact_hash, fp_minus.exact_hash);
 }
-
