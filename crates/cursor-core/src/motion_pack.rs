@@ -1,0 +1,405 @@
+use std::collections::{BTreeMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::MotionCurve;
+
+/// Current `.ffmpack` format version.
+pub const MOTION_PACK_FORMAT_VERSION: u32 = 1;
+
+/// Coarse event categories a motion asset can declare compatibility with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionEventKind {
+    Move,
+    Switch,
+    Click,
+    Scroll,
+}
+
+/// Selectable option for an `enum` motion parameter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParamOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// Parameter type descriptor consumed by the GUI to auto-generate controls.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ParamKind {
+    Float {
+        default: f32,
+        min: f32,
+        max: f32,
+        #[serde(default)]
+        step: Option<f32>,
+        #[serde(default)]
+        unit: Option<String>,
+    },
+    Bool {
+        default: bool,
+    },
+    Enum {
+        default: String,
+        options: Vec<ParamOption>,
+    },
+    Curve {
+        default: MotionCurve,
+    },
+}
+
+/// Schema entry describing a single tunable parameter on a `MotionDef`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParamSchema {
+    pub key: String,
+    pub label: String,
+    #[serde(flatten)]
+    pub kind: ParamKind,
+}
+
+impl ParamSchema {
+    /// Returns the default value clamped to valid bounds for `float` parameters.
+    pub fn default_value(&self) -> ParamValue {
+        match &self.kind {
+            ParamKind::Float {
+                default, min, max, ..
+            } => ParamValue::Float(default.clamp(*min, *max)),
+            ParamKind::Bool { default } => ParamValue::Bool(*default),
+            ParamKind::Enum { default, .. } => ParamValue::Enum(default.clone()),
+            ParamKind::Curve { default } => ParamValue::Curve(*default),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.key.trim().is_empty() {
+            return Err("parameter key cannot be empty".to_owned());
+        }
+        match &self.kind {
+            ParamKind::Float { min, max, step, .. } => {
+                if !min.is_finite() || !max.is_finite() || min > max {
+                    return Err(format!("parameter '{}' has invalid bounds [{min}, {max}]", self.key));
+                }
+                if let Some(s) = step {
+                    if !s.is_finite() || *s <= 0.0 {
+                        return Err(format!("parameter '{}' has invalid step {s}", self.key));
+                    }
+                }
+            }
+            ParamKind::Enum { default, options } => {
+                if options.is_empty() {
+                    return Err(format!("enum parameter '{}' must declare at least one option", self.key));
+                }
+                if !options.iter().any(|opt| &opt.value == default) {
+                    return Err(format!(
+                        "enum parameter '{}' default '{default}' is not in options",
+                        self.key
+                    ));
+                }
+            }
+            ParamKind::Bool { .. } | ParamKind::Curve { .. } => {}
+        }
+        Ok(())
+    }
+}
+
+/// Concrete runtime/config value for a motion parameter override.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ParamValue {
+    Bool(bool),
+    Float(f32),
+    Curve(MotionCurve),
+    Enum(String),
+}
+
+/// Rig-local channels driven by normalized-time keyframes (`u` in `0.0..=1.0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionChannel {
+    ScaleAlong,
+    ScaleAcross,
+    TranslateAlong,
+    TranslateAcross,
+    RotateDeg,
+    BendTail,
+    Opacity,
+}
+
+/// Keyframe curve bound to a single `MotionChannel`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChannelTrack {
+    /// Sorted `[u, value]` keyframes where `u` is normalized progress in `0.0..=1.0`.
+    pub keys: Vec<[f32; 2]>,
+    /// Optional `float` parameter key scaling deviation from neutral (`1.0` for scale/opacity, `0.0` otherwise).
+    #[serde(default)]
+    pub amount: Option<String>,
+    /// Optional `bool` parameter key gating whether this track is active.
+    #[serde(default)]
+    pub when: Option<String>,
+}
+
+impl ChannelTrack {
+    /// Linearly samples the track at normalized time `u` in `0.0..=1.0`.
+    pub fn sample_normalized(&self, u: f32) -> f32 {
+        let Some(&first) = self.keys.first() else {
+            return 0.0;
+        };
+        if self.keys.len() == 1 || u <= first[0] {
+            return first[1];
+        }
+        for pair in self.keys.windows(2) {
+            let [t0, v0] = pair[0];
+            let [t1, v1] = pair[1];
+            if u <= t1 {
+                let span = (t1 - t0).max(1e-6);
+                let k = ((u - t0) / span).clamp(0.0, 1.0);
+                return v0 + (v1 - v0) * k;
+            }
+        }
+        self.keys.last().map_or(0.0, |k| k[1])
+    }
+
+    pub fn validate(&self, channel: MotionChannel) -> Result<(), String> {
+        if self.keys.is_empty() {
+            return Err(format!("channel '{channel:?}' must have at least one keyframe"));
+        }
+        let mut prev_u = -f32::INFINITY;
+        for &[u, v] in &self.keys {
+            if !u.is_finite() || !v.is_finite() || !(0.0..=1.0).contains(&u) {
+                return Err(format!(
+                    "channel '{channel:?}' has invalid keyframe [{u}, {v}]"
+                ));
+            }
+            if u < prev_u {
+                return Err(format!("channel '{channel:?}' keyframes must be sorted by time"));
+            }
+            prev_u = u;
+        }
+        Ok(())
+    }
+}
+
+/// Reusable, time-normalized motion asset decoupled from event bindings and durations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotionDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub applies_to: Vec<MotionEventKind>,
+    #[serde(default)]
+    pub params: Vec<ParamSchema>,
+    #[serde(default)]
+    pub channels: BTreeMap<MotionChannel, ChannelTrack>,
+}
+
+impl MotionDef {
+    pub fn applies_to_event(&self, event: MotionEventKind) -> bool {
+        self.applies_to.contains(&event)
+    }
+
+    /// Resolves effective parameter values by overlaying valid user overrides onto defaults.
+    pub fn resolve_params(
+        &self,
+        overrides: &BTreeMap<String, ParamValue>,
+    ) -> BTreeMap<String, ParamValue> {
+        let mut resolved = BTreeMap::new();
+        for schema in &self.params {
+            let value = match (overrides.get(&schema.key), &schema.kind) {
+                (Some(ParamValue::Float(v)), ParamKind::Float { min, max, .. }) if v.is_finite() => {
+                    ParamValue::Float(v.clamp(*min, *max))
+                }
+                (Some(ParamValue::Bool(v)), ParamKind::Bool { .. }) => ParamValue::Bool(*v),
+                (Some(ParamValue::Enum(v)), ParamKind::Enum { options, .. })
+                    if options.iter().any(|opt| &opt.value == v) =>
+                {
+                    ParamValue::Enum(v.clone())
+                }
+                (Some(ParamValue::Curve(v)), ParamKind::Curve { .. }) => ParamValue::Curve(*v),
+                _ => schema.default_value(),
+            };
+            resolved.insert(schema.key.clone(), value);
+        }
+        resolved
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("motion id cannot be empty".to_owned());
+        }
+        if self.name.trim().is_empty() {
+            return Err(format!("motion '{}' name cannot be empty", self.id));
+        }
+        if self.applies_to.is_empty() {
+            return Err(format!("motion '{}' must declare applies_to", self.id));
+        }
+        let mut seen_keys = HashSet::new();
+        for param in &self.params {
+            param.validate()?;
+            if !seen_keys.insert(&param.key) {
+                return Err(format!(
+                    "motion '{}' has duplicate parameter key '{}'",
+                    self.id, param.key
+                ));
+            }
+        }
+        for (channel, track) in &self.channels {
+            track.validate(*channel)?;
+        }
+        Ok(())
+    }
+}
+
+/// User-level or preset binding attaching a motion asset to an event slot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventBinding {
+    pub motion: String,
+    #[serde(default)]
+    pub duration_ms: Option<u32>,
+    #[serde(default)]
+    pub params: BTreeMap<String, ParamValue>,
+}
+
+/// Top-level `.ffmpack` motion pack document.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotionPack {
+    #[serde(default = "default_format_version")]
+    pub format_version: u32,
+    pub name: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub motions: Vec<MotionDef>,
+    #[serde(default)]
+    pub presets: BTreeMap<String, EventBinding>,
+}
+
+fn default_format_version() -> u32 {
+    MOTION_PACK_FORMAT_VERSION
+}
+
+impl MotionPack {
+    pub fn from_json_str(raw: &str) -> Result<Self, String> {
+        let pack: Self = serde_json::from_str(raw).map_err(|err| err.to_string())?;
+        pack.validate()?;
+        Ok(pack)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.format_version == 0 || self.format_version > MOTION_PACK_FORMAT_VERSION {
+            return Err(format!(
+                "unsupported motion pack format_version {}",
+                self.format_version
+            ));
+        }
+        if self.name.trim().is_empty() {
+            return Err("motion pack name cannot be empty".to_owned());
+        }
+        let mut seen_ids = HashSet::new();
+        for motion in &self.motions {
+            motion.validate()?;
+            if !seen_ids.insert(&motion.id) {
+                return Err(format!("duplicate motion id '{}'", motion.id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Lists motions compatible with the given coarse event category.
+    pub fn motions_for(&self, event: MotionEventKind) -> Vec<&MotionDef> {
+        self.motions
+            .iter()
+            .filter(|m| m.applies_to_event(event))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE_PACK: &str = r#"{
+        "format_version": 1,
+        "name": "Demo Motion Pack",
+        "motions": [
+            {
+                "id": "jelly-squash",
+                "name": "果冻压扁",
+                "applies_to": ["click", "switch"],
+                "params": [
+                    { "key": "amplitude", "type": "float", "label": "压扁幅度", "default": 1.0, "min": 0.2, "max": 2.0, "step": 0.05, "unit": "×" },
+                    { "key": "preserve_area", "type": "bool", "label": "保持面积", "default": true },
+                    { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" }
+                ],
+                "channels": {
+                    "scale_along": {
+                        "keys": [[0.0, 1.0], [0.5, 0.8], [1.0, 1.0]],
+                        "amount": "amplitude"
+                    },
+                    "scale_across": {
+                        "keys": [[0.0, 1.0], [0.5, 1.15], [1.0, 1.0]],
+                        "amount": "amplitude",
+                        "when": "preserve_area"
+                    }
+                }
+            }
+        ],
+        "presets": {
+            "click_left": {
+                "motion": "jelly-squash",
+                "duration_ms": 160,
+                "params": { "amplitude": 1.4 }
+            }
+        }
+    }"#;
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn parses_filters_and_resolves_params() {
+        let pack = MotionPack::from_json_str(SAMPLE_PACK).expect("valid motion pack");
+        assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 1);
+        assert_eq!(pack.motions_for(MotionEventKind::Switch).len(), 1);
+        assert_eq!(pack.motions_for(MotionEventKind::Move).len(), 0);
+
+        let motion = &pack.motions[0];
+        let preset = pack.presets.get("click_left").expect("preset exists");
+        let resolved = motion.resolve_params(&preset.params);
+        assert_eq!(resolved.get("amplitude"), Some(&ParamValue::Float(1.4)));
+        assert_eq!(resolved.get("preserve_area"), Some(&ParamValue::Bool(true)));
+        assert_eq!(
+            resolved.get("curve"),
+            Some(&ParamValue::Curve(MotionCurve::SpringSnappy))
+        );
+
+        let track = motion
+            .channels
+            .get(&MotionChannel::ScaleAlong)
+            .expect("scale_along track");
+        assert!((track.sample_normalized(0.0) - 1.0).abs() < 1e-5);
+        assert!((track.sample_normalized(0.25) - 0.9).abs() < 1e-5);
+        assert!((track.sample_normalized(0.5) - 0.8).abs() < 1e-5);
+        assert!((track.sample_normalized(1.0) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn clamps_float_override_and_rejects_invalid_bounds() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert("amplitude".to_owned(), ParamValue::Float(9.0));
+        let pack = MotionPack::from_json_str(SAMPLE_PACK).unwrap();
+        let resolved = pack.motions[0].resolve_params(&overrides);
+        assert_eq!(resolved.get("amplitude"), Some(&ParamValue::Float(2.0)));
+
+        let bad = r#"{
+            "format_version": 1,
+            "name": "Bad",
+            "motions": [{
+                "id": "bad",
+                "name": "Bad",
+                "applies_to": ["click"],
+                "params": [{ "key": "x", "type": "float", "label": "X", "default": 1.0, "min": 5.0, "max": 2.0 }]
+            }]
+        }"#;
+        assert!(MotionPack::from_json_str(bad).is_err());
+    }
+}
