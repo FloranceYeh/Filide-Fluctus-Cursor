@@ -641,6 +641,11 @@ impl AppRuntime {
             let mut out_squeeze = squeeze_press;
             let mut out_secondary = secondary_press;
             let mut out_rotate_tap = rotate_tap_press;
+            let mut out_scroll_angle = scroll_offset;
+            let mut out_switch_scale = tr.scale_xy;
+            let mut out_morph_from = tr.morph_from;
+            let mut out_opacity = tr.opacity;
+            let mut out_motion_style = self.config.inertia.style;
 
             // Sample declarative motions bound to external pack IDs.
             let sample_slot = |slot: &str, u: f32| -> Option<MotionSample> {
@@ -669,6 +674,21 @@ impl AppRuntime {
                 })
             };
 
+            // Map bound move motion operator (e.g. external `glide_tilt`) to the runtime style.
+            if let Some(move_id) = self.config.bound_motion_id("move") {
+                if let Some(motion) = self.motion_registry.get(move_id) {
+                    if let Some(op) = motion.operator.as_deref() {
+                        out_motion_style = match op {
+                            "anchored_drag" => MotionStyle::AnchoredDrag,
+                            "elastic_bend" => MotionStyle::ElasticBend,
+                            "glide_tilt" => MotionStyle::GlideTilt,
+                            "follow_heading" => MotionStyle::FollowHeading,
+                            _ => out_motion_style,
+                        };
+                    }
+                }
+            }
+
             const BUILTIN_CLICKS: &[&str] = &[
                 "primary-press",
                 "squeeze",
@@ -696,24 +716,30 @@ impl AppRuntime {
                 }
             }
 
-            if tr.active
-                && is_external_declarative(
-                    "switch",
-                    &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
-                )
-            {
-                if let Some(s) = sample_slot("switch", tr.morph_t) {
-                    motion_sample = motion_sample.combine(&s);
+            if is_external_declarative(
+                "switch",
+                &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
+            ) {
+                if tr.active {
+                    if let Some(s) = sample_slot("switch", tr.morph_t) {
+                        motion_sample = motion_sample.combine(&s);
+                    }
+                    // Suppress built-in morph/squash so only the external motion plays.
+                    out_switch_scale = cursor_core::Vec2::new(1.0, 1.0);
+                    out_morph_from = None;
+                    out_opacity = 1.0;
                 }
             }
 
-            if scroll_offset.abs() > 1e-4
-                && is_external_declarative("scroll", &["scroll-spinner"])
-            {
-                let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
-                let u = (scroll_offset.abs() / max_rad).clamp(0.0, 1.0);
-                if let Some(s) = sample_slot("scroll", u) {
-                    motion_sample = motion_sample.combine(&s);
+            if is_external_declarative("scroll", &["scroll-spinner"]) {
+                // Suppress built-in scroll rotation so only the external motion plays.
+                out_scroll_angle = 0.0;
+                if scroll_offset.abs() > 1e-4 {
+                    let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
+                    let u = (scroll_offset.abs() / max_rad).clamp(0.0, 1.0);
+                    if let Some(s) = sample_slot("scroll", u) {
+                        motion_sample = motion_sample.combine(&s);
+                    }
                 }
             }
 
@@ -733,14 +759,14 @@ impl AppRuntime {
                 drag_offset,
                 angle_rad: pose_angle,
                 heading_angle: self.heading_angle,
-                scroll_angle: scroll_offset,
-                motion_style: self.config.inertia.style,
+                scroll_angle: out_scroll_angle,
+                motion_style: out_motion_style,
                 scale: finder_scale,
-                switch_scale: tr.scale_xy,
-                morph_from: tr.morph_from,
+                switch_scale: out_switch_scale,
+                morph_from: out_morph_from,
                 morph_t: tr.morph_t,
                 morph_by_center: self.config.transition.morph_by_center,
-                opacity: tr.opacity,
+                opacity: out_opacity,
                 primary_press: out_primary,
                 squeeze_press: out_squeeze,
                 secondary_press: out_secondary,
