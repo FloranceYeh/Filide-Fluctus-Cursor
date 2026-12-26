@@ -1,6 +1,58 @@
 use super::*;
 
 #[test]
+fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> {
+    use cursor_core::{MotionSample, TrailPoint};
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
+    let trail =
+        [Vec2::ZERO, Vec2::new(-32.0, 0.0), Vec2::new(-32.0, -24.0)].map(|offset| TrailPoint {
+            offset,
+            radius: 3.0,
+            opacity: 0.7,
+        });
+    for ssaa in [false, true] {
+        renderer.set_supersample_2x(ssaa);
+        let rest = FrameTransform::default();
+        renderer.render_frame(CursorKind::Normal, &rest)?;
+        let original = renderer.frame_pixels().to_vec();
+        let mut frame = FrameTransform {
+            motion_sample: MotionSample {
+                dot_morph: 1.0,
+                ..Default::default()
+            },
+            morph_from: Some(CursorKind::Pointer),
+            morph_t: 0.5,
+            ..Default::default()
+        };
+        renderer.render_frame(CursorKind::Normal, &frame)?;
+        let dot = renderer.frame_pixels();
+        assert_eq!(dot[(64 * 128 + 64) * 4 + 3], 255);
+        for (i, pixel) in dot.chunks_exact(4).enumerate() {
+            let distance = Vec2::new((i % 128) as f32 - 63.5, (i / 128) as f32 - 63.5).length();
+            if distance > 7.0 {
+                assert_eq!(pixel[3], 0);
+            }
+            if distance < 4.0 {
+                assert_eq!(pixel[3], 255);
+            }
+        }
+        frame.trail = &trail;
+        frame.motion_sample.dot_morph = 0.55;
+        renderer.render_frame(CursorKind::Normal, &frame)?;
+        let px = renderer.frame_pixels();
+        assert!(px[(50 * 128 + 32) * 4 + 3] > 120);
+        assert!(px[(64 * 128 + 45) * 4 + 3] > 120);
+        assert_eq!(px[(52 * 128 + 48) * 4 + 3], 0);
+        assert!(px
+            .chunks_exact(4)
+            .all(|p| p[..3].iter().all(|v| *v <= p[3])));
+        renderer.render_frame(CursorKind::Normal, &rest)?;
+        assert_eq!(renderer.frame_pixels(), original);
+    }
+    Ok(())
+}
+
+#[test]
 #[allow(clippy::expect_used)]
 fn builtin_pack_uses_semantic_tokens_and_matching_dash_perimeters() {
     let pack = CursorPack::from_json_str(DEFAULT_PACK_JSON).expect("valid built-in .ffcpack");

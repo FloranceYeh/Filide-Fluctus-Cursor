@@ -152,6 +152,25 @@ pub enum MotionChannel {
     RotateDeg,
     BendTail,
     Opacity,
+    DotMorph,
+    TrailOpacity,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Interpolation {
+    #[default]
+    Linear,
+    Smoothstep,
+}
+
+/// Maps pointer speed to the normalized input of a move motion.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveDriver {
+    #[default]
+    Speed,
+    Threshold,
 }
 
 /// Keyframe curve bound to a single `MotionChannel`.
@@ -159,6 +178,8 @@ pub enum MotionChannel {
 pub struct ChannelTrack {
     /// Sorted `[u, value]` keyframes where `u` is normalized progress in `0.0..=1.0`.
     pub keys: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub interpolation: Interpolation,
     /// Optional `float` parameter key scaling deviation from neutral (`1.0` for scale/opacity, `0.0` otherwise).
     #[serde(default)]
     pub amount: Option<String>,
@@ -168,7 +189,7 @@ pub struct ChannelTrack {
 }
 
 impl ChannelTrack {
-    /// Linearly samples the track at normalized time `u` in `0.0..=1.0`.
+    /// Samples the track at normalized time u in 0.0..=1.0.
     pub fn sample_normalized(&self, u: f32) -> f32 {
         let Some(&first) = self.keys.first() else {
             return 0.0;
@@ -182,6 +203,10 @@ impl ChannelTrack {
             if u <= t1 {
                 let span = (t1 - t0).max(1e-6);
                 let k = ((u - t0) / span).clamp(0.0, 1.0);
+                let k = match self.interpolation {
+                    Interpolation::Linear => k,
+                    Interpolation::Smoothstep => k * k * (3.0 - 2.0 * k),
+                };
                 return v0 + (v1 - v0) * k;
             }
         }
@@ -220,6 +245,8 @@ pub struct MotionDef {
     #[serde(default)]
     pub operator: Option<String>,
     #[serde(default)]
+    pub move_driver: MoveDriver,
+    #[serde(default)]
     pub params: Vec<ParamSchema>,
     #[serde(default)]
     pub channels: BTreeMap<MotionChannel, ChannelTrack>,
@@ -235,6 +262,9 @@ pub struct MotionSample {
     pub rotate_deg: f32,
     pub bend_tail: f32,
     pub opacity: f32,
+    pub dot_morph: f32,
+    pub dot_radius: f32,
+    pub trail_opacity: f32,
 }
 
 impl Default for MotionSample {
@@ -247,6 +277,9 @@ impl Default for MotionSample {
             rotate_deg: 0.0,
             bend_tail: 0.0,
             opacity: 1.0,
+            dot_morph: 0.0,
+            dot_radius: 5.0,
+            trail_opacity: 0.0,
         }
     }
 }
@@ -261,6 +294,8 @@ impl MotionSample {
             && self.rotate_deg.abs() < 1e-4
             && self.bend_tail.abs() < 1e-4
             && (self.opacity - 1.0).abs() < 1e-4
+            && self.dot_morph < 1e-4
+            && self.trail_opacity < 1e-4
     }
 
     /// Composes two samples (multiplicative for scale/opacity, additive for offset/rotation/bend).
@@ -273,6 +308,13 @@ impl MotionSample {
             rotate_deg: self.rotate_deg + other.rotate_deg,
             bend_tail: self.bend_tail + other.bend_tail,
             opacity: (self.opacity * other.opacity).clamp(0.0, 1.0),
+            dot_morph: self.dot_morph.max(other.dot_morph),
+            dot_radius: if other.dot_morph > self.dot_morph {
+                other.dot_radius
+            } else {
+                self.dot_radius
+            },
+            trail_opacity: self.trail_opacity.max(other.trail_opacity),
         }
     }
 }
@@ -333,7 +375,9 @@ impl MotionDef {
                 MotionChannel::TranslateAlong
                 | MotionChannel::TranslateAcross
                 | MotionChannel::RotateDeg
-                | MotionChannel::BendTail => 0.0,
+                | MotionChannel::BendTail
+                | MotionChannel::DotMorph
+                | MotionChannel::TrailOpacity => 0.0,
             };
             let amount = track
                 .amount
@@ -352,6 +396,13 @@ impl MotionDef {
                 MotionChannel::RotateDeg => out.rotate_deg = value,
                 MotionChannel::BendTail => out.bend_tail = value,
                 MotionChannel::Opacity => out.opacity = value.clamp(0.0, 1.0),
+                MotionChannel::DotMorph => {
+                    out.dot_morph = value.clamp(0.0, 1.0);
+                    if let Some(ParamValue::Float(radius)) = resolved_params.get("dot_radius") {
+                        out.dot_radius = radius.clamp(1.0, 32.0);
+                    }
+                }
+                MotionChannel::TrailOpacity => out.trail_opacity = value.clamp(0.0, 1.0),
             }
         }
         out
@@ -377,6 +428,12 @@ impl MotionDef {
         }
         if self.applies_to.is_empty() {
             return Err(format!("motion '{}' must declare applies_to", self.id));
+        }
+        if (self.move_driver == MoveDriver::Threshold
+            || self.channels.contains_key(&MotionChannel::TrailOpacity))
+            && !self.applies_to_event(MotionEventKind::Move)
+        {
+            return Err(format!("motion '{}' requires a move event", self.id));
         }
         let mut seen_keys = HashSet::new();
         let mut param_kinds = BTreeMap::new();

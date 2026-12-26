@@ -32,7 +32,9 @@ fn parse_import_path(args: &[String]) -> Option<PathBuf> {
         let path = PathBuf::from(arg);
         path.extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"))
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("ffcpack") || ext.eq_ignore_ascii_case("ffmpack")
+            })
             .then_some(path)
     })
 }

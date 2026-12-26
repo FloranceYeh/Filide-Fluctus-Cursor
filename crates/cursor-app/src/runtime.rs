@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind,
-    FramePacer, GestureButton, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D,
-    ThemeVariant,
-    TransitionAnimator, VisualInertia,
+    resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, FramePacer,
+    GestureButton, MotionRegistry, MotionSample, MotionStyle, MovePlayer, PaceMode, PointerFinder,
+    PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D, ThemeVariant, TransitionAnimator,
+    VisualInertia,
 };
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
 use cursor_platform_win::fingerprint_store::{
@@ -39,6 +39,7 @@ pub struct AppRuntime {
     timer: HighResTimerGuard,
     pacer: FramePacer,
     inertia: VisualInertia,
+    move_player: MovePlayer,
     heading_angle: f32,
     heading_vel: f32,
     left_spring: Spring1D,
@@ -100,6 +101,8 @@ impl AppRuntime {
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
         let motion_paths = config.active_motion_pack_paths();
         let motion_registry = load_motion_registry_paths(&motion_paths);
+        let mut move_player = MovePlayer::default();
+        move_player.configure(&config, &motion_registry);
         renderer.set_seed_color(config.cursor_seed_color);
         renderer.set_supersample_2x(config.supersample_2x);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
@@ -136,6 +139,7 @@ impl AppRuntime {
             timer: HighResTimerGuard::default(),
             pacer,
             inertia: VisualInertia::default(),
+            move_player,
             heading_angle: 0.0,
             heading_vel: 0.0,
             left_spring: Spring1D::new(0.0),
@@ -199,9 +203,11 @@ impl AppRuntime {
             apply_packs_to_renderer(&mut self.renderer, &next_cursor_paths);
         }
         let next_motion_paths = next.active_motion_pack_paths();
-        if self.config.active_motion_pack_paths() != next_motion_paths {
+        // An imported pack can replace a previous version at the same path.
+        if !next_motion_paths.is_empty() || !self.config.active_motion_pack_paths().is_empty() {
             self.motion_registry = load_motion_registry_paths(&next_motion_paths);
         }
+        self.move_player.configure(&next, &self.motion_registry);
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
@@ -541,6 +547,7 @@ impl AppRuntime {
         }
 
         if self.tray.is_paused() {
+            self.move_player.reset();
             self.overlay.hide();
             if let Err(err) = self.cursor_lease.restore() {
                 tracing::error!(
@@ -554,14 +561,22 @@ impl AppRuntime {
             return Ok(pace);
         }
 
+        let move_sample = if mode == CursorDisplayMode::DynamicOverlay {
+            self.move_player.step(&snap, dt)
+        } else {
+            self.move_player.reset();
+            MotionSample::default()
+        };
         let lag = {
             let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
-            let vel =
-                if self.config.inertia.enabled && self.config.inertia.style != MotionStyle::Off {
-                    snap.velocity
-                } else {
-                    Default::default()
-                };
+            let vel = if self.config.inertia.enabled
+                && self.config.inertia.style != MotionStyle::Off
+                && !self.move_player.is_bound()
+            {
+                snap.velocity
+            } else {
+                Default::default()
+            };
             self.inertia.step_tuned(
                 vel,
                 dt,
@@ -588,6 +603,7 @@ impl AppRuntime {
             .and_then(|id| self.motion_registry.get(id));
         let move_operator = move_motion.and_then(|m| m.operator.as_deref());
         let effective_move_style = match move_operator {
+            _ if self.move_player.is_bound() || !self.config.inertia.enabled => MotionStyle::Off,
             Some("anchored_drag") => MotionStyle::AnchoredDrag,
             Some("elastic_bend") => MotionStyle::ElasticBend,
             Some("glide_tilt") => MotionStyle::GlideTilt,
@@ -928,6 +944,7 @@ impl AppRuntime {
 
         let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
         let has_activity = continuous_anim
+            || self.move_player.is_active()
             || tr.active
             || self.scroll_spinner.is_moving()
             || self.scroll_player.is_active()
@@ -958,7 +975,7 @@ impl AppRuntime {
         self.timer.set_active(pace == PaceMode::Active);
 
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
-            let mut motion_sample = MotionSample::default();
+            let mut motion_sample = move_sample;
             let sample_slot = |slot: &str, u: f32| -> Option<MotionSample> {
                 let id = self.config.effective_motion_id(slot)?;
                 let motion = self.motion_registry.get(id)?;
@@ -1048,20 +1065,9 @@ impl AppRuntime {
                 }
             }
 
-            let out_drag_offset = if move_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty()) {
-                let u = (snap.velocity.length() / 1200.0).clamp(0.0, 1.0);
-                if u > 0.01 {
-                    if let Some(s) = sample_slot("move", u) {
-                        motion_sample = motion_sample.combine(&s);
-                    }
-                }
-                FrameTransform::default().drag_offset
-            } else {
-                drag_offset
-            };
-
             let transform = FrameTransform {
-                drag_offset: out_drag_offset,
+                drag_offset,
+                trail: self.move_player.trail(),
                 angle_rad: pose_angle,
                 heading_angle: self.heading_angle,
                 scroll_angle: scroll_offset,

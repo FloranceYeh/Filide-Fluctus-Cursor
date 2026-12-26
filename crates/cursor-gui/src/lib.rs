@@ -158,6 +158,9 @@ struct SettingsApp {
     preview_scroll: ScrollSpinner,
     preview_switch_player: cursor_core::SlotPlayer,
     preview_scroll_player: cursor_core::SlotPlayer,
+    preview_move_player: cursor_core::MovePlayer,
+    preview_area: Option<egui::Rect>,
+    preview_position: glam::Vec2,
     preview_texture: Option<egui::TextureHandle>,
     show_hotspot: bool,
     preview_scroll_returning: bool,
@@ -193,6 +196,8 @@ impl SettingsApp {
         apply_packs_to_renderer_gui(&mut preview_renderer, &init_cursor_paths);
         let init_motion_paths = config.active_motion_pack_paths();
         let (motion_registry, _) = load_motion_registry_paths_for_gui(&init_motion_paths);
+        let mut preview_move_player = cursor_core::MovePlayer::default();
+        preview_move_player.configure(&config, &motion_registry);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_synced_static = if config.shell_cursor_fallback {
@@ -230,6 +235,9 @@ impl SettingsApp {
             preview_scroll: ScrollSpinner::default(),
             preview_switch_player: cursor_core::SlotPlayer::default(),
             preview_scroll_player: cursor_core::SlotPlayer::default(),
+            preview_move_player,
+            preview_area: None,
+            preview_position: glam::Vec2::ZERO,
             preview_texture: None,
             show_hotspot: false,
             preview_scroll_returning: false,
@@ -561,7 +569,7 @@ impl SettingsApp {
                                                 Ok((dest, pack)) => {
                                                     let dest_str =
                                                         dest.to_string_lossy().into_owned();
-                                                    self.config.motion_pack_path = Some(dest_str);
+                                                    enable_motion_pack(&mut self.config, dest_str);
                                                     self.installed_motion_packs =
                                                         scan_motion_packs_dir(&self.packs_dir);
                                                     let (reg, _) = load_motion_registry_paths_for_gui(
@@ -627,6 +635,7 @@ impl SettingsApp {
     }
 
     fn save(&mut self) {
+        self.preview_move_player.configure(&self.config, &self.motion_registry);
         match save_config(&self.config_path, &self.config) {
             Ok(()) => {
                 self.dirty = false;
@@ -719,7 +728,8 @@ impl SettingsApp {
         page_heading(ui, "光标预览与切换动画", tokens);
 
         let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.05);
+        let elapsed = now.duration_since(self.last_frame).as_secs_f32();
+        let dt = elapsed.min(0.05);
         self.last_frame = now;
         let time_sec = now.duration_since(self.start_time).as_secs_f64();
 
@@ -790,6 +800,27 @@ impl SettingsApp {
         };
 
         let mut motion_sample = cursor_core::MotionSample::default();
+        if self.preview_move_player.is_bound() {
+            let delta = ui.input(|input| {
+                let over_preview = input.pointer.hover_pos().is_some_and(|pos| {
+                    self.preview_area.is_some_and(|rect| rect.contains(pos))
+                });
+                if over_preview && elapsed < 0.2 {
+                    input.pointer.delta() * input.pixels_per_point()
+                } else {
+                    egui::Vec2::ZERO
+                }
+            });
+            let movement = glam::Vec2::new(delta.x, delta.y);
+            self.preview_position += movement;
+            let snap = cursor_core::CursorSnapshot {
+                position: self.preview_position,
+                velocity: movement / elapsed.max(0.001),
+                timestamp_sec: time_sec,
+                ..Default::default()
+            };
+            motion_sample = self.preview_move_player.step(&snap, elapsed);
+        }
         let (out_switch_scale, out_morph_from, out_opacity, out_switch_progress) = if sw_decl {
             if let Some((u, _)) = sw_decl_state {
                 if let Some(m) = sw_motion {
@@ -819,6 +850,7 @@ impl SettingsApp {
         }
 
         let transform = FrameTransform {
+            trail: self.preview_move_player.trail(),
             scale: 1.0,
             angle_rad: scroll_angle,
             scroll_angle,
@@ -855,6 +887,7 @@ impl SettingsApp {
         };
 
         if tr.active
+            || self.preview_move_player.is_active()
             || !self.preview_scroll.is_settled()
             || self.preview_switch_player.is_active()
             || self.preview_scroll_player.is_active()
@@ -875,6 +908,7 @@ impl SettingsApp {
                             egui::Image::new((tex.id(), egui::vec2(160.0, 160.0)))
                                 .sense(egui::Sense::hover()),
                         );
+                        self.preview_area = Some(resp.rect);
                         if self.show_hotspot {
                             paint_hotspot_marker(ui.painter(), resp.rect.center());
                         }
@@ -905,7 +939,11 @@ impl SettingsApp {
                 ui.vertical(|ui| {
                     field_label(ui, "点击切换测试形态", tokens);
                     ui.label(
-                        egui::RichText::new("切换播形变动画；悬停预览框滚轮可测旋转")
+                        egui::RichText::new(if self.preview_move_player.is_bound() {
+                            "在预览框内移动或滚动鼠标可测试动效"
+                        } else {
+                            "点击切换光标，在预览框内滚动鼠标可测试滚轮动效"
+                        })
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                     );
@@ -1232,7 +1270,7 @@ impl SettingsApp {
                             match import_motion_pack_file(&selected, &self.packs_dir) {
                                 Ok((dest, pack)) => {
                                     let dest_str = dest.to_string_lossy().into_owned();
-                                    self.config.motion_pack_path = Some(dest_str);
+                                    enable_motion_pack(&mut self.config, dest_str);
                                     self.installed_motion_packs =
                                         scan_motion_packs_dir(&self.packs_dir);
                                     let (reg, _) = load_motion_registry_paths_for_gui(
@@ -1531,7 +1569,16 @@ impl SettingsApp {
                 }
             }
 
-            if self.config.inertia.style == MotionStyle::FollowHeading {
+            if let Some(motion) = move_selected_id
+                .as_deref()
+                .and_then(|id| self.motion_registry.get(id))
+            {
+                if motion.operator.is_none() {
+                    self.dirty |= render_motion_params(ui, "move", motion, &mut self.config, tokens);
+                }
+            }
+
+            if move_selected_id.as_deref() == Some("follow-heading") {
                 ui.add_space(8.0);
                 if md3_switch_row(
                     ui,
@@ -1568,6 +1615,12 @@ impl SettingsApp {
                 self.dirty = true;
             }
 
+            if self.config.bound_motion_id("move")
+                .and_then(|id| self.motion_registry.get(id))
+                .is_some_and(|m| m.operator.is_none() && !m.channels.is_empty())
+            {
+                return;
+            }
             ui.add_space(10.0);
             field_label(ui, "移动响应曲线", tokens);
             ui.horizontal(|ui| {
@@ -1850,33 +1903,7 @@ impl SettingsApp {
                         .flat_map(|(_, ms)| ms.iter())
                         .find(|m| m.id == sel_id)
                     {
-                        if !motion.params.is_empty() {
-                            ui.add_space(8.0);
-                            let mut resolved = app.config.effective_motion_params(motion);
-                            let mut changed = false;
-                            for param in &motion.params {
-                                let enabled = param.is_enabled(&resolved);
-                                let entry = resolved
-                                    .entry(param.key.clone())
-                                    .or_insert_with(|| param.default_value());
-                                if render_param_schema_row(
-                                    ui,
-                                    slot,
-                                    param,
-                                    entry,
-                                    enabled,
-                                    tokens,
-                                ) {
-                                    changed = true;
-                                }
-                            }
-                            if changed {
-                                app.config
-                                    .motion_param_overrides
-                                    .insert(motion.id.clone(), resolved);
-                                app.dirty = true;
-                            }
-                        }
+                        app.dirty |= render_motion_params(ui, slot, motion, &mut app.config, tokens);
                     }
                 }
             });
@@ -4766,6 +4793,14 @@ fn pick_ffmpack_dialog() -> Option<PathBuf> {
     None
 }
 
+fn enable_motion_pack(config: &mut Config, path: String) {
+    let mut paths = config.active_motion_pack_paths();
+    paths.retain(|p| p != &path);
+    paths.push(path.clone());
+    config.enabled_motion_packs = paths;
+    config.motion_pack_path = Some(path);
+}
+
 fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, MotionPack), String> {
     let pack = MotionPack::from_file(source)?;
     fs::create_dir_all(packs_dir)
@@ -4830,6 +4865,29 @@ fn button_action_for_motion_id(id: &str) -> Option<ButtonAction> {
         "rotate-tap" => Some(ButtonAction::RotateTap),
         _ => None,
     }
+}
+
+fn render_motion_params(
+    ui: &mut egui::Ui,
+    slot: &str,
+    motion: &cursor_core::MotionDef,
+    config: &mut Config,
+    tokens: Md3Tokens,
+) -> bool {
+    let mut resolved = config.effective_motion_params(motion);
+    let mut changed = false;
+    for param in &motion.params {
+        ui.add_space(6.0);
+        let enabled = param.is_enabled(&resolved);
+        let entry = resolved.entry(param.key.clone()).or_insert_with(|| param.default_value());
+        changed |= render_param_schema_row(
+            ui, &format!("{slot}_{}", param.key), param, entry, enabled, tokens,
+        );
+    }
+    if changed {
+        config.motion_param_overrides.insert(motion.id.clone(), resolved);
+    }
+    changed
 }
 
 fn render_param_schema_row(
