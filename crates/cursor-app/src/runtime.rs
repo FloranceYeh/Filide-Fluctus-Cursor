@@ -642,6 +642,7 @@ impl AppRuntime {
             let mut out_secondary = secondary_press;
             let mut out_rotate_tap = rotate_tap_press;
             let mut out_scroll_angle = scroll_offset;
+            let mut out_pose_angle = pose_angle;
             let mut out_switch_scale = tr.scale_xy;
             let mut out_morph_from = tr.morph_from;
             let mut out_opacity = tr.opacity;
@@ -721,7 +722,8 @@ impl AppRuntime {
                 &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
             ) {
                 if tr.active {
-                    if let Some(s) = sample_slot("switch", tr.morph_t) {
+                    let sw_u = self.transition.progress(&self.config.transition);
+                    if let Some(s) = sample_slot("switch", sw_u) {
                         motion_sample = motion_sample.combine(&s);
                     }
                     // Suppress built-in morph/squash so only the external motion plays.
@@ -732,8 +734,9 @@ impl AppRuntime {
             }
 
             if is_external_declarative("scroll", &["scroll-spinner"]) {
-                // Suppress built-in scroll rotation so only the external motion plays.
+                // Suppress built-in scroll rotation (including inside `pose_angle`) so only the external motion plays.
                 out_scroll_angle = 0.0;
+                out_pose_angle = self.heading_angle;
                 if scroll_offset.abs() > 1e-4 {
                     let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
                     let u = (scroll_offset.abs() / max_rad).clamp(0.0, 1.0);
@@ -757,7 +760,7 @@ impl AppRuntime {
 
             let transform = FrameTransform {
                 drag_offset,
-                angle_rad: pose_angle,
+                angle_rad: out_pose_angle,
                 heading_angle: self.heading_angle,
                 scroll_angle: out_scroll_angle,
                 motion_style: out_motion_style,

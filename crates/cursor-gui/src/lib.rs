@@ -760,15 +760,71 @@ impl SettingsApp {
             self.preview_scroll_returning = false;
         }
 
+        let mut motion_sample = cursor_core::MotionSample::default();
+        let mut out_angle = scroll_angle;
+        let mut out_switch_scale = tr.scale_xy;
+        let mut out_morph_from = tr.morph_from;
+        let mut out_opacity = tr.opacity;
+
+        let is_ext_decl = |slot: &str, builtins: &[&str]| -> bool {
+            self.config.bound_motion_id(slot).is_some_and(|id| {
+                !builtins.contains(&id)
+                    && self
+                        .motion_registry
+                        .get(id)
+                        .is_some_and(|m| !m.channels.is_empty())
+            })
+        };
+        let sample_preview_slot = |slot: &str, u: f32| -> Option<cursor_core::MotionSample> {
+            let id = self.config.bound_motion_id(slot)?;
+            let motion = self.motion_registry.get(id)?;
+            if motion.channels.is_empty() {
+                return None;
+            }
+            let overrides = self
+                .config
+                .motion_param_overrides
+                .get(id)
+                .cloned()
+                .unwrap_or_default();
+            let params = motion.resolve_params(&overrides);
+            Some(motion.sample(u.clamp(0.0, 1.0), &params))
+        };
+
+        if is_ext_decl(
+            "switch",
+            &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
+        ) && tr.active
+        {
+            let sw_u = self.preview_transition.progress(&self.config.transition);
+            if let Some(s) = sample_preview_slot("switch", sw_u) {
+                motion_sample = motion_sample.combine(&s);
+            }
+            out_switch_scale = FrameTransform::default().switch_scale;
+            out_morph_from = None;
+            out_opacity = 1.0;
+        }
+        if is_ext_decl("scroll", &["scroll-spinner"]) {
+            out_angle = 0.0;
+            if scroll_angle.abs() > 1e-4 {
+                let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
+                let u = (scroll_angle.abs() / max_rad).clamp(0.0, 1.0);
+                if let Some(s) = sample_preview_slot("scroll", u) {
+                    motion_sample = motion_sample.combine(&s);
+                }
+            }
+        }
+
         let transform = FrameTransform {
             scale: 1.0,
-            angle_rad: scroll_angle,
-            scroll_angle,
-            switch_scale: tr.scale_xy,
-            morph_from: tr.morph_from,
+            angle_rad: out_angle,
+            scroll_angle: out_angle,
+            switch_scale: out_switch_scale,
+            morph_from: out_morph_from,
             morph_t: tr.morph_t,
             morph_by_center: self.config.transition.morph_by_center,
-            opacity: tr.opacity,
+            opacity: out_opacity,
+            motion_sample,
             time_sec,
             ..Default::default()
         };
@@ -961,7 +1017,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "按光标中心变形再归位热点",
-                "轮廓变形时先围绕视觉中心完成形变，最后平滑滑动到目标热点位置",
+                "光标切换动画先围绕视觉中心完成形变/缩放，再平滑滑动归位到目标热点位置",
                 &mut self.config.transition.morph_by_center,
                 tokens,
             ) {
