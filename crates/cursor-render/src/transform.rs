@@ -5,6 +5,7 @@ use glam::Vec2;
 #[derive(Debug, Clone, Copy)]
 pub struct FrameTransform<'a> {
     pub trail: &'a [TrailPoint],
+    /// Hotspot displacement from the frame center, in output pixels.
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
     /// Authoritative unified cursor rotation angle in radians around `hotspot`.

@@ -5,10 +5,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cursor_core::{
-    resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, FramePacer,
-    GestureButton, MotionRegistry, MotionSample, MotionStyle, MovePlayer, PaceMode, PointerFinder,
-    PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D, ThemeVariant, TransitionAnimator,
-    VisualInertia,
+    resolve_display_mode, Config, CursorDisplayMode, CursorKind, FramePacer, MotionRegistry,
+    PaceMode, PointerFinder, ThemeVariant, TransitionAnimator,
 };
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
 use cursor_platform_win::fingerprint_store::{
@@ -20,7 +18,7 @@ use cursor_platform_win::shell_guard::ShellGuard;
 use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorHider, SystemCursorLease};
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer};
+use cursor_render::{CursorRenderer, FrameTransform, PointerAnimator, RigVectorRenderer};
 
 use crate::settings::{save_config, ConfigWatcher};
 use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent};
@@ -38,32 +36,9 @@ pub struct AppRuntime {
     extended_hider: SystemCursorHider,
     timer: HighResTimerGuard,
     pacer: FramePacer,
-    inertia: VisualInertia,
-    move_player: MovePlayer,
-    heading_angle: f32,
-    heading_vel: f32,
-    left_spring: Spring1D,
-    middle_spring: Spring1D,
-    right_spring: Spring1D,
+    pointer: PointerAnimator,
     finder: PointerFinder,
     transition: TransitionAnimator,
-    scroll_spinner: ScrollSpinner,
-    scroll_return_pending: bool,
-    click_left_player: SlotPlayer,
-    click_middle_player: SlotPlayer,
-    click_right_player: SlotPlayer,
-    double_click_left_player: SlotPlayer,
-    double_click_right_player: SlotPlayer,
-    double_click_middle_player: SlotPlayer,
-    long_press_left_player: SlotPlayer,
-    long_press_right_player: SlotPlayer,
-    long_press_middle_player: SlotPlayer,
-    gesture_detector: PointerGestureDetector,
-    scroll_player: SlotPlayer,
-    prev_left_down: bool,
-    prev_middle_down: bool,
-    prev_right_down: bool,
-    last_kind: CursorKind,
     renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
     dpi_scale: f32,
@@ -100,8 +75,8 @@ impl AppRuntime {
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
         let motion_paths = config.active_motion_pack_paths();
         let motion_registry = load_motion_registry_paths(&motion_paths);
-        let mut move_player = MovePlayer::default();
-        move_player.configure(&config, &motion_registry);
+        let mut pointer = PointerAnimator::default();
+        pointer.movement.configure(&config, &motion_registry);
         renderer.set_seed_color(config.cursor_seed_color);
         renderer.set_supersample_2x(config.supersample_2x);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
@@ -137,32 +112,9 @@ impl AppRuntime {
             extended_hider: SystemCursorHider::new(),
             timer: HighResTimerGuard::default(),
             pacer,
-            inertia: VisualInertia::default(),
-            move_player,
-            heading_angle: 0.0,
-            heading_vel: 0.0,
-            left_spring: Spring1D::new(0.0),
-            middle_spring: Spring1D::new(0.0),
-            right_spring: Spring1D::new(0.0),
+            pointer,
             finder,
             transition: TransitionAnimator::new(CursorKind::Normal),
-            scroll_spinner: ScrollSpinner::default(),
-            scroll_return_pending: false,
-            click_left_player: SlotPlayer::default(),
-            click_middle_player: SlotPlayer::default(),
-            click_right_player: SlotPlayer::default(),
-            double_click_left_player: SlotPlayer::default(),
-            double_click_right_player: SlotPlayer::default(),
-            double_click_middle_player: SlotPlayer::default(),
-            long_press_left_player: SlotPlayer::default(),
-            long_press_right_player: SlotPlayer::default(),
-            long_press_middle_player: SlotPlayer::default(),
-            gesture_detector: PointerGestureDetector::default(),
-            scroll_player: SlotPlayer::default(),
-            prev_left_down: false,
-            prev_middle_down: false,
-            prev_right_down: false,
-            last_kind: CursorKind::Normal,
             renderer,
             motion_registry,
             dpi_scale,
@@ -205,7 +157,7 @@ impl AppRuntime {
         if !next_motion_paths.is_empty() || !self.config.active_motion_pack_paths().is_empty() {
             self.motion_registry = load_motion_registry_paths(&next_motion_paths);
         }
-        self.move_player.configure(&next, &self.motion_registry);
+        self.pointer.movement.configure(&next, &self.motion_registry);
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
@@ -545,7 +497,7 @@ impl AppRuntime {
         }
 
         if self.tray.is_paused() {
-            self.move_player.reset();
+            self.pointer.movement.reset();
             self.overlay.hide();
             if let Err(err) = self.cursor_lease.restore() {
                 tracing::error!(
@@ -559,330 +511,14 @@ impl AppRuntime {
             return Ok(pace);
         }
 
-        let move_sample = if mode == CursorDisplayMode::DynamicOverlay {
-            self.move_player.step(&snap, dt)
-        } else {
-            self.move_player.reset();
-            MotionSample::default()
-        };
-        let lag = {
-            let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
-            let vel = if self.config.inertia.enabled
-                && self.config.inertia.style != MotionStyle::Off
-                && !self.move_player.is_bound()
-            {
-                snap.velocity
-            } else {
-                Default::default()
-            };
-            self.inertia.step_tuned(
-                vel,
-                dt,
-                self.config.inertia.response_speed * omega_scale,
-                damping,
-            )
-        };
-        let drag_offset = self.inertia.resolve_drag_offset(
-            self.config.inertia.strength,
-            self.config.inertia.max_drag_px,
-        );
-
-        // Base pose (`self.heading_angle`): owned exclusively by `MotionStyle::FollowHeading`.
-        let is_radial = self.renderer.cursor_is_radial(snap.kind);
-        let force_upright = is_radial
-            || (snap.kind.is_resize() && self.config.resize_auto_upright)
-            || (snap.kind == CursorKind::Text && self.config.text_auto_upright);
-        let kind_changed = snap.kind != self.last_kind;
-        self.last_kind = snap.kind;
-        let mouse_moved = snap.velocity.length() > 28.0;
-        let move_motion = self
-            .config
-            .effective_motion_id("move")
-            .and_then(|id| self.motion_registry.get(id));
-        let move_operator = move_motion.and_then(|m| m.operator.as_deref());
-        let effective_move_style = match move_operator {
-            _ if self.move_player.is_bound() || !self.config.inertia.enabled => MotionStyle::Off,
-            Some("anchored_drag") => MotionStyle::AnchoredDrag,
-            Some("elastic_bend") => MotionStyle::ElasticBend,
-            Some("glide_tilt") => MotionStyle::GlideTilt,
-            Some("follow_heading") => MotionStyle::FollowHeading,
-            _ => self.config.inertia.style,
-        };
-        let follow_enabled = self.config.inertia.enabled
-            && move_operator == Some("follow_heading");
-        if follow_enabled {
-            let speed = snap.velocity.length();
-            let target_angle = if force_upright {
-                0.0
-            } else if speed > 28.0 && !is_radial {
-                let rig = self.renderer.cursor_rig(snap.kind);
-                let front = -rig.axis;
-                let rest_ang = front.y.atan2(front.x);
-                let move_ang = snap.velocity.y.atan2(snap.velocity.x);
-                wrap_angle(move_ang - rest_ang)
-            } else if self.config.inertia.heading_hold {
-                self.heading_angle
-            } else {
-                0.0
-            };
-            let delta_ang = wrap_angle(target_angle - self.heading_angle);
-            let (omega_scale, damping) = self.config.inertia.curve.spring_tuning();
-            let omega = (self.config.inertia.response_speed * omega_scale).clamp(4.0, 32.0);
-            let dt_c = dt.clamp(0.0, 0.05);
-            let accel = delta_ang * (omega * omega) - self.heading_vel * (2.0 * damping * omega);
-            self.heading_vel += accel * dt_c;
-            self.heading_angle = wrap_angle(self.heading_angle + self.heading_vel * dt_c);
-        } else {
-            self.heading_angle = 0.0;
-            self.heading_vel = 0.0;
-        }
-
-        // Scroll slot dispatch: strictly exclusive between `scroll_spinner` operator and declarative motions.
-        let scroll_motion_id = self.config.effective_motion_id("scroll").map(str::to_owned);
-        let scroll_motion_def = scroll_motion_id
-            .as_deref()
-            .and_then(|id| self.motion_registry.get(id));
-        let scroll_uses_spinner = self.config.scroll.enabled
-            && scroll_motion_def.is_some_and(|m| m.operator.as_deref() == Some("scroll_spinner"));
-        let scroll_uses_declarative = self.config.scroll.enabled
-            && scroll_motion_def.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
-
-        let scroll_offset = if scroll_uses_spinner {
-            self.scroll_player.cancel();
-            if snap.wheel_delta != 0 && !force_upright && !is_radial {
-                self.scroll_return_pending = false;
-                self.scroll_spinner
-                    .impulse(snap.wheel_delta, &self.config.scroll);
-            } else if self.config.scroll.auto_return && (kind_changed || mouse_moved) {
-                self.scroll_return_pending = true;
-            }
-            let offset = self.scroll_spinner.step_with_return(
-                dt,
-                &self.config.scroll,
-                self.scroll_return_pending || force_upright,
-            );
-            if self.scroll_spinner.is_settled() {
-                self.scroll_return_pending = false;
-            }
-            offset
-        } else {
-            self.scroll_return_pending = false;
-            self.scroll_spinner.reset();
-            if scroll_uses_declarative
-                && snap.wheel_delta != 0
-                && !force_upright
-                && !is_radial
-            {
-                let sign = if snap.wheel_delta < 0 { -1.0 } else { 1.0 };
-                self.scroll_player.trigger(360, sign);
-            }
-            0.0
-        };
-        let scroll_sample_state = if scroll_uses_declarative {
-            self.scroll_player.step(dt)
-        } else {
-            None
-        };
-        let pose_angle = self.heading_angle + scroll_offset;
-
-        // Declarative click slot edges (never borrow legacy Spring1D state).
-        let pointer_pos = [snap.position.x, snap.position.y];
-        let g_left = self.gesture_detector.update_button(
-            GestureButton::Left,
-            snap.buttons.left,
-            pointer_pos,
-            now_sec,
-            &self.config.gestures,
-            None,
-        );
-        let g_middle = self.gesture_detector.update_button(
-            GestureButton::Middle,
-            snap.buttons.middle,
-            pointer_pos,
-            now_sec,
-            &self.config.gestures,
-            None,
-        );
-        let g_right = self.gesture_detector.update_button(
-            GestureButton::Right,
-            snap.buttons.right,
-            pointer_pos,
-            now_sec,
-            &self.config.gestures,
-            None,
-        );
-        let left_edge = snap.buttons.left && !self.prev_left_down;
-        let middle_edge = snap.buttons.middle && !self.prev_middle_down;
-        let right_edge = snap.buttons.right && !self.prev_right_down;
-        self.prev_left_down = snap.buttons.left;
-        self.prev_middle_down = snap.buttons.middle;
-        self.prev_right_down = snap.buttons.right;
-
-        let slot_is_declarative = |slot: &str| -> bool {
-            self.config
-                .effective_motion_id(slot)
-                .and_then(|id| self.motion_registry.get(id))
-                .is_some_and(|m| m.operator.is_none() && !m.channels.is_empty())
-        };
-        let left_decl = self.config.click_feedback.left != ButtonAction::None
-            && slot_is_declarative("click_left");
-        let middle_decl = self.config.click_feedback.middle != ButtonAction::None
-            && slot_is_declarative("click_middle");
-        let right_decl = self.config.click_feedback.right != ButtonAction::None
-            && slot_is_declarative("click_right");
-        if left_decl && left_edge {
-            self.click_left_player.trigger(180, 1.0);
-        }
-        if middle_decl && middle_edge {
-            self.click_middle_player.trigger(180, 1.0);
-        }
-        if right_decl && right_edge {
-            self.click_right_player.trigger(180, 1.0);
-        }
-        let left_decl_state = if left_decl {
-            self.click_left_player.step(dt)
-        } else {
-            self.click_left_player.cancel();
-            None
-        };
-        let middle_decl_state = if middle_decl {
-            self.click_middle_player.step(dt)
-        } else {
-            self.click_middle_player.cancel();
-            None
-        };
-        let right_decl_state = if right_decl {
-            self.click_right_player.step(dt)
-        } else {
-            self.click_right_player.cancel();
-            None
-        };
-
-        // Double-click and long-press slot dispatch (priority: double_click > long_press > click).
-        let dbl_en_l = self.config.gestures.double_click_enabled_left;
-        let dbl_en_r = self.config.gestures.double_click_enabled_right;
-        let dbl_en_m = self.config.gestures.double_click_enabled_middle;
-        let lp_en_l = self.config.gestures.long_press_enabled_left;
-        let lp_en_r = self.config.gestures.long_press_enabled_right;
-        let lp_en_m = self.config.gestures.long_press_enabled_middle;
-
-        if dbl_en_l && g_left.double_clicked {
-            self.click_left_player.cancel();
-            self.long_press_left_player.cancel();
-            self.double_click_left_player.trigger(220, 1.0);
-        }
-        if dbl_en_r && g_right.double_clicked {
-            self.click_right_player.cancel();
-            self.long_press_right_player.cancel();
-            self.double_click_right_player.trigger(220, 1.0);
-        }
-        if dbl_en_m && g_middle.double_clicked {
-            self.click_middle_player.cancel();
-            self.long_press_middle_player.cancel();
-            self.double_click_middle_player.trigger(220, 1.0);
-        }
-        if lp_en_l && g_left.long_press_triggered {
-            self.long_press_left_player
-                .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_left);
-        }
-        if g_left.long_press_released {
-            self.long_press_left_player.release_hold();
-        }
-        if lp_en_r && g_right.long_press_triggered {
-            self.long_press_right_player
-                .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_right);
-        }
-        if g_right.long_press_released {
-            self.long_press_right_player.release_hold();
-        }
-        if lp_en_m && g_middle.long_press_triggered {
-            self.long_press_middle_player
-                .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_middle);
-        }
-        if g_middle.long_press_released {
-            self.long_press_middle_player.release_hold();
-        }
-
-        let dbl_left_state = if dbl_en_l && slot_is_declarative("double_click_left") {
-            self.double_click_left_player.step(dt)
-        } else {
-            self.double_click_left_player.cancel();
-            None
-        };
-        let dbl_right_state = if dbl_en_r && slot_is_declarative("double_click_right") {
-            self.double_click_right_player.step(dt)
-        } else {
-            self.double_click_right_player.cancel();
-            None
-        };
-        let dbl_middle_state = if dbl_en_m && slot_is_declarative("double_click_middle") {
-            self.double_click_middle_player.step(dt)
-        } else {
-            self.double_click_middle_player.cancel();
-            None
-        };
-        let lp_left_state = if lp_en_l && slot_is_declarative("long_press_left") {
-            self.long_press_left_player.step(dt)
-        } else {
-            self.long_press_left_player.cancel();
-            None
-        };
-        let lp_right_state = if lp_en_r && slot_is_declarative("long_press_right") {
-            self.long_press_right_player.step(dt)
-        } else {
-            self.long_press_right_player.cancel();
-            None
-        };
-        let lp_middle_state = if lp_en_m && slot_is_declarative("long_press_middle") {
-            self.long_press_middle_player.step(dt)
-        } else {
-            self.long_press_middle_player.cancel();
-            None
-        };
-
-        let energy_offset = self.config.click_feedback.rebound_energy.clamp(0.0, 4.0) * 0.1;
-
-        let (left_omega, left_base_damp) = self.config.click_feedback.left_curve.spring_tuning();
-        let left_val = self.left_spring.step(
-            f32::from(snap.buttons.left),
+        let (mut transform, pointer_active) = self.pointer.step(
+            &snap,
             dt,
-            30.0 * left_omega,
-            (left_base_damp - energy_offset).clamp(0.32, 1.0),
-        ) * self.config.click_feedback.left_strength.clamp(0.0, 2.0);
-
-        let (mid_omega, mid_base_damp) = self.config.click_feedback.middle_curve.spring_tuning();
-        let middle_val = self.middle_spring.step(
-            f32::from(snap.buttons.middle),
-            dt,
-            30.0 * mid_omega,
-            (mid_base_damp - energy_offset).clamp(0.32, 1.0),
-        ) * self.config.click_feedback.middle_strength.clamp(0.0, 2.0);
-
-        let (right_omega, right_base_damp) = self.config.click_feedback.right_curve.spring_tuning();
-        let right_val = self.right_spring.step(
-            f32::from(snap.buttons.right),
-            dt,
-            30.0 * right_omega,
-            (right_base_damp - energy_offset).clamp(0.32, 1.0),
-        ) * self.config.click_feedback.right_strength.clamp(0.0, 2.0);
-
-        let mut primary_press = 0.0f32;
-        let mut squeeze_press = 0.0f32;
-        let mut secondary_press = 0.0f32;
-        let mut rotate_tap_press = 0.0f32;
-        for (val, action) in [
-            (left_val, self.config.click_feedback.left),
-            (middle_val, self.config.click_feedback.middle),
-            (right_val, self.config.click_feedback.right),
-        ] {
-            match action {
-                ButtonAction::Primary => primary_press += val,
-                ButtonAction::Squeeze => squeeze_press += val,
-                ButtonAction::Secondary => secondary_press += val,
-                ButtonAction::RotateTap => rotate_tap_press += val,
-                ButtonAction::None => {}
-            }
-        }
+            &self.config,
+            &self.motion_registry,
+            &self.renderer,
+            mode == CursorDisplayMode::DynamicOverlay,
+        );
 
         let finder_motion = self
             .config
@@ -921,40 +557,16 @@ impl AppRuntime {
             raw_finder_scale
         };
 
-        // Pose angle (`self.heading_angle`) already integrates wheel + heading above.
-
         let tr = self.transition.update_bound(
             snap.kind,
             dt,
             &self.config,
             &self.motion_registry,
-            |kind| self.renderer.center_offset(kind, pose_angle),
+            |kind| self.renderer.center_offset(kind, transform.angle_rad),
         );
-
-        let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
-        let has_activity = continuous_anim
-            || self.move_player.is_active()
+        let has_activity = pointer_active
             || tr.active
-            || self.scroll_spinner.is_moving()
-            || self.scroll_player.is_active()
-            || self.click_left_player.is_active()
-            || self.click_middle_player.is_active()
-            || self.click_right_player.is_active()
-            || self.double_click_left_player.is_active()
-            || self.double_click_right_player.is_active()
-            || self.double_click_middle_player.is_active()
-            || self.long_press_left_player.is_active()
-            || self.long_press_right_player.is_active()
-            || self.long_press_middle_player.is_active()
-            || snap.velocity.length_squared() > 1.0
-            || lag.length_squared() > 1e-5
-            || (follow_enabled
-                && !self.config.inertia.heading_hold
-                && self.heading_angle.abs() > 0.008)
-            || self.heading_vel.abs() > 0.02
-            || !self.left_spring.is_settled(0.0, 0.005)
-            || !self.middle_spring.is_settled(0.0, 0.005)
-            || !self.right_spring.is_settled(0.0, 0.005)
+            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
             || finder_scale > 1.01;
 
         let pace = self
@@ -963,85 +575,14 @@ impl AppRuntime {
         self.timer.set_active(pace == PaceMode::Active);
 
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
-            let mut motion_sample = move_sample;
-            let sample_slot = |slot: &str, u: f32| -> Option<MotionSample> {
-                let id = self.config.effective_motion_id(slot)?;
-                let motion = self.motion_registry.get(id)?;
-                if motion.channels.is_empty() {
-                    return None;
-                }
-                let params = self.config.effective_motion_params(motion);
-                Some(motion.sample(u.clamp(0.0, 1.0), &params))
-            };
-
-            let out_primary = if left_decl || dbl_left_state.is_some() { 0.0 } else { primary_press };
-            let out_squeeze = if middle_decl || dbl_middle_state.is_some() { 0.0 } else { squeeze_press };
-            let out_secondary = if right_decl || dbl_right_state.is_some() { 0.0 } else { secondary_press };
-            let out_rotate_tap = if right_decl || dbl_right_state.is_some() { 0.0 } else { rotate_tap_press };
-
-            if let Some((u, _)) = left_decl_state {
-                if let Some(s) = sample_slot("click_left", u) {
-                    motion_sample = motion_sample.combine(&s);
-                }
-            }
-            if let Some((u, _)) = middle_decl_state {
-                if let Some(s) = sample_slot("click_middle", u) {
-                    motion_sample = motion_sample.combine(&s);
-                }
-            }
-            if let Some((u, _)) = right_decl_state {
-                if let Some(s) = sample_slot("click_right", u) {
-                    motion_sample = motion_sample.combine(&s);
-                }
-            }
-            for (slot, state) in [
-                ("double_click_left", dbl_left_state),
-                ("double_click_right", dbl_right_state),
-                ("double_click_middle", dbl_middle_state),
-                ("long_press_left", lp_left_state),
-                ("long_press_right", lp_right_state),
-                ("long_press_middle", lp_middle_state),
-            ] {
-                if let Some((u, _)) = state {
-                    if let Some(s) = sample_slot(slot, u) {
-                        motion_sample = motion_sample.combine(&s);
-                    }
-                }
-            }
-
-            if finder_uses_decl && raw_finder_scale > 1.01 {
+            if let Some(motion) = finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01) {
                 let span = (finder_max_scale - 1.0).max(0.1);
                 let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
-                if let Some(s) = sample_slot("finder", u) {
-                    motion_sample = motion_sample.combine(&s);
-                }
+                let sample = motion.sample(u, &self.config.effective_motion_params(motion));
+                transform.motion_sample = transform.motion_sample.combine(&sample);
             }
-            if let Some((u, sign)) = scroll_sample_state {
-                if let Some(mut s) = sample_slot("scroll", u) {
-                    s.rotate_deg *= sign;
-                    s.bend_tail *= sign;
-                    motion_sample = motion_sample.combine(&s);
-                }
-            }
-
-            let transform = FrameTransform {
-                drag_offset,
-                trail: self.move_player.trail(),
-                angle_rad: pose_angle,
-                heading_angle: self.heading_angle,
-                scroll_angle: scroll_offset,
-                motion_style: effective_move_style,
-                scale: finder_scale,
-                primary_press: out_primary,
-                squeeze_press: out_squeeze,
-                secondary_press: out_secondary,
-                rotate_tap_press: out_rotate_tap,
-                motion_sample,
-                time_sec: now_sec,
-                ..Default::default()
-            }
-            .with_transition(tr);
-            self.renderer.render_frame(tr.kind, &transform)?;
+            transform.scale = finder_scale;
+            self.renderer.render_frame(tr.kind, &transform.with_transition(tr))?;
             let (w, h) = self.renderer.frame_size();
             let dst_x = snap.position.x as i32 - (w as i32 / 2);
             let dst_y = snap.position.y as i32 - (h as i32 / 2);
@@ -1242,18 +783,6 @@ fn sync_motion_file_association(enabled: bool) {
 
 #[cfg(not(windows))]
 fn sync_motion_file_association(_enabled: bool) {}
-
-fn wrap_angle(angle: f32) -> f32 {
-    let pi = std::f32::consts::PI;
-    let mut a = angle;
-    while a > pi {
-        a -= 2.0 * pi;
-    }
-    while a < -pi {
-        a += 2.0 * pi;
-    }
-    a
-}
 
 fn load_motion_registry_paths(paths: &[String]) -> MotionRegistry {
     let (registry, errors) = MotionRegistry::with_pack_paths(paths);

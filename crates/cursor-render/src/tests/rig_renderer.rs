@@ -139,6 +139,13 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
             }
         }
         frame.trail = &trail;
+        frame.hotspot = Vec2::new(24.0, -12.0);
+        renderer.render_frame(CursorKind::Normal, &frame)?;
+        let shifted = renderer.frame_pixels();
+        assert_eq!(shifted[(52 * 128 + 88) * 4 + 3], 255);
+        assert!(shifted[(52 * 128 + 70) * 4 + 3] > 120);
+        assert_eq!(shifted[(64 * 128 + 64) * 4 + 3], 0);
+        frame.hotspot = Vec2::ZERO;
         frame.motion_sample.dot_morph = 0.55;
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let px = renderer.frame_pixels();

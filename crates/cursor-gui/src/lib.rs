@@ -1,4 +1,5 @@
 mod md3_theme;
+mod preview;
 mod seed_color_picker;
 
 use std::fs;
@@ -9,8 +10,8 @@ use std::time::Instant;
 
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionPack, MotionRegistry,
-    MotionStyle, ScrollSpinner, ThemeVariant,
-    TransitionAnimator, TransitionCenterMode, TransitionConfig, TransitionStyle,
+    MotionStyle, ThemeVariant, TransitionAnimator, TransitionCenterMode, TransitionConfig,
+    TransitionStyle,
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
@@ -20,7 +21,7 @@ use cursor_platform_win::fingerprint_store::{
     FingerprintConfigFile,
 };
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{CursorRenderer, FrameTransform, RenderError, RigVectorRenderer};
+use cursor_render::{PointerAnimator, RenderError, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
     apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row, semibold_family,
@@ -155,15 +156,10 @@ struct SettingsApp {
     preview_renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
     preview_transition: TransitionAnimator,
-    preview_scroll: ScrollSpinner,
-    preview_scroll_player: cursor_core::SlotPlayer,
-    preview_move_player: cursor_core::MovePlayer,
-    preview_area: Option<egui::Rect>,
-    preview_position: glam::Vec2,
+    preview_pointer: PointerAnimator,
+    preview_input: preview::PreviewInput,
     preview_texture: Option<egui::TextureHandle>,
     show_hotspot: bool,
-    preview_scroll_returning: bool,
-    preview_last_kind: CursorKind,
     blog_note: String,
     blog_popup_pos: Option<egui::Pos2>,
     blog_popup_size: egui::Vec2,
@@ -190,13 +186,17 @@ impl SettingsApp {
         let installed_packs = scan_packs_dir(&packs_dir);
         let installed_motion_packs = scan_motion_packs_dir(&packs_dir);
         let theme_for_preview = config.theme;
-        let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
+        let mut preview_renderer = RigVectorRenderer::new(
+            preview::FRAME_SIZE,
+            preview::FRAME_SIZE,
+            theme_for_preview,
+        )?;
         let init_cursor_paths = config.active_cursor_pack_paths();
         apply_packs_to_renderer_gui(&mut preview_renderer, &init_cursor_paths);
         let init_motion_paths = config.active_motion_pack_paths();
         let (motion_registry, _) = load_motion_registry_paths_for_gui(&init_motion_paths);
-        let mut preview_move_player = cursor_core::MovePlayer::default();
-        preview_move_player.configure(&config, &motion_registry);
+        let mut preview_pointer = PointerAnimator::default();
+        preview_pointer.movement.configure(&config, &motion_registry);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_synced_static = if config.shell_cursor_fallback {
@@ -231,15 +231,10 @@ impl SettingsApp {
             preview_renderer,
             motion_registry,
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
-            preview_scroll: ScrollSpinner::default(),
-            preview_scroll_player: cursor_core::SlotPlayer::default(),
-            preview_move_player,
-            preview_area: None,
-            preview_position: glam::Vec2::ZERO,
+            preview_pointer,
+            preview_input: preview::PreviewInput::default(),
             preview_texture: None,
             show_hotspot: false,
-            preview_scroll_returning: false,
-            preview_last_kind: CursorKind::Normal,
             blog_note: String::new(),
             blog_popup_pos: None,
             blog_popup_size: egui::vec2(228.0, 132.0),
@@ -633,7 +628,7 @@ impl SettingsApp {
     }
 
     fn save(&mut self) {
-        self.preview_move_player.configure(&self.config, &self.motion_registry);
+        self.preview_pointer.movement.configure(&self.config, &self.motion_registry);
         match save_config(&self.config_path, &self.config) {
             Ok(()) => {
                 self.dirty = false;
@@ -725,186 +720,15 @@ impl SettingsApp {
     fn render_preview(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "光标预览与切换动画", tokens);
 
-        let now = Instant::now();
-        let elapsed = now.duration_since(self.last_frame).as_secs_f32();
-        let dt = elapsed.min(0.05);
-        self.last_frame = now;
-        let time_sec = now.duration_since(self.start_time).as_secs_f64();
-
-        self.preview_renderer.set_theme(self.config.theme);
-        self.preview_renderer
-            .set_seed_color(self.config.cursor_seed_color);
-        self.preview_renderer
-            .set_base_scale(4.16 * self.config.cursor_size_scale);
-        let force_upright = self.preview_renderer.cursor_is_radial(self.preview_kind)
-            || (self.preview_kind.is_resize() && self.config.resize_auto_upright)
-            || (self.preview_kind == CursorKind::Text && self.config.text_auto_upright);
-        let kind_changed = self.preview_kind != self.preview_last_kind;
-        if kind_changed {
-            self.preview_last_kind = self.preview_kind;
-            if self.config.scroll.auto_return {
-                self.preview_scroll_returning = true;
-            }
-        }
-        let sc_motion = self
-            .config
-            .effective_motion_id("scroll")
-            .and_then(|id| self.motion_registry.get(id));
-        let sc_uses_spinner = self.config.scroll.enabled
-            && sc_motion.is_some_and(|m| m.operator.as_deref() == Some("scroll_spinner"));
-        let sc_uses_decl = self.config.scroll.enabled
-            && sc_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
-
-        let scroll_angle = if sc_uses_spinner {
-            self.preview_scroll_player.cancel();
-            let a = self.preview_scroll.step_with_return(
-                dt,
-                &self.config.scroll,
-                self.preview_scroll_returning || force_upright,
-            );
-            if self.preview_scroll.is_settled() {
-                self.preview_scroll_returning = false;
-            }
-            a
-        } else {
-            self.preview_scroll_returning = false;
-            self.preview_scroll.reset();
-            0.0
-        };
-        let sc_decl_state = if sc_uses_decl {
-            self.preview_scroll_player.step(dt)
-        } else {
-            None
-        };
-
-        let tr = self.preview_transition.update_bound(
-            self.preview_kind,
-            dt,
-            &self.config,
-            &self.motion_registry,
-            |kind| self.preview_renderer.center_offset(kind, scroll_angle),
-        );
-        let mut motion_sample = cursor_core::MotionSample::default();
-        if self.preview_move_player.is_bound() {
-            let delta = ui.input(|input| {
-                let over_preview = input.pointer.hover_pos().is_some_and(|pos| {
-                    self.preview_area.is_some_and(|rect| rect.contains(pos))
-                });
-                if over_preview && elapsed < 0.2 {
-                    input.pointer.delta() * input.pixels_per_point()
-                } else {
-                    egui::Vec2::ZERO
-                }
-            });
-            let movement = glam::Vec2::new(delta.x, delta.y);
-            self.preview_position += movement;
-            let snap = cursor_core::CursorSnapshot {
-                position: self.preview_position,
-                velocity: movement / elapsed.max(0.001),
-                timestamp_sec: time_sec,
-                ..Default::default()
-            };
-            motion_sample = self.preview_move_player.step(&snap, elapsed);
-        }
-        if let Some((u, sign)) = sc_decl_state {
-            if let Some(m) = sc_motion {
-                let params = self.config.effective_motion_params(m);
-                let mut s = m.sample(u, &params);
-                s.rotate_deg *= sign;
-                s.bend_tail *= sign;
-                motion_sample = motion_sample.combine(&s);
-            }
-        }
-
-        let transform = FrameTransform {
-            trail: self.preview_move_player.trail(),
-            scale: 1.0,
-            angle_rad: scroll_angle,
-            scroll_angle,
-            motion_sample,
-            time_sec,
-            ..Default::default()
-        }
-        .with_transition(tr);
-        let _ = self.preview_renderer.render_frame(tr.kind, &transform);
-        let (w, h) = self.preview_renderer.frame_size();
-        let color_image = egui::ColorImage::from_rgba_premultiplied(
-            [w as usize, h as usize],
-            self.preview_renderer.frame_pixels(),
-        );
-        let tex = match &mut self.preview_texture {
-            Some(handle) => {
-                handle.set(color_image, egui::TextureOptions::LINEAR);
-                handle.clone()
-            }
-            None => {
-                let handle = ui.ctx().load_texture(
-                    "cursor_preview",
-                    color_image,
-                    egui::TextureOptions::LINEAR,
-                );
-                self.preview_texture = Some(handle.clone());
-                handle
-            }
-        };
-
-        if tr.active
-            || self.preview_move_player.is_active()
-            || !self.preview_scroll.is_settled()
-            || self.preview_scroll_player.is_active()
-            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
-        {
-            ui.ctx().request_repaint();
-        }
-
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
-                egui::Frame::new()
-                    .fill(tokens.surface_container)
-                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                    .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        let resp = ui.add(
-                            egui::Image::new((tex.id(), egui::vec2(160.0, 160.0)))
-                                .sense(egui::Sense::hover()),
-                        );
-                        self.preview_area = Some(resp.rect);
-                        if self.show_hotspot {
-                            paint_hotspot_marker(ui.painter(), resp.rect.center());
-                        }
-                        if resp.hovered() {
-                            let dy = ui.input(|i| i.raw_scroll_delta.y);
-                            if dy.abs() > 0.1 {
-                                let delta = (dy / 40.0 * 120.0).round() as i32;
-                                if !self.preview_renderer.cursor_is_radial(self.preview_kind) {
-                                    self.preview_scroll_returning = false;
-                                    let sc_decl = self
-                                        .config
-                                        .effective_motion_id("scroll")
-                                        .and_then(|id| self.motion_registry.get(id))
-                                        .is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
-                                    if sc_decl {
-                                        let sign = if delta < 0 { -1.0 } else { 1.0 };
-                                        self.preview_scroll_player.trigger(360, sign);
-                                    } else {
-                                        self.preview_scroll.impulse(delta, &self.config.scroll);
-                                    }
-                                }
-                                ui.ctx().request_repaint();
-                            }
-                        }
-                    });
+                self.preview_canvas(ui, tokens);
 
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
                     field_label(ui, "点击切换测试形态", tokens);
                     ui.label(
-                        egui::RichText::new(if self.preview_move_player.is_bound() {
-                            "在预览框内移动或滚动鼠标可测试动效"
-                        } else {
-                            "点击切换光标，在预览框内滚动鼠标可测试滚轮动效"
-                        })
+                        egui::RichText::new("在预览框内点击左、中、右键，按住左键拖动或滚动滚轮来测试动效")
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                     );
@@ -3422,30 +3246,6 @@ impl eframe::App for SettingsApp {
             }
         }
     }
-}
-
-fn paint_hotspot_marker(painter: &egui::Painter, c: egui::Pos2) {
-    let accent = egui::Color32::from_rgb(239, 68, 68);
-    let halo = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 220);
-    let s = 1.6_f32;
-    painter.line_segment(
-        [egui::pos2(c.x - 9.0, c.y), egui::pos2(c.x + 9.0, c.y)],
-        Stroke::new(s + 1.4, halo),
-    );
-    painter.line_segment(
-        [egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y + 9.0)],
-        Stroke::new(s + 1.4, halo),
-    );
-    painter.line_segment(
-        [egui::pos2(c.x - 9.0, c.y), egui::pos2(c.x + 9.0, c.y)],
-        Stroke::new(s, accent),
-    );
-    painter.line_segment(
-        [egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y + 9.0)],
-        Stroke::new(s, accent),
-    );
-    painter.circle_filled(c, 2.8, halo);
-    painter.circle_filled(c, 1.8, accent);
 }
 
 impl SettingsApp {
