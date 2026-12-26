@@ -1,0 +1,192 @@
+{
+  "format_version": 1,
+  "name": "Fluctus Motion",
+  "author": "Filide-Fluctus-Cursor",
+  "motions": [
+    {
+      "id": "anchored-drag",
+      "name": "锚定拖拽",
+      "description": "热点锁定，尾部随速度阻尼滞后。",
+      "applies_to": ["move"],
+      "operator": "anchored_drag",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "ease-out-cubic" },
+        { "key": "strength", "type": "float", "label": "形变强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" },
+        { "key": "response_speed", "type": "float", "label": "响应速度", "default": 22.0, "min": 6.0, "max": 48.0, "step": 1.0 },
+        { "key": "max_drag_px", "type": "float", "label": "最大拖拽", "default": 12.0, "min": 2.0, "max": 28.0, "step": 0.5, "unit": "px" }
+      ]
+    },
+    {
+      "id": "elastic-bend",
+      "name": "弹性弯折",
+      "description": "增强弯折并随速度轻度拉伸。",
+      "applies_to": ["move"],
+      "operator": "elastic_bend",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "ease-out-cubic" },
+        { "key": "strength", "type": "float", "label": "形变强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" },
+        { "key": "response_speed", "type": "float", "label": "响应速度", "default": 22.0, "min": 6.0, "max": 48.0, "step": 1.0 },
+        { "key": "max_drag_px", "type": "float", "label": "最大拖拽", "default": 12.0, "min": 2.0, "max": 28.0, "step": 0.5, "unit": "px" }
+      ]
+    },
+    {
+      "id": "glide-tilt",
+      "name": "轻盈倾侧",
+      "description": "绕热点做刚性轻倾与轻微滞后。",
+      "applies_to": ["move"],
+      "operator": "glide_tilt",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "ease-out-cubic" },
+        { "key": "strength", "type": "float", "label": "倾斜强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" },
+        { "key": "response_speed", "type": "float", "label": "响应速度", "default": 22.0, "min": 6.0, "max": 48.0, "step": 1.0 },
+        { "key": "max_drag_px", "type": "float", "label": "最大拖拽", "default": 12.0, "min": 2.0, "max": 28.0, "step": 0.5, "unit": "px" }
+      ]
+    },
+    {
+      "id": "follow-heading",
+      "name": "转向跟随",
+      "description": "围绕热点旋转指向移动方向。",
+      "applies_to": ["move"],
+      "operator": "follow_heading",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "ease-out-cubic" },
+        { "key": "response_speed", "type": "float", "label": "转向速度", "default": 22.0, "min": 4.0, "max": 32.0, "step": 1.0 },
+        { "key": "heading_hold", "type": "bool", "label": "停止后保持角度", "default": false }
+      ]
+    },
+    {
+      "id": "path-morph",
+      "name": "轮廓变形",
+      "description": "均匀弧长重采样与顶点/颜色连续插值。",
+      "applies_to": ["switch"],
+      "operator": "path_morph",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "morph_by_center", "type": "bool", "label": "先中心变形再滑向热点", "default": false }
+      ]
+    },
+    {
+      "id": "axial-squash",
+      "name": "轴向展缩",
+      "description": "沿主轴压缩并沿垂直方向拉宽切换。",
+      "applies_to": ["switch"],
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "strength", "type": "float", "label": "展缩强度", "default": 1.0, "min": 0.2, "max": 1.5, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along":  { "keys": [[0.0, 1.0], [0.44, 0.16], [0.44, 0.18], [1.0, 1.0]], "amount": "strength" },
+        "scale_across": { "keys": [[0.0, 1.0], [0.44, 1.26], [0.44, 1.22], [1.0, 1.0]], "amount": "strength" },
+        "opacity":      { "keys": [[0.0, 1.0], [0.44, 0.35], [1.0, 1.0]] }
+      }
+    },
+    {
+      "id": "perp-squash",
+      "name": "垂直展缩",
+      "description": "沿垂直主轴压缩并沿主轴拉长切换。",
+      "applies_to": ["switch"],
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "strength", "type": "float", "label": "展缩强度", "default": 1.0, "min": 0.2, "max": 1.5, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along":  { "keys": [[0.0, 1.0], [0.44, 1.26], [0.44, 1.22], [1.0, 1.0]], "amount": "strength" },
+        "scale_across": { "keys": [[0.0, 1.0], [0.44, 0.16], [0.44, 0.18], [1.0, 1.0]], "amount": "strength" },
+        "opacity":      { "keys": [[0.0, 1.0], [0.44, 0.35], [1.0, 1.0]] }
+      }
+    },
+    {
+      "id": "scale-pop",
+      "name": "缩放弹跳",
+      "description": "围绕视觉中心快速缩小并弹入新光标。",
+      "applies_to": ["switch"],
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "strength", "type": "float", "label": "缩放强度", "default": 1.0, "min": 0.2, "max": 1.5, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along":  { "keys": [[0.0, 1.0], [0.42, 0.35], [0.42, 0.32], [1.0, 1.0]], "amount": "strength" },
+        "scale_across": { "keys": [[0.0, 1.0], [0.42, 0.35], [0.42, 0.32], [1.0, 1.0]], "amount": "strength" },
+        "opacity":      { "keys": [[0.0, 1.0], [0.42, 0.30], [1.0, 1.0]] }
+      }
+    },
+    {
+      "id": "primary-press",
+      "name": "轴向按压",
+      "description": "沿主轴压扁并轻微补偿垂直宽度。",
+      "applies_to": ["click"],
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "strength", "type": "float", "label": "按压强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along":  { "keys": [[0.0, 1.0], [0.32, 0.86], [1.0, 1.0]], "amount": "strength" },
+        "scale_across": { "keys": [[0.0, 1.0], [0.32, 1.04], [1.0, 1.0]], "amount": "strength" }
+      }
+    },
+    {
+      "id": "squeeze",
+      "name": "中心收缩",
+      "description": "向热点方向等比收缩。",
+      "applies_to": ["click"],
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "ease-out-cubic" },
+        { "key": "strength", "type": "float", "label": "收缩强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along":  { "keys": [[0.0, 1.0], [0.32, 0.84], [1.0, 1.0]], "amount": "strength" },
+        "scale_across": { "keys": [[0.0, 1.0], [0.32, 0.84], [1.0, 1.0]], "amount": "strength" }
+      }
+    },
+    {
+      "id": "secondary-wing",
+      "name": "侧翼内收",
+      "description": "非径向光标正侧翼向内微收。",
+      "applies_to": ["click"],
+      "operator": "wing_tuck",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-bouncy" },
+        { "key": "strength", "type": "float", "label": "内收强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" }
+      ]
+    },
+    {
+      "id": "rotate-tap",
+      "name": "轻旋点按",
+      "description": "绕热点顺时针轻旋并轻微缩放。",
+      "applies_to": ["click"],
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "strength", "type": "float", "label": "点按强度", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "rotate_deg":   { "keys": [[0.0, 0.0], [0.30, 13.75], [1.0, 0.0]], "amount": "strength" },
+        "scale_along":  { "keys": [[0.0, 1.0], [0.30, 0.93], [1.0, 1.0]], "amount": "strength" },
+        "scale_across": { "keys": [[0.0, 1.0], [0.30, 0.93], [1.0, 1.0]], "amount": "strength" }
+      }
+    },
+    {
+      "id": "scroll-spinner",
+      "name": "滚轮旋转",
+      "description": "随滚轮格数叠加旋转，支持回卷卸圈与无限多圈。",
+      "applies_to": ["scroll"],
+      "operator": "scroll_spinner",
+      "params": [
+        { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
+        { "key": "step_deg", "type": "float", "label": "每格角度", "default": 20.0, "min": 5.0, "max": 90.0, "step": 1.0, "unit": "°" },
+        { "key": "max_deg", "type": "float", "label": "最大倾角", "default": 48.0, "min": 10.0, "max": 180.0, "step": 1.0, "unit": "°" },
+        { "key": "invert", "type": "bool", "label": "反转方向", "default": false },
+        { "key": "auto_return", "type": "bool", "label": "自动回正", "default": true },
+        { "key": "unlimited", "type": "bool", "label": "无限多圈", "default": false },
+        { "key": "unwind_turns", "type": "bool", "label": "原路倒转卸圈", "default": true }
+      ]
+    }
+  ],
+  "presets": {
+    "move":         { "motion": "anchored-drag" },
+    "switch":       { "motion": "path-morph", "duration_ms": 220 },
+    "click_left":   { "motion": "primary-press", "params": { "curve": "spring-snappy", "strength": 1.0 } },
+    "click_middle": { "motion": "squeeze", "params": { "curve": "ease-out-cubic", "strength": 1.0 } },
+    "click_right":  { "motion": "secondary-wing", "params": { "curve": "spring-bouncy", "strength": 1.0 } },
+    "scroll":       { "motion": "scroll-spinner" }
+  }
+}
