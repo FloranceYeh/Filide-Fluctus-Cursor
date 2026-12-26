@@ -1,5 +1,6 @@
 mod md3_theme;
 mod preview;
+mod curve_animation;
 mod seed_color_picker;
 
 use std::fs;
@@ -868,6 +869,17 @@ impl SettingsApp {
                     curve_preview(ui, self.config.transition.curve, tokens);
                 }
             });
+            let motion=self.config.effective_motion_id("switch").and_then(|id|self.motion_registry.get(id));
+            let custom=motion.is_some_and(|m|m.operator.is_none() && !m.channels.is_empty());
+            let mut cfg=self.config.transition.clone();
+            if motion.is_some_and(|m|m.operator.as_deref()==Some("path_morph")) {
+                cfg.style=TransitionStyle::PathMorph;
+            }
+            let demo=if custom {curve_animation::Demo::Response(cfg.curve)}
+                else {curve_animation::Demo::Switch(cfg)};
+            curve_animation::show(ui,"transition",demo,
+                &mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,tokens);
+
 
             ui.add_space(6.0);
             slider_label(ui, "形变过渡时长 (ms)", tokens);
@@ -1427,7 +1439,7 @@ impl SettingsApp {
             {
                 if motion.operator.is_none() {
                     self.dirty |=
-                        render_motion_params(ui, "move", motion, &mut self.config, tokens);
+                        render_motion_params(ui, "move", motion, &mut self.config, &mut self.preview_renderer, tokens);
                 }
             }
 
@@ -1483,6 +1495,16 @@ impl SettingsApp {
                     curve_selector(ui, "motion_curve", &mut self.config.inertia.curve, tokens);
                 curve_preview(ui, self.config.inertia.curve, tokens);
             });
+            let motion=self.config.effective_motion_id("move").and_then(|id|self.motion_registry.get(id));
+            let custom=motion.is_some_and(|m|m.operator.is_none() && !m.channels.is_empty());
+            let mut cfg=self.config.inertia.clone();
+            cfg.style=match motion.and_then(|m|m.operator.as_deref()) {
+                Some("anchored_drag")=>MotionStyle::AnchoredDrag,Some("elastic_bend")=>MotionStyle::ElasticBend,
+                Some("glide_tilt")=>MotionStyle::GlideTilt,Some("follow_heading")=>MotionStyle::FollowHeading,_=>cfg.style
+            };
+            let demo=if custom {curve_animation::Demo::Response(cfg.curve)} else {curve_animation::Demo::Move(cfg)};
+            curve_animation::show(ui,"inertia",demo,&mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,tokens);
+
 
             ui.add_space(10.0);
             slider_label(ui, "甩动强度 (0× ~ 5×)", tokens);
@@ -1754,7 +1776,7 @@ impl SettingsApp {
                         .find(|m| m.id == sel_id)
                     {
                         app.dirty |=
-                            render_motion_params(ui, slot, motion, &mut app.config, tokens);
+                            render_motion_params(ui, slot, motion, &mut app.config, &mut app.preview_renderer, tokens);
                     }
                 }
             });
@@ -1774,6 +1796,9 @@ impl SettingsApp {
                     &mut self.config.click_feedback.left,
                     &mut self.config.click_feedback.left_curve,
                     &mut self.config.click_feedback.left_strength,
+                    self.config.click_feedback.rebound_energy,
+                    &mut self.preview_renderer,
+                    self.config.theme,self.config.cursor_seed_color,
                     tokens,
                 );
             }
@@ -1789,6 +1814,9 @@ impl SettingsApp {
                     &mut self.config.click_feedback.right,
                     &mut self.config.click_feedback.right_curve,
                     &mut self.config.click_feedback.right_strength,
+                    self.config.click_feedback.rebound_energy,
+                    &mut self.preview_renderer,
+                    self.config.theme,self.config.cursor_seed_color,
                     tokens,
                 );
             }
@@ -1804,6 +1832,9 @@ impl SettingsApp {
                     &mut self.config.click_feedback.middle,
                     &mut self.config.click_feedback.middle_curve,
                     &mut self.config.click_feedback.middle_strength,
+                    self.config.click_feedback.rebound_energy,
+                    &mut self.preview_renderer,
+                    self.config.theme,self.config.cursor_seed_color,
                     tokens,
                 );
             }
@@ -2038,6 +2069,8 @@ impl SettingsApp {
                                 schema,
                                 val,
                                 enabled,
+                                &mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,
+                                (motion.operator.as_deref()==Some("scroll_spinner")).then_some(&self.config.scroll),
                                 tokens,
                             ) {
                                 any_changed = true;
@@ -2170,6 +2203,7 @@ impl SettingsApp {
                                 schema,
                                 val,
                                 enabled,
+                                &mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,None,
                                 tokens,
                             ) {
                                 any_changed = true;
@@ -3039,6 +3073,7 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        curve_animation::prune(ctx);
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
         let os_theme=ctx.theme();
@@ -4264,6 +4299,10 @@ fn button_anim_card(
     action: &mut ButtonAction,
     curve: &mut MotionCurve,
     strength: &mut f32,
+    rebound:f32,
+    renderer:&mut RigVectorRenderer,
+    theme:ThemeVariant,
+    seed:[u8;3],
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
@@ -4345,6 +4384,12 @@ fn button_anim_card(
             changed |= curve_selector(ui, id_salt, curve, tokens);
             curve_preview(ui, *curve, tokens);
         });
+        let custom=selected_motion_id.as_deref().is_some_and(|id|click_groups.iter().flat_map(|(_,ms)|ms.iter())
+            .any(|m|m.id==id && m.operator.is_none() && !m.channels.is_empty()));
+        let demo=if custom || *action==ButtonAction::None {curve_animation::Demo::Response(*curve)} else {
+            curve_animation::Demo::Click{curve:*curve,action:*action,strength:*strength,rebound}
+        };
+        curve_animation::show(ui,id_salt,demo,renderer,theme,seed,tokens);
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("强度")
@@ -4713,6 +4758,7 @@ fn render_motion_params(
     slot: &str,
     motion: &cursor_core::MotionDef,
     config: &mut Config,
+    renderer: &mut RigVectorRenderer,
     tokens: Md3Tokens,
 ) -> bool {
     let mut resolved = config.effective_motion_params(motion);
@@ -4725,10 +4771,12 @@ fn render_motion_params(
             .or_insert_with(|| param.default_value());
         changed |= render_param_schema_row(
             ui,
-            &format!("{slot}_{}", param.key),
+            &format!("{slot}_{}_{}", motion.id,param.key),
             param,
             entry,
             enabled,
+            renderer,config.theme,config.cursor_seed_color,
+            (motion.operator.as_deref()==Some("scroll_spinner")).then_some(&config.scroll),
             tokens,
         );
     }
@@ -4746,6 +4794,10 @@ fn render_param_schema_row(
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
+    renderer:&mut RigVectorRenderer,
+    theme:ThemeVariant,
+    seed:[u8;3],
+    scroll:Option<&cursor_core::ScrollAnimConfig>,
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
@@ -4812,6 +4864,11 @@ fn render_param_schema_row(
                 changed |= curve_selector(ui, id_salt, curve, tokens);
                 curve_preview(ui, *curve, tokens);
             });
+            if enabled {
+                let demo=if let Some(cfg)=scroll {let mut cfg=cfg.clone();cfg.curve=*curve;curve_animation::Demo::Scroll(cfg)}
+                    else {curve_animation::Demo::Response(*curve)};
+                curve_animation::show(ui,id_salt,demo,renderer,theme,seed,tokens);
+            }
         }
         _ => {}
     });

@@ -36,6 +36,7 @@ pub struct RigVectorRenderer {
     base_scale: f32,
     default_pack: CursorPack,
     extra_packs: Vec<CursorPack>,
+    pack_revision: u64,
 }
 
 impl RigVectorRenderer {
@@ -57,6 +58,7 @@ impl RigVectorRenderer {
             base_scale: 1.0,
             default_pack,
             extra_packs: Vec::new(),
+            pack_revision: 0,
         })
     }
 
@@ -77,20 +79,26 @@ impl RigVectorRenderer {
     /// Loads a single custom `.ffcpack` cursor pack; any missing cursor falls back to the built-in pack.
     pub fn set_pack(&mut self, pack: CursorPack) {
         self.extra_packs = vec![pack];
+        self.pack_revision=self.pack_revision.wrapping_add(1);
         self.invalidate_render_cache();
     }
 
     /// Loads multiple custom `.ffcpack` cursor packs in order (later overrides earlier).
     pub fn set_packs(&mut self, packs: Vec<CursorPack>) {
         self.extra_packs = packs;
+        self.pack_revision=self.pack_revision.wrapping_add(1);
         self.invalidate_render_cache();
     }
 
     /// Restores the built-in FIlide Cursor `.ffcpack` template.
     pub fn reset_default_pack(&mut self) {
         self.extra_packs.clear();
+        self.pack_revision=self.pack_revision.wrapping_add(1);
         self.invalidate_render_cache();
     }
+
+    /// Changes on loading, replacing or clearing cursor packs (including equal names).
+    pub fn pack_revision(&self)->u64 { self.pack_revision }
 
     /// Returns the highest-priority active pack (or the built-in pack if none are enabled).
     pub fn active_pack(&self) -> &CursorPack {
