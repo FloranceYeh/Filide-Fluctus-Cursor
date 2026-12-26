@@ -101,6 +101,7 @@ impl AppRuntime {
         let motion_paths = config.active_motion_pack_paths();
         let motion_registry = load_motion_registry_paths(&motion_paths);
         renderer.set_seed_color(config.cursor_seed_color);
+        renderer.set_supersample_2x(config.supersample_2x);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         renderer.set_base_scale(dpi_scale * config.cursor_size_scale);
         tracing::info!(theme = ?config.theme, "initialized exact code-generated RigVectorRenderer");
@@ -203,6 +204,7 @@ impl AppRuntime {
         }
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
+        self.renderer.set_supersample_2x(next.supersample_2x);
         self.renderer
             .set_base_scale(self.dpi_scale * next.cursor_size_scale);
         let sync_requested = next.static_sync_revision != self.applied_static_revision;

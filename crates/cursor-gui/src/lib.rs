@@ -2855,6 +2855,15 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            if md3_switch_row(
+                ui,
+                "局部 2× 超采样抗锯齿",
+                "仅对光标包围盒做 2× 渲染并盒滤波下采样，平滑白底与非整数 DPI 边缘（略增内存与 CPU）",
+                &mut self.config.supersample_2x,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
 
         ui.add_space(10.0);

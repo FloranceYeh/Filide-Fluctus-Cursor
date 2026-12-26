@@ -26,6 +26,9 @@ const MORPH_SAMPLES: usize = 64;
 #[derive(Debug)]
 pub struct RigVectorRenderer {
     pixmap: Pixmap,
+    ssaa_pixmap: Option<Pixmap>,
+    last_ssaa_rect: Option<(u32, u32, u32, u32)>,
+    supersample_2x: bool,
     theme: ThemeVariant,
     seed_color: [u8; 3],
     base_scale: f32,
@@ -42,6 +45,9 @@ impl RigVectorRenderer {
         })?;
         Ok(Self {
             pixmap,
+            ssaa_pixmap: None,
+            last_ssaa_rect: None,
+            supersample_2x: false,
             theme,
             seed_color: default_pack.palette.default_seed,
             base_scale: 1.0,
@@ -172,6 +178,19 @@ impl RigVectorRenderer {
 
     pub fn set_base_scale(&mut self, scale: f32) {
         self.base_scale = scale.clamp(0.5, 8.0);
+    }
+
+    /// Enables or disables local 2x supersampled rendering with 2x2 box downsampling.
+    /// Drops the backing 2x buffer immediately when disabled.
+    pub fn set_supersample_2x(&mut self, enabled: bool) {
+        if self.supersample_2x == enabled {
+            return;
+        }
+        self.supersample_2x = enabled;
+        if !enabled {
+            self.ssaa_pixmap = None;
+            self.last_ssaa_rect = None;
+        }
     }
 
     pub fn frame_size(&self) -> (u32, u32) {
@@ -324,6 +343,7 @@ impl RigVectorRenderer {
         transform: &FrameTransform,
         xf: Transform,
         opacity_mul: f32,
+        dirty_2x: &mut Option<[f32; 4]>,
     ) {
         if opacity_mul <= 0.01 {
             return;
@@ -365,6 +385,8 @@ impl RigVectorRenderer {
             let Some(path) = pb.finish() else {
                 continue;
             };
+            let pad = shape.stroke_width * xf.sx.abs().max(xf.sy.abs()) * 0.5 + 4.0;
+            expand_transformed_bounds(dirty_2x, path.bounds(), xf, pad);
             let alpha = (shape.opacity * transform.opacity * transform.motion_sample.opacity * opacity_mul).clamp(0.0, 1.0);
             let alpha_u8 = (alpha * 255.0).round() as u8;
 
@@ -413,12 +435,14 @@ impl RigVectorRenderer {
         from_kind: CursorKind,
         to_kind: CursorKind,
         transform: &FrameTransform,
+        ssaa_scale: f32,
+        dirty_2x: &mut Option<[f32; 4]>,
     ) {
         let t = transform.morph_t;
         let tc = t.clamp(0.0, 1.0);
         let cx = pixmap.width() as f32 * 0.5;
         let cy = pixmap.height() as f32 * 0.5;
-        let s = (transform.scale * self.base_scale).max(0.05);
+        let s = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
 
         let hx = from.hotspot[0] + (to.hotspot[0] - from.hotspot[0]) * tc;
         let hy = from.hotspot[1] + (to.hotspot[1] - from.hotspot[1]) * tc;
@@ -444,6 +468,7 @@ impl RigVectorRenderer {
                 transform,
                 xf,
                 from_alpha,
+                dirty_2x,
             );
         }
 
@@ -498,6 +523,11 @@ impl RigVectorRenderer {
         pb.close();
 
         if let Some(path) = pb.finish() {
+            let morph_pad = from_style.stroke_width.max(to_style.stroke_width)
+                * xf.sx.abs().max(xf.sy.abs())
+                * 0.5
+                + 4.0;
+            expand_transformed_bounds(dirty_2x, path.bounds(), xf, morph_pad);
             let alpha_u8 =
                 ((morph_alpha * transform.opacity * transform.motion_sample.opacity).clamp(0.0, 1.0) * 255.0).round() as u8;
             if let Some(fill_rgb) = lerp_opt_rgb(from_style.fill, to_style.fill, tc) {
@@ -544,6 +574,7 @@ impl RigVectorRenderer {
                 transform,
                 xf,
                 to_alpha,
+                dirty_2x,
             );
         }
     }
@@ -740,6 +771,94 @@ fn align_cyclic(reference: &[Vec2], target: &[Vec2]) -> Vec<Vec2> {
     (0..n).map(|i| target[(i + best_shift) % n]).collect()
 }
 
+fn expand_transformed_bounds(
+    acc: &mut Option<[f32; 4]>,
+    bounds: tiny_skia::Rect,
+    xf: Transform,
+    pad: f32,
+) {
+    let corners = [
+        (bounds.left(), bounds.top()),
+        (bounds.right(), bounds.top()),
+        (bounds.left(), bounds.bottom()),
+        (bounds.right(), bounds.bottom()),
+    ];
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for (x, y) in corners {
+        let tx = xf.sx * x + xf.kx * y + xf.tx;
+        let ty = xf.ky * x + xf.sy * y + xf.ty;
+        min_x = min_x.min(tx);
+        min_y = min_y.min(ty);
+        max_x = max_x.max(tx);
+        max_y = max_y.max(ty);
+    }
+    let next = [min_x - pad, min_y - pad, max_x + pad, max_y + pad];
+    *acc = Some(match *acc {
+        Some(prev) => [
+            prev[0].min(next[0]),
+            prev[1].min(next[1]),
+            prev[2].max(next[2]),
+            prev[3].max(next[3]),
+        ],
+        None => next,
+    });
+}
+
+fn clear_rect_transparent(pixmap: &mut Pixmap, rect: (u32, u32, u32, u32)) {
+    let w = pixmap.width();
+    let h = pixmap.height();
+    let (x0, y0, x1, y1) = (rect.0.min(w), rect.1.min(h), rect.2.min(w), rect.3.min(h));
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let data = pixmap.data_mut();
+    let row_bytes = (w as usize) * 4;
+    let start_x = (x0 as usize) * 4;
+    let end_x = (x1 as usize) * 4;
+    for y in y0..y1 {
+        let base = (y as usize) * row_bytes;
+        data[base + start_x..base + end_x].fill(0);
+    }
+}
+
+fn downsample_2x_box(src: &Pixmap, dst: &mut Pixmap, rect_1x: (u32, u32, u32, u32)) {
+    let dw = dst.width();
+    let dh = dst.height();
+    let sw = src.width() as usize;
+    let (x0, y0, x1, y1) = (
+        rect_1x.0.min(dw),
+        rect_1x.1.min(dh),
+        rect_1x.2.min(dw),
+        rect_1x.3.min(dh),
+    );
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let src_data = src.data();
+    let dst_data = dst.data_mut();
+    let dst_stride = (dw as usize) * 4;
+    let src_stride = sw * 4;
+    for y in y0..y1 {
+        let sy0 = (y as usize * 2) * src_stride;
+        let sy1 = sy0 + src_stride;
+        let dy = (y as usize) * dst_stride;
+        for x in x0..x1 {
+            let sx = (x as usize) * 8;
+            let dx = dy + (x as usize) * 4;
+            for c in 0..4 {
+                let sum = src_data[sy0 + sx + c] as u32
+                    + src_data[sy0 + sx + 4 + c] as u32
+                    + src_data[sy1 + sx + c] as u32
+                    + src_data[sy1 + sx + 4 + c] as u32;
+                dst_data[dx + c] = ((sum + 2) / 4) as u8;
+            }
+        }
+    }
+}
+
 impl CursorRenderer for RigVectorRenderer {
     fn render_frame(
         &mut self,
@@ -757,10 +876,34 @@ impl CursorRenderer for RigVectorRenderer {
         let cursor = cursor_ref.clone();
         let palette = palette_ref.clone();
 
-        let mut pixmap = std::mem::replace(
-            &mut self.pixmap,
-            Pixmap::new(1, 1).ok_or_else(|| RenderError::Backend("alloc".to_owned()))?,
-        );
+        let use_ssaa = self.supersample_2x;
+        let ssaa_scale = if use_ssaa { 2.0 } else { 1.0 };
+
+        let mut target = if use_ssaa {
+            let tw = self.pixmap.width().saturating_mul(2).max(2);
+            let th = self.pixmap.height().saturating_mul(2).max(2);
+            let mut ss = match self.ssaa_pixmap.take() {
+                Some(p) if p.width() == tw && p.height() == th => p,
+                _ => {
+                    let p = Pixmap::new(tw, th).ok_or_else(|| {
+                        RenderError::Backend("failed to allocate 2x ssaa pixmap".to_owned())
+                    })?;
+                    self.last_ssaa_rect = None;
+                    p
+                }
+            };
+            if let Some(prev) = self.last_ssaa_rect.take() {
+                clear_rect_transparent(&mut ss, (prev.0 * 2, prev.1 * 2, prev.2 * 2, prev.3 * 2));
+            }
+            ss
+        } else {
+            std::mem::replace(
+                &mut self.pixmap,
+                Pixmap::new(1, 1).ok_or_else(|| RenderError::Backend("alloc".to_owned()))?,
+            )
+        };
+
+        let mut dirty_bounds: Option<[f32; 4]> = None;
 
         if let Some(from_kind) = transform.morph_from {
             if from_kind != kind {
@@ -768,7 +911,7 @@ impl CursorRenderer for RigVectorRenderer {
                     let from_cursor = from_c.clone();
                     let from_palette = from_p.clone();
                     self.render_path_morph(
-                        &mut pixmap,
+                        &mut target,
                         &from_cursor,
                         &from_palette,
                         &cursor,
@@ -776,8 +919,26 @@ impl CursorRenderer for RigVectorRenderer {
                         from_kind,
                         kind,
                         transform,
+                        ssaa_scale,
+                        &mut dirty_bounds,
                     );
-                    self.pixmap = pixmap;
+                    if use_ssaa {
+                        if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
+                            let dw = self.pixmap.width();
+                            let dh = self.pixmap.height();
+                            let rect_1x = (
+                                (min_x * 0.5).floor().max(0.0) as u32,
+                                (min_y * 0.5).floor().max(0.0) as u32,
+                                ((max_x * 0.5).ceil().max(0.0) as u32).min(dw),
+                                ((max_y * 0.5).ceil().max(0.0) as u32).min(dh),
+                            );
+                            downsample_2x_box(&target, &mut self.pixmap, rect_1x);
+                            self.last_ssaa_rect = Some(rect_1x);
+                        }
+                        self.ssaa_pixmap = Some(target);
+                    } else {
+                        self.pixmap = target;
+                    }
                     return Ok(());
                 }
             }
@@ -786,15 +947,15 @@ impl CursorRenderer for RigVectorRenderer {
         let rig = cursor.resolved_rig();
         let is_radial = cursor.is_radial(kind);
         let [hx, hy] = cursor.hotspot;
-        let cx = pixmap.width() as f32 * 0.5;
-        let cy = pixmap.height() as f32 * 0.5;
-        let s = (transform.scale * self.base_scale).max(0.05);
+        let cx = target.width() as f32 * 0.5;
+        let cy = target.height() as f32 * 0.5;
+        let s = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
         let xf = Transform::from_translate(-hx, -hy)
             .post_scale(s, s)
             .post_translate(cx, cy);
 
         self.draw_cursor_shapes(
-            &mut pixmap,
+            &mut target,
             kind,
             &cursor,
             &palette,
@@ -803,8 +964,26 @@ impl CursorRenderer for RigVectorRenderer {
             transform,
             xf,
             1.0,
+            &mut dirty_bounds,
         );
-        self.pixmap = pixmap;
+
+        if use_ssaa {
+            if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
+                let dw = self.pixmap.width();
+                let dh = self.pixmap.height();
+                let rect_1x = (
+                    (min_x * 0.5).floor().max(0.0) as u32,
+                    (min_y * 0.5).floor().max(0.0) as u32,
+                    ((max_x * 0.5).ceil().max(0.0) as u32).min(dw),
+                    ((max_y * 0.5).ceil().max(0.0) as u32).min(dh),
+                );
+                downsample_2x_box(&target, &mut self.pixmap, rect_1x);
+                self.last_ssaa_rect = Some(rect_1x);
+            }
+            self.ssaa_pixmap = Some(target);
+        } else {
+            self.pixmap = target;
+        }
         Ok(())
     }
 }
