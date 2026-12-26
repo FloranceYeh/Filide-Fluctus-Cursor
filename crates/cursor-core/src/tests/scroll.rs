@@ -1,0 +1,87 @@
+use super::*;
+
+#[test]
+fn wheel_up_and_down_rotate_opposite_directions_and_return() {
+    let cfg = ScrollAnimConfig::default();
+    let mut s = ScrollSpinner::default();
+    s.impulse(120, &cfg);
+    let a_cw = s.step(0.04, &cfg);
+    assert!(a_cw > 0.0, "expected clockwise positive angle, got {a_cw}");
+
+    let mut s2 = ScrollSpinner::default();
+    s2.impulse(-120, &cfg);
+    let a_ccw = s2.step(0.04, &cfg);
+    assert!(
+        a_ccw < 0.0,
+        "expected counter-clockwise negative angle, got {a_ccw}"
+    );
+
+    for _ in 0..80 {
+        s.step(0.02, &cfg);
+    }
+    assert!(s.is_settled());
+}
+
+#[test]
+fn wheel_holds_angle_when_auto_return_disabled() {
+    let cfg = ScrollAnimConfig {
+        auto_return: false,
+        ..ScrollAnimConfig::default()
+    };
+    let mut s = ScrollSpinner::default();
+    s.impulse(120, &cfg);
+    for _ in 0..80 {
+        s.step(0.02, &cfg);
+    }
+    assert!(
+        (s.angle_rad().to_degrees() - cfg.step_deg).abs() < 0.5,
+        "expected angle to hold at {}, got {}",
+        cfg.step_deg,
+        s.angle_rad().to_degrees()
+    );
+}
+
+#[test]
+fn unlimited_scroll_allows_multi_turn_and_syncs_start_angle() {
+    let cfg = ScrollAnimConfig {
+        auto_return: false,
+        unlimited: true,
+        step_deg: 45.0,
+        ..ScrollAnimConfig::default()
+    };
+    let mut s = ScrollSpinner::default();
+    s.sync_angle_rad(90.0_f32.to_radians());
+    for _ in 0..8 {
+        s.impulse(120, &cfg);
+    }
+    for _ in 0..100 {
+        s.step(0.02, &cfg);
+    }
+    let deg = s.angle_rad().to_degrees();
+    assert!((deg - 450.0).abs() < 2.0, "expected ~450 deg, got {deg}");
+}
+
+#[test]
+fn shortest_arc_return_when_unwind_disabled() {
+    let cfg = ScrollAnimConfig {
+        auto_return: true,
+        unlimited: true,
+        unwind_turns: false,
+        step_deg: 60.0,
+        ..ScrollAnimConfig::default()
+    };
+    let mut s = ScrollSpinner::default();
+    // Accumulate 7 notches = 420 deg -> wrapped shortest arc is +60 deg.
+    for _ in 0..7 {
+        s.impulse(120, &cfg);
+    }
+    let a = s.step(0.02, &cfg).to_degrees();
+    assert!(
+        a.abs() < 180.0,
+        "expected shortest-arc wrap within 180 deg, got {a}"
+    );
+    for _ in 0..100 {
+        s.step(0.02, &cfg);
+    }
+    assert!(s.is_settled());
+}
