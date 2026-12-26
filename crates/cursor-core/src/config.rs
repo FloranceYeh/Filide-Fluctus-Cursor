@@ -534,6 +534,24 @@ impl Config {
             "click_left" => self.click_feedback.left.motion_id(),
             "click_middle" => self.click_feedback.middle.motion_id(),
             "click_right" => self.click_feedback.right.motion_id(),
+            "double_click_left" if self.gestures.double_click_enabled_left => {
+                Some("double-tap-pulse")
+            }
+            "double_click_right" if self.gestures.double_click_enabled_right => {
+                Some("double-tap-pulse")
+            }
+            "double_click_middle" if self.gestures.double_click_enabled_middle => {
+                Some("double-tap-pulse")
+            }
+            "long_press_left" if self.gestures.long_press_enabled_left => {
+                Some("long-press-charge")
+            }
+            "long_press_right" if self.gestures.long_press_enabled_right => {
+                Some("long-press-charge")
+            }
+            "long_press_middle" if self.gestures.long_press_enabled_middle => {
+                Some("long-press-charge")
+            }
             "scroll" if self.scroll.enabled => Some("scroll-spinner"),
             "finder" if self.finder.enabled => Some("magnify-focus"),
             _ => None,

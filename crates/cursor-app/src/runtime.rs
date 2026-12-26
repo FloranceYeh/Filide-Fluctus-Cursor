@@ -928,10 +928,10 @@ impl AppRuntime {
                 Some(motion.sample(u.clamp(0.0, 1.0), &params))
             };
 
-            let out_primary = if left_decl { 0.0 } else { primary_press };
-            let out_squeeze = if middle_decl { 0.0 } else { squeeze_press };
-            let out_secondary = if right_decl { 0.0 } else { secondary_press };
-            let out_rotate_tap = if right_decl { 0.0 } else { rotate_tap_press };
+            let out_primary = if left_decl || dbl_left_state.is_some() { 0.0 } else { primary_press };
+            let out_squeeze = if middle_decl || dbl_middle_state.is_some() { 0.0 } else { squeeze_press };
+            let out_secondary = if right_decl || dbl_right_state.is_some() { 0.0 } else { secondary_press };
+            let out_rotate_tap = if right_decl || dbl_right_state.is_some() { 0.0 } else { rotate_tap_press };
 
             if let Some((u, _)) = left_decl_state {
                 if let Some(s) = sample_slot("click_left", u) {

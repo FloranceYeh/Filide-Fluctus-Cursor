@@ -1650,6 +1650,25 @@ impl SettingsApp {
 
             // Global trigger parameters card positioned above the per-button sub-view.
             match self.button_event_tab {
+                ButtonEventSubTab::Click => {
+                    md3_card(ui, tokens, |ui| {
+                        section_caption(ui, "全局单击参数", tokens);
+                        slider_label(ui, "全局回弹势能（降低阻尼，作用于左/右/中键）", tokens);
+                        if ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut self.config.click_feedback.rebound_energy,
+                                    0.0..=4.0,
+                                )
+                                .suffix("×"),
+                            )
+                            .changed()
+                        {
+                            self.dirty = true;
+                        }
+                    });
+                    ui.add_space(10.0);
+                }
                 ButtonEventSubTab::DoubleClick => {
                     md3_card(ui, tokens, |ui| {
                         section_caption(ui, "全局双击触发参数", tokens);
@@ -2302,25 +2321,7 @@ impl SettingsApp {
             | (ButtonAnimTab::Right, ButtonEventSubTab::Scroll) => {}
         }
 
-        if !matches!(self.button_tab, ButtonAnimTab::Finder) && self.button_event_tab == ButtonEventSubTab::Click {
-            ui.add_space(10.0);
-            md3_card(ui, tokens, |ui| {
-                section_caption(ui, "全局点击参数", tokens);
-                slider_label(ui, "全局回弹势能（降低阻尼，作用于左/中/右键）", tokens);
-                if ui
-                    .add(
-                        egui::Slider::new(
-                            &mut self.config.click_feedback.rebound_energy,
-                            0.0..=4.0,
-                        )
-                        .suffix("×"),
-                    )
-                    .changed()
-                {
-                    self.dirty = true;
-                }
-            });
-        }
+
     }
 
     fn poll_fingerprint_capture(&mut self, ctx: &egui::Context) {
