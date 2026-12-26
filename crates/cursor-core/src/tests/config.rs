@@ -14,3 +14,36 @@ fn older_config_defaults_startup_to_disabled() {
         })
     ));
 }
+
+#[test]
+fn monitor_refresh_migration_and_manual_cap() {
+    let old_144: super::Config = serde_json::from_str(r#"{"max_fps":144}"#).unwrap();
+    let factory=super::Config::default();
+    let old_cap: super::Config = serde_json::from_str(r#"{"max_fps":90}"#).unwrap();
+    let explicit: super::Config = serde_json::from_str(r#"{"max_fps":144,"follow_display_refresh":false}"#).unwrap();
+    let period = |hz| std::time::Duration::from_secs_f64(1.0/hz);
+    assert_eq!(factory.active_frame_period(540.0), period(540.0));
+    assert_eq!(old_144.active_frame_period(540.0), period(144.0));
+    assert_eq!(old_cap.active_frame_period(360.0), period(90.0));
+    assert_eq!(old_cap.active_frame_period(59.94), period(90.0));
+    assert_eq!(factory.active_frame_period(59.94),period(59.94));
+    assert_eq!(explicit.active_frame_period(240.0), period(144.0));
+    let too_low:super::Config=serde_json::from_str(r#"{"max_fps":1,"follow_display_refresh":false}"#).unwrap();
+    assert_eq!(too_low.active_frame_period(165.0),period(30.0));
+    assert_eq!(explicit.active_frame_period(5.0),period(144.0));
+    assert_eq!(factory.active_frame_period(5.0),period(5.0));
+    assert!((factory.active_update_period(5.0).as_secs_f64()-1.0/60.0).abs()<1e-9);
+    assert!((too_low.active_update_period(165.0).as_secs_f64()-1.0/60.0).abs()<1e-9);
+    assert!((factory.active_update_period(24.0).as_secs_f64()-1.0/72.0).abs()<1e-9);
+    assert!((factory.active_update_period(32.0).as_secs_f64()-1.0/64.0).abs()<1e-9);
+    assert!((factory.active_update_period(59.94).as_secs_f64()-1.0/119.88).abs()<1e-9);
+    assert_eq!(factory.active_update_period(360.0),period(360.0));
+    let mut toggled=old_cap.clone();
+    toggled.follow_display_refresh=Some(true);
+    assert_eq!(toggled.active_frame_period(360.0),period(360.0));
+    let restored:super::Config=serde_json::from_str(&serde_json::to_string(&toggled).unwrap()).unwrap();
+    assert_eq!(restored.max_fps,90);
+    let mut restored=restored;
+    restored.follow_display_refresh=Some(false);
+    assert_eq!(restored.active_frame_period(360.0),period(90.0));
+}

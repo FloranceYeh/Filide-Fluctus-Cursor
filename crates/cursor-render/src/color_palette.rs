@@ -30,6 +30,20 @@ fn rgb_to_argb([r, g, b]: [u8; 3]) -> Argb {
 
 /// Computes the Material Design 3 color scheme for the GUI from a seed color and light/dark mode.
 pub fn resolve_md3_ui_colors(seed: [u8; 3], theme: ThemeVariant) -> Md3ColorSet {
+    thread_local! {
+        static LAST: std::cell::Cell<Option<([u8; 3], ThemeVariant, Md3ColorSet)>> = const { std::cell::Cell::new(None) };
+    }
+    LAST.with(|cache| {
+        if let Some((old_seed, old_theme, colors)) = cache.get() {
+            if seed == old_seed && theme == old_theme { return colors; }
+        }
+        let colors = compute_md3_ui_colors(seed, theme);
+        cache.set(Some((seed, theme, colors)));
+        colors
+    })
+}
+
+fn compute_md3_ui_colors(seed: [u8; 3], theme: ThemeVariant) -> Md3ColorSet {
     let built = ThemeBuilder::with_source(rgb_to_argb(seed)).build();
     let scheme = match theme {
         ThemeVariant::Light => &built.schemes.light,
@@ -92,6 +106,26 @@ pub fn resolve_pack_color(
 }
 
 fn resolve_token(token: PackColorToken, seed: [u8; 3], theme: ThemeVariant) -> [u8; 3] {
+    if let PackColorToken::Fixed { color } = token { return color; }
+    // Tokens are values, not names: custom packs sharing a name cannot poison the cache.
+    // Bound persistent storage even during arbitrary seed/palette editing.
+    type Entry = (PackColorToken, [u8; 3], ThemeVariant, [u8; 3]);
+    thread_local! {
+        static COLORS: std::cell::RefCell<Vec<Entry>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    COLORS.with(|cache| {
+        let mut entries = cache.borrow_mut();
+        if let Some(&(_,_,_,rgb)) = entries.iter().find(|(t,s,m,_)| *t == token && *s == seed && *m == theme) {
+            return rgb;
+        }
+        let rgb = compute_token(token, seed, theme);
+        if entries.len() >= 64 { entries.clear(); }
+        entries.push((token,seed,theme,rgb));
+        rgb
+    })
+}
+
+fn compute_token(token: PackColorToken, seed: [u8; 3], theme: ThemeVariant) -> [u8; 3] {
     match token {
         PackColorToken::Fixed { color } => color,
         PackColorToken::PrimaryTone { tone } => {
