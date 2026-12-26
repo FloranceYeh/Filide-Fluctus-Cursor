@@ -75,6 +75,7 @@ pub struct AppRuntime {
     last_config_poll_sec: f64,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
+    native_cursors_blank: bool,
 }
 
 impl AppRuntime {
@@ -87,7 +88,15 @@ impl AppRuntime {
             config.finder.window_ms as f64 / 1000.0,
             config.finder.required_reversals,
         );
-        let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        if config.exclude_from_capture {
+            if let Err(err) = overlay.set_exclude_from_capture(true) {
+                tracing::warn!(
+                    ?err,
+                    "failed to exclude overlay window from screen capture"
+                );
+            }
+        }
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
         let cursor_paths = config.active_cursor_pack_paths();
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
@@ -164,6 +173,7 @@ impl AppRuntime {
             last_config_poll_sec: 0.0,
             applied_static_revision: 0,
             synced_static_cursors: None,
+            native_cursors_blank: false,
         };
         if runtime.config.shell_cursor_fallback {
             if let Err(err) = runtime.rebuild_synced_static_cursors() {
@@ -198,6 +208,18 @@ impl AppRuntime {
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer
             .set_base_scale(self.dpi_scale * next.cursor_size_scale);
+        if self.config.exclude_from_capture != next.exclude_from_capture {
+            if let Err(err) = self
+                .overlay
+                .set_exclude_from_capture(next.exclude_from_capture)
+            {
+                tracing::warn!(
+                    ?err,
+                    exclude = next.exclude_from_capture,
+                    "failed to update overlay capture exclusion"
+                );
+            }
+        }
         let sync_requested = next.static_sync_revision != self.applied_static_revision;
         self.config = next;
         if sync_requested {
@@ -255,15 +277,19 @@ impl AppRuntime {
                     if captured.is_none() && self.config.hide_native_cursor && !self.tray.is_paused()
                     {
                         if self.cursor_lease.restore().is_ok() {
+                            self.native_cursors_blank = false;
                             raw = CursorTracker::current_hcursor();
                             if raw != 0 && !self.tracker.is_known_standard_handle(raw) {
                                 captured = capture_hcursor_fingerprint(raw);
                             }
-                            if let Err(err) = self.cursor_lease.hide_native() {
-                                tracing::warn!(
-                                    ?err,
-                                    "failed to re-hide native cursor after fingerprint capture"
-                                );
+                            match self.cursor_lease.hide_native() {
+                                Ok(()) => self.native_cursors_blank = true,
+                                Err(err) => {
+                                    tracing::warn!(
+                                        ?err,
+                                        "failed to re-hide native cursor after fingerprint capture"
+                                    );
+                                }
                             }
                             self.last_mode = None;
                         }
@@ -354,7 +380,9 @@ impl AppRuntime {
                     tracing::info!("quit requested from tray");
                     self.terminate_gui_children();
                     self.overlay.hide();
-                    let _ = self.cursor_lease.restore();
+                    if self.cursor_lease.restore().is_ok() {
+                        self.native_cursors_blank = false;
+                    }
                     return Ok(true);
                 }
             }
@@ -390,7 +418,9 @@ impl AppRuntime {
                 tracing::info!("relaunched elevated instance; shutting down current process");
                 self.terminate_gui_children();
                 self.overlay.hide();
-                let _ = self.cursor_lease.restore();
+                if self.cursor_lease.restore().is_ok() {
+                    self.native_cursors_blank = false;
+                }
                 true
             }
             Err(err) => {
@@ -437,6 +467,7 @@ impl AppRuntime {
             .inspect_under_pointer(!self.tray.is_paused());
         ctx.fullscreen_app &= self.config.yield_on_fullscreen;
         ctx.elevated_window &= self.config.yield_on_elevated;
+        ctx.cursor_hidden = !snap.visible;
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
         let hide_extended = mode == CursorDisplayMode::DynamicOverlay
@@ -444,18 +475,27 @@ impl AppRuntime {
             && (snap.kind.is_extended() || self.tracker.last_source_is_custom());
         self.extended_hider.set_hidden(hide_extended);
 
-        if self.last_mode != Some(mode) {
+        let mode_changed = self.last_mode != Some(mode);
+        if mode_changed {
             let mut mode_applied = true;
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
                     if self.config.hide_native_cursor {
-                        match self.cursor_lease.hide_native() {
-                            Ok(()) => self.overlay.show(),
-                            Err(err) => {
-                                tracing::error!(?err, "failed to hide native cursor; keeping overlay hidden to avoid double cursors");
-                                self.overlay.hide();
-                                self.last_mode = Some(CursorDisplayMode::StaticFallback);
-                                return Ok(self.pacer.mode());
+                        if self.native_cursors_blank && self.cursor_lease.is_hidden() {
+                            self.overlay.show();
+                        } else {
+                            match self.cursor_lease.hide_native() {
+                                Ok(()) => {
+                                    self.native_cursors_blank = true;
+                                    self.overlay.show();
+                                }
+                                Err(err) => {
+                                    self.native_cursors_blank = false;
+                                    tracing::error!(?err, "failed to hide native cursor; keeping overlay hidden to avoid double cursors");
+                                    self.overlay.hide();
+                                    self.last_mode = Some(CursorDisplayMode::StaticFallback);
+                                    return Ok(self.pacer.mode());
+                                }
                             }
                         }
                     } else {
@@ -464,6 +504,7 @@ impl AppRuntime {
                 }
                 CursorDisplayMode::StaticFallback => {
                     self.overlay.hide();
+                    self.native_cursors_blank = false;
                     if !self.tray.is_paused() {
                         if let Some(images) = &self.synced_static_cursors {
                             if let Err(err) = self.cursor_lease.apply_static_cursors(images) {
@@ -490,10 +531,14 @@ impl AppRuntime {
                 }
                 CursorDisplayMode::YieldToNative => {
                     self.overlay.hide();
+                    self.native_cursors_blank = false;
                     if let Err(err) = self.cursor_lease.restore() {
                         tracing::error!(?err, "failed to restore native cursor; will retry");
                         mode_applied = false;
                     }
+                }
+                CursorDisplayMode::Hidden => {
+                    self.overlay.hide();
                 }
             }
             self.last_mode = mode_applied.then_some(mode);
@@ -501,15 +546,27 @@ impl AppRuntime {
 
         if self.tray.is_paused() {
             self.overlay.hide();
-            if let Err(err) = self.cursor_lease.restore() {
-                tracing::error!(
-                    ?err,
-                    "failed to restore native cursor while paused; will retry"
-                );
-                self.last_mode = None;
+            match self.cursor_lease.restore() {
+                Ok(()) => self.native_cursors_blank = false,
+                Err(err) => {
+                    tracing::error!(
+                        ?err,
+                        "failed to restore native cursor while paused; will retry"
+                    );
+                    self.last_mode = None;
+                }
             }
             let pace = self.pacer.update(now_sec, false, true);
             self.timer.set_active(false);
+            return Ok(pace);
+        }
+
+        if mode != CursorDisplayMode::DynamicOverlay {
+            self.prev_left_down = snap.buttons.left;
+            self.prev_middle_down = snap.buttons.middle;
+            self.prev_right_down = snap.buttons.right;
+            let pace = self.pacer.update(now_sec, false, false);
+            self.timer.set_active(pace == PaceMode::Active);
             return Ok(pace);
         }
 
@@ -886,7 +943,8 @@ impl AppRuntime {
             .update(snap.kind, dt, &self.config.transition);
 
         let continuous_anim = matches!(tr.kind, CursorKind::Wait | CursorKind::Progress);
-        let has_activity = continuous_anim
+        let has_activity = mode_changed
+            || continuous_anim
             || tr.active
             || self.scroll_spinner.is_moving()
             || self.scroll_player.is_active()
@@ -1072,7 +1130,9 @@ impl AppRuntime {
             if !pump_messages() {
                 self.terminate_gui_children();
                 self.overlay.hide();
-                let _ = self.cursor_lease.restore();
+                if self.cursor_lease.restore().is_ok() {
+                    self.native_cursors_blank = false;
+                }
                 break;
             }
             while let Some(import_path) = self.import_ipc.try_poll() {

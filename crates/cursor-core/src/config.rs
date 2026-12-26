@@ -444,6 +444,10 @@ pub struct Config {
     /// Incremented each time the user explicitly clicks the "sync static cursor" button.
     pub static_sync_revision: u64,
     pub hide_native_cursor: bool,
+    /// Exclude the dynamic overlay window from screenshots and screen capture
+    /// (`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on Windows 10 2004+).
+    #[serde(default = "default_true")]
+    pub exclude_from_capture: bool,
     pub shell_cursor_fallback: bool,
     /// Extra window class names that should always fall back to the native cursor.
     #[serde(default)]
@@ -489,6 +493,7 @@ impl Default for Config {
             cursor_size_scale: 1.0,
             static_sync_revision: 0,
             hide_native_cursor: true,
+            exclude_from_capture: true,
             shell_cursor_fallback: true,
             extra_protected_shell_classes: Vec::new(),
             disabled_protected_shell_classes: Vec::new(),
@@ -621,6 +626,7 @@ mod tests {
             serde_json::from_str::<Config>(r#"{"schema_version":2}"#),
             Ok(Config {
                 launch_on_startup: false,
+                exclude_from_capture: true,
                 associate_ffcpack: true,
                 associate_ffmpack: true,
                 cursor_size_scale: 1.0,

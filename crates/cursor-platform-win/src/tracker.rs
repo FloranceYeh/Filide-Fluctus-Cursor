@@ -158,7 +158,7 @@ impl CursorTracker {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
         };
-        use windows::Win32::UI::WindowsAndMessaging::{GetCursorInfo, CURSORINFO};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorInfo, CURSORINFO, CURSOR_SHOWING};
 
         let mut info = CURSORINFO {
             cbSize: size_of::<CURSORINFO>() as u32,
@@ -187,6 +187,7 @@ impl CursorTracker {
         };
 
         let kind = self.classify_hcursor(info.hCursor.0 as isize);
+        let visible = (info.flags.0 & CURSOR_SHOWING.0) != 0;
         // SAFETY: `GetAsyncKeyState` takes a valid virtual key code and has no pointer side effects.
         let buttons = unsafe {
             ButtonMask {
@@ -203,6 +204,7 @@ impl CursorTracker {
             kind,
             buttons,
             wheel_delta,
+            visible,
             timestamp_sec: now_sec,
         };
         self.last = Some(snap);
@@ -213,7 +215,7 @@ impl CursorTracker {
     fn classify_hcursor(&mut self, raw: isize) -> CursorKind {
         if raw == 0 {
             self.last_source_is_custom = false;
-            return CursorKind::Normal;
+            return self.last.map_or(CursorKind::Normal, |prev| prev.kind);
         }
         if let Some(&(_, kind)) = self
             .known_cursors
@@ -251,6 +253,7 @@ impl CursorTracker {
             kind: CursorKind::Normal,
             buttons: ButtonMask::default(),
             wheel_delta: 0,
+            visible: true,
             timestamp_sec: now_sec,
         });
         snap.timestamp_sec = now_sec;

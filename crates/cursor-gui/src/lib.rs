@@ -1396,6 +1396,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(6.0);
+            if md3_switch_row(
+                ui,
+                "截图时隐藏光标覆盖层",
+                "在截图与屏幕捕获中自动排除动态覆盖层（需 Win10 2004+，关闭后可在录屏中显示）",
+                &mut self.config.exclude_from_capture,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
             ui.add_space(8.0);
             slider_label(ui, "全局光标大小", tokens);
             if ui

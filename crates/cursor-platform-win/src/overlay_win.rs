@@ -1,24 +1,236 @@
 use crate::PlatformError;
 
+#[cfg(windows)]
+struct BackingSurface {
+    mem_dc: windows::Win32::Graphics::Gdi::HDC,
+    hbmp: windows::Win32::Graphics::Gdi::HBITMAP,
+    old_obj: windows::Win32::Graphics::Gdi::HGDIOBJ,
+    bits: *mut u8,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(windows)]
+impl std::fmt::Debug for BackingSurface {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BackingSurface")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish()
+    }
+}
+
+#[cfg(windows)]
+impl BackingSurface {
+    fn new(width: u32, height: u32) -> Result<Box<Self>, PlatformError> {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use windows::Win32::Graphics::Gdi::{
+            CreateCompatibleDC, CreateDIBSection, DeleteDC, GetDC, ReleaseDC, SelectObject,
+            BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        };
+
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| PlatformError::Win32("overlay dimensions overflow".to_owned()))?;
+        if expected == 0 {
+            return Err(PlatformError::Win32(
+                "overlay dimensions must be non-zero".to_owned(),
+            ));
+        }
+
+        // SAFETY: Acquiring screen DC only to create a compatible memory DC.
+        let screen_dc = unsafe { GetDC(None) };
+        if screen_dc.0.is_null() {
+            return Err(PlatformError::Win32("GetDC(None) returned null".to_owned()));
+        }
+        // SAFETY: Creates a memory DC compatible with the screen.
+        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+        if mem_dc.0.is_null() {
+            // SAFETY: Releases the screen DC acquired above.
+            unsafe {
+                ReleaseDC(None, screen_dc);
+            }
+            return Err(PlatformError::Win32(
+                "CreateCompatibleDC returned null".to_owned(),
+            ));
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32), // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut raw_bits: *mut c_void = std::ptr::null_mut();
+        // SAFETY: Creates a persistent 32-bit top-down DIB section owned by this surface.
+        let hbmp = unsafe { CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut raw_bits, None, 0) }
+            .map_err(|err| {
+                // SAFETY: Clean up DCs on failure.
+                unsafe {
+                    let _ = DeleteDC(mem_dc);
+                    ReleaseDC(None, screen_dc);
+                }
+                PlatformError::Win32(format!("CreateDIBSection failed: {err}"))
+            })?;
+
+        // SAFETY: Release screen DC once the compatible DIB is created.
+        unsafe {
+            ReleaseDC(None, screen_dc);
+        }
+
+        if raw_bits.is_null() {
+            // SAFETY: Clean up allocated GDI objects on failure.
+            unsafe {
+                let _ = windows::Win32::Graphics::Gdi::DeleteObject(hbmp);
+                let _ = DeleteDC(mem_dc);
+            }
+            return Err(PlatformError::Win32(
+                "CreateDIBSection returned null pixel buffer".to_owned(),
+            ));
+        }
+
+        let bits = raw_bits.cast::<u8>();
+        // SAFETY: `bits` points to `expected` writable bytes allocated by CreateDIBSection.
+        unsafe {
+            std::ptr::write_bytes(bits, 0, expected);
+        }
+        // SAFETY: Selecting our newly created DIB into `mem_dc`.
+        let old_obj = unsafe { SelectObject(mem_dc, hbmp) };
+
+        Ok(Box::new(Self {
+            mem_dc,
+            hbmp,
+            old_obj,
+            bits,
+            width,
+            height,
+        }))
+    }
+
+    fn byte_len(&self) -> usize {
+        (self.width as usize) * (self.height as usize) * 4
+    }
+
+    fn write_rgba_premultiplied(&mut self, pixels: &[u8]) {
+        let expected = self.byte_len();
+        // SAFETY: `self.bits` remains valid for `expected` writable bytes until Drop.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, expected) };
+        for (d, s) in dst
+            .chunks_exact_mut(4)
+            .zip(pixels[..expected].chunks_exact(4))
+        {
+            d[0] = s[2]; // B
+            d[1] = s[1]; // G
+            d[2] = s[0]; // R
+            d[3] = s[3]; // A
+        }
+    }
+
+    fn clear_transparent(&mut self) {
+        let expected = self.byte_len();
+        // SAFETY: `self.bits` remains valid for `expected` writable bytes until Drop.
+        unsafe {
+            std::ptr::write_bytes(self.bits, 0, expected);
+        }
+    }
+
+    fn blit_to(&self, dst_dc: windows::Win32::Graphics::Gdi::HDC) -> Result<(), PlatformError> {
+        use windows::Win32::Graphics::Gdi::{BitBlt, SRCCOPY};
+        // SAFETY: Copies our 32bpp top-down premultiplied BGRA surface into `dst_dc`.
+        unsafe {
+            BitBlt(
+                dst_dc,
+                0,
+                0,
+                self.width as i32,
+                self.height as i32,
+                self.mem_dc,
+                0,
+                0,
+                SRCCOPY,
+            )
+        }
+        .map_err(|err| PlatformError::Win32(format!("BitBlt failed: {err}")))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for BackingSurface {
+    fn drop(&mut self) {
+        use windows::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, SelectObject};
+        // SAFETY: Restore previous GDI object and release owned DIB and memory DC once.
+        unsafe {
+            let _ = SelectObject(self.mem_dc, self.old_obj);
+            let _ = DeleteObject(self.hbmp);
+            let _ = DeleteDC(self.mem_dc);
+        }
+    }
+}
+
 /// Click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`) topmost overlay window.
+///
+/// Uses `SetLayeredWindowAttributes(255)` + full-bleed DWM glass (`DwmExtendFrameIntoClientArea`)
+/// with a persistent 32bpp premultiplied BGRA DIB blitted via `BitBlt`, instead of
+/// `UpdateLayeredWindow`, because Windows 10 rejects `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`
+/// on `UpdateLayeredWindow` windows with `ERROR_NOT_ENOUGH_MEMORY` (error 8).
 #[derive(Debug)]
 pub struct OverlayWindow {
     width_px: u32,
     height_px: u32,
+    exclude_from_capture: bool,
+    visible: bool,
+    #[cfg(windows)]
+    last_pos: Option<(i32, i32)>,
     #[cfg(windows)]
     hwnd: windows::Win32::Foundation::HWND,
+    #[cfg(windows)]
+    backing: Box<BackingSurface>,
+}
+
+#[cfg(windows)]
+fn extend_dwm_glass(hwnd: windows::Win32::Foundation::HWND) -> Result<(), PlatformError> {
+    use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
+    use windows::Win32::UI::Controls::MARGINS;
+
+    let margins = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    // SAFETY: `hwnd` is a valid top-level window handle and `margins` lives on the stack.
+    unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }
+        .map_err(|err| PlatformError::Win32(format!("DwmExtendFrameIntoClientArea failed: {err}")))
 }
 
 #[cfg(windows)]
 impl OverlayWindow {
     pub fn new(width_px: u32, height_px: u32) -> Result<Self, PlatformError> {
+        use std::ffi::c_void;
         use std::mem::size_of;
         use windows::core::w;
-        use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWM_WINDOW_CORNER_PREFERENCE,
+        };
+        use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, RegisterClassExW, WNDCLASSEXW, WS_EX_LAYERED,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, RegisterClassExW,
+            SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, GWLP_USERDATA, LWA_ALPHA,
+            SW_SHOWNOACTIVATE, WM_DWMCOMPOSITIONCHANGED, WM_ERASEBKGND, WM_PAINT, WNDCLASSEXW,
+            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+            WS_POPUP,
         };
 
         unsafe extern "system" fn overlay_wnd_proc(
@@ -27,8 +239,32 @@ impl OverlayWindow {
             wparam: WPARAM,
             lparam: LPARAM,
         ) -> LRESULT {
-            // SAFETY: Default window procedure safely handles all standard messages.
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            match msg {
+                WM_ERASEBKGND => LRESULT(1),
+                WM_PAINT => {
+                    let mut ps = PAINTSTRUCT::default();
+                    // SAFETY: Standard BeginPaint/EndPaint pair for WM_PAINT.
+                    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+                    // SAFETY: `GWLP_USERDATA` is either 0 or points to our live boxed `BackingSurface`,
+                    // and is cleared before `DestroyWindow` and before dropping the surface.
+                    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) }
+                        as *const BackingSurface;
+                    if !ptr.is_null() && !hdc.0.is_null() {
+                        let surface = unsafe { &*ptr };
+                        let _ = surface.blit_to(hdc);
+                    }
+                    unsafe {
+                        let _ = EndPaint(hwnd, &ps);
+                    }
+                    LRESULT(0)
+                }
+                WM_DWMCOMPOSITIONCHANGED => {
+                    let _ = extend_dwm_glass(hwnd);
+                    LRESULT(0)
+                }
+                // SAFETY: Default window procedure safely handles all other standard messages.
+                _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+            }
         }
 
         // SAFETY: Passing `None` returns the current module instance handle.
@@ -70,10 +306,76 @@ impl OverlayWindow {
         }
         .map_err(|err| PlatformError::Win32(format!("CreateWindowExW failed: {err}")))?;
 
+        let backing = match BackingSurface::new(width_px, height_px) {
+            Ok(surface) => surface,
+            Err(err) => {
+                // SAFETY: Destroy the window created above before returning the error.
+                let _ = unsafe { DestroyWindow(hwnd) };
+                return Err(err);
+            }
+        };
+
+        let backing_ptr = (&*backing as *const BackingSurface) as isize;
+        // SAFETY: `backing` is heap-allocated via `Box` and cleared in `Drop` before freeing.
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, backing_ptr) };
+
+        // Start fully transparent via LWA alpha=0 so we can show the window once here and avoid
+        // synthetic WM_MOUSEMOVE / WM_SETCURSOR messages from future ShowWindow(SW_HIDE/SW_SHOW*).
+        if let Err(err) = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA) } {
+            // SAFETY: Clear user data before destroying the window on initialization failure.
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                let _ = DestroyWindow(hwnd);
+            }
+            return Err(PlatformError::Win32(format!(
+                "SetLayeredWindowAttributes failed: {err}"
+            )));
+        }
+
+        if let Err(err) = extend_dwm_glass(hwnd) {
+            // SAFETY: Clear user data before destroying the window on initialization failure.
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                let _ = DestroyWindow(hwnd);
+            }
+            return Err(err);
+        }
+
+        // Defensively suppress Windows 11 rounded corners and accent borders;
+        // unsupported on Windows 10, so errors are ignored.
+        let corner_pref: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND;
+        // SAFETY: Passing a valid pointer matching the attribute's byte size.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner_pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<c_void>(),
+                size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+            )
+        };
+        let border_color: u32 = DWMWA_COLOR_NONE;
+        // SAFETY: Passing a valid pointer matching the attribute's byte size.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                (&border_color as *const u32).cast::<c_void>(),
+                size_of::<u32>() as u32,
+            )
+        };
+
+        // Show once while alpha=0; subsequent show()/hide() toggle LWA_ALPHA only.
+        // SAFETY: `hwnd` is a valid layered no-activate window owned by this struct.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+
         Ok(Self {
             width_px,
             height_px,
+            exclude_from_capture: false,
+            visible: false,
+            last_pos: None,
             hwnd,
+            backing,
         })
     }
 
@@ -85,16 +387,70 @@ impl OverlayWindow {
         (self.width_px, self.height_px)
     }
 
-    pub fn show(&self) {
-        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
-        // SAFETY: `self.hwnd` is valid and owned by this struct.
-        let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+    pub fn is_excluded_from_capture(&self) -> bool {
+        self.exclude_from_capture
     }
 
-    pub fn hide(&self) {
-        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-        // SAFETY: `self.hwnd` is valid and owned by this struct.
-        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+    /// Excludes or includes this overlay window from screenshots and screen capture
+    /// using `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` (Windows 10 2004+).
+    ///
+    /// Deliberately never falls back to `WDA_MONITOR`, which would paint a solid black box
+    /// into screenshots on older Windows builds.
+    pub fn set_exclude_from_capture(&mut self, exclude: bool) -> Result<(), PlatformError> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+        };
+
+        let affinity = if exclude {
+            WDA_EXCLUDEFROMCAPTURE
+        } else {
+            WDA_NONE
+        };
+        // SAFETY: `self.hwnd` is a valid top-level window owned by this struct.
+        unsafe { SetWindowDisplayAffinity(self.hwnd, affinity) }.map_err(|err| {
+            PlatformError::Win32(format!(
+                "SetWindowDisplayAffinity(exclude={exclude}) failed: {err}"
+            ))
+        })?;
+        self.exclude_from_capture = exclude;
+        Ok(())
+    }
+
+    pub fn show(&mut self) {
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::UI::WindowsAndMessaging::{SetLayeredWindowAttributes, LWA_ALPHA};
+        if self.visible {
+            return;
+        }
+        // SAFETY: `self.hwnd` is valid and owned by this struct; toggling LWA_ALPHA avoids
+        // synthetic WM_MOUSEMOVE / WM_SETCURSOR messages caused by ShowWindow.
+        if unsafe { SetLayeredWindowAttributes(self.hwnd, COLORREF(0), 255, LWA_ALPHA) }.is_ok() {
+            self.visible = true;
+        }
+    }
+
+    pub fn hide(&mut self) {
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
+        use windows::Win32::UI::WindowsAndMessaging::{SetLayeredWindowAttributes, LWA_ALPHA};
+
+        if self.visible {
+            // SAFETY: Hide via alpha=0 instead of SW_HIDE so underlying windows never receive
+            // synthetic WM_MOUSEMOVE / WM_SETCURSOR that cancel "Hide pointer while typing".
+            if unsafe { SetLayeredWindowAttributes(self.hwnd, COLORREF(0), 0, LWA_ALPHA) }.is_ok() {
+                self.visible = false;
+            }
+        }
+        // Clear the backing surface while alpha=0 so the next `show()` never flashes a stale frame.
+        self.backing.clear_transparent();
+        // SAFETY: Acquires and releases the window DC to push the cleared transparent buffer.
+        let hdc = unsafe { GetDC(self.hwnd) };
+        if !hdc.0.is_null() {
+            let _ = self.backing.blit_to(hdc);
+            unsafe {
+                ReleaseDC(self.hwnd, hdc);
+            }
+        }
     }
 
     pub fn reposition(&self, x: i32, y: i32) -> Result<(), PlatformError> {
@@ -135,126 +491,96 @@ impl OverlayWindow {
         .map_err(|err| PlatformError::Win32(format!("SetWindowPos(TOPMOST) failed: {err}")))
     }
 
-    /// Presents a premultiplied RGBA pixel buffer with per-pixel alpha via `UpdateLayeredWindow`.
+    /// Presents a premultiplied RGBA pixel buffer with per-pixel alpha via our persistent
+    /// 32bpp BGRA DIB backing surface and `BitBlt(SRCCOPY)` over DWM full-bleed glass.
     /// Note: Windows DIB expects BGRA byte order, so R/B channels are swapped during copy.
     pub fn present_rgba_premultiplied(
-        &self,
+        &mut self,
         width: u32,
         height: u32,
         pixels: &[u8],
         dst_x: i32,
         dst_y: i32,
     ) -> Result<(), PlatformError> {
-        use std::ffi::c_void;
-        use std::mem::size_of;
-        use windows::Win32::Foundation::{POINT, SIZE};
-        use windows::Win32::Graphics::Gdi::{
-            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-            SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-            BLENDFUNCTION, DIB_RGB_COLORS,
+        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowLongPtrW, SetWindowPos, GWLP_USERDATA, HWND_TOPMOST, SWP_NOACTIVATE,
+            SWP_NOSIZE,
         };
-        use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
 
-        let expected = (width as usize) * (height as usize) * 4;
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| PlatformError::Win32("pixel buffer dimensions overflow".to_owned()))?;
         if pixels.len() < expected {
             return Err(PlatformError::Win32(
                 "pixel buffer smaller than dimensions".to_owned(),
             ));
         }
 
-        // SAFETY: Acquiring screen DC for creating a compatible memory DC.
-        let screen_dc = unsafe { GetDC(None) };
-        // SAFETY: Creating a memory DC compatible with the screen.
-        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+        let resized = width != self.backing.width || height != self.backing.height;
+        if resized {
+            let new_backing = BackingSurface::new(width, height)?;
+            let new_ptr = (&*new_backing as *const BackingSurface) as isize;
+            // SAFETY: Publish the new heap-allocated surface pointer before dropping the old one.
+            unsafe { SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, new_ptr) };
+            self.backing = new_backing;
+            self.width_px = width;
+            self.height_px = height;
+        }
 
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width as i32,
-                biHeight: -(height as i32), // top-down DIB
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        self.backing.write_rgba_premultiplied(&pixels[..expected]);
 
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        // SAFETY: Creates a 32-bit top-down DIB section owned by this call.
-        let hbmp = unsafe { CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) }
-            .map_err(|err| {
-                // SAFETY: Clean up DCs on failure.
-                unsafe {
-                    let _ = DeleteDC(mem_dc);
-                    ReleaseDC(None, screen_dc);
-                }
-                PlatformError::Win32(format!("CreateDIBSection failed: {err}"))
-            })?;
-
-        if !bits.is_null() {
-            // SAFETY: `bits` points to `expected` writable bytes allocated by CreateDIBSection.
-            let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), expected) };
-            for (d, s) in dst
-                .chunks_exact_mut(4)
-                .zip(pixels[..expected].chunks_exact(4))
-            {
-                d[0] = s[2]; // B
-                d[1] = s[1]; // G
-                d[2] = s[0]; // R
-                d[3] = s[3]; // A
+        let moved = self.last_pos != Some((dst_x, dst_y));
+        if resized || moved {
+            let flags = if resized {
+                SWP_NOACTIVATE
+            } else {
+                SWP_NOACTIVATE | SWP_NOSIZE
+            };
+            // SAFETY: Only call SetWindowPos when moving or resizing to avoid stationary
+            // synthetic WM_MOUSEMOVE / WM_SETCURSOR messages to underlying windows.
+            unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    HWND_TOPMOST,
+                    dst_x,
+                    dst_y,
+                    width as i32,
+                    height as i32,
+                    flags,
+                )
             }
+            .map_err(|err| PlatformError::Win32(format!("SetWindowPos failed: {err}")))?;
+            self.last_pos = Some((dst_x, dst_y));
         }
 
-        // SAFETY: Selecting our newly created DIB into `mem_dc`.
-        let old_obj = unsafe { SelectObject(mem_dc, hbmp) };
-        let dst_pt = POINT { x: dst_x, y: dst_y };
-        let src_pt = POINT { x: 0, y: 0 };
-        let size = SIZE {
-            cx: width as i32,
-            cy: height as i32,
-        };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-
-        // SAFETY: Updates the layered window with per-pixel alpha from `mem_dc`.
-        let result = unsafe {
-            UpdateLayeredWindow(
-                self.hwnd,
-                screen_dc,
-                Some(&dst_pt),
-                Some(&size),
-                mem_dc,
-                Some(&src_pt),
-                windows::Win32::Foundation::COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            )
-        };
-
-        // SAFETY: Restore old GDI object and free all temporary GDI resources.
+        // SAFETY: Acquires and always releases the window DC for blitting our premultiplied DIB.
+        let hdc = unsafe { GetDC(self.hwnd) };
+        if hdc.0.is_null() {
+            return Err(PlatformError::Win32("GetDC(hwnd) returned null".to_owned()));
+        }
+        let blit_res = self.backing.blit_to(hdc);
         unsafe {
-            let _ = SelectObject(mem_dc, old_obj);
-            let _ = DeleteObject(hbmp);
-            let _ = DeleteDC(mem_dc);
-            ReleaseDC(None, screen_dc);
+            ReleaseDC(self.hwnd, hdc);
         }
-
-        result.map_err(|err| PlatformError::Win32(format!("UpdateLayeredWindow failed: {err}")))
+        blit_res
     }
 }
 
 #[cfg(windows)]
 impl Drop for OverlayWindow {
     fn drop(&mut self) {
-        use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, SetWindowLongPtrW, GWLP_USERDATA,
+        };
         if !self.hwnd.0.is_null() {
-            // SAFETY: We exclusively own `self.hwnd` and destroy it once on drop.
-            let _ = unsafe { DestroyWindow(self.hwnd) };
+            // SAFETY: Clear `GWLP_USERDATA` and destroy the window BEFORE `self.backing` is dropped
+            // so `overlay_wnd_proc` can never observe a dangling pointer.
+            unsafe {
+                SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+                let _ = DestroyWindow(self.hwnd);
+            }
         }
     }
 }
@@ -265,6 +591,8 @@ impl OverlayWindow {
         Ok(Self {
             width_px,
             height_px,
+            exclude_from_capture: false,
+            visible: false,
         })
     }
 
@@ -276,9 +604,22 @@ impl OverlayWindow {
         (self.width_px, self.height_px)
     }
 
-    pub fn show(&self) {}
+    pub fn is_excluded_from_capture(&self) -> bool {
+        self.exclude_from_capture
+    }
 
-    pub fn hide(&self) {}
+    pub fn set_exclude_from_capture(&mut self, exclude: bool) -> Result<(), PlatformError> {
+        self.exclude_from_capture = exclude;
+        Ok(())
+    }
+
+    pub fn show(&mut self) {
+        self.visible = true;
+    }
+
+    pub fn hide(&mut self) {
+        self.visible = false;
+    }
 
     pub fn reposition(&self, _x: i32, _y: i32) -> Result<(), PlatformError> {
         Ok(())
@@ -289,7 +630,7 @@ impl OverlayWindow {
     }
 
     pub fn present_rgba_premultiplied(
-        &self,
+        &mut self,
         _width: u32,
         _height: u32,
         _pixels: &[u8],
@@ -325,4 +666,288 @@ pub fn pump_messages() -> bool {
 #[cfg(not(windows))]
 pub fn pump_messages() -> bool {
     true
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exclude_from_capture_toggles_display_affinity() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+        };
+
+        let Ok(mut overlay) = OverlayWindow::new(64, 64) else {
+            panic!("OverlayWindow::new failed");
+        };
+        let hwnd = HWND(overlay.hwnd_raw() as *mut core::ffi::c_void);
+
+        assert!(!overlay.is_excluded_from_capture());
+        assert!(overlay.set_exclude_from_capture(true).is_ok());
+        assert!(overlay.is_excluded_from_capture());
+        let mut affinity = 0u32;
+        assert!(unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }.is_ok());
+        assert_eq!(affinity, WDA_EXCLUDEFROMCAPTURE.0);
+
+        assert!(overlay.set_exclude_from_capture(false).is_ok());
+        assert!(!overlay.is_excluded_from_capture());
+        assert!(unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }.is_ok());
+        assert_eq!(affinity, WDA_NONE.0);
+    }
+
+    #[test]
+    #[ignore = "requires an interactive desktop with DWM composition"]
+    fn live_capture_excludes_overlay_and_passes_clicks_through() {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use std::thread;
+        use std::time::Duration;
+        use windows::core::w;
+        use windows::Win32::Foundation::{HINSTANCE, HWND, POINT};
+        use windows::Win32::Graphics::Dwm::DwmFlush;
+        use windows::Win32::Graphics::Gdi::{
+            BitBlt, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DeleteDC, DeleteObject,
+            GdiFlush, GetDC, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+            CAPTUREBLT, DIB_RGB_COLORS, SRCCOPY,
+        };
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, RegisterClassExW,
+            ShowWindow, WindowFromPoint, SW_SHOWNOACTIVATE, WM_MOUSEMOVE, WM_SETCURSOR,
+            WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        };
+
+        static MOUSE_MOVE_COUNT: AtomicUsize = AtomicUsize::new(0);
+        static SET_CURSOR_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+        struct BackdropGuard {
+            hwnd: HWND,
+            brush: windows::Win32::Graphics::Gdi::HBRUSH,
+        }
+
+        impl Drop for BackdropGuard {
+            fn drop(&mut self) {
+                // SAFETY: Owned test window and brush cleaned up once on exit.
+                unsafe {
+                    let _ = DestroyWindow(self.hwnd);
+                    let _ = DeleteObject(self.brush);
+                }
+            }
+        }
+
+        fn sample_pixel(x: i32, y: i32) -> u32 {
+            // SAFETY: Standard 1x1 screen BitBlt with CAPTUREBLT into a temporary DIB section.
+            unsafe {
+                let sdc = GetDC(None);
+                let mdc = CreateCompatibleDC(sdc);
+                let bmi = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: 1,
+                        biHeight: -1,
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB.0,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let mut bits: *mut c_void = std::ptr::null_mut();
+                let Ok(hbmp) = CreateDIBSection(mdc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                else {
+                    let _ = DeleteDC(mdc);
+                    ReleaseDC(None, sdc);
+                    panic!("CreateDIBSection failed during pixel sample");
+                };
+                let old = SelectObject(mdc, hbmp);
+                let _ = BitBlt(mdc, 0, 0, 1, 1, sdc, x, y, SRCCOPY | CAPTUREBLT);
+                let _ = GdiFlush();
+                let px = if bits.is_null() {
+                    0
+                } else {
+                    *(bits.cast::<u32>()) & 0x00FF_FFFF
+                };
+                let _ = SelectObject(mdc, old);
+                let _ = DeleteObject(hbmp);
+                let _ = DeleteDC(mdc);
+                ReleaseDC(None, sdc);
+                px
+            }
+        }
+
+        unsafe extern "system" fn backdrop_wnd_proc(
+            hwnd: HWND,
+            msg: u32,
+            wparam: windows::Win32::Foundation::WPARAM,
+            lparam: windows::Win32::Foundation::LPARAM,
+        ) -> windows::Win32::Foundation::LRESULT {
+            if msg == WM_MOUSEMOVE {
+                MOUSE_MOVE_COUNT.fetch_add(1, Ordering::Relaxed);
+            } else if msg == WM_SETCURSOR {
+                SET_CURSOR_COUNT.fetch_add(1, Ordering::Relaxed);
+            }
+            // SAFETY: Default window procedure safely handles all messages for the test backdrop.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+
+        let Ok(hmodule) = (unsafe { GetModuleHandleW(None) }) else {
+            panic!("GetModuleHandleW failed");
+        };
+        let hinstance = HINSTANCE(hmodule.0);
+        // COLORREF is 0x00BBGGRR; 0x00E0E0E0 is solid light gray.
+        let brush = unsafe { CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x00E0_E0E0)) };
+        let cls = w!("FfcTestBackdropClass");
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(backdrop_wnd_proc),
+            hInstance: hinstance,
+            hbrBackground: brush,
+            lpszClassName: cls,
+            ..Default::default()
+        };
+        let _ = unsafe { RegisterClassExW(&wc) };
+
+        // Place backdrop and overlay over the real pointer position so synthetic WM_MOUSEMOVE /
+        // WM_SETCURSOR messages would be observable on `backdrop_wnd_proc`.
+        let mut cursor_pt = POINT { x: 200, y: 200 };
+        let _ = unsafe { GetCursorPos(&mut cursor_pt) };
+        let bx = cursor_pt.x - 80;
+        let by = cursor_pt.y - 80;
+        let Ok(bg_hwnd) = (unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                cls,
+                w!("Ffc Test Backdrop"),
+                WS_POPUP,
+                bx,
+                by,
+                160,
+                160,
+                None,
+                None,
+                hinstance,
+                None,
+            )
+        }) else {
+            let _ = unsafe { DeleteObject(brush) };
+            panic!("CreateWindowExW backdrop failed");
+        };
+        let _bg = BackdropGuard {
+            hwnd: bg_hwnd,
+            brush,
+        };
+        let _ = unsafe { ShowWindow(bg_hwnd, SW_SHOWNOACTIVATE) };
+
+        let Ok(mut overlay) = OverlayWindow::new(64, 64) else {
+            panic!("OverlayWindow::new failed");
+        };
+        let ox = cursor_pt.x - 32;
+        let oy = cursor_pt.y - 32;
+        // Sample inside the overlay but offset from the pointer hotspot.
+        let cx = ox + 48;
+        let cy = oy + 48;
+
+        // Premultiplied opaque magenta RGBA pixels.
+        let mut magenta = vec![0u8; 64 * 64 * 4];
+        for px in magenta.chunks_exact_mut(4) {
+            px[0] = 255;
+            px[1] = 0;
+            px[2] = 255;
+            px[3] = 255;
+        }
+
+        assert!(overlay.set_exclude_from_capture(true).is_ok());
+        overlay.show();
+        assert!(overlay
+            .present_rgba_premultiplied(64, 64, &magenta, ox, oy)
+            .is_ok());
+        let _ = pump_messages();
+        let _ = unsafe { DwmFlush() };
+        let _ = unsafe { DwmFlush() };
+        thread::sleep(Duration::from_millis(50));
+
+        let hit = unsafe { WindowFromPoint(POINT { x: cx, y: cy }) };
+        assert_eq!(hit, bg_hwnd, "overlay must pass clicks through to backdrop");
+
+        let excluded_px = sample_pixel(cx, cy);
+        println!("excluded_px=0x{excluded_px:06X} (expect 0xE0E0E0)");
+        assert_eq!(
+            excluded_px, 0x00E0_E0E0,
+            "capture must omit overlay completely (neither magenta nor black)"
+        );
+
+        assert!(overlay.set_exclude_from_capture(false).is_ok());
+        assert!(overlay
+            .present_rgba_premultiplied(64, 64, &magenta, ox, oy)
+            .is_ok());
+        let _ = pump_messages();
+        let _ = unsafe { DwmFlush() };
+        let _ = unsafe { DwmFlush() };
+        thread::sleep(Duration::from_millis(50));
+
+        let visible_px = sample_pixel(cx, cy);
+        println!("visible_px=0x{visible_px:06X} (expect 0xFF00FF)");
+        assert_eq!(
+            visible_px, 0x00FF_00FF,
+            "overlay must be rendered and capturable when exclusion is disabled"
+        );
+
+        // Verify hide() / show() toggle LWA_ALPHA without synthetic WM_MOUSEMOVE / WM_SETCURSOR.
+        let _ = pump_messages();
+        MOUSE_MOVE_COUNT.store(0, Ordering::Relaxed);
+        SET_CURSOR_COUNT.store(0, Ordering::Relaxed);
+        overlay.hide();
+        let _ = pump_messages();
+        let _ = unsafe { DwmFlush() };
+        let _ = unsafe { DwmFlush() };
+        thread::sleep(Duration::from_millis(40));
+        let hidden_px = sample_pixel(cx, cy);
+        let mm_hide = MOUSE_MOVE_COUNT.load(Ordering::Relaxed);
+        let sc_hide = SET_CURSOR_COUNT.load(Ordering::Relaxed);
+        println!(
+            "after hide(): px=0x{hidden_px:06X} WM_MOUSEMOVE={mm_hide} WM_SETCURSOR={sc_hide}"
+        );
+        assert_eq!(hidden_px, 0x00E0_E0E0, "hide() must make overlay invisible");
+        assert_eq!(mm_hide, 0, "hide() must not emit WM_MOUSEMOVE");
+        assert_eq!(sc_hide, 0, "hide() must not emit WM_SETCURSOR");
+
+        MOUSE_MOVE_COUNT.store(0, Ordering::Relaxed);
+        SET_CURSOR_COUNT.store(0, Ordering::Relaxed);
+        overlay.show();
+        assert!(overlay
+            .present_rgba_premultiplied(64, 64, &magenta, ox, oy)
+            .is_ok());
+        let _ = pump_messages();
+        let _ = unsafe { DwmFlush() };
+        let _ = unsafe { DwmFlush() };
+        thread::sleep(Duration::from_millis(40));
+        let reshown_px = sample_pixel(cx, cy);
+        let mm_show = MOUSE_MOVE_COUNT.load(Ordering::Relaxed);
+        let sc_show = SET_CURSOR_COUNT.load(Ordering::Relaxed);
+        println!(
+            "after show(): px=0x{reshown_px:06X} WM_MOUSEMOVE={mm_show} WM_SETCURSOR={sc_show}"
+        );
+        assert_eq!(
+            reshown_px, 0x00FF_00FF,
+            "show() must restore overlay visibility when exclusion is disabled"
+        );
+        assert_eq!(mm_show, 0, "show() must not emit WM_MOUSEMOVE");
+        assert_eq!(sc_show, 0, "show() must not emit WM_SETCURSOR");
+
+        // Re-enable capture exclusion after hide/show toggles and confirm it remains excluded.
+        assert!(overlay.set_exclude_from_capture(true).is_ok());
+        let _ = pump_messages();
+        let _ = unsafe { DwmFlush() };
+        let _ = unsafe { DwmFlush() };
+        thread::sleep(Duration::from_millis(40));
+        let re_excluded_px = sample_pixel(cx, cy);
+        println!("re_excluded_px=0x{re_excluded_px:06X} (expect 0xE0E0E0)");
+        assert_eq!(
+            re_excluded_px, 0x00E0_E0E0,
+            "capture exclusion must stay active across hide()/show() toggles"
+        );
+    }
 }
