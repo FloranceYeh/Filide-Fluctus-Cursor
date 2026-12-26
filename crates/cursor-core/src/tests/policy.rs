@@ -19,3 +19,23 @@ fn shell_surface_falls_back_to_static() {
     };
     assert_eq!(resolve_display_mode(ctx), CursorDisplayMode::StaticFallback);
 }
+
+#[test]
+fn hidden_cursor_hides_overlay_and_pause_keeps_fallback_priority() {
+    let hidden = VisibilityContext {
+        animation_enabled: true,
+        cursor_hidden: true,
+        ..Default::default()
+    };
+    assert_eq!(resolve_display_mode(hidden), CursorDisplayMode::Hidden);
+
+    let paused = VisibilityContext {
+        animation_enabled: false,
+        cursor_hidden: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_display_mode(paused),
+        CursorDisplayMode::StaticFallback
+    );
+}

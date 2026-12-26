@@ -8,6 +8,7 @@ pub struct VisibilityContext {
     pub protected_shell: bool,
     pub elevated_window: bool,
     pub fullscreen_app: bool,
+    pub cursor_hidden: bool,
     pub cursor_kind: CursorKind,
 }
 
@@ -20,18 +21,21 @@ pub enum CursorDisplayMode {
     StaticFallback,
     /// Yield completely so the app's own custom tool cursor remains visible.
     YieldToNative,
+    /// The OS has hidden its cursor, so keep the overlay hidden without changing the cursor scheme.
+    Hidden,
 }
 
 pub fn resolve_display_mode(ctx: VisibilityContext) -> CursorDisplayMode {
+    if !ctx.animation_enabled {
+        return CursorDisplayMode::StaticFallback;
+    }
+    if ctx.cursor_hidden {
+        return CursorDisplayMode::Hidden;
+    }
     if ctx.cursor_kind == CursorKind::UnknownCustom {
         return CursorDisplayMode::YieldToNative;
     }
-    if !ctx.animation_enabled
-        || ctx.secure_desktop
-        || ctx.protected_shell
-        || ctx.elevated_window
-        || ctx.fullscreen_app
-    {
+    if ctx.secure_desktop || ctx.protected_shell || ctx.elevated_window || ctx.fullscreen_app {
         return CursorDisplayMode::StaticFallback;
     }
     CursorDisplayMode::DynamicOverlay
