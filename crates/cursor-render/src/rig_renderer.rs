@@ -458,8 +458,8 @@ impl RigVectorRenderer {
         let switching = from_kind != to_kind;
         let t = if switching { transform.morph_t } else { 1.0 };
         let tc = t.clamp(0.0, 1.0);
-        let cx = pixmap.width() as f32 * 0.5;
-        let cy = pixmap.height() as f32 * 0.5;
+        let cx = pixmap.width() as f32 * 0.5 + transform.hotspot.x * ssaa_scale;
+        let cy = pixmap.height() as f32 * 0.5 + transform.hotspot.y * ssaa_scale;
         let s = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
 
         let hx = from.hotspot[0] + (to.hotspot[0] - from.hotspot[0]) * tc;
@@ -625,13 +625,14 @@ fn draw_trail(
 ) {
     let size = Vec2::new(target.width() as f32, target.height() as f32);
     let center = size * 0.5;
+    let hotspot = center + transform.hotspot * ssaa;
     let stride = target.width() as usize;
     let pixels = target.data_mut();
     let opacity = transform.opacity * transform.motion_sample.opacity;
     for pair in transform.trail.windows(2) {
         let (head, tail) = (pair[0], pair[1]);
-        let a = center + head.offset * ssaa;
-        let b = center + tail.offset * ssaa;
+        let a = hotspot + head.offset * ssaa;
+        let b = hotspot + tail.offset * ssaa;
         let delta = b - a;
         let len_sq = delta.length_squared().max(0.001);
         let pad = Vec2::splat(head.radius.max(tail.radius) * base_scale * ssaa + 1.0);
@@ -1014,7 +1015,8 @@ impl CursorRenderer for RigVectorRenderer {
 
         let mut dirty_bounds: Option<[f32; 4]> = None;
 
-        let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5;
+        let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5
+            + transform.hotspot * ssaa_scale;
         let scale = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
         if !transform.trail.is_empty() {
             let (accent, _) = self.dot_colors(&palette);
