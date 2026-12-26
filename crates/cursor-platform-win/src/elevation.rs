@@ -131,6 +131,56 @@ fn quote_windows_arg(arg: &str) -> String {
     out
 }
 
+/// Returns a human-readable OS version string (using `RtlGetVersion` on Windows so
+/// Windows 11 builds >= 22000 are reported accurately regardless of app manifest).
+#[cfg(windows)]
+pub fn os_version_string() -> String {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        dw_os_version_info_size: u32,
+        dw_major_version: u32,
+        dw_minor_version: u32,
+        dw_build_number: u32,
+        dw_platform_id: u32,
+        sz_csd_version: [u16; 128],
+    }
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(version_info: *mut OsVersionInfoW) -> i32;
+    }
+
+    let mut info = OsVersionInfoW {
+        dw_os_version_info_size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        dw_major_version: 0,
+        dw_minor_version: 0,
+        dw_build_number: 0,
+        dw_platform_id: 0,
+        sz_csd_version: [0; 128],
+    };
+    // SAFETY: `info.dw_os_version_info_size` matches `OsVersionInfoW` and pointer is valid for writes.
+    let status = unsafe { RtlGetVersion(&mut info) };
+    if status != 0 {
+        return std::env::consts::OS.to_owned();
+    }
+    let name = if info.dw_major_version == 10 && info.dw_build_number >= 22000 {
+        "Windows 11"
+    } else if info.dw_major_version == 10 {
+        "Windows 10"
+    } else {
+        "Windows"
+    };
+    format!(
+        "{name} ({}.{}.{})",
+        info.dw_major_version, info.dw_minor_version, info.dw_build_number
+    )
+}
+
+#[cfg(not(windows))]
+pub fn os_version_string() -> String {
+    std::env::consts::OS.to_owned()
+}
+
 #[cfg(test)]
 #[path = "tests/elevation.rs"]
 mod tests;
