@@ -4,7 +4,7 @@ use cursor_core::{
 use glam::Vec2;
 
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameTransform<'a> {
     pub trail: &'a [TrailPoint],
     /// Hotspot displacement from the frame center, in output pixels.

@@ -71,7 +71,7 @@ impl Default for PackPalette {
 }
 
 /// How a named semantic token in a pack resolves under a Material Design 3 seed color.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum PackColorToken {
     /// Always resolves to the fixed RGB literal (e.g., pure white surface or warning red).
