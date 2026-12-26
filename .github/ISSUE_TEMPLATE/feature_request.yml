@@ -1,0 +1,19 @@
+name: 功能建议 (Feature Request)
+description: 提出新功能、物理动效、光标状态或界面改进建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 功能概述
+      description: 清晰描述你希望新增或改进的功能
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 使用场景
+      description: 说明该功能解决什么问题或提升什么体验
+    validations:
+      required: false
