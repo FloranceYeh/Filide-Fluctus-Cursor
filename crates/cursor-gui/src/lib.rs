@@ -108,6 +108,8 @@ struct PendingPackImport {
     error: Option<String>,
 }
 
+type StaticCursorKey = (ThemeVariant, [u8; 3], u32, Vec<String>);
+
 /// Shared signal file path used when the running daemon forwards a `.ffcpack`
 /// double-click import path to an already-open settings GUI window.
 pub fn pending_import_signal_path(config_path: &Path) -> PathBuf {
@@ -165,7 +167,8 @@ struct SettingsApp {
     blog_popup_size: egui::Vec2,
     blog_sync_started: Option<Instant>,
     static_sync_prompt_visible: bool,
-    last_synced_static: Option<(ThemeVariant, [u8; 3], u32)>,
+    last_synced_static: Option<StaticCursorKey>,
+    last_seen_static: StaticCursorKey,
     pending_import: Option<PendingPackImport>,
     last_import_poll: Instant,
     last_fp_poll: Instant,
@@ -198,12 +201,14 @@ impl SettingsApp {
             .configure(&config, &motion_registry);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
+        let initial_static_key = (
+            config.theme,
+            config.cursor_seed_color,
+            (config.cursor_size_scale * 100.0).round() as u32,
+            config.active_cursor_pack_paths(),
+        );
         let initial_synced_static = if config.shell_cursor_fallback {
-            Some((
-                config.theme,
-                config.cursor_seed_color,
-                (config.cursor_size_scale * 100.0).round() as u32,
-            ))
+            Some(initial_static_key.clone())
         } else {
             None
         };
@@ -239,6 +244,7 @@ impl SettingsApp {
             blog_popup_size: egui::vec2(228.0, 132.0),
             static_sync_prompt_visible: false,
             last_synced_static: initial_synced_static,
+            last_seen_static: initial_static_key,
             blog_sync_started: None,
             pending_import: None,
             last_import_poll: Instant::now(),
@@ -258,6 +264,9 @@ impl SettingsApp {
                 self.config.pack_path = Some(dest_str.clone());
                 self.installed_packs = scan_packs_dir(&self.packs_dir);
                 self.status_text = format!("已导入并启用：{name} v{version}");
+                // The destination may replace an already active pack at the same path,
+                // which the path-based appearance key cannot detect on its own.
+                self.static_sync_prompt_visible = true;
                 self.dirty = true;
             }
             Err(err) => {
@@ -635,12 +644,21 @@ impl SettingsApp {
             });
     }
 
-    fn current_static_key(&self) -> (ThemeVariant, [u8; 3], u32) {
+    fn current_static_key(&self) -> StaticCursorKey {
         (
             self.config.theme,
             self.config.cursor_seed_color,
             (self.config.cursor_size_scale * 100.0).round() as u32,
+            self.config.active_cursor_pack_paths(),
         )
+    }
+
+    fn detect_static_cursor_appearance_change(&mut self) {
+        let current = self.current_static_key();
+        if current != self.last_seen_static {
+            self.last_seen_static = current;
+            self.static_sync_prompt_visible = true;
+        }
     }
 
     fn save(&mut self) {
@@ -3195,6 +3213,8 @@ impl eframe::App for SettingsApp {
 
         self.render_import_confirm_modal(ctx, tokens);
 
+        self.detect_static_cursor_appearance_change();
+
         if self.static_sync_prompt_visible {
             egui::Area::new(egui::Id::new("static_sync_toast"))
                 .order(egui::Order::Foreground)
@@ -3216,7 +3236,7 @@ impl eframe::App for SettingsApp {
                             ui.add_space(2.0);
                             ui.label(
                                 egui::RichText::new(
-                                    "已修改种子色或光标大小，点击立即同步到静态回退光标。",
+                                    "已修改主题、光标包、种子色或光标大小，点击立即同步到静态回退光标。",
                                 )
                                 .size(11.5)
                                 .color(tokens.on_surface_variant),
