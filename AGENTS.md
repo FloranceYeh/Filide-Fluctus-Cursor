@@ -1,0 +1,83 @@
+# AGENTS.md
+
+Guidance for coding agents working in **Filide Fluctus Cursor**.
+
+## Project Overview
+
+- **Product**: Windows-only single-`.exe` dynamic cursor overlay engine with *Fluctus* motion for **FIlide Cursor**.
+- **License**: `GPL-3.0-only`
+- **Toolchain**: Rust `stable` (`rust-version = "1.80"`, edition `2021`), components `rustfmt`, `clippy` (see `rust-toolchain.toml`).
+- **Brand casing**:
+  - `Filide Fluctus Cursor` / `Fluctus Cursor` — this overlay engine
+  - `FIlide Cursor` — static cursor theme pack (capital `FI`)
+  - `Fluctus Community Packs` — community pack repository (`FloranceYeh/Fluctus-Community-Packs`)
+
+## Workspace Layout
+
+```text
+crates/
+├── cursor-core/          # Platform-agnostic config, motion/rig math, `.ffcpack` / `.ffmpack` parsing
+├── cursor-platform-win/  # Win32 hooks, overlay window, shell guard, elevation, DPI, WinINet HTTP (`http.rs`)
+├── cursor-render/        # Geometry cache, rig vector renderer (`tiny-skia`), transforms (`d2d_backend.rs` is a placeholder)
+├── cursor-guard/         # Watchdog / recovery helper binary
+├── cursor-gui/           # Settings GUI (`eframe` / `egui` 0.31 + MD3 theme)
+│   └── src/
+│       ├── lib.rs            # App state, lifecycle, import modal, nav rail, preview, `run_gui`
+│       ├── pages/            # One module per nav page: `appearance`, `motion`, `buttons`, `fingerprints`, `performance`, `marketplace`, `about`
+│       ├── widgets.rs        # Shared MD3 controls, selectors, parameter rows, collapsible chip boxes
+│       ├── pack_io.rs        # Config load/save, pack directory scanning/importing, file dialogs
+│       ├── marketplace.rs    # Community pack index fetch, SHA-256 verification, atomic install
+│       ├── md3_theme.rs      # Material Design 3 tokens, fonts, cards, switches
+│       ├── curve_animation.rs
+│       ├── preview.rs
+│       └── seed_color_picker.rs
+└── cursor-app/           # Main binary (`filide-fluctus-cursor`), runtime loop, tray, settings persistence
+assets/
+├── fonts/                # `FilideFontSC-Regular.ttf`, `FilideFontSC-SemiBold.ttf`
+├── packs/                # Built-in `filide-cursor.ffcpack`, `fluctus-motion.ffmpack`, `fluctus-extra.ffmpack`
+└── default-config.json
+docs/
+├── cursor-pack-guide.md  # `.ffcpack` schema & authoring guide
+└── motion-pack-guide.md  # `.ffmpack` schema & authoring guide
+```
+
+## Build & Verification Commands
+
+Run from the repository root on Windows:
+
+```bash
+# Formatting & lints
+cargo fmt --check
+cargo clippy --workspace --all-targets
+
+# Tests
+cargo test -p cursor-gui
+cargo test --workspace
+
+# Release build
+cargo build --release
+```
+
+## Coding Conventions & Lints
+
+- **Formatting (`rustfmt.toml`)**: `edition = "2021"`, `max_width = 100`, `use_small_heuristics = "Default"`, `newline_style = "Unix"`.
+- **Workspace lints (`Cargo.toml`)**:
+  - `unsafe_op_in_unsafe_fn = "deny"`
+  - `missing_debug_implementations = "warn"`
+  - `clippy::all = "warn"`, `clippy::unwrap_used = "warn"`, `clippy::expect_used = "warn"`
+- **Dependencies (`deny.toml`)**: No wildcard versions, no unknown registries/git sources, and stick to the allowed licenses (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `Unicode-3.0`, `Zlib`).
+- **Networking**: Keep the binary lean—avoid pulling in heavy HTTP/TLS crates. Use `cursor_platform_win::http` (WinINet, HTTPS-only, `INTERNET_OPEN_TYPE_PRECONFIG`, explicit timeouts).
+- **Keep `cursor-gui` modular**: Put new settings pages under `crates/cursor-gui/src/pages/`, reusable UI components in `widgets.rs`, and pack/config file helpers in `pack_io.rs` instead of growing `lib.rs`.
+
+## GUI & Security Gotchas
+
+- **Theme tokens**: Prefer `Md3Tokens` from `md3_theme.rs` over hardcoded RGB colors so light/dark and seed-color theming stay consistent.
+- **`egui` `ScrollArea` layout**: Never pass `f32::INFINITY` as `min_size` inside a `ScrollArea` (it triggers a `NaN` panic in `egui-0.31.1/src/layout.rs:636`). Use a finite computed width. Keep `about_page_renders_without_panic` passing as a headless regression check.
+- **Diagnostics & Issue templates**: Never include local absolute paths, usernames, or secrets in copied diagnostics text or pre-filled GitHub Issue URLs. Keep URL query lengths bounded (`MAX_ISSUE_URL_LEN = 6000`).
+- **Community packs**: Validate downloaded pack JSON before installing, guard against path traversal, write to a temp file and atomically rename, and preserve built-in pack names/metadata conventions documented in `docs/`.
+
+## Git & Release Workflow
+
+- Use Conventional Commits (e.g., `feat(gui): ...`, `fix(win): ...`, `refactor(gui): ...`, `docs: ...`, `ci(release): ...`).
+- Keep one cohesive commit per feature/task; do not stage stray files such as `scripts/__pycache__/`.
+- Releases are driven by `.github/workflows/release.yml` on version tags (`vX.Y.Z`), which builds the Windows binary, appends contributors between tags, and uploads the built-in packs from `assets/packs/`. Update `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` together when bumping versions.
