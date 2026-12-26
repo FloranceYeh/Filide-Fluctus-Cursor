@@ -9,6 +9,7 @@ use cursor_core::HotkeyConfig;
 pub enum TrayEvent {
     TogglePause,
     CaptureFingerprint,
+    ToggleExcludeFromCapture,
     ToggleAutostart,
     ToggleElevation,
     ToggleTheme,
@@ -140,15 +141,18 @@ impl TrayController {
                 };
                 let pause_id_slot = Arc::new(AtomicU32::new(0));
                 let capture_id_slot = Arc::new(AtomicU32::new(0));
+                let exclude_capture_id_slot = Arc::new(AtomicU32::new(0));
                 let mut registered_pause: Option<HotKey> = None;
                 let mut registered_capture: Option<HotKey> = None;
+                let mut registered_exclude_capture: Option<HotKey> = None;
                 let mut current_pause_label = initial_hotkeys.toggle_pause.clone();
                 let mut current_paused = false;
 
                 let apply_hotkeys = |manager: Option<&GlobalHotKeyManager>,
                                      cfg: &HotkeyConfig,
                                      reg_pause: &mut Option<HotKey>,
-                                     reg_capture: &mut Option<HotKey>| {
+                                     reg_capture: &mut Option<HotKey>,
+                                     reg_exclude_capture: &mut Option<HotKey>| {
                     let Some(manager) = manager else {
                         return;
                     };
@@ -158,8 +162,12 @@ impl TrayController {
                     if let Some(old) = reg_capture.take() {
                         let _ = manager.unregister(old);
                     }
+                    if let Some(old) = reg_exclude_capture.take() {
+                        let _ = manager.unregister(old);
+                    }
                     pause_id_slot.store(0, Ordering::Release);
                     capture_id_slot.store(0, Ordering::Release);
+                    exclude_capture_id_slot.store(0, Ordering::Release);
 
                     if let Some(hk) = parse_global_hotkey(&cfg.toggle_pause) {
                         match manager.register(hk) {
@@ -193,6 +201,28 @@ impl TrayController {
                             tracing::warn!(hotkey = %cfg.capture_fingerprint, "could not parse capture fingerprint hotkey");
                         }
                     }
+                    if !cfg.toggle_exclude_from_capture.trim().is_empty() {
+                        if let Some(hk) = parse_global_hotkey(&cfg.toggle_exclude_from_capture) {
+                            if reg_pause.map(|p| p.id()) == Some(hk.id())
+                                || reg_capture.map(|p| p.id()) == Some(hk.id())
+                            {
+                                tracing::warn!(hotkey = %cfg.toggle_exclude_from_capture, "exclude-from-capture hotkey conflicts with another hotkey");
+                            } else {
+                                match manager.register(hk) {
+                                    Ok(()) => {
+                                        exclude_capture_id_slot.store(hk.id(), Ordering::Release);
+                                        *reg_exclude_capture = Some(hk);
+                                        tracing::info!(hotkey = %cfg.toggle_exclude_from_capture, "registered global exclude-from-capture hotkey");
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(?err, hotkey = %cfg.toggle_exclude_from_capture, "failed to register exclude-from-capture hotkey");
+                                    }
+                                }
+                            }
+                        } else {
+                            tracing::warn!(hotkey = %cfg.toggle_exclude_from_capture, "could not parse exclude-from-capture hotkey");
+                        }
+                    }
                 };
 
                 apply_hotkeys(
@@ -200,22 +230,27 @@ impl TrayController {
                     &initial_hotkeys,
                     &mut registered_pause,
                     &mut registered_capture,
+                    &mut registered_exclude_capture,
                 );
 
                 {
                     let hotkey_tx = tx.clone();
                     let p_slot = Arc::clone(&pause_id_slot);
                     let c_slot = Arc::clone(&capture_id_slot);
+                    let e_slot = Arc::clone(&exclude_capture_id_slot);
                     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
                         if event.state != HotKeyState::Pressed {
                             return;
                         }
                         let pid = p_slot.load(Ordering::Acquire);
                         let cid = c_slot.load(Ordering::Acquire);
+                        let eid = e_slot.load(Ordering::Acquire);
                         if pid != 0 && event.id == pid {
                             let _ = hotkey_tx.send(TrayEvent::TogglePause);
                         } else if cid != 0 && event.id == cid {
                             let _ = hotkey_tx.send(TrayEvent::CaptureFingerprint);
+                        } else if eid != 0 && event.id == eid {
+                            let _ = hotkey_tx.send(TrayEvent::ToggleExcludeFromCapture);
                         }
                     }));
                 }
@@ -251,6 +286,7 @@ impl TrayController {
                                     &cfg,
                                     &mut registered_pause,
                                     &mut registered_capture,
+                                    &mut registered_exclude_capture,
                                 );
                             }
                         }

@@ -97,6 +97,22 @@ impl OverlayWindow {
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
     }
 
+    /// Excludes or includes this overlay window in screenshots/screen captures
+    /// using `SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE` requires Win10 2004+).
+    pub fn set_exclude_from_capture(&self, exclude: bool) -> Result<(), PlatformError> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+        };
+        let affinity = if exclude {
+            WDA_EXCLUDEFROMCAPTURE
+        } else {
+            WDA_NONE
+        };
+        // SAFETY: `self.hwnd` is valid and owned by this struct.
+        unsafe { SetWindowDisplayAffinity(self.hwnd, affinity) }
+            .map_err(|err| PlatformError::Win32(format!("SetWindowDisplayAffinity failed: {err}")))
+    }
+
     pub fn reposition(&self, x: i32, y: i32) -> Result<(), PlatformError> {
         use windows::Win32::UI::WindowsAndMessaging::{
             SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
@@ -279,6 +295,10 @@ impl OverlayWindow {
     pub fn show(&self) {}
 
     pub fn hide(&self) {}
+
+    pub fn set_exclude_from_capture(&self, _exclude: bool) -> Result<(), PlatformError> {
+        Ok(())
+    }
 
     pub fn reposition(&self, _x: i32, _y: i32) -> Result<(), PlatformError> {
         Ok(())

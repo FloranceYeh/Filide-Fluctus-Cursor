@@ -48,6 +48,7 @@ enum FingerprintTab {
 enum HotkeySlot {
     TogglePause,
     CaptureFingerprint,
+    ToggleExcludeFromCapture,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2802,6 +2803,9 @@ impl SettingsApp {
                     HotkeySlot::CaptureFingerprint => {
                         self.config.hotkeys.capture_fingerprint = spec.clone()
                     }
+                    HotkeySlot::ToggleExcludeFromCapture => {
+                        self.config.hotkeys.toggle_exclude_from_capture = spec.clone()
+                    }
                 }
                 self.recording_hotkey = None;
                 self.dirty = true;
@@ -3017,6 +3021,16 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "截图 / 录屏时隐藏光标",
+                "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标",
+                &mut self.config.exclude_from_capture,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
         });
 
         ui.add_space(10.0);
@@ -3045,12 +3059,29 @@ impl SettingsApp {
                 &mut self.dirty,
                 tokens,
             );
+            ui.add_space(8.0);
+            hotkey_row(
+                ui,
+                "切换截图 / 录屏隐藏",
+                "全局切换动态光标在截图和录屏中的显示状态（默认未绑定）",
+                HotkeySlot::ToggleExcludeFromCapture,
+                &mut self.config.hotkeys.toggle_exclude_from_capture,
+                "",
+                &mut self.recording_hotkey,
+                &mut self.dirty,
+                tokens,
+            );
             let pause_trim = self.config.hotkeys.toggle_pause.trim();
             let cap_trim = self.config.hotkeys.capture_fingerprint.trim();
-            if !pause_trim.is_empty() && pause_trim.eq_ignore_ascii_case(cap_trim) {
+            let excl_trim = self.config.hotkeys.toggle_exclude_from_capture.trim();
+            let has_conflict = (!pause_trim.is_empty()
+                && (pause_trim.eq_ignore_ascii_case(cap_trim)
+                    || pause_trim.eq_ignore_ascii_case(excl_trim)))
+                || (!cap_trim.is_empty() && cap_trim.eq_ignore_ascii_case(excl_trim));
+            if has_conflict {
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new("两个操作不能使用相同快捷键，请修改其中一个。")
+                    egui::RichText::new("不同操作不能使用相同快捷键，请修改其中重复项。")
                         .size(11.5)
                         .color(egui::Color32::from_rgb(217, 65, 65)),
                 );

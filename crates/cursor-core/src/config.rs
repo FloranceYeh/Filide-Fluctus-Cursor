@@ -407,6 +407,8 @@ pub struct HotkeyConfig {
     pub toggle_pause: String,
     /// Capture the current OS cursor silhouette into `custom-fingerprints.json`.
     pub capture_fingerprint: String,
+    /// Toggle `WDA_EXCLUDEFROMCAPTURE` (hide dynamic overlay from screenshots/screen capture).
+    pub toggle_exclude_from_capture: String,
 }
 
 impl Default for HotkeyConfig {
@@ -414,6 +416,7 @@ impl Default for HotkeyConfig {
         Self {
             toggle_pause: "Ctrl+Alt+M".to_owned(),
             capture_fingerprint: String::new(),
+            toggle_exclude_from_capture: String::new(),
         }
     }
 }
@@ -462,6 +465,10 @@ pub struct Config {
     pub associate_ffcpack: bool,
     #[serde(default = "default_true")]
     pub associate_ffmpack: bool,
+    /// Exclude the overlay window from screenshots and screen recordings via
+    /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
+    #[serde(default = "default_true")]
+    pub exclude_from_capture: bool,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
@@ -499,6 +506,7 @@ impl Default for Config {
             launch_on_startup: false,
             associate_ffcpack: true,
             associate_ffmpack: true,
+            exclude_from_capture: true,
             max_fps: 144,
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),

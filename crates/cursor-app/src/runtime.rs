@@ -88,6 +88,13 @@ impl AppRuntime {
             config.finder.required_reversals,
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        if let Err(err) = overlay.set_exclude_from_capture(config.exclude_from_capture) {
+            tracing::warn!(
+                ?err,
+                exclude = config.exclude_from_capture,
+                "failed to set initial overlay display affinity"
+            );
+        }
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
         let cursor_paths = config.active_cursor_pack_paths();
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
@@ -199,6 +206,18 @@ impl AppRuntime {
         self.renderer
             .set_base_scale(self.dpi_scale * next.cursor_size_scale);
         let sync_requested = next.static_sync_revision != self.applied_static_revision;
+        if self.config.exclude_from_capture != next.exclude_from_capture {
+            if let Err(err) = self
+                .overlay
+                .set_exclude_from_capture(next.exclude_from_capture)
+            {
+                tracing::warn!(
+                    ?err,
+                    exclude = next.exclude_from_capture,
+                    "failed to update overlay display affinity"
+                );
+            }
+        }
         self.config = next;
         if sync_requested {
             if let Err(err) = self.rebuild_synced_static_cursors() {
@@ -317,6 +336,26 @@ impl AppRuntime {
                     };
                     let signal = cursor_gui::capture_status_signal_path(self.config_watcher.path());
                     let _ = std::fs::write(&signal, status_msg);
+                }
+                TrayEvent::ToggleExcludeFromCapture => {
+                    let mut next = self.config.clone();
+                    next.exclude_from_capture = !next.exclude_from_capture;
+                    tracing::info!(
+                        exclude_from_capture = next.exclude_from_capture,
+                        "toggled screenshot/capture cursor exclusion"
+                    );
+                    if let Err(err) = save_config(self.config_watcher.path(), &next) {
+                        tracing::error!(?err, "failed to save exclude_from_capture setting");
+                        if let Err(aff_err) = self
+                            .overlay
+                            .set_exclude_from_capture(next.exclude_from_capture)
+                        {
+                            tracing::warn!(?aff_err, "failed to apply overlay display affinity");
+                        }
+                        self.config.exclude_from_capture = next.exclude_from_capture;
+                    } else {
+                        self.apply_config(next)?;
+                    }
                 }
                 TrayEvent::ToggleAutostart => {
                     let mut next = self.config.clone();
