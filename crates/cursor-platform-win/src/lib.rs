@@ -12,11 +12,14 @@ pub mod fingerprint_store;
 pub mod ipc;
 pub mod overlay_win;
 pub mod process_watch;
+pub mod refresh;
 pub mod shell_guard;
 pub mod single_instance;
 pub mod system_cursor;
 pub mod timer;
 pub mod tracker;
+#[cfg(windows)]
+mod wheel_hook;
 
 use thiserror::Error;
 

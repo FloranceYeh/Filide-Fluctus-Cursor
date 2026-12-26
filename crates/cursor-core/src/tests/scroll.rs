@@ -85,3 +85,16 @@ fn shortest_arc_return_when_unwind_disabled() {
     }
     assert!(s.is_settled());
 }
+
+#[test]
+fn scroll_settles_after_low_rate_and_jitter() {
+    for curve in crate::MotionCurve::ALL {
+        let cfg=ScrollAnimConfig {curve,..Default::default()};
+        let mut s=ScrollSpinner::default();s.impulse(120,&cfg);
+        for n in 0..200 {
+            let dt=if n%7==0{0.05}else{1.0/32.0};
+            assert!(s.step(dt,&cfg).is_finite());
+        }
+        assert!(s.is_settled());
+    }
+}

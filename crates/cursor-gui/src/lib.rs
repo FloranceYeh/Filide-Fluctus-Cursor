@@ -2700,9 +2700,19 @@ impl SettingsApp {
 
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "性能与避让", tokens);
+            let mut follow = self.config.follows_display_refresh();
+            if md3_switch_row(ui, "跟随显示器刷新率", "跟随鼠标所在屏幕；静止时仍会休眠", &mut follow, tokens) {
+                self.config.follow_display_refresh = Some(follow);
+                self.dirty = true;
+            }
             slider_label(ui, "刷新率上限 (FPS)", tokens);
             if ui
-                .add(egui::Slider::new(&mut self.config.max_fps, 30..=240).suffix(" Hz"))
+                .add_enabled(
+                    !follow,
+                    egui::Slider::new(&mut self.config.max_fps, 30..=240)
+                        .suffix(" Hz")
+                        .clamping(egui::SliderClamping::Edits),
+                )
                 .changed()
             {
                 self.dirty = true;
