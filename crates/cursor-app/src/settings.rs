@@ -91,3 +91,7 @@ impl ConfigWatcher {
         Some(cfg)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/settings.rs"]
+mod tests;
