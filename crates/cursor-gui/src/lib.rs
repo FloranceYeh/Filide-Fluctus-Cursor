@@ -13,6 +13,7 @@ use cursor_core::{
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
+use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use cursor_platform_win::fingerprint_store::{
     custom_fingerprints_path, BuiltinFingerprintOverride, CustomFingerprintEntry,
     FingerprintConfigFile,
@@ -123,6 +124,7 @@ struct SettingsApp {
     fp_config: FingerprintConfigFile,
     std_tracker: CursorTracker,
     fp_dirty: bool,
+    shell_class_input: String,
     fp_capture: Option<CaptureMode>,
     recording_hotkey: Option<HotkeySlot>,
     dirty: bool,
@@ -185,6 +187,7 @@ impl SettingsApp {
             fp_config,
             std_tracker: CursorTracker::new_without_hook(),
             fp_dirty: false,
+            shell_class_input: String::new(),
             fp_capture: None,
             recording_hotkey: None,
             dirty: false,
@@ -1822,6 +1825,138 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            ui.horizontal(|ui| {
+                section_caption(ui, "原生回退窗口类名", tokens);
+                let has_overrides = !self.config.extra_protected_shell_classes.is_empty()
+                    || !self.config.disabled_protected_shell_classes.is_empty();
+                if has_overrides {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("恢复默认").clicked() {
+                            self.config.extra_protected_shell_classes.clear();
+                            self.config.disabled_protected_shell_classes.clear();
+                            self.dirty = true;
+                        }
+                    });
+                }
+            });
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(
+                        "指针位于以下类名窗口上方时自动切回原生光标，避免被系统 XAML 弹出层遮挡（可用 Spy++ / AHK 查看类名）。",
+                    )
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
+            ui.add_space(8.0);
+
+            ui.horizontal(|ui| {
+                let input_h = 34.0;
+                let btn_w = 68.0;
+                let input_w = (ui.available_width() - btn_w - ui.spacing().item_spacing.x).max(160.0);
+                let resp = ui
+                    .scope(|ui| {
+                        ui.style_mut().visuals.widgets.inactive.corner_radius =
+                            egui::CornerRadius::same(10);
+                        ui.style_mut().visuals.widgets.hovered.corner_radius =
+                            egui::CornerRadius::same(10);
+                        ui.style_mut().visuals.widgets.active.corner_radius =
+                            egui::CornerRadius::same(10);
+                        let edit = egui::TextEdit::singleline(&mut self.shell_class_input)
+                            .hint_text("输入窗口类名，如 MyPopupClass")
+                            .margin(egui::vec2(10.0, 7.0))
+                            .desired_width(input_w);
+                        ui.add_sized([input_w, input_h], edit)
+                    })
+                    .inner;
+                let pressed_enter =
+                    resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let add_btn = ui.add_sized(
+                    [btn_w, input_h],
+                    egui::Button::new("添加").corner_radius(egui::CornerRadius::same(10)),
+                );
+                if (add_btn.clicked() || pressed_enter)
+                    && !self.shell_class_input.trim().is_empty()
+                {
+                    let cls = self.shell_class_input.trim().to_owned();
+                    self.config
+                        .disabled_protected_shell_classes
+                        .retain(|c| c != &cls);
+                    if !BUILTIN_PROTECTED_SHELL_CLASSES.contains(&cls.as_str())
+                        && !self.config.extra_protected_shell_classes.contains(&cls)
+                    {
+                        self.config.extra_protected_shell_classes.push(cls);
+                        self.dirty = true;
+                    }
+                    self.shell_class_input.clear();
+                }
+            });
+
+            if !self.config.extra_protected_shell_classes.is_empty() {
+                ui.add_space(6.0);
+                let mut remove_idx: Option<usize> = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (idx, cls) in self.config.extra_protected_shell_classes.iter().enumerate() {
+                        if ui
+                            .small_button(format!("{cls}  ×"))
+                            .on_hover_text("移除自定义类名")
+                            .clicked()
+                        {
+                            remove_idx = Some(idx);
+                        }
+                    }
+                });
+                if let Some(idx) = remove_idx {
+                    self.config.extra_protected_shell_classes.remove(idx);
+                    self.dirty = true;
+                }
+            }
+
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(format!(
+                "内置默认类名 ({})",
+                BUILTIN_PROTECTED_SHELL_CLASSES.len()
+            ))
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("点击切换启用状态；灰显表示强制保留动态光标。")
+                        .size(11.0)
+                        .color(tokens.on_surface_variant),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for &cls in BUILTIN_PROTECTED_SHELL_CLASSES {
+                        let disabled = self
+                            .config
+                            .disabled_protected_shell_classes
+                            .iter()
+                            .any(|c| c == cls);
+                        let label = egui::RichText::new(cls).size(11.5).color(if disabled {
+                            tokens.on_surface_variant
+                        } else {
+                            tokens.on_surface
+                        });
+                        if ui.selectable_label(!disabled, label).clicked() {
+                            if disabled {
+                                self.config
+                                    .disabled_protected_shell_classes
+                                    .retain(|c| c != cls);
+                            } else {
+                                self.config
+                                    .disabled_protected_shell_classes
+                                    .push(cls.to_owned());
+                            }
+                            self.dirty = true;
+                        }
+                    }
+                });
+            });
         });
 
         ui.add_space(10.0);
