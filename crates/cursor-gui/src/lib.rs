@@ -5,6 +5,7 @@ mod seed_color_picker;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Result;
 use std::time::Instant;
@@ -2455,8 +2456,9 @@ impl SettingsApp {
                 } else {
                     let mut remove_idx = None;
                     for (idx, entry) in self.fp_config.custom.iter_mut().enumerate() {
-                        md3_card(ui, tokens, |ui| {
-                            ui.horizontal(|ui| {
+                        ui.push_id(("custom_fingerprint", entry.exact_hash), |ui| {
+                            md3_card(ui, tokens, |ui| {
+                                ui.horizontal(|ui| {
                                 paint_fingerprint_preview(
                                     ui,
                                     &entry.silhouette,
@@ -2541,6 +2543,7 @@ impl SettingsApp {
                                         }
                                     },
                                 );
+                                });
                             });
                         });
                         ui.add_space(8.0);
@@ -2586,8 +2589,9 @@ impl SettingsApp {
                     let mut changed = false;
                     let mut reset = false;
 
-                    md3_card(ui, tokens, |ui| {
-                        ui.horizontal(|ui| {
+                    ui.push_id(("builtin_fingerprint", hash), |ui| {
+                        md3_card(ui, tokens, |ui| {
+                            ui.horizontal(|ui| {
                             paint_fingerprint_preview(
                                 ui,
                                 &def.fingerprint.silhouette,
@@ -2664,6 +2668,7 @@ impl SettingsApp {
                                     }
                                 },
                             );
+                            });
                         });
                     });
                     ui.add_space(8.0);
@@ -4183,6 +4188,7 @@ fn paint_fingerprint_preview(
     let inner = (size - pad * 2.0).max(1.0);
     let cell = inner / dim as f32;
     let has_luma = luma_mask.iter().any(|&w| w != 0);
+    let mut mesh = egui::Mesh::default();
     for gy in 0..dim {
         for gx in 0..dim {
             let bit = gy * dim + gx;
@@ -4198,9 +4204,12 @@ fn paint_fingerprint_preview(
                     rect.top() + pad + gy as f32 * cell,
                 );
                 let px = egui::Rect::from_min_size(p0, egui::vec2(cell, cell));
-                painter.rect_filled(px, CornerRadius::ZERO, color);
+                mesh.add_colored_rect(px, color);
             }
         }
+    }
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::Mesh(Arc::new(mesh)));
     }
 }
 
