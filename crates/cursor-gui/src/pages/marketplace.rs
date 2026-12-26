@@ -6,7 +6,7 @@ use crate::pack_io::{
     apply_packs_to_renderer_gui, enable_motion_pack, load_motion_registry_paths_for_gui,
     scan_motion_packs_dir, scan_packs_dir,
 };
-use crate::widgets::{chip_button, page_heading};
+use crate::widgets::{chip_button, page_heading, sub_tab_bar_compact};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -98,71 +98,83 @@ impl SettingsApp {
             self.marketplace.request_refresh(ui.ctx());
         }
 
-        // Top toolbar card: filter chips, search, refresh, submit & repo links.
+        // Top toolbar card: full-width segmented filter bar, rounded search row, and footer links.
         md3_card(ui, tokens, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (filter, label) in [
+            sub_tab_bar_compact(
+                ui,
+                &mut self.marketplace.filter,
+                &[
                     (marketplace::MarketFilter::All, "全部"),
                     (marketplace::MarketFilter::Cursor, "光标包"),
                     (marketplace::MarketFilter::Motion, "动效包"),
-                ] {
-                    if chip_button(ui, self.marketplace.filter == filter, label, tokens).clicked() {
-                        self.marketplace.filter = filter;
-                    }
-                }
-                ui.add_space(6.0);
+                ],
+                tokens,
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
                 let refresh_label = if self.marketplace.is_loading_index() {
                     "刷新中..."
                 } else {
                     "刷新列表"
                 };
-                if ui
-                    .add_enabled(
-                        !self.marketplace.is_loading_index(),
-                        egui::Button::new(
-                            egui::RichText::new(refresh_label)
-                                .size(12.0)
-                                .color(tokens.on_surface),
+                let refresh_w = 78.0_f32;
+                let search_w = (ui.available_width() - refresh_w - 22.0).max(140.0);
+                egui::Frame::NONE
+                    .fill(tokens.surface_container_high)
+                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::symmetric(12, 6))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.marketplace.search)
+                                .frame(false)
+                                .hint_text("搜索名称、作者或简介...")
+                                .desired_width((search_w - 24.0).max(120.0)),
+                        );
+                    });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add_enabled(
+                            !self.marketplace.is_loading_index(),
+                            egui::Button::new(
+                                egui::RichText::new(refresh_label)
+                                    .size(12.0)
+                                    .color(tokens.on_surface),
+                            )
+                            .fill(tokens.surface_container_high)
+                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                            .corner_radius(CornerRadius::same(14))
+                            .min_size(egui::vec2(refresh_w, 30.0)),
                         )
-                        .fill(tokens.surface_container_high)
-                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                        .corner_radius(CornerRadius::same(16))
-                        .min_size(egui::vec2(0.0, 28.0)),
-                    )
-                    .clicked()
-                {
-                    self.marketplace.request_refresh(ui.ctx());
-                }
-                if chip_button(ui, false, "投稿拓展包 ↗", tokens).clicked() {
-                    ui.ctx()
-                        .open_url(egui::OpenUrl::new_tab(marketplace::SUBMIT_ISSUE_URL));
-                }
-                if chip_button(ui, false, "打开仓库 ↗", tokens).clicked() {
-                    ui.ctx()
-                        .open_url(egui::OpenUrl::new_tab(marketplace::REPO_URL));
-                }
+                        .clicked()
+                    {
+                        self.marketplace.request_refresh(ui.ctx());
+                    }
+                });
             });
-            ui.add_space(8.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.marketplace.search)
-                    .hint_text("搜索名称、作者或简介...")
-                    .margin(egui::vec2(10.0, 7.0))
-                    .desired_width(ui.available_width().max(180.0)),
-            );
-            ui.add_space(4.0);
-            let source_hint = if let Some(index) = self.marketplace.index() {
-                format!(
-                    "来源：Fluctus-Community-Packs（共 {} 个拓展包 · 自动 SHA-256 校验）",
-                    index.packs.len()
-                )
-            } else {
-                "来源：Fluctus-Community-Packs（首次打开自动拉取索引，自动使用系统代理）".to_owned()
-            };
-            ui.label(
-                egui::RichText::new(source_hint)
-                    .size(11.0)
-                    .color(tokens.on_surface_variant),
-            );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let source_hint = if let Some(index) = self.marketplace.index() {
+                    format!("Fluctus-Community-Packs · 共 {} 个", index.packs.len())
+                } else {
+                    "Fluctus-Community-Packs · 自动拉取".to_owned()
+                };
+                ui.label(
+                    egui::RichText::new(source_hint)
+                        .size(11.0)
+                        .color(tokens.on_surface_variant),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if chip_button(ui, false, "打开仓库 ↗", tokens).clicked() {
+                        ui.ctx()
+                            .open_url(egui::OpenUrl::new_tab(marketplace::REPO_URL));
+                    }
+                    if chip_button(ui, false, "投稿拓展包 ↗", tokens).clicked() {
+                        ui.ctx()
+                            .open_url(egui::OpenUrl::new_tab(marketplace::SUBMIT_ISSUE_URL));
+                    }
+                });
+            });
         });
 
         ui.add_space(10.0);
@@ -172,7 +184,7 @@ impl SettingsApp {
                 ui.label(
                     egui::RichText::new(format!("加载社区索引失败：{err}"))
                         .size(12.5)
-                        .color(egui::Color32::from_rgb(217, 65, 65)),
+                        .color(tokens.error),
                 );
                 ui.add_space(6.0);
                 if chip_button(ui, false, "重试", tokens).clicked() {
@@ -304,6 +316,23 @@ impl SettingsApp {
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                     );
+                    if installed_version
+                        .as_deref()
+                        .is_some_and(|v| v != entry.version.as_str())
+                    {
+                        egui::Frame::NONE
+                            .fill(tokens.primary_container)
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(6, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new("有更新")
+                                        .size(10.0)
+                                        .family(semibold_family())
+                                        .color(tokens.on_primary_container),
+                                );
+                            });
+                    }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if is_installing {
@@ -402,28 +431,50 @@ impl SettingsApp {
 
                 if let Some(url) = preview_url.as_deref() {
                     ui.add_space(6.0);
-                    if let Some(handle) = self.marketplace.preview_texture(url) {
-                        let size = handle.size_vec2();
-                        let max_w = ui.available_width().max(120.0);
-                        let max_h = 150.0_f32;
-                        let scale = (max_w / size.x.max(1.0))
-                            .min(max_h / size.y.max(1.0))
-                            .min(1.0);
-                        let display = size * scale;
-                        ui.add(egui::Image::from_texture(handle).fit_to_exact_size(display));
-                    } else if self.marketplace.preview_failed(url) {
-                        ui.label(
-                            egui::RichText::new("预览图加载失败")
-                                .size(11.0)
-                                .color(tokens.on_surface_variant),
-                        );
-                    } else {
-                        ui.label(
-                            egui::RichText::new("预览图加载中...")
-                                .size(11.0)
-                                .color(tokens.on_surface_variant),
-                        );
-                    }
+                    const PREVIEW_HEIGHT: f32 = 150.0;
+                    let container_w = ui.available_width().max(120.0);
+                    egui::Frame::NONE
+                        .fill(tokens.surface_container)
+                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                        .corner_radius(CornerRadius::same(10))
+                        .show(ui, |ui| {
+                            ui.set_min_size(egui::vec2(container_w, PREVIEW_HEIGHT));
+                            ui.set_max_size(egui::vec2(container_w, PREVIEW_HEIGHT));
+                            ui.centered_and_justified(|ui| {
+                                if let Some(handle) = self.marketplace.preview_texture(url) {
+                                    let size = handle.size_vec2();
+                                    let pad_w = (container_w - 16.0).max(80.0);
+                                    let pad_h = PREVIEW_HEIGHT - 16.0;
+                                    let scale = (pad_w / size.x.max(1.0))
+                                        .min(pad_h / size.y.max(1.0))
+                                        .min(1.0);
+                                    let display = size * scale;
+                                    ui.add(
+                                        egui::Image::from_texture(handle)
+                                            .corner_radius(CornerRadius::same(8))
+                                            .fit_to_exact_size(display),
+                                    );
+                                } else if self.marketplace.preview_failed(url) {
+                                    ui.label(
+                                        egui::RichText::new("预览图加载失败")
+                                            .size(11.0)
+                                            .color(tokens.on_surface_variant),
+                                    );
+                                } else {
+                                    ui.horizontal(|ui| {
+                                        ui.spinner();
+                                        ui.label(
+                                            egui::RichText::new("预览图加载中...")
+                                                .size(11.0)
+                                                .color(tokens.on_surface_variant),
+                                        );
+                                    });
+                                }
+                            });
+                        });
+                } else if entry.kind == marketplace::CommunityPackKind::Motion {
+                    ui.add_space(6.0);
+                    draw_motion_pack_preview_strip(ui, &key, tokens);
                 }
 
                 if let Some(err) = self.marketplace.install_error(&key) {
@@ -431,7 +482,7 @@ impl SettingsApp {
                     ui.label(
                         egui::RichText::new(err)
                             .size(11.5)
-                            .color(egui::Color32::from_rgb(217, 65, 65)),
+                            .color(tokens.error),
                     );
                 }
             });
@@ -439,4 +490,89 @@ impl SettingsApp {
         }
     }
 
+}
+
+fn draw_motion_pack_preview_strip(ui: &mut egui::Ui, key: &str, tokens: Md3Tokens) {
+    const STRIP_HEIGHT: f32 = 54.0;
+    let width = ui.available_width().max(120.0);
+    let (rect, _resp) = ui.allocate_exact_size(
+        egui::vec2(width, STRIP_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        CornerRadius::same(10),
+        tokens.surface_container,
+        Stroke::new(1.0_f32, tokens.outline_variant),
+        egui::StrokeKind::Inside,
+    );
+
+    // Subtle horizontal track line and smooth oscillating cursor demo.
+    let pad_x = 24.0;
+    let track_left = rect.left() + pad_x;
+    let track_right = (rect.right() - pad_x).max(track_left + 40.0);
+    let center_y = rect.center().y;
+    painter.line_segment(
+        [
+            egui::pos2(track_left, center_y),
+            egui::pos2(track_right, center_y),
+        ],
+        Stroke::new(1.5_f32, tokens.outline_variant),
+    );
+
+    // Give each card a slight phase offset based on its key.
+    let phase = key.bytes().fold(0.0_f32, |acc, b| acc + b as f32) * 0.13;
+    let t = ui.input(|i| i.time) as f32 * 2.1 + phase;
+    let norm = 0.5 + 0.5 * (t.sin());
+    let x = egui::lerp(track_left..=track_right, norm);
+    let y = center_y + (t * 2.0).sin() * 5.0;
+    let vx = t.cos();
+    let tilt = vx * 0.28;
+
+    // Soft trail dots
+    for step in 1..=3 {
+        let dt = step as f32 * 0.12;
+        let ts = t - dt;
+        let sx = egui::lerp(track_left..=track_right, 0.5 + 0.5 * ts.sin());
+        let sy = center_y + (ts * 2.0).sin() * 5.0;
+        let alpha = (90 - step * 24).max(16) as u8;
+        let c = egui::Color32::from_rgba_unmultiplied(
+            tokens.primary.r(),
+            tokens.primary.g(),
+            tokens.primary.b(),
+            alpha,
+        );
+        painter.circle_filled(egui::pos2(sx, sy), 4.0 - step as f32 * 0.6, c);
+    }
+
+    // Minimal tilted pointer glyph
+    let rot = |dx: f32, dy: f32| {
+        let (s, c) = tilt.sin_cos();
+        egui::pos2(x + dx * c - dy * s, y + dx * s + dy * c)
+    };
+    let arrow = vec![
+        rot(0.0, -9.0),
+        rot(8.0, 5.0),
+        rot(2.0, 4.0),
+        rot(4.5, 9.5),
+        rot(1.5, 10.5),
+        rot(-1.0, 5.0),
+        rot(-5.5, 7.0),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        arrow,
+        tokens.primary,
+        Stroke::new(1.0_f32, tokens.on_primary),
+    ));
+
+    painter.text(
+        egui::pos2(rect.right() - 10.0, rect.top() + 8.0),
+        egui::Align2::RIGHT_TOP,
+        "动态示意",
+        egui::FontId::proportional(10.0),
+        tokens.on_surface_variant,
+    );
+
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
 }

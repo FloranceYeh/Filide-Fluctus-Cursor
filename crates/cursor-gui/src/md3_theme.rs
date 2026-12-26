@@ -16,6 +16,7 @@ pub struct Md3Tokens {
     pub on_surface: Color32,
     pub on_surface_variant: Color32,
     pub outline_variant: Color32,
+    pub error: Color32,
 }
 
 impl Md3Tokens {
@@ -35,6 +36,10 @@ impl Md3Tokens {
             on_surface: to_c32(c.on_surface),
             on_surface_variant: to_c32(c.on_surface_variant),
             outline_variant: to_c32(c.outline_variant),
+            error: match theme {
+                ThemeVariant::Light => Color32::from_rgb(179, 38, 30),
+                ThemeVariant::Dark => Color32::from_rgb(242, 184, 181),
+            },
         }
     }
 }
