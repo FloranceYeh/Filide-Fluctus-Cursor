@@ -1544,37 +1544,28 @@ impl SettingsApp {
                 );
             }
             ButtonAnimTab::Scroll => {
-                let scroll_motions = self.motion_registry.motions_for(MotionEventKind::Scroll);
+                let scroll_motions: Vec<cursor_core::MotionDef> = self
+                    .motion_registry
+                    .motions_for(MotionEventKind::Scroll)
+                    .into_iter()
+                    .cloned()
+                    .collect();
                 let scroll_items: Vec<(usize, &str)> = scroll_motions
                     .iter()
                     .enumerate()
                     .map(|(idx, m)| (idx, m.name.as_str()))
                     .collect();
-                let scroll_source = scroll_motions
-                    .first()
+                let selected_id = egui::Id::new("scroll_selected_motion_idx");
+                let mut selected_idx = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<usize>(selected_id))
+                    .unwrap_or(0)
+                    .min(scroll_motions.len().saturating_sub(1));
+                let active_motion = scroll_motions.get(selected_idx);
+                let scroll_source = active_motion
                     .and_then(|m| self.motion_registry.source_of(&m.id))
                     .unwrap_or(&motion_source)
                     .to_owned();
-                let mut scroll_flags = std::collections::BTreeMap::new();
-                scroll_flags.insert(
-                    "unlimited".to_owned(),
-                    cursor_core::ParamValue::Bool(self.config.scroll.unlimited),
-                );
-                scroll_flags.insert(
-                    "auto_return".to_owned(),
-                    cursor_core::ParamValue::Bool(self.config.scroll.auto_return),
-                );
-                let param_enabled = |key: &str, fallback: bool| -> bool {
-                    scroll_motions
-                        .first()
-                        .and_then(|m| m.params.iter().find(|p| p.key == key))
-                        .map_or(fallback, |schema| schema.is_enabled(&scroll_flags))
-                };
-                let max_deg_enabled = param_enabled("max_deg", !self.config.scroll.unlimited);
-                let unwind_enabled = param_enabled(
-                    "unwind_turns",
-                    self.config.scroll.unlimited && self.config.scroll.auto_return,
-                );
 
                 md3_card(ui, tokens, |ui| {
                     section_caption(ui, "滚轮动画", tokens);
@@ -1589,101 +1580,124 @@ impl SettingsApp {
                     }
                     if !scroll_items.is_empty() {
                         ui.add_space(4.0);
-                        let _ = dashed_collapsible_chip_box(
+                        if let Some(clicked) = dashed_collapsible_chip_box(
                             ui,
                             "scroll_motion_chips",
                             &scroll_items,
-                            0usize,
+                            selected_idx,
                             &scroll_source,
                             tokens,
-                        );
-                    }
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new("曲线")
-                                .size(12.5)
-                                .color(tokens.on_surface_variant),
-                        );
-                        self.dirty |= curve_selector(
-                            ui,
-                            "scroll_curve",
-                            &mut self.config.scroll.curve,
-                            tokens,
-                        );
-                        curve_preview(ui, self.config.scroll.curve, tokens);
-                    });
-                    ui.add_space(6.0);
-                    slider_label(ui, "每格旋转角度", tokens);
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.config.scroll.step_deg, 5.0..=45.0)
-                                .suffix("°"),
-                        )
-                        .changed()
-                    {
-                        self.dirty = true;
-                    }
-                    slider_label(ui, "最大累计角度", tokens);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                max_deg_enabled,
-                                egui::Slider::new(&mut self.config.scroll.max_deg, 15.0..=90.0)
-                                    .suffix("°"),
-                            )
-                            .changed()
-                        {
-                            self.dirty = true;
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if md3_theme::md3_switch(ui, &mut self.config.scroll.unlimited, tokens)
-                                .on_hover_text("开启后取消最大角度限制，可连续多圈旋转")
-                                .changed()
-                            {
-                                self.dirty = true;
-                            }
-                            ui.label(
-                                egui::RichText::new("无限旋转")
-                                    .size(12.5)
-                                    .color(tokens.on_surface_variant),
-                            );
-                        });
-                    });
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(6.0);
-                    if md3_switch_row(
-                        ui,
-                        "反转旋转方向",
-                        "开启后上滚逆时针、下滚顺时针",
-                        &mut self.config.scroll.invert,
-                        tokens,
-                    ) {
-                        self.dirty = true;
-                    }
-                    ui.add_space(4.0);
-                    if md3_switch_row(
-                        ui,
-                        "切换状态时自动回正",
-                        "开启后在移动鼠标或切换光标形态时自动回正；关闭则一直保持角度",
-                        &mut self.config.scroll.auto_return,
-                        tokens,
-                    ) {
-                        self.dirty = true;
-                    }
-                    ui.add_space(4.0);
-                    ui.add_enabled_ui(unwind_enabled, |ui| {
-                        if md3_switch_row(
-                            ui,
-                            "回正时原路倒转卸圈",
-                            "开启后多圈旋转会倒转相同圈数归零；关闭则走最短弧直接回正",
-                            &mut self.config.scroll.unwind_turns,
-                            tokens,
                         ) {
+                            selected_idx = clicked;
+                            ui.ctx().data_mut(|d| d.insert_temp(selected_id, selected_idx));
+                        }
+                    }
+
+                    if let Some(motion) = active_motion {
+                        let mut resolved = if motion.id == "scroll-spinner" {
+                            let mut map = std::collections::BTreeMap::new();
+                            map.insert(
+                                "curve".to_owned(),
+                                cursor_core::ParamValue::Curve(self.config.scroll.curve),
+                            );
+                            map.insert(
+                                "step_deg".to_owned(),
+                                cursor_core::ParamValue::Float(self.config.scroll.step_deg),
+                            );
+                            map.insert(
+                                "max_deg".to_owned(),
+                                cursor_core::ParamValue::Float(self.config.scroll.max_deg),
+                            );
+                            map.insert(
+                                "invert".to_owned(),
+                                cursor_core::ParamValue::Bool(self.config.scroll.invert),
+                            );
+                            map.insert(
+                                "auto_return".to_owned(),
+                                cursor_core::ParamValue::Bool(self.config.scroll.auto_return),
+                            );
+                            map.insert(
+                                "unlimited".to_owned(),
+                                cursor_core::ParamValue::Bool(self.config.scroll.unlimited),
+                            );
+                            map.insert(
+                                "unwind_turns".to_owned(),
+                                cursor_core::ParamValue::Bool(self.config.scroll.unwind_turns),
+                            );
+                            motion.resolve_params(&map)
+                        } else {
+                            let overrides = self
+                                .config
+                                .motion_param_overrides
+                                .get(&motion.id)
+                                .cloned()
+                                .unwrap_or_default();
+                            motion.resolve_params(&overrides)
+                        };
+
+                        if !motion.params.is_empty() {
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(6.0);
+                        }
+
+                        let mut any_changed = false;
+                        for (idx, schema) in motion.params.iter().enumerate() {
+                            if idx > 0 {
+                                ui.add_space(6.0);
+                            }
+                            let enabled = schema.is_enabled(&resolved);
+                            let Some(val) = resolved.get_mut(&schema.key) else {
+                                continue;
+                            };
+                            if render_param_schema_row(
+                                ui,
+                                &format!("scroll_{}_{}", motion.id, schema.key),
+                                schema,
+                                val,
+                                enabled,
+                                tokens,
+                            ) {
+                                any_changed = true;
+                            }
+                        }
+
+                        if any_changed {
+                            if motion.id == "scroll-spinner" {
+                                for (key, val) in &resolved {
+                                    match (key.as_str(), val) {
+                                        ("curve", cursor_core::ParamValue::Curve(c)) => {
+                                            self.config.scroll.curve = *c;
+                                        }
+                                        ("step_deg", cursor_core::ParamValue::Float(v)) => {
+                                            self.config.scroll.step_deg = *v;
+                                        }
+                                        ("max_deg", cursor_core::ParamValue::Float(v)) => {
+                                            self.config.scroll.max_deg = *v;
+                                        }
+                                        ("invert", cursor_core::ParamValue::Bool(b)) => {
+                                            self.config.scroll.invert = *b;
+                                        }
+                                        ("auto_return", cursor_core::ParamValue::Bool(b)) => {
+                                            self.config.scroll.auto_return = *b;
+                                        }
+                                        ("unlimited", cursor_core::ParamValue::Bool(b)) => {
+                                            self.config.scroll.unlimited = *b;
+                                        }
+                                        ("unwind_turns", cursor_core::ParamValue::Bool(b)) => {
+                                            self.config.scroll.unwind_turns = *b;
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            } else {
+                                self.config
+                                    .motion_param_overrides
+                                    .insert(motion.id.clone(), resolved);
+                            }
                             self.dirty = true;
                         }
-                    });
+                    }
                 });
             }
         }
@@ -4122,6 +4136,85 @@ fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, 
             .map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
     }
     Ok((dest, pack))
+}
+
+
+fn render_param_schema_row(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    schema: &cursor_core::ParamSchema,
+    value: &mut cursor_core::ParamValue,
+    enabled: bool,
+    tokens: Md3Tokens,
+) -> bool {
+    let mut changed = false;
+    ui.add_enabled_ui(enabled, |ui| match (&schema.kind, value) {
+        (
+            cursor_core::ParamKind::Float {
+                min,
+                max,
+                step,
+                unit,
+                ..
+            },
+            cursor_core::ParamValue::Float(v),
+        ) => {
+            slider_label(ui, &schema.label, tokens);
+            let mut slider = egui::Slider::new(v, *min..=*max);
+            if let Some(s) = step {
+                slider = slider.step_by(*s as f64);
+            }
+            if let Some(u) = unit {
+                slider = slider.suffix(u.as_str());
+            }
+            if ui.add(slider).changed() {
+                changed = true;
+            }
+        }
+        (cursor_core::ParamKind::Bool { .. }, cursor_core::ParamValue::Bool(b)) => {
+            if md3_switch_row(ui, &schema.label, "", b, tokens) {
+                changed = true;
+            }
+        }
+        (cursor_core::ParamKind::Enum { options, .. }, cursor_core::ParamValue::Enum(selected)) => {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(&schema.label)
+                        .size(12.5)
+                        .color(tokens.on_surface_variant),
+                );
+                let current_label = options
+                    .iter()
+                    .find(|o| o.value == *selected)
+                    .map_or(selected.as_str(), |o| o.label.as_str());
+                egui::ComboBox::from_id_salt(id_salt)
+                    .selected_text(current_label)
+                    .show_ui(ui, |ui| {
+                        for opt in options {
+                            if ui
+                                .selectable_value(selected, opt.value.clone(), &opt.label)
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                        }
+                    });
+            });
+        }
+        (cursor_core::ParamKind::Curve { .. }, cursor_core::ParamValue::Curve(curve)) => {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(&schema.label)
+                        .size(12.5)
+                        .color(tokens.on_surface_variant),
+                );
+                changed |= curve_selector(ui, id_salt, curve, tokens);
+                curve_preview(ui, *curve, tokens);
+            });
+        }
+        _ => {}
+    });
+    changed
 }
 
 fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
