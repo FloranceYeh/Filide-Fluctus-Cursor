@@ -1,6 +1,88 @@
 use super::*;
 
 #[test]
+fn synchronized_center_uses_the_shape_clock_and_preserves_interrupted_position() {
+    let registry = MotionRegistry::with_builtin();
+    let mut config = Config::default();
+    config.transition.center_mode = TransitionCenterMode::Synchronized;
+    config.transition.duration_ms = 100;
+    config.transition.hotspot_return_ms = 450;
+    let source = Vec2::new(8.0, 12.0);
+    let target = Vec2::new(-2.0, 4.0);
+    let center = |kind| {
+        if kind == CursorKind::Normal {
+            source
+        } else {
+            target
+        }
+    };
+    for id in ["path-morph", "axial-squash", "perp-squash", "scale-pop"] {
+        config.motion_bindings.insert("switch".into(), id.into());
+        for curve in MotionCurve::ALL {
+            config.transition.curve = curve;
+            let mut anim = TransitionAnimator::default();
+            let start = anim.update_bound(CursorKind::Text, 0.0, &config, &registry, center);
+            assert_eq!(start.center_offset, Some(source));
+            let mid = anim.update_bound(CursorKind::Text, 0.05, &config, &registry, center);
+            assert_eq!(mid.center_offset, Some(source.lerp(target, 0.5)));
+            let mut interrupted = anim.clone();
+            let next =
+                interrupted.update_bound(CursorKind::Pointer, 0.0, &config, &registry, center);
+            assert_eq!(next.center_offset, mid.center_offset);
+            let done = anim.update_bound(CursorKind::Text, 0.05, &config, &registry, center);
+            assert!(!done.active);
+            assert_eq!(done.kind, CursorKind::Text);
+            assert_eq!(done.center_offset, None);
+            assert!(done.sample.is_neutral());
+        }
+    }
+}
+
+#[test]
+fn center_modes_load_legacy_flags_and_round_trip() -> Result<(), serde_json::Error> {
+    for (json, expected) in [
+        (r#"{}"#, TransitionCenterMode::Hotspot),
+        (
+            r#"{"morph_by_center":false}"#,
+            TransitionCenterMode::Hotspot,
+        ),
+        (
+            r#"{"morph_by_center":true}"#,
+            TransitionCenterMode::AfterMorph,
+        ),
+        (
+            r#"{"center_mode":"hotspot"}"#,
+            TransitionCenterMode::Hotspot,
+        ),
+        (
+            r#"{"center_mode":"synchronized"}"#,
+            TransitionCenterMode::Synchronized,
+        ),
+        (
+            r#"{"center_mode":"after-morph"}"#,
+            TransitionCenterMode::AfterMorph,
+        ),
+    ] {
+        let config: TransitionConfig = serde_json::from_str(json)?;
+        assert_eq!(config.center_mode, expected);
+        let saved = serde_json::to_value(&config)?;
+        assert!(saved.get("center_mode").is_some());
+        assert!(saved.get("morph_by_center").is_none());
+        let restored: TransitionConfig = serde_json::from_value(saved)?;
+        assert_eq!(restored.center_mode, expected);
+        assert_eq!(
+            config.return_duration_ms(),
+            if expected == TransitionCenterMode::AfterMorph {
+                80
+            } else {
+                0
+            }
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn bouncy_contour_rebounds_before_settling_at_the_end() {
     let cfg = TransitionConfig {
         curve: MotionCurve::SpringBouncy,
@@ -15,7 +97,7 @@ fn bouncy_contour_rebounds_before_settling_at_the_end() {
 #[test]
 fn contour_tracks_selected_duration_before_return() {
     let mut cfg = Config::default();
-    cfg.transition.morph_by_center = true;
+    cfg.transition.center_mode = TransitionCenterMode::AfterMorph;
     cfg.transition.hotspot_return_ms = 100;
     let registry = MotionRegistry::with_builtin();
     let source = Vec2::new(6.0, 10.0);
@@ -56,7 +138,7 @@ fn contour_tracks_selected_duration_before_return() {
 fn return_can_be_skipped_or_interrupted_without_losing_the_center() {
     let mut cfg = TransitionConfig {
         duration_ms: 60,
-        morph_by_center: true,
+        center_mode: TransitionCenterMode::AfterMorph,
         hotspot_return_ms: 80,
         ..Default::default()
     };
@@ -68,7 +150,7 @@ fn return_can_be_skipped_or_interrupted_without_losing_the_center() {
     assert_eq!(next.center_offset, mid.center_offset);
     cfg.hotspot_return_ms = 0;
     assert!(!anim.update(CursorKind::Pointer, 0.05, &cfg).active);
-    cfg.morph_by_center = false;
+    cfg.center_mode = TransitionCenterMode::Hotspot;
     cfg.hotspot_return_ms = 450;
     assert_eq!(
         anim.update(CursorKind::Text, 0.01, &cfg).center_offset,

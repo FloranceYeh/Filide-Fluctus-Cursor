@@ -3,7 +3,9 @@ use super::*;
 #[test]
 #[allow(clippy::expect_used)]
 fn switch_returns_the_finished_shape_from_the_previous_center() -> Result<(), RenderError> {
-    use cursor_core::{Config, MotionPack, MotionRegistry, TransitionAnimator};
+    use cursor_core::{
+        Config, MotionPack, MotionRegistry, TransitionAnimator, TransitionCenterMode,
+    };
     let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
     let mut registry = MotionRegistry::with_builtin();
     registry.register_pack(
@@ -15,7 +17,7 @@ fn switch_returns_the_finished_shape_from_the_previous_center() -> Result<(), Re
     let mut config = Config::default();
     config.transition.duration_ms = 100;
     config.transition.hotspot_return_ms = 100;
-    config.transition.morph_by_center = true;
+    config.transition.center_mode = TransitionCenterMode::AfterMorph;
     let from = CursorKind::Normal;
     let to = CursorKind::Text;
     let angle = 0.45;
@@ -67,6 +69,35 @@ fn switch_returns_the_finished_shape_from_the_previous_center() -> Result<(), Re
             }
             assert_eq!(renderer.frame_pixels(), aligned);
         }
+        config.transition.center_mode = TransitionCenterMode::Synchronized;
+        for id in ["path-morph", "scale-pop", "extra-fan-open"] {
+            config.motion_bindings.insert("switch".into(), id.into());
+            let mut anim = TransitionAnimator::new(from);
+            let mid = anim.update_bound(to, 0.05, &config, &registry, |kind| {
+                renderer.center_offset(kind, angle)
+            });
+            let center = renderer.center_offset(to, angle) + offset * 0.5;
+            assert!(mid
+                .center_offset
+                .is_some_and(|value| value.distance(center) < 1e-5));
+            let transform = rest.with_transition(mid);
+            renderer.render_frame(mid.kind, &transform)?;
+            let rig = renderer.cursor_rig(mid.kind);
+            let center_point = RigVectorRenderer::deform_pt(
+                rig.center,
+                rig,
+                &transform,
+                renderer.cursor_is_radial(mid.kind),
+            ) - rig.hotspot;
+            assert!(center_point.distance(center) < 1e-5);
+            let done = anim.update_bound(to, 0.05, &config, &registry, |kind| {
+                renderer.center_offset(kind, angle)
+            });
+            assert!(!done.active);
+            renderer.render_frame(done.kind, &rest.with_transition(done))?;
+            assert_eq!(renderer.frame_pixels(), aligned);
+        }
+        config.transition.center_mode = TransitionCenterMode::AfterMorph;
     }
     Ok(())
 }

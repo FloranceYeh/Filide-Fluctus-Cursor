@@ -1,8 +1,8 @@
 use glam::Vec2;
 
 use crate::{
-    Config, CursorKind, CursorRig, MotionCurve, MotionRegistry, MotionSample, TransitionConfig,
-    TransitionStyle,
+    Config, CursorKind, CursorRig, MotionCurve, MotionRegistry, MotionSample, TransitionCenterMode,
+    TransitionConfig, TransitionStyle,
 };
 
 /// Output of a cursor switch, including the optional placement of its visual center.
@@ -35,7 +35,7 @@ impl TransitionFrame {
 }
 
 /// The shape clock drives both contour interpolation and pack keyframes.
-/// The hotspot return starts only after that clock finishes.
+/// Center placement can follow the shape clock or use a subsequent hotspot return.
 #[derive(Debug, Clone)]
 pub struct TransitionAnimator {
     from_kind: CursorKind,
@@ -175,8 +175,16 @@ impl TransitionAnimator {
                 ..TransitionFrame::rest(target)
             };
         } else {
-            self.current = self.shape_frame(style, cfg, self.progress(cfg));
-            self.current.center_offset = cfg.morph_by_center.then_some(self.start_center);
+            let progress = self.progress(cfg);
+            self.current = self.shape_frame(style, cfg, progress);
+            self.current.center_offset = match cfg.center_mode {
+                TransitionCenterMode::Hotspot => None,
+                TransitionCenterMode::Synchronized => {
+                    let slide = progress * progress * (3.0 - 2.0 * progress);
+                    Some(self.start_center.lerp(center_of(target), slide))
+                }
+                TransitionCenterMode::AfterMorph => Some(self.start_center),
+            };
         }
         self.current
     }
