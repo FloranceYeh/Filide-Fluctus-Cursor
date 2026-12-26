@@ -1,0 +1,199 @@
+use super::*;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[test]
+fn sha256_matches_nist_vectors_and_real_pack() {
+    assert_eq!(
+        sha256_hex(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let real_motion =
+        include_str!("../../../../assets/packs/fluctus-extra.ffmpack").replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(real_motion.as_bytes()),
+        "b8087824f606c757aead73a9c91c1f7a9e12867b353fa900ac6df86e0274c986"
+    );
+}
+
+#[test]
+fn parses_community_index_with_cursor_and_motion_entries() {
+    let raw = r#"{
+        "schema_version": 1,
+        "generated_at": "2026-12-26T15:47:15Z",
+        "packs": [
+            {
+                "type": "motion",
+                "name": "Fluctus Extra",
+                "version": "1.1.0",
+                "author": "",
+                "directory": "motion-packs/floranceyeh-fluctus-extra",
+                "file": "motion-packs/floranceyeh-fluctus-extra/fluctus-extra.ffmpack",
+                "size_bytes": 7014,
+                "sha256": "b8087824f606c757aead73a9c91c1f7a9e12867b353fa900ac6df86e0274c986",
+                "previews": [],
+                "motion_count": 8,
+                "preset_count": 0
+            },
+            {
+                "type": "cursor",
+                "name": "Prism Wing",
+                "version": "1.0.0",
+                "author": "linnin233",
+                "directory": "cursor-packs/linnin233-prism-wing",
+                "file": "cursor-packs/linnin233-prism-wing/prism-wing.ffcpack",
+                "size_bytes": 86580,
+                "sha256": "abc",
+                "previews": [
+                    "cursor-packs/linnin233-prism-wing/preview-light.png",
+                    "cursor-packs/linnin233-prism-wing/preview-dark.png"
+                ],
+                "item_count": 2,
+                "license": "MIT",
+                "description": "test cursor"
+            }
+        ]
+    }"#;
+
+    let Ok(index) = serde_json::from_str::<CommunityIndex>(raw) else {
+        panic!("expected valid CommunityIndex");
+    };
+    assert_eq!(index.packs.len(), 2);
+    assert_eq!(index.packs[0].kind, CommunityPackKind::Motion);
+    assert_eq!(index.packs[0].motion_count, Some(8));
+    assert_eq!(index.packs[1].kind, CommunityPackKind::Cursor);
+    assert_eq!(index.packs[1].license.as_deref(), Some("MIT"));
+}
+
+#[test]
+fn sanitizes_urls_and_filenames() {
+    let mut entry = CommunityPackEntry {
+        kind: CommunityPackKind::Cursor,
+        name: "Test".to_owned(),
+        version: "1.0.0".to_owned(),
+        author: String::new(),
+        directory: "cursor-packs/a-b".to_owned(),
+        file: "cursor-packs/a-b/test.ffcpack".to_owned(),
+        size_bytes: 0,
+        sha256: String::new(),
+        previews: Vec::new(),
+        item_count: None,
+        motion_count: None,
+        preset_count: None,
+        description: None,
+        license: None,
+        homepage: None,
+        min_ffc_version: None,
+        download_url: None,
+    };
+    assert_eq!(
+        entry.resolved_download_url().ok().as_deref(),
+        Some("https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/cursor-packs/a-b/test.ffcpack")
+    );
+    assert_eq!(entry.local_filename().ok().as_deref(), Some("test.ffcpack"));
+
+    entry.file = "../evil.ffcpack".to_owned();
+    assert!(entry.resolved_download_url().is_err());
+
+    entry.file = "cursor-packs/a-b/wrong.ffmpack".to_owned();
+    assert!(entry.local_filename().is_err());
+
+    entry.file = "cursor-packs/a-b/ok.ffcpack".to_owned();
+    entry.download_url = Some("http://insecure.example/ok.ffcpack".to_owned());
+    assert!(entry.resolved_download_url().is_err());
+}
+
+#[test]
+fn selects_theme_aware_png_preview_and_skips_gif() {
+    let entry = CommunityPackEntry {
+        kind: CommunityPackKind::Cursor,
+        name: "Preview".to_owned(),
+        version: "1.0.0".to_owned(),
+        author: String::new(),
+        directory: "cursor-packs/test".to_owned(),
+        file: "cursor-packs/test/p.ffcpack".to_owned(),
+        size_bytes: 0,
+        sha256: String::new(),
+        previews: vec![
+            "cursor-packs/test/preview.gif".to_owned(),
+            "cursor-packs/test/preview-light.png".to_owned(),
+            "cursor-packs/test/preview-dark.png".to_owned(),
+        ],
+        item_count: None,
+        motion_count: None,
+        preset_count: None,
+        description: None,
+        license: None,
+        homepage: None,
+        min_ffc_version: None,
+        download_url: None,
+    };
+    assert!(entry
+        .preview_url_for_theme(ThemeVariant::Light)
+        .is_some_and(|u| u.ends_with("preview-light.png")));
+    assert!(entry
+        .preview_url_for_theme(ThemeVariant::Dark)
+        .is_some_and(|u| u.ends_with("preview-dark.png")));
+
+    let gif_only = CommunityPackEntry {
+        previews: vec!["cursor-packs/test/preview.gif".to_owned()],
+        ..entry
+    };
+    assert!(gif_only
+        .preview_url_for_theme(ThemeVariant::Light)
+        .is_none());
+}
+
+#[test]
+fn install_pack_bytes_verifies_sha256_and_schema() {
+    let bytes = include_bytes!("../../../../assets/packs/filide-cursor.ffcpack");
+    let valid_sha = sha256_hex(bytes);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("ffc-market-test-{stamp}"));
+
+    let entry = CommunityPackEntry {
+        kind: CommunityPackKind::Cursor,
+        name: "FIlide Cursor".to_owned(),
+        version: "1.0.0".to_owned(),
+        author: "FloranceYeh".to_owned(),
+        directory: "cursor-packs/test-filide".to_owned(),
+        file: "cursor-packs/test-filide/filide-cursor.ffcpack".to_owned(),
+        size_bytes: bytes.len() as u64,
+        sha256: valid_sha,
+        previews: Vec::new(),
+        item_count: None,
+        motion_count: None,
+        preset_count: None,
+        description: None,
+        license: None,
+        homepage: None,
+        min_ffc_version: None,
+        download_url: None,
+    };
+
+    let bad_entry = CommunityPackEntry {
+        sha256: "00".repeat(32),
+        ..entry.clone()
+    };
+    assert!(install_pack_bytes(&bad_entry, bytes, &dir).is_err());
+    assert!(!dir.join("filide-cursor.ffcpack").exists());
+
+    let corrupt_entry = CommunityPackEntry {
+        sha256: String::new(),
+        ..entry.clone()
+    };
+    assert!(install_pack_bytes(&corrupt_entry, b"{not json", &dir).is_err());
+    assert!(!dir.join("filide-cursor.ffcpack").exists());
+
+    let installed = install_pack_bytes(&entry, bytes, &dir);
+    assert!(installed.is_ok(), "expected install success: {installed:?}");
+    assert!(dir.join("filide-cursor.ffcpack").is_file());
+
+    let _ = fs::remove_dir_all(&dir);
+}
