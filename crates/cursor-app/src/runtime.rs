@@ -25,6 +25,98 @@ use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayContro
 
 const OVERLAY_SIZE: u32 = 384;
 
+/// Absolute deadlines avoid adding Windows wake-up lateness to every frame. Reset after a
+/// missed period or monitor switch instead of issuing a burst of overdue frames.
+#[derive(Default)]
+struct ActiveClock {
+    deadline: Option<(Instant, Duration)>,
+}
+
+impl ActiveClock {
+    fn wait(&mut self, began: Instant, period: Duration) {
+        let mut next = match self.deadline {
+            Some((last, prev)) if prev == period && began.saturating_duration_since(last) < period => last + period,
+            _ => began + period,
+        };
+        let now = Instant::now();
+        if next > now {
+            thread::sleep(next - now);
+        } else {
+            next = now;
+        }
+        self.deadline = Some((next, period));
+    }
+}
+
+
+/// Below the safe input/animation update rate, rate-limit only image submission.
+#[derive(Default)]
+struct PresentationGate {
+    next: Option<(f64,Duration)>,
+    pending:bool,
+}
+impl PresentationGate {
+    fn present(&mut self,now:f64,period:Duration,update:Duration,active:bool,overlay:bool)->bool {
+        if !overlay {
+            *self=Self::default();
+            return false;
+        }
+        if !active {
+            // Publish the final settled pose if an active simulation tick was skipped.
+            let pending=self.pending;
+            *self=Self::default();
+            return pending;
+        }
+        if period<=update {
+            *self=Self::default();
+            return true;
+        }
+        let seconds=period.as_secs_f64();
+        match self.next {
+            Some((due,old)) if old==period => {
+                if now+0.0001<due {
+                    self.pending=true;
+                    return false;
+                }
+                let periods=((now-due)/seconds).floor().max(0.)+1.;
+                self.next=Some((due+periods*seconds,period));
+            }
+            _=>self.next=Some((now+seconds,period)),
+        }
+        self.pending=false;
+        true
+    }
+}
+
+#[cfg(test)]
+mod cadence_tests {
+    use super::*;
+    #[test]
+    fn low_display_mode_does_not_throttle_simulation_or_submit_every_update() {
+        let config=Config::default();
+        let hz=5.0;
+        let output=config.active_frame_period(hz);
+        let update=config.active_update_period(hz);
+        assert!(update.as_secs_f64()<0.05);
+        let mut gate=PresentationGate::default();
+        let count=(0..60).filter(|i|gate.present(*i as f64*update.as_secs_f64(),output,update,true,true)).count();
+        assert_eq!(count,5);
+        assert!(gate.present(1.0,output,update,false,true)); // final skipped pose is flushed
+        assert!(!gate.present(1.1,output,update,false,true));
+        assert!(gate.present(1.2,output,update,true,true)); // restart
+        assert!(!gate.present(1.21,output,update,true,false)); // native fallback
+        assert!(gate.present(1.22,output,update,true,true)); // immediate new overlay
+        for hz in [30.0,32.0,59.94,144.0] {
+            let output=config.active_frame_period(hz);
+            let update=config.active_update_period(hz);
+            let steps=(1.0/update.as_secs_f64()).round() as usize;
+            let mut gate=PresentationGate::default();
+            let count=(0..steps).filter(|i|gate.present(*i as f64*update.as_secs_f64(),output,update,true,true)).count();
+            assert!((count as f64-hz).abs()<1.1);
+            assert!(update.as_secs_f64() <= 1.0/60.0+1e-9);
+        }
+    }
+}
 pub struct AppRuntime {
     config: Config,
     config_watcher: ConfigWatcher,
@@ -36,6 +128,10 @@ pub struct AppRuntime {
     extended_hider: SystemCursorHider,
     timer: HighResTimerGuard,
     pacer: FramePacer,
+    display_refresh: cursor_platform_win::refresh::DisplayRefresh,
+    active_period: Duration,
+    output_period: Duration,
+    presentation_gate: PresentationGate,
     pointer: PointerAnimator,
     finder: PointerFinder,
     transition: TransitionAnimator,
@@ -111,6 +207,10 @@ impl AppRuntime {
             extended_hider: SystemCursorHider::new(),
             timer: HighResTimerGuard::default(),
             pacer,
+            display_refresh: Default::default(),
+            active_period: Duration::from_secs_f64(1.0 / 60.0),
+            output_period: Duration::from_secs_f64(1.0 / 60.0),
+            presentation_gate: Default::default(),
             pointer,
             finder,
             transition: TransitionAnimator::new(CursorKind::Normal),
@@ -434,9 +534,12 @@ impl AppRuntime {
             self.renderer
                 .set_base_scale(self.dpi_scale * self.config.cursor_size_scale);
         }
-        let mut ctx = self
-            .shell_guard
-            .inspect_under_pointer(!self.tray.is_paused());
+        let mut ctx = self.shell_guard.inspect_at(
+            !self.tray.is_paused(),
+            snap.position.x as i32,
+            snap.position.y as i32,
+            snap.buttons.any(),
+        );
         ctx.fullscreen_app &= self.config.yield_on_fullscreen;
         ctx.elevated_window &= self.config.yield_on_elevated;
         ctx.cursor_hidden = !snap.visible;
@@ -449,6 +552,7 @@ impl AppRuntime {
 
         let mode_changed = self.last_mode != Some(mode);
         if mode_changed {
+            self.presentation_gate = PresentationGate::default();
             let mut mode_applied = true;
             match mode {
                 CursorDisplayMode::DynamicOverlay => {
@@ -513,6 +617,7 @@ impl AppRuntime {
         }
 
         if mode != CursorDisplayMode::DynamicOverlay {
+            self.presentation_gate = PresentationGate::default();
             let pace = self.pacer.update(now_sec, false, self.tray.is_paused());
             self.timer.set_active(pace == PaceMode::Active);
             return Ok(pace);
@@ -583,6 +688,16 @@ impl AppRuntime {
         self.timer.set_active(pace == PaceMode::Active);
 
         if pace == PaceMode::Active {
+            let hz = if self.config.follows_display_refresh() {
+                self.display_refresh.hz_at(snap.position.x as i32, snap.position.y as i32)
+            } else { 60.0 };
+            self.output_period = self.config.active_frame_period(hz);
+            self.active_period = self.config.active_update_period(hz);
+        }
+        if self.presentation_gate.present(
+            now_sec, self.output_period, self.active_period,
+            pace == PaceMode::Active, true,
+        ) {
             if let Some(motion) =
                 finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
             {
@@ -592,18 +707,21 @@ impl AppRuntime {
                 transform.motion_sample = transform.motion_sample.combine(&sample);
             }
             transform.scale = finder_scale;
+            // A trail stores screen-relative offsets from this sample. Keep that common anchor
+            // when trailing, otherwise latch the latest hotspot after rasterization and DIB copy.
+            let late_latch = transform.trail.is_empty();
             self.renderer
                 .render_frame(tr.kind, &transform.with_transition(tr))?;
             let (w, h) = self.renderer.frame_size();
-            let dst_x = snap.position.x as i32 - (w as i32 / 2);
-            let dst_y = snap.position.y as i32 - (h as i32 / 2);
-            self.overlay.present_rgba_premultiplied(
-                w,
-                h,
-                self.renderer.frame_pixels(),
-                dst_x,
-                dst_y,
-            )?;
+            let sampled = (snap.position.x as i32, snap.position.y as i32);
+            if late_latch {
+                self.overlay.present_cursor_frame(w,h,self.renderer.frame_pixels(),sampled)?;
+            } else {
+                self.overlay.present_rgba_premultiplied(
+                    w,h,self.renderer.frame_pixels(),
+                    sampled.0-w as i32/2,sampled.1-h as i32/2,
+                )?;
+            }
         }
 
         Ok(pace)
@@ -613,6 +731,7 @@ impl AppRuntime {
     pub fn run_loop(&mut self) -> Result<()> {
         let start = Instant::now();
         let mut last = start;
+        let mut clock = ActiveClock::default();
         let idle_poll = Duration::from_millis(4);
         let paused_poll = Duration::from_millis(16);
 
@@ -636,17 +755,12 @@ impl AppRuntime {
             last = now;
 
             let pace = self.step(now_sec, dt)?;
-            let active_frame = Duration::from_secs_f64(1.0 / self.config.max_fps.max(30) as f64);
-            let frame_elapsed = now.elapsed();
             match pace {
-                PaceMode::Active => {
-                    let remaining = active_frame.saturating_sub(frame_elapsed);
-                    if !remaining.is_zero() {
-                        thread::sleep(remaining);
-                    }
+                PaceMode::Active => clock.wait(now,self.active_period),
+                PaceMode::Idle | PaceMode::Paused => {
+                    clock = ActiveClock::default();
+                    thread::sleep(if pace==PaceMode::Idle {idle_poll}else{paused_poll});
                 }
-                PaceMode::Idle => thread::sleep(idle_poll),
-                PaceMode::Paused => thread::sleep(paused_poll),
             }
         }
         Ok(())
