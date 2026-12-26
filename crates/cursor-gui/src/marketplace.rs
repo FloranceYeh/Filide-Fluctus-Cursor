@@ -443,12 +443,36 @@ pub fn install_pack_bytes(
     if bytes.len() > MAX_PACK_BYTES {
         return Err(format!("文件超过大小上限（{MAX_PACK_BYTES} 字节）"));
     }
-    let expected_sha = entry.sha256.trim();
-    if !expected_sha.is_empty() {
-        let actual_sha = sha256_hex(bytes);
-        if !actual_sha.eq_ignore_ascii_case(expected_sha) {
-            return Err("SHA-256 校验失败，已取消安装".to_owned());
+    if let Some(required) = entry
+        .min_ffc_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let current = env!("CARGO_PKG_VERSION");
+        if !is_version_compatible(current, required) {
+            return Err(format!(
+                "该拓展包需要 Filide Fluctus Cursor {required} 或更高版本（当前 {current}）"
+            ));
         }
+    }
+    if entry.size_bytes > 0 && bytes.len() as u64 != entry.size_bytes {
+        return Err(format!(
+            "文件大小与索引不一致（期望 {} 字节，实际 {} 字节），已取消安装",
+            entry.size_bytes,
+            bytes.len()
+        ));
+    }
+    let expected_sha = entry.sha256.trim();
+    if expected_sha.is_empty() {
+        return Err("索引缺少 SHA-256 校验值，已取消安装".to_owned());
+    }
+    if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("索引 SHA-256 校验值格式无效，已取消安装".to_owned());
+    }
+    let actual_sha = sha256_hex(bytes);
+    if !actual_sha.eq_ignore_ascii_case(expected_sha) {
+        return Err("SHA-256 校验失败，已取消安装".to_owned());
     }
 
     let filename = entry.local_filename()?;
@@ -474,6 +498,29 @@ pub fn install_pack_bytes(
 }
 
 /// Pure-Rust FIPS 180-4 SHA-256 digest returned as lowercase hexadecimal.
+
+fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+pub fn is_version_compatible(current: &str, required: &str) -> bool {
+    match (parse_semver_triple(current), parse_semver_triple(required)) {
+        (Some(cur), Some(req)) => cur >= req,
+        // If a pack declares an unparseable minimum version string, fail closed.
+        (_, None) => false,
+        (None, Some(_)) => true,
+    }
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a_2f98,

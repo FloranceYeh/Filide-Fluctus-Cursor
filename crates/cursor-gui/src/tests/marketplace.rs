@@ -184,11 +184,41 @@ fn install_pack_bytes_verifies_sha256_and_schema() {
     assert!(install_pack_bytes(&bad_entry, bytes, &dir).is_err());
     assert!(!dir.join("filide-cursor.ffcpack").exists());
 
-    let corrupt_entry = CommunityPackEntry {
+    let missing_sha_entry = CommunityPackEntry {
         sha256: String::new(),
         ..entry.clone()
     };
-    assert!(install_pack_bytes(&corrupt_entry, b"{not json", &dir).is_err());
+    assert!(install_pack_bytes(&missing_sha_entry, bytes, &dir).is_err());
+    assert!(!dir.join("filide-cursor.ffcpack").exists());
+
+    let malformed_sha_entry = CommunityPackEntry {
+        sha256: "not-a-valid-sha256".to_owned(),
+        ..entry.clone()
+    };
+    assert!(install_pack_bytes(&malformed_sha_entry, bytes, &dir).is_err());
+    assert!(!dir.join("filide-cursor.ffcpack").exists());
+
+    let wrong_size_entry = CommunityPackEntry {
+        size_bytes: bytes.len() as u64 + 1,
+        ..entry.clone()
+    };
+    assert!(install_pack_bytes(&wrong_size_entry, bytes, &dir).is_err());
+    assert!(!dir.join("filide-cursor.ffcpack").exists());
+
+    let future_version_entry = CommunityPackEntry {
+        min_ffc_version: Some("99.0.0".to_owned()),
+        ..entry.clone()
+    };
+    assert!(install_pack_bytes(&future_version_entry, bytes, &dir).is_err());
+    assert!(!dir.join("filide-cursor.ffcpack").exists());
+
+    let corrupt_bytes = b"{not json";
+    let corrupt_entry = CommunityPackEntry {
+        size_bytes: corrupt_bytes.len() as u64,
+        sha256: sha256_hex(corrupt_bytes),
+        ..entry.clone()
+    };
+    assert!(install_pack_bytes(&corrupt_entry, corrupt_bytes, &dir).is_err());
     assert!(!dir.join("filide-cursor.ffcpack").exists());
 
     let installed = install_pack_bytes(&entry, bytes, &dir);
@@ -196,4 +226,14 @@ fn install_pack_bytes_verifies_sha256_and_schema() {
     assert!(dir.join("filide-cursor.ffcpack").is_file());
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn version_compatibility_checks_semver_triples() {
+    assert!(is_version_compatible("1.5.0", "1.5.0"));
+    assert!(is_version_compatible("1.5.0", "v1.4.9"));
+    assert!(is_version_compatible("2.0.0", "1.9"));
+    assert!(!is_version_compatible("1.5.0", "1.5.1"));
+    assert!(!is_version_compatible("1.5.0", "2.0.0"));
+    assert!(!is_version_compatible("1.5.0", "invalid"));
 }
