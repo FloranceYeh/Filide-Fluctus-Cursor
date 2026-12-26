@@ -14,6 +14,8 @@ pub enum MotionEventKind {
     Move,
     Switch,
     Click,
+    DoubleClick,
+    LongPress,
     Scroll,
     Finder,
 }
@@ -634,32 +636,57 @@ pub struct SlotPlayer {
     duration_sec: f32,
     sign: f32,
     active: bool,
+    hold: bool,
+    holding: bool,
 }
 
 impl SlotPlayer {
     /// Starts (or restarts) a one-shot forward playback with optional direction `sign`.
     pub fn trigger(&mut self, duration_ms: u32, sign: f32) {
+        self.trigger_with_hold(duration_ms, sign, false);
+    }
+
+    /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`.
+    pub fn trigger_with_hold(&mut self, duration_ms: u32, sign: f32, hold: bool) {
         self.elapsed_sec = 0.0;
         self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
         self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
         self.active = true;
+        self.hold = hold;
+        self.holding = false;
+    }
+
+    /// Releases a held animation back to idle (smoothly clearing hold state).
+    pub fn release_hold(&mut self) {
+        if self.hold {
+            self.hold = false;
+            self.holding = false;
+            self.elapsed_sec = 0.0;
+            self.active = false;
+        }
     }
 
     /// Stops playback immediately and resets to idle.
     pub fn cancel(&mut self) {
         self.elapsed_sec = 0.0;
         self.active = false;
+        self.hold = false;
+        self.holding = false;
     }
 
     pub fn is_active(&self) -> bool {
         self.active
     }
 
+    pub fn is_holding(&self) -> bool {
+        self.holding
+    }
+
     pub fn sign(&self) -> f32 {
         self.sign
     }
 
-    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing, `None` when settled.
+    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing or held, `None` when settled.
     pub fn step(&mut self, dt: f32) -> Option<(f32, f32)> {
         if !self.active {
             return None;
@@ -667,10 +694,136 @@ impl SlotPlayer {
         self.elapsed_sec += dt.clamp(0.0, 0.05);
         let u = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
         if self.elapsed_sec >= self.duration_sec {
+            if self.hold {
+                self.holding = true;
+                return Some((1.0, self.sign));
+            }
             self.active = false;
             return None;
         }
         Some((u, self.sign))
+    }
+}
+
+/// Mouse button tracked by `PointerGestureDetector`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GestureButton {
+    Left,
+    Right,
+    Middle,
+}
+
+/// Per-frame gesture edge events for a single mouse button.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ButtonGestureEvents {
+    /// Immediate press edge (never delayed waiting for double-click).
+    pub clicked: bool,
+    /// Second press edge within double-click time & distance tolerance.
+    pub double_clicked: bool,
+    /// Emitted once when held past `long_press_ms` without dragging.
+    pub long_press_triggered: bool,
+    /// Remains `true` from `long_press_triggered` until release.
+    pub long_press_held: bool,
+    /// Emitted on release if long-press had triggered.
+    pub long_press_released: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct ButtonGestureState {
+    is_down: bool,
+    down_time_sec: f64,
+    down_pos: [f32; 2],
+    last_down_time_sec: Option<f64>,
+    last_down_pos: [f32; 2],
+    long_press_fired: bool,
+    drag_cancelled: bool,
+}
+
+/// Pure OS-agnostic detector for immediate click, double-click, and long-press events.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PointerGestureDetector {
+    left: ButtonGestureState,
+    right: ButtonGestureState,
+    middle: ButtonGestureState,
+}
+
+impl PointerGestureDetector {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn update_button(
+        &mut self,
+        button: GestureButton,
+        down: bool,
+        pos: [f32; 2],
+        now_sec: f64,
+        cfg: &crate::GestureConfig,
+        system_double_click_ms: Option<u32>,
+    ) -> ButtonGestureEvents {
+        let state = match button {
+            GestureButton::Left => &mut self.left,
+            GestureButton::Right => &mut self.right,
+            GestureButton::Middle => &mut self.middle,
+        };
+        let mut out = ButtonGestureEvents::default();
+        let tolerance = cfg.effective_drag_cancel_px();
+        let dbl_window_sec = cfg.effective_double_click_ms(system_double_click_ms) as f64 / 1000.0;
+        let long_sec = cfg.effective_long_press_ms() as f64 / 1000.0;
+
+        let dist = |a: [f32; 2], b: [f32; 2]| -> f32 {
+            let dx = a[0] - b[0];
+            let dy = a[1] - b[1];
+            (dx * dx + dy * dy).sqrt()
+        };
+
+        if down && !state.is_down {
+            // Immediate press edge.
+            state.is_down = true;
+            state.down_time_sec = now_sec;
+            state.down_pos = pos;
+            state.long_press_fired = false;
+            state.drag_cancelled = false;
+            out.clicked = true;
+
+            // Check double-click against previous press edge; consume on hit so triple-click doesn't re-trigger.
+            if let Some(prev_t) = state.last_down_time_sec {
+                if now_sec >= prev_t
+                    && (now_sec - prev_t) <= dbl_window_sec
+                    && dist(pos, state.last_down_pos) <= tolerance
+                {
+                    out.double_clicked = true;
+                    state.last_down_time_sec = None;
+                } else {
+                    state.last_down_time_sec = Some(now_sec);
+                    state.last_down_pos = pos;
+                }
+            } else {
+                state.last_down_time_sec = Some(now_sec);
+                state.last_down_pos = pos;
+            }
+        } else if down && state.is_down {
+            if !state.drag_cancelled && dist(pos, state.down_pos) > tolerance {
+                state.drag_cancelled = true;
+            }
+            if !state.drag_cancelled
+                && !state.long_press_fired
+                && (now_sec - state.down_time_sec) >= long_sec
+            {
+                state.long_press_fired = true;
+                out.long_press_triggered = true;
+            }
+            out.long_press_held = state.long_press_fired;
+        } else if !down && state.is_down {
+            if state.long_press_fired {
+                out.long_press_released = true;
+            }
+            state.is_down = false;
+            state.long_press_fired = false;
+            state.drag_cancelled = false;
+        }
+
+        out
     }
 }
 
@@ -771,7 +924,9 @@ mod tests {
         assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 4);
         assert_eq!(pack.motions_for(MotionEventKind::Scroll).len(), 1);
         assert_eq!(pack.motions_for(MotionEventKind::Finder).len(), 1);
-        assert_eq!(pack.presets.len(), 7);
+        assert_eq!(pack.motions_for(MotionEventKind::DoubleClick).len(), 1);
+        assert_eq!(pack.motions_for(MotionEventKind::LongPress).len(), 1);
+        assert_eq!(pack.presets.len(), 13);
         for binding in pack.presets.values() {
             assert!(
                 pack.motions.iter().any(|m| m.id == binding.motion),
@@ -953,5 +1108,66 @@ mod tests {
         // Reaches duration_sec (0.20) -> settles cleanly
         assert_eq!(p.step(0.05), None);
         assert!(!p.is_active());
+    }
+
+    #[test]
+    fn gesture_detector_double_click_and_long_press() {
+        let mut det = PointerGestureDetector::default();
+        let cfg = crate::GestureConfig {
+            double_click_follow_system: false,
+            double_click_ms: 400,
+            long_press_ms: 350,
+            drag_cancel_px: 6.0,
+            ..Default::default()
+        };
+
+        // 1st click fires immediately without delay.
+        let e1 = det.update_button(GestureButton::Left, true, [10.0, 10.0], 0.0, &cfg, None);
+        assert!(e1.clicked);
+        assert!(!e1.double_clicked);
+        det.update_button(GestureButton::Left, false, [10.0, 10.0], 0.08, &cfg, None);
+
+        // 2nd click within window and tolerance fires double-click and consumes pair.
+        let e2 = det.update_button(GestureButton::Left, true, [12.0, 11.0], 0.25, &cfg, None);
+        assert!(e2.clicked);
+        assert!(e2.double_clicked);
+        det.update_button(GestureButton::Left, false, [12.0, 11.0], 0.30, &cfg, None);
+
+        // 3rd rapid click does NOT fire a second double-click.
+        let e3 = det.update_button(GestureButton::Left, true, [12.0, 11.0], 0.42, &cfg, None);
+        assert!(e3.clicked);
+        assert!(!e3.double_clicked);
+
+        // Hold past long_press_ms without dragging triggers long press, holds until release.
+        let lp1 = det.update_button(GestureButton::Left, true, [12.0, 11.0], 0.80, &cfg, None);
+        assert!(lp1.long_press_triggered);
+        assert!(lp1.long_press_held);
+        let lp_hold = det.update_button(GestureButton::Left, true, [13.0, 11.0], 1.10, &cfg, None);
+        assert!(!lp_hold.long_press_triggered);
+        assert!(lp_hold.long_press_held);
+        let lp_rel = det.update_button(GestureButton::Left, false, [13.0, 11.0], 1.20, &cfg, None);
+        assert!(lp_rel.long_press_released);
+
+        // Dragging past tolerance cancels long press.
+        det.update_button(GestureButton::Right, true, [0.0, 0.0], 2.0, &cfg, None);
+        let drag = det.update_button(GestureButton::Right, true, [20.0, 0.0], 2.5, &cfg, None);
+        assert!(!drag.long_press_triggered);
+        assert!(!drag.long_press_held);
+    }
+
+    #[test]
+    fn slot_player_hold_stays_at_end_until_released() {
+        let mut p = SlotPlayer::default();
+        p.trigger_with_hold(100, 1.0, true);
+        let _ = p.step(0.05);
+        assert!(p.is_active());
+        assert!(!p.is_holding());
+        let held = p.step(0.05).expect("should hold at 1.0");
+        assert_eq!(held.0, 1.0);
+        assert!(p.is_holding());
+        p.release_hold();
+        assert!(!p.is_active());
+        assert!(!p.is_holding());
+        assert!(p.step(0.01).is_none());
     }
 }

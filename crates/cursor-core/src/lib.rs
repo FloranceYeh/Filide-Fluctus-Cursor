@@ -17,14 +17,14 @@ pub mod state;
 pub mod transition;
 
 pub use config::{
-    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, HotkeyConfig, InertiaConfig,
+    ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig, InertiaConfig,
     MotionCurve, MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionConfig, TransitionStyle,
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{
     ChannelTrack, EventBinding, MotionChannel, MotionDef, MotionEventKind, MotionPack,
-    MotionRegistry, MotionSample, SlotPlayer,
+    ButtonGestureEvents, GestureButton, MotionRegistry, MotionSample, PointerGestureDetector, SlotPlayer,
     ParamKind, ParamOption, ParamSchema, ParamValue, MOTION_PACK_FORMAT_VERSION,
 };
 pub use pacer::{FramePacer, PaceMode};

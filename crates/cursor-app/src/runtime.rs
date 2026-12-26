@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind,
-    FramePacer, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, SlotPlayer, Spring1D,
+    FramePacer, GestureButton, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D,
     ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
@@ -52,6 +52,13 @@ pub struct AppRuntime {
     click_left_player: SlotPlayer,
     click_middle_player: SlotPlayer,
     click_right_player: SlotPlayer,
+    double_click_left_player: SlotPlayer,
+    double_click_right_player: SlotPlayer,
+    double_click_middle_player: SlotPlayer,
+    long_press_left_player: SlotPlayer,
+    long_press_right_player: SlotPlayer,
+    long_press_middle_player: SlotPlayer,
+    gesture_detector: PointerGestureDetector,
     scroll_player: SlotPlayer,
     prev_left_down: bool,
     prev_middle_down: bool,
@@ -134,6 +141,13 @@ impl AppRuntime {
             click_left_player: SlotPlayer::default(),
             click_middle_player: SlotPlayer::default(),
             click_right_player: SlotPlayer::default(),
+            double_click_left_player: SlotPlayer::default(),
+            double_click_right_player: SlotPlayer::default(),
+            double_click_middle_player: SlotPlayer::default(),
+            long_press_left_player: SlotPlayer::default(),
+            long_press_right_player: SlotPlayer::default(),
+            long_press_middle_player: SlotPlayer::default(),
+            gesture_detector: PointerGestureDetector::default(),
             scroll_player: SlotPlayer::default(),
             prev_left_down: false,
             prev_middle_down: false,
@@ -617,6 +631,31 @@ impl AppRuntime {
         let pose_angle = self.heading_angle + scroll_offset;
 
         // Declarative click slot edges (never borrow legacy Spring1D state).
+        let pointer_pos = [snap.pos.x, snap.pos.y];
+        let g_left = self.gesture_detector.update_button(
+            GestureButton::Left,
+            snap.buttons.left,
+            pointer_pos,
+            now_sec,
+            &self.config.gestures,
+            None,
+        );
+        let g_middle = self.gesture_detector.update_button(
+            GestureButton::Middle,
+            snap.buttons.middle,
+            pointer_pos,
+            now_sec,
+            &self.config.gestures,
+            None,
+        );
+        let g_right = self.gesture_detector.update_button(
+            GestureButton::Right,
+            snap.buttons.right,
+            pointer_pos,
+            now_sec,
+            &self.config.gestures,
+            None,
+        );
         let left_edge = snap.buttons.left && !self.prev_left_down;
         let middle_edge = snap.buttons.middle && !self.prev_middle_down;
         let right_edge = snap.buttons.right && !self.prev_right_down;
@@ -661,6 +700,81 @@ impl AppRuntime {
             self.click_right_player.step(dt)
         } else {
             self.click_right_player.cancel();
+            None
+        };
+
+        // Double-click and long-press slot dispatch (priority: double_click > long_press > click).
+        if g_left.double_clicked {
+            self.click_left_player.cancel();
+            self.long_press_left_player.cancel();
+            self.double_click_left_player.trigger(220, 1.0);
+        }
+        if g_right.double_clicked {
+            self.click_right_player.cancel();
+            self.long_press_right_player.cancel();
+            self.double_click_right_player.trigger(220, 1.0);
+        }
+        if g_middle.double_clicked {
+            self.click_middle_player.cancel();
+            self.long_press_middle_player.cancel();
+            self.double_click_middle_player.trigger(220, 1.0);
+        }
+        if g_left.long_press_triggered {
+            self.long_press_left_player
+                .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_left);
+        }
+        if g_left.long_press_released {
+            self.long_press_left_player.release_hold();
+        }
+        if g_right.long_press_triggered {
+            self.long_press_right_player
+                .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_right);
+        }
+        if g_right.long_press_released {
+            self.long_press_right_player.release_hold();
+        }
+        if g_middle.long_press_triggered {
+            self.long_press_middle_player
+                .trigger_with_hold(240, 1.0, self.config.gestures.long_press_hold_middle);
+        }
+        if g_middle.long_press_released {
+            self.long_press_middle_player.release_hold();
+        }
+
+        let dbl_left_state = if slot_is_declarative("double_click_left") {
+            self.double_click_left_player.step(dt)
+        } else {
+            self.double_click_left_player.cancel();
+            None
+        };
+        let dbl_right_state = if slot_is_declarative("double_click_right") {
+            self.double_click_right_player.step(dt)
+        } else {
+            self.double_click_right_player.cancel();
+            None
+        };
+        let dbl_middle_state = if slot_is_declarative("double_click_middle") {
+            self.double_click_middle_player.step(dt)
+        } else {
+            self.double_click_middle_player.cancel();
+            None
+        };
+        let lp_left_state = if slot_is_declarative("long_press_left") {
+            self.long_press_left_player.step(dt)
+        } else {
+            self.long_press_left_player.cancel();
+            None
+        };
+        let lp_right_state = if slot_is_declarative("long_press_right") {
+            self.long_press_right_player.step(dt)
+        } else {
+            self.long_press_right_player.cancel();
+            None
+        };
+        let lp_middle_state = if slot_is_declarative("long_press_middle") {
+            self.long_press_middle_player.step(dt)
+        } else {
+            self.long_press_middle_player.cancel();
             None
         };
 
@@ -773,6 +887,12 @@ impl AppRuntime {
             || self.click_left_player.is_active()
             || self.click_middle_player.is_active()
             || self.click_right_player.is_active()
+            || self.double_click_left_player.is_active()
+            || self.double_click_right_player.is_active()
+            || self.double_click_middle_player.is_active()
+            || self.long_press_left_player.is_active()
+            || self.long_press_right_player.is_active()
+            || self.long_press_middle_player.is_active()
             || snap.velocity.length_squared() > 1.0
             || lag.length_squared() > 1e-5
             || (follow_enabled
@@ -819,6 +939,20 @@ impl AppRuntime {
             if let Some((u, _)) = right_decl_state {
                 if let Some(s) = sample_slot("click_right", u) {
                     motion_sample = motion_sample.combine(&s);
+                }
+            }
+            for (slot, state) in [
+                ("double_click_left", dbl_left_state),
+                ("double_click_right", dbl_right_state),
+                ("double_click_middle", dbl_middle_state),
+                ("long_press_left", lp_left_state),
+                ("long_press_right", lp_right_state),
+                ("long_press_middle", lp_middle_state),
+            ] {
+                if let Some((u, _)) = state {
+                    if let Some(s) = sample_slot(slot, u) {
+                        motion_sample = motion_sample.combine(&s);
+                    }
                 }
             }
 
