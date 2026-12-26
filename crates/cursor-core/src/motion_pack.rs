@@ -188,6 +188,9 @@ pub struct MotionDef {
     #[serde(default)]
     pub description: Option<String>,
     pub applies_to: Vec<MotionEventKind>,
+    /// Optional built-in operator name for stateful/topological motions (e.g. `path_morph`, `anchored_drag`).
+    #[serde(default)]
+    pub operator: Option<String>,
     #[serde(default)]
     pub params: Vec<ParamSchema>,
     #[serde(default)]
@@ -279,7 +282,18 @@ fn default_format_version() -> u32 {
     MOTION_PACK_FORMAT_VERSION
 }
 
+/// Embedded default motion pack JSON (`assets/packs/fluctus-motion.ffmpack`).
+pub const BUILTIN_MOTION_PACK_JSON: &str =
+    include_str!("../../../assets/packs/fluctus-motion.ffmpack");
+
 impl MotionPack {
+    /// Loads the embedded default Fluctus Motion pack.
+    #[allow(clippy::expect_used)]
+    pub fn builtin() -> Self {
+        Self::from_json_str(BUILTIN_MOTION_PACK_JSON)
+            .expect("embedded fluctus-motion.ffmpack must be valid")
+    }
+
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
         let pack: Self = serde_json::from_str(raw).map_err(|err| err.to_string())?;
         pack.validate()?;
@@ -401,5 +415,23 @@ mod tests {
             }]
         }"#;
         assert!(MotionPack::from_json_str(bad).is_err());
+    }
+
+    #[test]
+    fn builtin_fluctus_motion_pack_is_valid_and_complete() {
+        let pack = MotionPack::builtin();
+        assert_eq!(pack.name, "Fluctus Motion");
+        assert_eq!(pack.motions_for(MotionEventKind::Move).len(), 4);
+        assert_eq!(pack.motions_for(MotionEventKind::Switch).len(), 4);
+        assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 4);
+        assert_eq!(pack.motions_for(MotionEventKind::Scroll).len(), 1);
+        assert_eq!(pack.presets.len(), 6);
+        for binding in pack.presets.values() {
+            assert!(
+                pack.motions.iter().any(|m| m.id == binding.motion),
+                "preset references missing motion '{}'",
+                binding.motion
+            );
+        }
     }
 }
