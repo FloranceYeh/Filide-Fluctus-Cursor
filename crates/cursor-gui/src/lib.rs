@@ -92,6 +92,7 @@ struct MotionPackListEntry {
 struct PendingPackImport {
     source: PathBuf,
     file_name: String,
+    is_motion_pack: bool,
     pack_name: Option<String>,
     pack_version: Option<String>,
     error: Option<String>,
@@ -257,28 +258,26 @@ impl SettingsApp {
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"));
+        let is_ffmpack = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ffmpack"));
 
         let pending = if !source.exists() {
             PendingPackImport {
                 source,
                 file_name,
+                is_motion_pack: is_ffmpack,
                 pack_name: None,
                 pack_version: None,
                 error: Some("找不到该文件，可能已被移动或删除。".to_owned()),
             }
-        } else if !is_ffcpack {
-            PendingPackImport {
-                source,
-                file_name,
-                pack_name: None,
-                pack_version: None,
-                error: Some("文件扩展名不是 .ffcpack，无法作为光标包导入。".to_owned()),
-            }
-        } else {
-            match cursor_core::CursorPack::from_file(&source) {
+        } else if is_ffmpack {
+            match MotionPack::from_file(&source) {
                 Ok(pack) => PendingPackImport {
                     source,
                     file_name,
+                    is_motion_pack: true,
                     pack_name: Some(pack.name),
                     pack_version: Some(pack.version),
                     error: None,
@@ -286,6 +285,35 @@ impl SettingsApp {
                 Err(err) => PendingPackImport {
                     source,
                     file_name,
+                    is_motion_pack: true,
+                    pack_name: None,
+                    pack_version: None,
+                    error: Some(format!("动效包格式校验失败：{err}")),
+                },
+            }
+        } else if !is_ffcpack {
+            PendingPackImport {
+                source,
+                file_name,
+                is_motion_pack: false,
+                pack_name: None,
+                pack_version: None,
+                error: Some("文件扩展名不是 .ffcpack 或 .ffmpack，无法导入。".to_owned()),
+            }
+        } else {
+            match cursor_core::CursorPack::from_file(&source) {
+                Ok(pack) => PendingPackImport {
+                    source,
+                    file_name,
+                    is_motion_pack: false,
+                    pack_name: Some(pack.name),
+                    pack_version: Some(pack.version),
+                    error: None,
+                },
+                Err(err) => PendingPackImport {
+                    source,
+                    file_name,
+                    is_motion_pack: false,
                     pack_name: None,
                     pack_version: None,
                     error: Some(format!("光标包格式校验失败：{err}")),
@@ -344,10 +372,11 @@ impl SettingsApp {
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_width(360.0);
-                        let title = if pending.error.is_some() {
-                            "无法导入光标包"
-                        } else {
-                            "导入光标包"
+                        let title = match (pending.is_motion_pack, pending.error.is_some()) {
+                            (true, true) => "无法导入动效包",
+                            (true, false) => "导入动效包",
+                            (false, true) => "无法导入光标包",
+                            (false, false) => "导入光标包",
                         };
                         ui.label(
                             egui::RichText::new(title)
@@ -411,7 +440,36 @@ impl SettingsApp {
                                             )
                                             .clicked()
                                     {
-                                        self.import_and_activate_pack(&pending.source);
+                                        if pending.is_motion_pack {
+                                            match import_motion_pack_file(
+                                                &pending.source,
+                                                &self.packs_dir,
+                                            ) {
+                                                Ok((dest, pack)) => {
+                                                    let dest_str =
+                                                        dest.to_string_lossy().into_owned();
+                                                    self.config.motion_pack_path = Some(dest_str);
+                                                    self.installed_motion_packs =
+                                                        scan_motion_packs_dir(&self.packs_dir);
+                                                    let (reg, _) = load_motion_registry_for_gui(
+                                                        self.config.motion_pack_path.as_deref(),
+                                                    );
+                                                    self.motion_registry = reg;
+                                                    self.status_text = format!(
+                                                        "已导入并启用动效包：{}（{} 个动效）",
+                                                        pack.name,
+                                                        pack.motions.len()
+                                                    );
+                                                    self.dirty = true;
+                                                }
+                                                Err(err) => {
+                                                    self.status_text =
+                                                        format!("动效包导入失败：{err}");
+                                                }
+                                            }
+                                        } else {
+                                            self.import_and_activate_pack(&pending.source);
+                                        }
                                         self.save();
                                         self.pending_import = None;
                                     }
