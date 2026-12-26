@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::EasingFn;
+use crate::{EasingFn, ParamValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -326,6 +328,9 @@ pub struct Config {
     /// Optional external `.ffmpack` motion pack path overlaid onto the built-in pack.
     #[serde(default)]
     pub motion_pack_path: Option<String>,
+    /// Per-motion parameter overrides keyed by `motion_id -> param_key -> ParamValue`.
+    #[serde(default)]
+    pub motion_param_overrides: BTreeMap<String, BTreeMap<String, ParamValue>>,
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
     pub cursor_size_scale: f32,
@@ -364,6 +369,7 @@ impl Default for Config {
             schema_version: 2,
             pack_path: None,
             motion_pack_path: None,
+            motion_param_overrides: BTreeMap::new(),
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
             cursor_size_scale: 1.0,
