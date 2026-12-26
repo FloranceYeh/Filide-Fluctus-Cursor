@@ -896,16 +896,12 @@ impl SettingsApp {
             ui.add_space(8.0);
             field_label(ui, "切换动画种类", tokens);
             let tr_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Switch);
-            let tr_sel_id = egui::Id::new("switch_selected_motion_id");
-            let mut tr_selected_id = ui
-                .ctx()
-                .data(|d| d.get_temp::<String>(tr_sel_id))
+            let mut tr_selected_id = self
+                .config
+                .bound_motion_id("switch")
+                .map(str::to_owned)
+                .filter(|id| self.motion_registry.get(id).is_some())
                 .or_else(|| self.config.transition.style.motion_id().map(str::to_owned));
-            if let Some(ref cur) = tr_selected_id {
-                if self.motion_registry.get(cur).is_none() {
-                    tr_selected_id = self.config.transition.style.motion_id().map(str::to_owned);
-                }
-            }
             for (group_idx, (pack_source, motions)) in tr_groups.iter().enumerate() {
                 if group_idx > 0 {
                     ui.add_space(6.0);
@@ -928,14 +924,13 @@ impl SettingsApp {
                 ) {
                     let chosen = motions[clicked_idx];
                     tr_selected_id = Some(chosen.id.clone());
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(tr_sel_id, chosen.id.clone()));
+                    self.config
+                        .motion_bindings
+                        .insert("switch".to_owned(), chosen.id.clone());
                     if let Some(builtin_style) = transition_style_for_motion_id(&chosen.id) {
-                        if self.config.transition.style != builtin_style {
-                            self.config.transition.style = builtin_style;
-                            self.dirty = true;
-                        }
+                        self.config.transition.style = builtin_style;
                     }
+                    self.dirty = true;
                 }
             }
 
@@ -1417,16 +1412,12 @@ impl SettingsApp {
             ui.add_space(10.0);
             field_label(ui, "移动动画种类", tokens);
             let move_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Move);
-            let move_sel_id = egui::Id::new("move_selected_motion_id");
-            let mut move_selected_id = ui
-                .ctx()
-                .data(|d| d.get_temp::<String>(move_sel_id))
+            let mut move_selected_id = self
+                .config
+                .bound_motion_id("move")
+                .map(str::to_owned)
+                .filter(|id| self.motion_registry.get(id).is_some())
                 .or_else(|| self.config.inertia.style.motion_id().map(str::to_owned));
-            if let Some(ref cur) = move_selected_id {
-                if self.motion_registry.get(cur).is_none() {
-                    move_selected_id = self.config.inertia.style.motion_id().map(str::to_owned);
-                }
-            }
             for (group_idx, (pack_source, motions)) in move_groups.iter().enumerate() {
                 if group_idx > 0 {
                     ui.add_space(6.0);
@@ -1449,14 +1440,13 @@ impl SettingsApp {
                 ) {
                     let chosen = motions[clicked_idx];
                     move_selected_id = Some(chosen.id.clone());
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(move_sel_id, chosen.id.clone()));
+                    self.config
+                        .motion_bindings
+                        .insert("move".to_owned(), chosen.id.clone());
                     if let Some(builtin_style) = motion_style_for_motion_id(&chosen.id) {
-                        if self.config.inertia.style != builtin_style {
-                            self.config.inertia.style = builtin_style;
-                            self.dirty = true;
-                        }
+                        self.config.inertia.style = builtin_style;
                     }
+                    self.dirty = true;
                 }
             }
 
@@ -1558,9 +1548,11 @@ impl SettingsApp {
                 self.dirty |= button_anim_card(
                     ui,
                     "left_anim",
+                    "click_left",
                     "左键点击",
                     "主要点按与拖拽触发",
                     &click_groups,
+                    &mut self.config.motion_bindings,
                     &mut self.config.click_feedback.left,
                     &mut self.config.click_feedback.left_curve,
                     &mut self.config.click_feedback.left_strength,
@@ -1571,9 +1563,11 @@ impl SettingsApp {
                 self.dirty |= button_anim_card(
                     ui,
                     "middle_anim",
+                    "click_middle",
                     "中键点击",
                     "滚轮按下与中键操作",
                     &click_groups,
+                    &mut self.config.motion_bindings,
                     &mut self.config.click_feedback.middle,
                     &mut self.config.click_feedback.middle_curve,
                     &mut self.config.click_feedback.middle_strength,
@@ -1584,9 +1578,11 @@ impl SettingsApp {
                 self.dirty |= button_anim_card(
                     ui,
                     "right_anim",
+                    "click_right",
                     "右键点击",
                     "菜单呼出与次要操作",
                     &click_groups,
+                    &mut self.config.motion_bindings,
                     &mut self.config.click_feedback.right,
                     &mut self.config.click_feedback.right_curve,
                     &mut self.config.click_feedback.right_strength,
@@ -1599,10 +1595,10 @@ impl SettingsApp {
                         .into_iter()
                         .map(|(src, ms)| (src, ms.into_iter().cloned().collect()))
                         .collect();
-                let selected_key = egui::Id::new("scroll_selected_motion_id");
-                let mut selected_motion_id = ui
-                    .ctx()
-                    .data(|d| d.get_temp::<String>(selected_key))
+                let mut selected_motion_id = self
+                    .config
+                    .bound_motion_id("scroll")
+                    .map(str::to_owned)
                     .filter(|id| {
                         scroll_groups
                             .iter()
@@ -1646,8 +1642,10 @@ impl SettingsApp {
                         ) {
                             let new_id = motions[clicked].id.clone();
                             selected_motion_id = Some(new_id.clone());
-                            ui.ctx()
-                                .data_mut(|d| d.insert_temp(selected_key, new_id));
+                            self.config
+                                .motion_bindings
+                                .insert("scroll".to_owned(), new_id);
+                            self.dirty = true;
                         }
                     }
 
@@ -3786,9 +3784,11 @@ fn curve_selector(
 fn button_anim_card(
     ui: &mut egui::Ui,
     id_salt: &str,
+    slot_key: &str,
     title: &str,
     subtitle: &str,
     click_groups: &[(String, Vec<&cursor_core::MotionDef>)],
+    motion_bindings: &mut std::collections::BTreeMap<String, String>,
     action: &mut ButtonAction,
     curve: &mut MotionCurve,
     strength: &mut f32,
@@ -3825,10 +3825,9 @@ fn button_anim_card(
             changed = true;
         }
         ui.add_space(4.0);
-        let sel_id = egui::Id::new(format!("click_selected_motion_id_{id_salt}"));
-        let mut selected_motion_id = ui
-            .ctx()
-            .data(|d| d.get_temp::<String>(sel_id))
+        let mut selected_motion_id = motion_bindings
+            .get(slot_key)
+            .cloned()
             .filter(|id| {
                 click_groups
                     .iter()
@@ -3857,14 +3856,11 @@ fn button_anim_card(
             ) {
                 let chosen = motions[clicked_idx];
                 selected_motion_id = Some(chosen.id.clone());
-                ui.ctx()
-                    .data_mut(|d| d.insert_temp(sel_id, chosen.id.clone()));
+                motion_bindings.insert(slot_key.to_owned(), chosen.id.clone());
                 if let Some(builtin_action) = button_action_for_motion_id(&chosen.id) {
-                    if *action != builtin_action {
-                        *action = builtin_action;
-                        changed = true;
-                    }
+                    *action = builtin_action;
                 }
+                changed = true;
             }
         }
         ui.add_space(6.0);
