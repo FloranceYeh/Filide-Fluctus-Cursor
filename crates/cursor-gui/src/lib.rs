@@ -1861,6 +1861,27 @@ impl SettingsApp {
                 });
             }
             ButtonAnimTab::Finder => {
+                let finder_groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
+                    group_motions_by_source(&self.motion_registry, MotionEventKind::Finder)
+                        .into_iter()
+                        .map(|(src, ms)| (src, ms.into_iter().cloned().collect()))
+                        .collect();
+                let mut selected_motion_id = self
+                    .config
+                    .bound_motion_id("finder")
+                    .map(str::to_owned)
+                    .filter(|id| {
+                        finder_groups
+                            .iter()
+                            .any(|(_, ms)| ms.iter().any(|m| &m.id == id))
+                    })
+                    .or_else(|| {
+                        finder_groups
+                            .first()
+                            .and_then(|(_, ms)| ms.first())
+                            .map(|m| m.id.clone())
+                    });
+
                 md3_card(ui, tokens, |ui| {
                     section_caption(ui, "寻针放大", tokens);
                     if md3_switch_row(
@@ -1872,16 +1893,84 @@ impl SettingsApp {
                     ) {
                         self.dirty = true;
                     }
-                    ui.add_space(4.0);
-                    slider_label(ui, "最大放大倍率", tokens);
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut self.config.finder.max_scale, 2.0..=7.0)
-                                .suffix("×"),
-                        )
-                        .changed()
-                    {
-                        self.dirty = true;
+                    for (group_idx, (pack_source, motions)) in finder_groups.iter().enumerate() {
+                        ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
+                        let items: Vec<(usize, &str)> = motions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, m)| (i, m.name.as_str()))
+                            .collect();
+                        let selected_idx = selected_motion_id
+                            .as_deref()
+                            .and_then(|id| motions.iter().position(|m| m.id == id));
+                        if let Some(clicked) = dashed_collapsible_chip_box(
+                            ui,
+                            &format!("finder_motion_chips_{pack_source}"),
+                            &items,
+                            selected_idx,
+                            pack_source,
+                            tokens,
+                        ) {
+                            let new_id = motions[clicked].id.clone();
+                            selected_motion_id = Some(new_id.clone());
+                            self.config
+                                .motion_bindings
+                                .insert("finder".to_owned(), new_id);
+                            self.dirty = true;
+                        }
+                    }
+
+                    let active_motion = selected_motion_id.as_deref().and_then(|id| {
+                        finder_groups
+                            .iter()
+                            .flat_map(|(_, ms)| ms.iter())
+                            .find(|m| m.id == id)
+                    });
+                    if let Some(motion) = active_motion {
+                        let mut resolved = self.config.effective_motion_params(motion);
+                        if !motion.params.is_empty() {
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(6.0);
+                        }
+                        let mut any_changed = false;
+                        for (idx, schema) in motion.params.iter().enumerate() {
+                            if idx > 0 {
+                                ui.add_space(6.0);
+                            }
+                            let enabled = schema.is_enabled(&resolved);
+                            let Some(val) = resolved.get_mut(&schema.key) else {
+                                continue;
+                            };
+                            if render_param_schema_row(
+                                ui,
+                                &format!("finder_{}_{}", motion.id, schema.key),
+                                schema,
+                                val,
+                                enabled,
+                                tokens,
+                            ) {
+                                any_changed = true;
+                            }
+                        }
+                        if any_changed {
+                            if motion.operator.as_deref() == Some("shake_magnify") {
+                                if let Some(cursor_core::ParamValue::Float(v)) =
+                                    resolved.get("max_scale")
+                                {
+                                    self.config.finder.max_scale = *v;
+                                }
+                                if let Some(cursor_core::ParamValue::Float(v)) =
+                                    resolved.get("sensitivity")
+                                {
+                                    self.config.finder.sensitivity = *v;
+                                }
+                            }
+                            self.config
+                                .motion_param_overrides
+                                .insert(motion.id.clone(), resolved);
+                            self.dirty = true;
+                        }
                     }
                 });
             }

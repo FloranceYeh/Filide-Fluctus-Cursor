@@ -193,11 +193,18 @@ impl Default for ClickFeedbackConfig {
     }
 }
 
+fn default_finder_sensitivity() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FinderConfig {
     pub enabled: bool,
     pub max_scale: f32,
+    /// Trigger sensitivity multiplier (`0.5` = harder, `2.0` = easier).
+    #[serde(default = "default_finder_sensitivity")]
+    pub sensitivity: f32,
     pub window_ms: u64,
     pub required_reversals: usize,
 }
@@ -207,6 +214,7 @@ impl Default for FinderConfig {
         Self {
             enabled: true,
             max_scale: 4.0,
+            sensitivity: 1.0,
             window_ms: 560,
             required_reversals: 4,
         }
@@ -434,6 +442,7 @@ impl Config {
             "click_middle" => self.click_feedback.middle.motion_id(),
             "click_right" => self.click_feedback.right.motion_id(),
             "scroll" if self.scroll.enabled => Some("scroll-spinner"),
+            "finder" if self.finder.enabled => Some("shake-magnify"),
             _ => None,
         }
     }
