@@ -5,6 +5,7 @@
 pub mod config;
 pub mod finder;
 pub mod inertia;
+pub mod motion_pack;
 pub mod pacer;
 pub mod pack;
 pub mod policy;
@@ -21,6 +22,10 @@ pub use config::{
 };
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
+pub use motion_pack::{
+    ChannelTrack, EventBinding, MotionChannel, MotionDef, MotionEventKind, MotionPack,
+    ParamKind, ParamOption, ParamSchema, ParamValue, MOTION_PACK_FORMAT_VERSION,
+};
 pub use pacer::{FramePacer, PaceMode};
 pub use pack::{
     ColorRef, CursorPack, MaterialRole, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette,
