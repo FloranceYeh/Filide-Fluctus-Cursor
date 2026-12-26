@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionPack, MotionRegistry,
-    MotionStyle, ParamKind, ParamSchema, ParamValue, ScrollSpinner, ThemeVariant,
+    MotionStyle, ScrollSpinner, ThemeVariant,
     TransitionAnimator, TransitionStyle,
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
@@ -485,7 +485,7 @@ impl SettingsApp {
             let items = [
                 (NavPage::Preview, "光标预览"),
                 (NavPage::Playground, "关于与测试"),
-                (NavPage::Appearance, "外观与光标包"),
+                (NavPage::Appearance, "主题与拓展"),
                 (NavPage::Motion, "移动与曲线"),
                 (NavPage::Buttons, "按键动画"),
                 (NavPage::Fingerprints, "指纹映射"),
@@ -757,10 +757,10 @@ impl SettingsApp {
     }
 
     fn render_appearance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "外观、光标包与动效包", tokens);
+        page_heading(ui, "主题与拓展", tokens);
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "主题、光标包与动效包", tokens);
+            section_caption(ui, "主题与拓展", tokens);
             field_label(ui, "主题模式", tokens);
             ui.horizontal(|ui| {
                 for (variant, label) in [
@@ -1175,123 +1175,6 @@ impl SettingsApp {
 
     fn render_motion(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "移动与曲线", tokens);
-
-        md3_card(ui, tokens, |ui| {
-            section_caption(ui, "动效包参数微调", tokens);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new("在「外观、光标包与动效包」页切换或导入 .ffmpack，此处按参数 Schema 自动生成控件")
-                        .size(11.5)
-                        .color(tokens.on_surface_variant),
-                )
-                .wrap(),
-            );
-            ui.add_space(4.0);
-            egui::CollapsingHeader::new(
-                egui::RichText::new("展开已注册动效与参数")
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-            )
-            .id_salt("motion_registry_list")
-            .default_open(false)
-            .show(ui, |ui| {
-                for (event, label) in [
-                    (MotionEventKind::Move, "移动"),
-                    (MotionEventKind::Switch, "切换"),
-                    (MotionEventKind::Click, "点击"),
-                    (MotionEventKind::Scroll, "滚轮"),
-                ] {
-                    let list: Vec<_> = self
-                        .motion_registry
-                        .motions_for(event)
-                        .into_iter()
-                        .cloned()
-                        .collect();
-                    if list.is_empty() {
-                        continue;
-                    }
-                    ui.add_space(4.0);
-                    field_label(ui, &format!("{label}动效（{}）", list.len()), tokens);
-                    for motion in list {
-                        let has_overrides = self
-                            .config
-                            .motion_param_overrides
-                            .get(&motion.id)
-                            .is_some_and(|m| !m.is_empty());
-                        let header = format!("{} · {}", motion.name, motion.id);
-                        egui::CollapsingHeader::new(
-                            egui::RichText::new(header)
-                                .size(11.5)
-                                .color(tokens.on_surface),
-                        )
-                        .id_salt(format!("motion_param_{label}_{}", motion.id))
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            if motion.params.is_empty() {
-                                ui.label(
-                                    egui::RichText::new("该动效未声明可调参数")
-                                        .size(11.0)
-                                        .color(tokens.on_surface_variant),
-                                );
-                                return;
-                            }
-                            let mut changed = false;
-                            let mut reset = false;
-                            let current_map = self
-                                .config
-                                .motion_param_overrides
-                                .get(&motion.id)
-                                .cloned()
-                                .unwrap_or_default();
-                            let mut resolved = motion.resolve_params(&current_map);
-                            for schema in &motion.params {
-                                let value = resolved
-                                    .entry(schema.key.clone())
-                                    .or_insert_with(|| schema.default_value());
-                                if render_param_schema_control(
-                                    ui,
-                                    &format!("{}_{}_{}", label, motion.id, schema.key),
-                                    schema,
-                                    value,
-                                    tokens,
-                                ) {
-                                    changed = true;
-                                }
-                            }
-                            if has_overrides {
-                                ui.add_space(4.0);
-                                if chip_button(ui, false, "重置默认", tokens).clicked() {
-                                    reset = true;
-                                }
-                            }
-                            if reset {
-                                self.config.motion_param_overrides.remove(&motion.id);
-                                self.dirty = true;
-                            } else if changed {
-                                let mut next_overrides = std::collections::BTreeMap::new();
-                                for schema in &motion.params {
-                                    if let Some(val) = resolved.get(&schema.key) {
-                                        if val != &schema.default_value() {
-                                            next_overrides.insert(schema.key.clone(), val.clone());
-                                        }
-                                    }
-                                }
-                                if next_overrides.is_empty() {
-                                    self.config.motion_param_overrides.remove(&motion.id);
-                                } else {
-                                    self.config
-                                        .motion_param_overrides
-                                        .insert(motion.id.clone(), next_overrides);
-                                }
-                                self.dirty = true;
-                            }
-                        });
-                    }
-                }
-            });
-        });
-
-        ui.add_space(12.0);
 
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "移动惯性", tokens);
@@ -3881,106 +3764,6 @@ fn import_motion_pack_file(source: &Path, packs_dir: &Path) -> Result<(PathBuf, 
             .map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
     }
     Ok((dest, pack))
-}
-
-fn render_param_schema_control(
-    ui: &mut egui::Ui,
-    id_salt: &str,
-    schema: &ParamSchema,
-    value: &mut ParamValue,
-    tokens: Md3Tokens,
-) -> bool {
-    let mut changed = false;
-    match &schema.kind {
-        ParamKind::Float {
-            min,
-            max,
-            step,
-            unit,
-            ..
-        } => {
-            if let ParamValue::Float(v) = value {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(&schema.label)
-                            .size(11.5)
-                            .color(tokens.on_surface),
-                    );
-                    let mut slider = egui::Slider::new(v, *min..=*max);
-                    if let Some(s) = step {
-                        slider = slider.step_by(*s as f64);
-                    }
-                    if let Some(u) = unit {
-                        slider = slider.suffix(u);
-                    }
-                    if ui.add(slider).changed() {
-                        changed = true;
-                    }
-                });
-            }
-        }
-        ParamKind::Bool { .. } => {
-            if let ParamValue::Bool(b) = value {
-                ui.add_space(2.0);
-                if md3_switch_row(ui, &schema.label, "", b, tokens) {
-                    changed = true;
-                }
-            }
-        }
-        ParamKind::Enum { options, .. } => {
-            if let ParamValue::Enum(current) = value {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(&schema.label)
-                            .size(11.5)
-                            .color(tokens.on_surface),
-                    );
-                    let selected_label = options
-                        .iter()
-                        .find(|o| &o.value == current)
-                        .map(|o| o.label.as_str())
-                        .unwrap_or(current.as_str());
-                    egui::ComboBox::from_id_salt(id_salt)
-                        .selected_text(selected_label)
-                        .show_ui(ui, |ui| {
-                            for opt in options {
-                                if ui
-                                    .selectable_label(current == &opt.value, &opt.label)
-                                    .clicked()
-                                    && current != &opt.value
-                                {
-                                    *current = opt.value.clone();
-                                    changed = true;
-                                }
-                            }
-                        });
-                });
-            }
-        }
-        ParamKind::Curve { .. } => {
-            if let ParamValue::Curve(c) = value {
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(&schema.label)
-                        .size(11.5)
-                        .color(tokens.on_surface),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    for preset in MotionCurve::ALL {
-                        if chip_button(ui, *c == preset, curve_label(preset), tokens).clicked()
-                            && *c != preset
-                        {
-                            *c = preset;
-                            changed = true;
-                        }
-                    }
-                });
-            }
-        }
-    }
-    changed
 }
 
 #[cfg(test)]
