@@ -809,7 +809,11 @@ impl SettingsApp {
             if scroll_angle.abs() > 1e-4 {
                 let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
                 let u = (scroll_angle.abs() / max_rad).clamp(0.0, 1.0);
-                if let Some(s) = sample_preview_slot("scroll", u) {
+                if let Some(mut s) = sample_preview_slot("scroll", u) {
+                    if scroll_angle < 0.0 {
+                        s.rotate_deg = -s.rotate_deg;
+                        s.bend_tail = -s.bend_tail;
+                    }
                     motion_sample = motion_sample.combine(&s);
                 }
             }
@@ -823,6 +827,7 @@ impl SettingsApp {
             morph_from: out_morph_from,
             morph_t: tr.morph_t,
             morph_by_center: self.config.transition.morph_by_center,
+            switch_progress: self.preview_transition.progress(&self.config.transition),
             opacity: out_opacity,
             motion_sample,
             time_sec,
