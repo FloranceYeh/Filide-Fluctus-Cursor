@@ -174,11 +174,11 @@
       "params": [
         { "key": "curve", "type": "curve", "label": "响应曲线", "default": "spring-snappy" },
         { "key": "step_deg", "type": "float", "label": "每格角度", "default": 20.0, "min": 5.0, "max": 90.0, "step": 1.0, "unit": "°" },
-        { "key": "max_deg", "type": "float", "label": "最大倾角", "default": 48.0, "min": 10.0, "max": 180.0, "step": 1.0, "unit": "°" },
+        { "key": "max_deg", "type": "float", "label": "最大倾角", "default": 48.0, "min": 10.0, "max": 180.0, "step": 1.0, "unit": "°", "enabled_when": ["!unlimited"] },
         { "key": "invert", "type": "bool", "label": "反转方向", "default": false },
         { "key": "auto_return", "type": "bool", "label": "自动回正", "default": true },
         { "key": "unlimited", "type": "bool", "label": "无限多圈", "default": false },
-        { "key": "unwind_turns", "type": "bool", "label": "原路倒转卸圈", "default": true }
+        { "key": "unwind_turns", "type": "bool", "label": "原路倒转卸圈", "default": true, "enabled_when": ["unlimited", "auto_return"] }
       ]
     }
   ],

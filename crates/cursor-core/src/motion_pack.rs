@@ -54,11 +54,36 @@ pub enum ParamKind {
 pub struct ParamSchema {
     pub key: String,
     pub label: String,
+    /// Optional parent `bool` parameter conditions (AND semantics).
+    /// `"flag"` requires `flag == true`; `"!flag"` requires `flag == false`.
+    #[serde(default)]
+    pub enabled_when: Vec<String>,
     #[serde(flatten)]
     pub kind: ParamKind,
 }
 
 impl ParamSchema {
+    /// Evaluates `enabled_when` conditions against resolved parameter values (AND semantics).
+    pub fn is_enabled(&self, resolved: &BTreeMap<String, ParamValue>) -> bool {
+        self.enabled_when.iter().all(|cond| {
+            let trimmed = cond.trim();
+            let (negate, key) = match trimmed.strip_prefix('!') {
+                Some(rest) => (true, rest.trim()),
+                None => (false, trimmed),
+            };
+            match resolved.get(key) {
+                Some(ParamValue::Bool(v)) => {
+                    if negate {
+                        !*v
+                    } else {
+                        *v
+                    }
+                }
+                _ => false,
+            }
+        })
+    }
+
     /// Returns the default value clamped to valid bounds for `float` parameters.
     pub fn default_value(&self) -> ParamValue {
         match &self.kind {
@@ -351,6 +376,7 @@ impl MotionDef {
             return Err(format!("motion '{}' must declare applies_to", self.id));
         }
         let mut seen_keys = HashSet::new();
+        let mut param_kinds = BTreeMap::new();
         for param in &self.params {
             param.validate()?;
             if !seen_keys.insert(&param.key) {
@@ -358,6 +384,40 @@ impl MotionDef {
                     "motion '{}' has duplicate parameter key '{}'",
                     self.id, param.key
                 ));
+            }
+            param_kinds.insert(param.key.as_str(), &param.kind);
+        }
+        for param in &self.params {
+            for cond in &param.enabled_when {
+                let trimmed = cond.trim();
+                let target_key = trimmed.strip_prefix('!').map_or(trimmed, str::trim);
+                if target_key.is_empty() {
+                    return Err(format!(
+                        "motion '{}' parameter '{}' has empty enabled_when condition",
+                        self.id, param.key
+                    ));
+                }
+                if target_key == param.key {
+                    return Err(format!(
+                        "motion '{}' parameter '{}' cannot reference itself in enabled_when",
+                        self.id, param.key
+                    ));
+                }
+                match param_kinds.get(target_key) {
+                    Some(ParamKind::Bool { .. }) => {}
+                    Some(_) => {
+                        return Err(format!(
+                            "motion '{}' parameter '{}' enabled_when target '{}' must be bool",
+                            self.id, param.key, target_key
+                        ));
+                    }
+                    None => {
+                        return Err(format!(
+                            "motion '{}' parameter '{}' enabled_when references unknown key '{}'",
+                            self.id, param.key, target_key
+                        ));
+                    }
+                }
             }
         }
         for (channel, track) in &self.channels {
@@ -754,5 +814,71 @@ mod tests {
         assert!((combined.translate_along - 2.0).abs() < 1e-4);
         assert!((combined.translate_across + 1.5).abs() < 1e-4);
         assert!((combined.opacity - 0.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn enabled_when_gates_and_validates() {
+        let pack = MotionPack::builtin();
+        let spinner = pack
+            .motions
+            .iter()
+            .find(|m| m.id == "scroll-spinner")
+            .expect("scroll-spinner exists");
+        let max_deg = spinner
+            .params
+            .iter()
+            .find(|p| p.key == "max_deg")
+            .expect("max_deg param");
+        let unwind = spinner
+            .params
+            .iter()
+            .find(|p| p.key == "unwind_turns")
+            .expect("unwind_turns param");
+
+        // Default: unlimited=false, auto_return=true -> max_deg enabled, unwind disabled
+        let defaults = spinner.resolve_params(&BTreeMap::new());
+        assert!(max_deg.is_enabled(&defaults));
+        assert!(!unwind.is_enabled(&defaults));
+
+        // unlimited=true, auto_return=true -> max_deg disabled, unwind enabled
+        let mut overrides = BTreeMap::new();
+        overrides.insert("unlimited".to_owned(), ParamValue::Bool(true));
+        let resolved = spinner.resolve_params(&overrides);
+        assert!(!max_deg.is_enabled(&resolved));
+        assert!(unwind.is_enabled(&resolved));
+
+        // unlimited=true, auto_return=false -> both disabled
+        overrides.insert("auto_return".to_owned(), ParamValue::Bool(false));
+        let resolved = spinner.resolve_params(&overrides);
+        assert!(!max_deg.is_enabled(&resolved));
+        assert!(!unwind.is_enabled(&resolved));
+
+        // Reject missing target, non-bool target, and self-reference
+        let missing = r#"{
+            "format_version": 1, "name": "Bad",
+            "motions": [{ "id": "m", "name": "M", "applies_to": ["click"],
+                "params": [{ "key": "a", "type": "float", "label": "A", "default": 1.0, "min": 0.0, "max": 2.0, "enabled_when": ["nope"] }]
+            }]
+        }"#;
+        assert!(MotionPack::from_json_str(missing).is_err());
+
+        let non_bool = r#"{
+            "format_version": 1, "name": "Bad",
+            "motions": [{ "id": "m", "name": "M", "applies_to": ["click"],
+                "params": [
+                    { "key": "a", "type": "float", "label": "A", "default": 1.0, "min": 0.0, "max": 2.0 },
+                    { "key": "b", "type": "float", "label": "B", "default": 1.0, "min": 0.0, "max": 2.0, "enabled_when": ["a"] }
+                ]
+            }]
+        }"#;
+        assert!(MotionPack::from_json_str(non_bool).is_err());
+
+        let self_ref = r#"{
+            "format_version": 1, "name": "Bad",
+            "motions": [{ "id": "m", "name": "M", "applies_to": ["click"],
+                "params": [{ "key": "flag", "type": "bool", "label": "F", "default": true, "enabled_when": ["flag"] }]
+            }]
+        }"#;
+        assert!(MotionPack::from_json_str(self_ref).is_err());
     }
 }
