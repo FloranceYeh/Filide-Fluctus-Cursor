@@ -223,6 +223,32 @@ impl Default for MotionSample {
     }
 }
 
+impl MotionSample {
+    /// Returns `true` when every channel is at its neutral identity value.
+    pub fn is_neutral(&self) -> bool {
+        (self.scale_along - 1.0).abs() < 1e-4
+            && (self.scale_across - 1.0).abs() < 1e-4
+            && self.translate_along.abs() < 1e-4
+            && self.translate_across.abs() < 1e-4
+            && self.rotate_deg.abs() < 1e-4
+            && self.bend_tail.abs() < 1e-4
+            && (self.opacity - 1.0).abs() < 1e-4
+    }
+
+    /// Composes two samples (multiplicative for scale/opacity, additive for offset/rotation/bend).
+    pub fn combine(&self, other: &Self) -> Self {
+        Self {
+            scale_along: self.scale_along * other.scale_along,
+            scale_across: self.scale_across * other.scale_across,
+            translate_along: self.translate_along + other.translate_along,
+            translate_across: self.translate_across + other.translate_across,
+            rotate_deg: self.rotate_deg + other.rotate_deg,
+            bend_tail: self.bend_tail + other.bend_tail,
+            opacity: (self.opacity * other.opacity).clamp(0.0, 1.0),
+        }
+    }
+}
+
 impl MotionDef {
     pub fn applies_to_event(&self, event: MotionEventKind) -> bool {
         self.applies_to.contains(&event)
@@ -381,6 +407,13 @@ impl MotionPack {
             .expect("embedded fluctus-motion.ffmpack must be valid")
     }
 
+    /// Loads and validates a `.ffmpack` file from disk.
+    pub fn from_file(path: &std::path::Path) -> Result<Self, String> {
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| format!("failed to read motion pack '{}': {e}", path.display()))?;
+        Self::from_json_str(&raw)
+    }
+
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
         let pack: Self = serde_json::from_str(raw).map_err(|err| err.to_string())?;
         pack.validate()?;
@@ -440,6 +473,16 @@ impl MotionRegistry {
         };
         registry.register_pack(MotionPack::builtin());
         registry
+    }
+
+    /// Creates a registry with the built-in pack and optionally overlays an external `.ffmpack`.
+    pub fn with_optional_pack_path(path: Option<&str>) -> Result<Self, String> {
+        let mut registry = Self::with_builtin();
+        if let Some(raw) = path.map(str::trim).filter(|s| !s.is_empty()) {
+            let pack = MotionPack::from_file(std::path::Path::new(raw))?;
+            registry.register_pack(pack);
+        }
+        Ok(registry)
     }
 
     /// Registers a validated pack, overriding existing motions/presets with matching keys.
@@ -653,5 +696,32 @@ mod tests {
         registry.register_pack(override_pack);
         assert_eq!(registry.get("squeeze").expect("squeeze").name, "强力收缩");
         assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 5);
+    }
+
+    #[test]
+    fn motion_sample_combine_and_neutral_check() {
+        let neutral = MotionSample::default();
+        assert!(neutral.is_neutral());
+        let a = MotionSample {
+            scale_along: 0.9,
+            rotate_deg: 10.0,
+            translate_along: 2.0,
+            opacity: 0.8,
+            ..Default::default()
+        };
+        let b = MotionSample {
+            scale_along: 0.8,
+            rotate_deg: -3.0,
+            translate_across: -1.5,
+            opacity: 0.5,
+            ..Default::default()
+        };
+        let combined = a.combine(&b);
+        assert!(!combined.is_neutral());
+        assert!((combined.scale_along - 0.72).abs() < 1e-4);
+        assert!((combined.rotate_deg - 7.0).abs() < 1e-4);
+        assert!((combined.translate_along - 2.0).abs() < 1e-4);
+        assert!((combined.translate_across + 1.5).abs() < 1e-4);
+        assert!((combined.opacity - 0.4).abs() < 1e-4);
     }
 }
