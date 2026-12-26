@@ -19,6 +19,58 @@ pub struct Md3Tokens {
     pub error: Color32,
 }
 
+
+/// Semantic pack badge colors matching `assets/ffcpack-file-icon.ico` (emerald)
+/// and `assets/ffmpack-file-icon.ico` (sky blue). Independent of the user's seed color.
+#[derive(Debug, Clone, Copy)]
+pub struct PackBadgeColors {
+    pub bg: Color32,
+    pub fg: Color32,
+    pub border: Color32,
+    pub bg_active: Color32,
+    pub fg_active: Color32,
+}
+
+impl PackBadgeColors {
+    pub fn cursor(theme: ThemeVariant) -> Self {
+        match theme {
+            ThemeVariant::Light => Self {
+                bg: Color32::from_rgb(209, 250, 229),       // emerald-100
+                fg: Color32::from_rgb(15, 46, 38),          // deep pine ink
+                border: Color32::from_rgb(110, 231, 183),   // emerald-300
+                bg_active: Color32::from_rgb(5, 150, 105),  // emerald-600
+                fg_active: Color32::WHITE,
+            },
+            ThemeVariant::Dark => Self {
+                bg: Color32::from_rgb(6, 78, 59),           // emerald-900
+                fg: Color32::from_rgb(167, 243, 208),       // emerald-200
+                border: Color32::from_rgb(4, 120, 87),      // emerald-700
+                bg_active: Color32::from_rgb(16, 185, 129), // emerald-500
+                fg_active: Color32::from_rgb(6, 44, 34),
+            },
+        }
+    }
+
+    pub fn motion(theme: ThemeVariant) -> Self {
+        match theme {
+            ThemeVariant::Light => Self {
+                bg: Color32::from_rgb(224, 242, 254),       // sky-100
+                fg: Color32::from_rgb(12, 45, 72),          // deep slate-blue ink
+                border: Color32::from_rgb(125, 211, 252),   // sky-300
+                bg_active: Color32::from_rgb(2, 132, 199),  // sky-600
+                fg_active: Color32::WHITE,
+            },
+            ThemeVariant::Dark => Self {
+                bg: Color32::from_rgb(12, 74, 110),         // sky-900
+                fg: Color32::from_rgb(186, 230, 253),       // sky-200
+                border: Color32::from_rgb(3, 105, 161),     // sky-700
+                bg_active: Color32::from_rgb(56, 189, 248), // sky-400
+                fg_active: Color32::from_rgb(8, 47, 73),
+            },
+        }
+    }
+}
+
 impl Md3Tokens {
     pub fn for_theme(theme: ThemeVariant, seed_color: [u8; 3]) -> Self {
         let c = cursor_render::color_palette::resolve_md3_ui_colors(seed_color, theme);
