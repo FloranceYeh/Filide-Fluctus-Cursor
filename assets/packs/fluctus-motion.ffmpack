@@ -180,6 +180,17 @@
         { "key": "auto_return", "type": "bool", "label": "自动回正", "default": true },
         { "key": "unwind_turns", "type": "bool", "label": "原路倒转卸圈", "default": true, "enabled_when": ["unlimited", "auto_return"] }
       ]
+    },
+    {
+      "id": "shake-magnify",
+      "name": "晃动放大",
+      "description": "快速往返晃动鼠标时临时放大光标，便于定位。",
+      "applies_to": ["finder"],
+      "operator": "shake_magnify",
+      "params": [
+        { "key": "max_scale", "type": "float", "label": "最大放大倍率", "default": 4.0, "min": 2.0, "max": 7.0, "step": 0.1, "unit": "×" },
+        { "key": "sensitivity", "type": "float", "label": "触发灵敏度", "default": 1.0, "min": 0.5, "max": 2.0, "step": 0.05, "unit": "×" }
+      ]
     }
   ],
   "presets": {
@@ -188,6 +199,7 @@
     "click_left":   { "motion": "primary-press", "params": { "curve": "spring-snappy", "strength": 1.0 } },
     "click_middle": { "motion": "squeeze", "params": { "curve": "ease-out-cubic", "strength": 1.0 } },
     "click_right":  { "motion": "secondary-wing", "params": { "curve": "spring-bouncy", "strength": 1.0 } },
-    "scroll":       { "motion": "scroll-spinner" }
+    "scroll":       { "motion": "scroll-spinner" },
+    "finder":       { "motion": "shake-magnify" }
   }
 }

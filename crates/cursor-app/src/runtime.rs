@@ -721,12 +721,42 @@ impl AppRuntime {
             }
         }
 
-        let finder_scale = self.finder.update(
+        let finder_motion = self
+            .config
+            .effective_motion_id("finder")
+            .and_then(|id| self.motion_registry.get(id));
+        let finder_uses_decl = self.config.finder.enabled
+            && finder_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+        let (finder_max_scale, finder_sensitivity) = if let Some(m) = finder_motion {
+            if m.operator.as_deref() == Some("shake_magnify") {
+                let params = self.config.effective_motion_params(m);
+                let ms = match params.get("max_scale") {
+                    Some(cursor_core::ParamValue::Float(v)) => *v,
+                    _ => self.config.finder.max_scale,
+                };
+                let sv = match params.get("sensitivity") {
+                    Some(cursor_core::ParamValue::Float(v)) => *v,
+                    _ => self.config.finder.sensitivity,
+                };
+                (ms, sv)
+            } else {
+                (self.config.finder.max_scale, self.config.finder.sensitivity)
+            }
+        } else {
+            (self.config.finder.max_scale, self.config.finder.sensitivity)
+        };
+        let raw_finder_scale = self.finder.update_with_sensitivity(
             snap.position,
             now_sec,
-            self.config.finder.max_scale,
+            finder_max_scale,
+            finder_sensitivity,
             self.config.finder.enabled,
         );
+        let finder_scale = if finder_uses_decl {
+            1.0
+        } else {
+            raw_finder_scale
+        };
 
         // Pose angle (`self.heading_angle`) already integrates wheel + heading above.
 
@@ -821,6 +851,13 @@ impl AppRuntime {
                     )
                 };
 
+            if finder_uses_decl && raw_finder_scale > 1.01 {
+                let span = (finder_max_scale - 1.0).max(0.1);
+                let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
+                if let Some(s) = sample_slot("finder", u) {
+                    motion_sample = motion_sample.combine(&s);
+                }
+            }
             if let Some((u, sign)) = scroll_sample_state {
                 if let Some(mut s) = sample_slot("scroll", u) {
                     s.rotate_deg *= sign;

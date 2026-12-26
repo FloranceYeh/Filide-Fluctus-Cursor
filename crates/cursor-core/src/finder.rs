@@ -41,7 +41,22 @@ impl PointerFinder {
         self.scale = 1.0;
     }
 
+    pub fn is_triggered(&self) -> bool {
+        self.reversals.len() >= self.required_reversals
+    }
+
     pub fn update(&mut self, pos: Vec2, now_sec: f64, max_scale: f32, enabled: bool) -> f32 {
+        self.update_with_sensitivity(pos, now_sec, max_scale, 1.0, enabled)
+    }
+
+    pub fn update_with_sensitivity(
+        &mut self,
+        pos: Vec2,
+        now_sec: f64,
+        max_scale: f32,
+        sensitivity: f32,
+        enabled: bool,
+    ) -> f32 {
         if !enabled {
             self.interrupt();
             return 1.0;
@@ -55,10 +70,11 @@ impl PointerFinder {
             }
         }
 
+        let min_dx = (8.0 / sensitivity.clamp(0.5, 2.0)).max(2.0);
         if let Some(prev) = self.last_pos {
             let delta = pos - prev;
             // Ignore mostly-circular or slow vertical drifts.
-            if delta.x.abs() > 8.0 && delta.x.abs() > delta.y.abs() * 1.1 {
+            if delta.x.abs() > min_dx && delta.x.abs() > delta.y.abs() * 1.1 {
                 let dir_x = if delta.x > 0.0 { 1 } else { -1 };
                 if self.last_dir_x != 0 && dir_x != self.last_dir_x {
                     self.reversals.push_back(now_sec);
@@ -93,5 +109,19 @@ mod tests {
             finder.update(Vec2::new(x, 0.0), i as f64 * 0.08, 4.0, true);
         }
         assert!(finder.scale() > 1.2);
+    }
+
+    #[test]
+    fn sensitivity_scales_trigger_threshold() {
+        let xs = [0.0, 10.0, 0.0, 10.0, 0.0, 10.0];
+        let mut low = PointerFinder::new(0.56, 4);
+        let mut high = PointerFinder::new(0.56, 4);
+        for (i, x) in xs.into_iter().enumerate() {
+            let t = i as f64 * 0.08;
+            low.update_with_sensitivity(Vec2::new(x, 0.0), t, 4.0, 0.5, true);
+            high.update_with_sensitivity(Vec2::new(x, 0.0), t, 4.0, 2.0, true);
+        }
+        assert!(!low.is_triggered());
+        assert!(high.is_triggered());
     }
 }

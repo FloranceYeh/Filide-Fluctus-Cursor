@@ -15,6 +15,7 @@ pub enum MotionEventKind {
     Switch,
     Click,
     Scroll,
+    Finder,
 }
 
 /// Selectable option for an `enum` motion parameter.
@@ -769,7 +770,8 @@ mod tests {
         assert_eq!(pack.motions_for(MotionEventKind::Switch).len(), 4);
         assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 4);
         assert_eq!(pack.motions_for(MotionEventKind::Scroll).len(), 1);
-        assert_eq!(pack.presets.len(), 6);
+        assert_eq!(pack.motions_for(MotionEventKind::Finder).len(), 1);
+        assert_eq!(pack.presets.len(), 7);
         for binding in pack.presets.values() {
             assert!(
                 pack.motions.iter().any(|m| m.id == binding.motion),
