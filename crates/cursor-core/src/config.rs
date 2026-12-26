@@ -334,6 +334,9 @@ pub struct Config {
     /// Ordered list of enabled external `.ffmpack` motion pack paths (later overrides earlier).
     #[serde(default)]
     pub enabled_motion_packs: Vec<String>,
+    /// Selected motion ID per event slot (`"move"`, `"switch"`, `"click_left"`, `"click_middle"`, `"click_right"`, `"scroll"`).
+    #[serde(default)]
+    pub motion_bindings: BTreeMap<String, String>,
     /// Per-motion parameter overrides keyed by `motion_id -> param_key -> ParamValue`.
     #[serde(default)]
     pub motion_param_overrides: BTreeMap<String, BTreeMap<String, ParamValue>>,
@@ -379,6 +382,7 @@ impl Default for Config {
             motion_pack_path: None,
             enabled_cursor_packs: Vec::new(),
             enabled_motion_packs: Vec::new(),
+            motion_bindings: BTreeMap::new(),
             motion_param_overrides: BTreeMap::new(),
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
@@ -408,6 +412,15 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Returns the persisted motion ID bound to an event slot, if non-empty.
+    pub fn bound_motion_id(&self, slot: &str) -> Option<&str> {
+        self.motion_bindings
+            .get(slot)
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
     /// Returns the ordered list of enabled external `.ffcpack` paths, falling back to legacy `pack_path`.
     pub fn active_cursor_pack_paths(&self) -> Vec<String> {
         let multi: Vec<String> = self

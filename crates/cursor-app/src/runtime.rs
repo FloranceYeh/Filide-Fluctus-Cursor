@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     resolve_display_mode, ButtonAction, Config, CursorDisplayMode, CursorKind, CursorRig,
-    FramePacer, MotionRegistry, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D,
+    FramePacer, MotionRegistry, MotionSample, MotionStyle, PaceMode, PointerFinder, ScrollSpinner, Spring1D,
     ThemeVariant,
     TransitionAnimator, VisualInertia,
 };
@@ -636,6 +636,99 @@ impl AppRuntime {
         self.timer.set_active(pace == PaceMode::Active);
 
         if mode == CursorDisplayMode::DynamicOverlay && pace == PaceMode::Active {
+            let mut motion_sample = MotionSample::default();
+            let mut out_primary = primary_press;
+            let mut out_squeeze = squeeze_press;
+            let mut out_secondary = secondary_press;
+            let mut out_rotate_tap = rotate_tap_press;
+
+            // Sample declarative motions bound to external pack IDs.
+            let sample_slot = |slot: &str, u: f32| -> Option<MotionSample> {
+                let id = self.config.bound_motion_id(slot)?;
+                let motion = self.motion_registry.get(id)?;
+                if motion.channels.is_empty() {
+                    return None;
+                }
+                let overrides = self
+                    .config
+                    .motion_param_overrides
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_default();
+                let params = motion.resolve_params(&overrides);
+                Some(motion.sample(u.clamp(0.0, 1.0), &params))
+            };
+
+            let is_external_declarative = |slot: &str, builtins: &[&str]| -> bool {
+                self.config.bound_motion_id(slot).is_some_and(|id| {
+                    !builtins.contains(&id)
+                        && self
+                            .motion_registry
+                            .get(id)
+                            .is_some_and(|m| !m.channels.is_empty())
+                })
+            };
+
+            const BUILTIN_CLICKS: &[&str] = &[
+                "primary-press",
+                "squeeze",
+                "secondary-wing",
+                "rotate-tap",
+            ];
+            for (slot, raw_u) in [
+                ("click_left", self.left_spring.value.abs()),
+                ("click_middle", self.middle_spring.value.abs()),
+                ("click_right", self.right_spring.value.abs()),
+            ] {
+                if raw_u > 1e-3 && is_external_declarative(slot, BUILTIN_CLICKS) {
+                    if let Some(s) = sample_slot(slot, raw_u) {
+                        motion_sample = motion_sample.combine(&s);
+                        match slot {
+                            "click_left" => out_primary = 0.0,
+                            "click_middle" => out_squeeze = 0.0,
+                            "click_right" => {
+                                out_secondary = 0.0;
+                                out_rotate_tap = 0.0;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            if tr.active
+                && is_external_declarative(
+                    "switch",
+                    &["path-morph", "axial-squash", "perp-squash", "scale-pop"],
+                )
+            {
+                if let Some(s) = sample_slot("switch", tr.morph_t) {
+                    motion_sample = motion_sample.combine(&s);
+                }
+            }
+
+            if scroll_offset.abs() > 1e-4
+                && is_external_declarative("scroll", &["scroll-spinner"])
+            {
+                let max_rad = self.config.scroll.max_deg.max(1.0).to_radians();
+                let u = (scroll_offset.abs() / max_rad).clamp(0.0, 1.0);
+                if let Some(s) = sample_slot("scroll", u) {
+                    motion_sample = motion_sample.combine(&s);
+                }
+            }
+
+            if lag.length() > 0.1
+                && is_external_declarative(
+                    "move",
+                    &["anchored-drag", "elastic-bend", "glide-tilt", "follow-heading"],
+                )
+            {
+                let u = (lag.length() / self.config.inertia.max_drag_px.max(1.0)).clamp(0.0, 1.0);
+                if let Some(s) = sample_slot("move", u) {
+                    motion_sample = motion_sample.combine(&s);
+                }
+            }
+
             let transform = FrameTransform {
                 drag_offset,
                 angle_rad: pose_angle,
@@ -648,10 +741,11 @@ impl AppRuntime {
                 morph_t: tr.morph_t,
                 morph_by_center: self.config.transition.morph_by_center,
                 opacity: tr.opacity,
-                primary_press,
-                squeeze_press,
-                secondary_press,
-                rotate_tap_press,
+                primary_press: out_primary,
+                squeeze_press: out_squeeze,
+                secondary_press: out_secondary,
+                rotate_tap_press: out_rotate_tap,
+                motion_sample,
                 time_sec: now_sec,
                 ..Default::default()
             };
