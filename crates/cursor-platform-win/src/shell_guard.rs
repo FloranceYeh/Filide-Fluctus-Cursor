@@ -90,7 +90,7 @@ fn read_window_class(hwnd: windows::Win32::Foundation::HWND) -> String {
     String::from_utf16_lossy(&buf[..len as usize])
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn is_protected_shell_class(class: &str) -> bool {
     matches!(
         class,
@@ -101,8 +101,15 @@ fn is_protected_shell_class(class: &str) -> bool {
             | "NotifyIconOverflowWindow"
             | "TaskListThumbnailWnd"
             | "TopLevelWindowForOverflowXamlIsland"
+            | "TopLevelWindowForXamlIsland"
+            | "Xaml_WindowedPopupClass"
+            | "PopupHost"
+            | "ControlCenterWindow"
+            | "TaskSwitcherWnd"
+            | "MultitaskingViewFrame"
             | "Windows.UI.Core.CoreWindow"
             | "Windows.UI.Input.InputSite.WindowClass"
+            | "Windows.UI.Composition.DesktopWindowContentBridge"
             | "Microsoft.UI.Content.PopupWindowSiteBridge"
             | "MSCTFIME UI"
             | "CandidateWindow"
@@ -242,4 +249,30 @@ fn query_process_integrity_rid(process: windows::Win32::Foundation::HANDLE) -> O
     // SAFETY: `token` was opened by `OpenProcessToken`.
     let _ = unsafe { CloseHandle(token) };
     rid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_protected_shell_class;
+
+    #[test]
+    fn detects_win11_xaml_popups_and_shell_surfaces() {
+        for cls in [
+            "#32768",
+            "Xaml_WindowedPopupClass",
+            "TopLevelWindowForXamlIsland",
+            "TopLevelWindowForOverflowXamlIsland",
+            "Windows.UI.Composition.DesktopWindowContentBridge",
+            "Microsoft.UI.Content.PopupWindowSiteBridge",
+            "PopupHost",
+            "ControlCenterWindow",
+            "TaskSwitcherWnd",
+            "MultitaskingViewFrame",
+        ] {
+            assert!(is_protected_shell_class(cls), "expected {cls} to be protected");
+        }
+        for normal in ["CabinetWClass", "Chrome_WidgetWin_1", "ApplicationFrameWindow"] {
+            assert!(!is_protected_shell_class(normal), "did not expect {normal} to be protected");
+        }
+    }
 }
