@@ -18,6 +18,8 @@
 
 ![拖拽 .ffcpack 光标包一键导入热切换](assets/promo/ffcpack-import-demo.gif)
 
+![拖拽 .ffmpack 动效包一键导入热切换](assets/promo/ffmpack-import-demo.gif)
+
 ![32×32 指纹映射演示](assets/promo/fingerprint-mapping-demo.gif)
 
 以上素材均由项目内置脚本直接从 `assets/packs/filide-cursor.ffcpack` 与 `FilideFontSC` 实时渲染生成，重新生成命令：
@@ -94,10 +96,12 @@ Filide-Fluctus-Cursor/
 │       ├── click-animation-demo.gif
 │       ├── seed-cycle-demo.gif
 │       ├── ffcpack-import-demo.gif
+│       ├── ffmpack-import-demo.gif
 │       └── fingerprint-mapping-demo.gif
 ├── scripts/
 │   ├── generate_promo_assets.py    # README 宣传图 / 动图生成脚本
-│   └── generate_promo_video.py     # 宣传视频生成脚本
+│   ├── generate_pack_import_gifs.py # .ffcpack / .ffmpack 导入演示 GIF 生成脚本
+│   └── generate_promo_video.py      # 宣传视频生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack / .ffmpack 模型、SlotPlayer、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
 │   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、cursor_mappings 映射表、轮廓指纹匹配、MagShowSystemCursor 隐藏、备份恢复、UIPI 避让、HKCU 文件关联与 IPC）
