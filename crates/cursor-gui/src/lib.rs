@@ -746,7 +746,7 @@ impl SettingsApp {
         let tr = self
             .preview_transition
             .update(self.preview_kind, dt, &self.config.transition);
-        let force_upright = tr.kind.is_radial()
+        let force_upright = self.preview_renderer.cursor_is_radial(tr.kind)
             || (tr.kind.is_resize() && self.config.resize_auto_upright)
             || (tr.kind == CursorKind::Text && self.config.text_auto_upright);
         let kind_changed = self.preview_kind != self.preview_last_kind;
@@ -897,7 +897,7 @@ impl SettingsApp {
                             let dy = ui.input(|i| i.raw_scroll_delta.y);
                             if dy.abs() > 0.1 {
                                 let delta = (dy / 40.0 * 120.0).round() as i32;
-                                if !self.preview_kind.is_radial() {
+                                if !self.preview_renderer.cursor_is_radial(self.preview_kind) {
                                     self.preview_scroll_returning = false;
                                     let sc_decl = self
                                         .config
@@ -1197,21 +1197,30 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
-            let active_pack = self.preview_renderer.active_pack();
-            let seed_hint = if active_pack.palette.supports_seed {
+            let seed_hint = if self.preview_renderer.pack_supports_seed() {
                 "支持种子色"
             } else {
                 "固定配色"
             };
-            let available = active_pack.cursors.available_kinds(self.config.theme);
-            let native_n = available.iter().filter(|k| !k.is_extended()).count();
-            let ext_n = available.iter().filter(|k| k.is_extended()).count();
+            let (native_n, ext_n) = self
+                .preview_renderer
+                .effective_cursor_counts(self.config.theme);
+            let active_pack = self.preview_renderer.active_pack();
+            let pack_count = 1 + self.config.active_cursor_pack_paths().len();
+            let loaded_label = if pack_count > 1 {
+                format!(
+                    "当前加载：{pack_count} 个光标包（顶层：{} v{} · {seed_hint} · 原生 {native_n} · 拓展 {ext_n}）",
+                    active_pack.name, active_pack.version
+                )
+            } else {
+                format!(
+                    "当前加载：{} v{}（{seed_hint} · 原生 {native_n} · 拓展 {ext_n}）",
+                    active_pack.name, active_pack.version
+                )
+            };
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(format!(
-                        "当前加载：{} v{}（{seed_hint} · 原生 {native_n} · 拓展 {ext_n}）",
-                        active_pack.name, active_pack.version
-                    ))
+                    egui::RichText::new(loaded_label)
                     .size(11.5)
                     .color(tokens.on_surface_variant),
                 )
