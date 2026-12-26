@@ -10,7 +10,7 @@ use std::time::Instant;
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionPack, MotionRegistry,
     MotionStyle, ScrollSpinner, ThemeVariant,
-    TransitionAnimator, TransitionStyle,
+    TransitionAnimator, TransitionConfig, TransitionStyle,
 };
 use cursor_platform_win::cursor_mappings::BUILTIN_FINGERPRINTS;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
@@ -156,7 +156,6 @@ struct SettingsApp {
     motion_registry: MotionRegistry,
     preview_transition: TransitionAnimator,
     preview_scroll: ScrollSpinner,
-    preview_switch_player: cursor_core::SlotPlayer,
     preview_scroll_player: cursor_core::SlotPlayer,
     preview_move_player: cursor_core::MovePlayer,
     preview_area: Option<egui::Rect>,
@@ -233,7 +232,6 @@ impl SettingsApp {
             motion_registry,
             preview_transition: TransitionAnimator::new(CursorKind::Normal),
             preview_scroll: ScrollSpinner::default(),
-            preview_switch_player: cursor_core::SlotPlayer::default(),
             preview_scroll_player: cursor_core::SlotPlayer::default(),
             preview_move_player,
             preview_area: None,
@@ -738,12 +736,9 @@ impl SettingsApp {
             .set_seed_color(self.config.cursor_seed_color);
         self.preview_renderer
             .set_base_scale(4.16 * self.config.cursor_size_scale);
-        let tr = self
-            .preview_transition
-            .update(self.preview_kind, dt, &self.config.transition);
-        let force_upright = self.preview_renderer.cursor_is_radial(tr.kind)
-            || (tr.kind.is_resize() && self.config.resize_auto_upright)
-            || (tr.kind == CursorKind::Text && self.config.text_auto_upright);
+        let force_upright = self.preview_renderer.cursor_is_radial(self.preview_kind)
+            || (self.preview_kind.is_resize() && self.config.resize_auto_upright)
+            || (self.preview_kind == CursorKind::Text && self.config.text_auto_upright);
         let kind_changed = self.preview_kind != self.preview_last_kind;
         if kind_changed {
             self.preview_last_kind = self.preview_kind;
@@ -782,23 +777,13 @@ impl SettingsApp {
             None
         };
 
-        let sw_motion = self
-            .config
-            .effective_motion_id("switch")
-            .and_then(|id| self.motion_registry.get(id));
-        let sw_decl = self.config.transition.enabled
-            && sw_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
-        if sw_decl && kind_changed {
-            self.preview_switch_player
-                .trigger(self.config.transition.duration_ms, 1.0);
-        }
-        let sw_decl_state = if sw_decl {
-            self.preview_switch_player.step(dt)
-        } else {
-            self.preview_switch_player.cancel();
-            None
-        };
-
+        let tr = self.preview_transition.update_bound(
+            self.preview_kind,
+            dt,
+            &self.config,
+            &self.motion_registry,
+            |kind| self.preview_renderer.center_offset(kind, scroll_angle),
+        );
         let mut motion_sample = cursor_core::MotionSample::default();
         if self.preview_move_player.is_bound() {
             let delta = ui.input(|input| {
@@ -821,24 +806,6 @@ impl SettingsApp {
             };
             motion_sample = self.preview_move_player.step(&snap, elapsed);
         }
-        let (out_switch_scale, out_morph_from, out_opacity, out_switch_progress) = if sw_decl {
-            if let Some((u, _)) = sw_decl_state {
-                if let Some(m) = sw_motion {
-                    let params = self.config.effective_motion_params(m);
-                    motion_sample = motion_sample.combine(&m.sample(u, &params));
-                }
-                (FrameTransform::default().switch_scale, None, 1.0, u)
-            } else {
-                (FrameTransform::default().switch_scale, None, 1.0, 1.0)
-            }
-        } else {
-            (
-                tr.scale_xy,
-                tr.morph_from,
-                tr.opacity,
-                self.preview_transition.progress(&self.config.transition),
-            )
-        };
         if let Some((u, sign)) = sc_decl_state {
             if let Some(m) = sc_motion {
                 let params = self.config.effective_motion_params(m);
@@ -854,16 +821,11 @@ impl SettingsApp {
             scale: 1.0,
             angle_rad: scroll_angle,
             scroll_angle,
-            switch_scale: out_switch_scale,
-            morph_from: out_morph_from,
-            morph_t: tr.morph_t,
-            morph_by_center: self.config.transition.morph_by_center,
-            switch_progress: out_switch_progress,
-            opacity: out_opacity,
             motion_sample,
             time_sec,
             ..Default::default()
-        };
+        }
+        .with_transition(tr);
         let _ = self.preview_renderer.render_frame(tr.kind, &transform);
         let (w, h) = self.preview_renderer.frame_size();
         let color_image = egui::ColorImage::from_rgba_premultiplied(
@@ -889,7 +851,6 @@ impl SettingsApp {
         if tr.active
             || self.preview_move_player.is_active()
             || !self.preview_scroll.is_settled()
-            || self.preview_switch_player.is_active()
             || self.preview_scroll_player.is_active()
             || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
         {
@@ -1037,7 +998,7 @@ impl SettingsApp {
                     self.config
                         .motion_bindings
                         .insert("switch".to_owned(), chosen.id.clone());
-                    if let Some(builtin_style) = transition_style_for_motion_id(&chosen.id) {
+                    if let Some(builtin_style) = TransitionStyle::from_motion_id(&chosen.id) {
                         self.config.transition.style = builtin_style;
                     }
                     self.dirty = true;
@@ -1053,15 +1014,22 @@ impl SettingsApp {
                     &mut self.config.transition.curve,
                     tokens,
                 );
-                curve_preview(ui, self.config.transition.curve, tokens);
+                if tr_selected_id.as_deref() == Some("path-morph") {
+                    md3_theme::plot_curve(ui, tokens, |t| self.config.transition.contour_progress(t));
+                } else {
+                    curve_preview(ui, self.config.transition.curve, tokens);
+                }
             });
 
             ui.add_space(6.0);
-            slider_label(ui, "过渡时长 (ms)", tokens);
+            slider_label(ui, "形变过渡时长 (ms)", tokens);
             if ui
                 .add(
-                    egui::Slider::new(&mut self.config.transition.duration_ms, 60..=450)
-                        .suffix(" ms"),
+                    egui::Slider::new(
+                        &mut self.config.transition.duration_ms,
+                        TransitionConfig::DURATION_RANGE,
+                    )
+                    .suffix(" ms"),
                 )
                 .changed()
             {
@@ -1071,11 +1039,27 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "按光标中心变形再归位热点",
-                "光标切换动画先围绕视觉中心完成形变/缩放，再平滑滑动归位到目标热点位置",
+                "先在原光标的视觉中心完成形变，再将新光标的热点滑到鼠标位置",
                 &mut self.config.transition.morph_by_center,
                 tokens,
             ) {
                 self.dirty = true;
+            }
+            if self.config.transition.morph_by_center {
+                ui.add_space(6.0);
+                slider_label(ui, "热点归位时长 (ms) · 0 表示立即归位", tokens);
+                self.dirty |= ui
+                    .add(
+                        egui::Slider::new(
+                            &mut self.config.transition.hotspot_return_ms,
+                            TransitionConfig::RETURN_RANGE,
+                        )
+                        .suffix(" ms"),
+                    )
+                    .changed();
+                let total = self.config.transition.shape_duration_ms()
+                    + self.config.transition.return_duration_ms();
+                slider_label(ui, &format!("切换总时长 {total} ms"), tokens);
             }
         });
     }
@@ -4843,16 +4827,6 @@ fn motion_style_for_motion_id(id: &str) -> Option<MotionStyle> {
         "elastic-bend" => Some(MotionStyle::ElasticBend),
         "glide-tilt" => Some(MotionStyle::GlideTilt),
         "follow-heading" => Some(MotionStyle::FollowHeading),
-        _ => None,
-    }
-}
-
-fn transition_style_for_motion_id(id: &str) -> Option<TransitionStyle> {
-    match id {
-        "path-morph" => Some(TransitionStyle::PathMorph),
-        "axial-squash" => Some(TransitionStyle::AxialSquash),
-        "perp-squash" => Some(TransitionStyle::PerpSquash),
-        "scale-pop" => Some(TransitionStyle::ScalePop),
         _ => None,
     }
 }

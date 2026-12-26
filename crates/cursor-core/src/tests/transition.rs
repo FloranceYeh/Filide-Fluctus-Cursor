@@ -1,6 +1,96 @@
 use super::*;
 
 #[test]
+fn bouncy_contour_rebounds_before_settling_at_the_end() {
+    let cfg = TransitionConfig {
+        curve: MotionCurve::SpringBouncy,
+        ..Default::default()
+    };
+    assert_eq!(cfg.contour_progress(0.0), 0.0);
+    assert!(cfg.contour_progress(1.0 / 3.0) > 1.0);
+    assert!(cfg.contour_progress(2.0 / 3.0) < 1.0);
+    assert_eq!(cfg.contour_progress(1.0), 1.0);
+}
+
+#[test]
+fn contour_tracks_selected_duration_before_return() {
+    let mut cfg = Config::default();
+    cfg.transition.morph_by_center = true;
+    cfg.transition.hotspot_return_ms = 100;
+    let registry = MotionRegistry::with_builtin();
+    let source = Vec2::new(6.0, 10.0);
+    let center = |kind| {
+        if kind == CursorKind::Normal {
+            source
+        } else {
+            Vec2::ZERO
+        }
+    };
+    for duration in [60, 220, 500] {
+        cfg.transition.duration_ms = duration;
+        let mut anim = TransitionAnimator::default();
+        let mut step = |dt| anim.update_bound(CursorKind::Text, dt, &cfg, &registry, center);
+        for i in 1..=duration / 10 {
+            let frame = step(0.01);
+            assert_eq!(frame.center_offset, Some(source));
+            if i * 10 == duration / 2 {
+                assert!((0.7..0.9).contains(&frame.morph_t));
+            }
+            if i * 10 < duration {
+                assert_eq!(frame.morph_from, Some(CursorKind::Normal));
+            } else {
+                assert_eq!(frame.morph_from, None);
+                assert_eq!(frame.morph_t, 1.0);
+            }
+        }
+        let half = step(0.05);
+        assert_eq!(half.center_offset, Some(source * 0.5));
+        assert!(half.active);
+        let end = step(0.05);
+        assert!(!end.active);
+        assert_eq!(end.center_offset, None);
+    }
+}
+
+#[test]
+fn return_can_be_skipped_or_interrupted_without_losing_the_center() {
+    let mut cfg = TransitionConfig {
+        duration_ms: 60,
+        morph_by_center: true,
+        hotspot_return_ms: 80,
+        ..Default::default()
+    };
+    let mut anim = TransitionAnimator::default();
+    let start = anim.update(CursorKind::Text, 0.05, &cfg);
+    let mid = anim.update(CursorKind::Text, 0.05, &cfg);
+    assert_eq!(mid.center_offset, start.center_offset.map(|v| v * 0.5));
+    let next = anim.update(CursorKind::Pointer, 0.01, &cfg);
+    assert_eq!(next.center_offset, mid.center_offset);
+    cfg.hotspot_return_ms = 0;
+    assert!(!anim.update(CursorKind::Pointer, 0.05, &cfg).active);
+    cfg.morph_by_center = false;
+    cfg.hotspot_return_ms = 450;
+    assert_eq!(
+        anim.update(CursorKind::Text, 0.01, &cfg).center_offset,
+        None
+    );
+    assert!(!anim.update(CursorKind::Text, 0.05, &cfg).active);
+}
+
+#[test]
+fn old_center_settings_gain_an_independent_return_duration() -> Result<(), serde_json::Error> {
+    let old: TransitionConfig =
+        serde_json::from_str(r#"{"duration_ms":310,"morph_by_center":true}"#)?;
+    assert_eq!(old.shape_duration_ms(), 310);
+    assert_eq!(old.return_duration_ms(), 80);
+    let defaults: Config =
+        serde_json::from_str(include_str!("../../../../assets/default-config.json"))?;
+    assert_eq!(defaults.transition.hotspot_return_ms, old.hotspot_return_ms);
+    assert_eq!(defaults.transition.return_duration_ms(), 0);
+    Ok(())
+}
+
+#[test]
 fn ew_resize_transition_squashes_then_completes() {
     let cfg = TransitionConfig {
         style: TransitionStyle::PerpSquash,

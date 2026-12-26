@@ -1,34 +1,50 @@
 use glam::Vec2;
 
-use crate::{CursorKind, MotionCurve, TransitionConfig, TransitionStyle};
+use crate::{
+    Config, CursorKind, CursorRig, MotionCurve, MotionRegistry, MotionSample, TransitionConfig,
+    TransitionStyle,
+};
 
-/// Output of a cursor-switch morph evaluated for the current frame.
+/// Output of a cursor switch, including the optional placement of its visual center.
 #[derive(Debug, Clone, Copy)]
 pub struct TransitionFrame {
     pub kind: CursorKind,
-    /// When `Some`, render a true contour morph from `morph_from` into `kind` at `morph_t in [0, 1]`.
     pub morph_from: Option<CursorKind>,
     pub morph_t: f32,
     pub scale_xy: Vec2,
     pub opacity: f32,
     pub active: bool,
+    /// Visual center relative to the pointer in unscaled cursor units.
+    pub center_offset: Option<Vec2>,
+    pub sample: MotionSample,
 }
 
-/// Drives directional squash-and-grow transitions when `CursorKind` changes.
-///
-/// Tracks the live `(kind, scale_xy, opacity)` state so rapid re-triggers, reversals,
-/// or disabling transitions mid-flight always blend seamlessly with zero hard snaps.
+impl TransitionFrame {
+    fn rest(kind: CursorKind) -> Self {
+        Self {
+            kind,
+            morph_from: None,
+            morph_t: 1.0,
+            scale_xy: Vec2::ONE,
+            opacity: 1.0,
+            active: false,
+            center_offset: None,
+            sample: MotionSample::default(),
+        }
+    }
+}
+
+/// The shape clock drives both contour interpolation and pack keyframes.
+/// The hotspot return starts only after that clock finishes.
 #[derive(Debug, Clone)]
 pub struct TransitionAnimator {
     from_kind: CursorKind,
     to_kind: CursorKind,
     start_scale_xy: Vec2,
     start_opacity: f32,
-    current_kind: CursorKind,
-    current_scale_xy: Vec2,
-    current_opacity: f32,
-    elapsed_sec: f32,
-    active: bool,
+    start_center: Vec2,
+    current: TransitionFrame,
+    elapsed_ms: f32,
 }
 
 impl Default for TransitionAnimator {
@@ -44,160 +60,172 @@ impl TransitionAnimator {
             to_kind: initial,
             start_scale_xy: Vec2::ONE,
             start_opacity: 1.0,
-            current_kind: initial,
-            current_scale_xy: Vec2::ONE,
-            current_opacity: 1.0,
-            elapsed_sec: 0.0,
-            active: false,
+            start_center: Vec2::ZERO,
+            current: TransitionFrame::rest(initial),
+            elapsed_ms: 0.0,
         }
     }
 
-    /// Normalized transition progress in `0.0..=1.0` (`1.0` when settled).
+    /// Linear shape progress. Remains at one throughout hotspot return.
     pub fn progress(&self, cfg: &TransitionConfig) -> f32 {
-        if !self.active {
+        if !self.current.active {
             return 1.0;
         }
-        let duration = (cfg.duration_ms.max(40) as f32) / 1000.0;
-        (self.elapsed_sec / duration).clamp(0.0, 1.0)
+        (self.elapsed_ms / cfg.shape_duration_ms() as f32).min(1.0)
     }
 
-    /// Triggers a seamless transition whenever `target` differs from the active target.
     pub fn update(
         &mut self,
         target: CursorKind,
         dt: f32,
         cfg: &TransitionConfig,
     ) -> TransitionFrame {
-        let dt_c = dt.clamp(0.0, 0.05);
+        self.advance(target, dt, cfg, cfg.style, |kind| {
+            let rig = CursorRig::for_kind(kind);
+            rig.center - rig.hotspot
+        })
+    }
 
-        // If disabled mid-flight, relax smoothly back to rest instead of hard-snapping.
-        if !cfg.enabled || cfg.style == TransitionStyle::Off {
-            self.to_kind = target;
-            self.from_kind = target;
-            self.current_kind = target;
-            let k = 1.0 - (-18.0 * dt_c).exp();
-            self.current_scale_xy = self.current_scale_xy.lerp(Vec2::ONE, k);
-            self.current_opacity = self.current_opacity + (1.0 - self.current_opacity) * k;
-            let settled = (self.current_scale_xy - Vec2::ONE).length_squared() < 1e-4
-                && (1.0 - self.current_opacity).abs() < 0.01;
-            if settled {
-                self.current_scale_xy = Vec2::ONE;
-                self.current_opacity = 1.0;
-                self.active = false;
-            } else {
-                self.active = true;
+    /// Resolve the same switch binding and effective pack geometry for preview and desktop.
+    pub fn update_bound(
+        &mut self,
+        target: CursorKind,
+        dt: f32,
+        config: &Config,
+        registry: &MotionRegistry,
+        center_of: impl Fn(CursorKind) -> Vec2,
+    ) -> TransitionFrame {
+        let motion = config
+            .effective_motion_id("switch")
+            .and_then(|id| registry.get(id));
+        let channels = motion.filter(|m| m.operator.is_none() && !m.channels.is_empty());
+        let style = match motion {
+            Some(m) if m.operator.as_deref() == Some("path_morph") => TransitionStyle::PathMorph,
+            Some(m) if channels.is_some() => {
+                TransitionStyle::from_motion_id(&m.id).unwrap_or(TransitionStyle::PathMorph)
             }
-            return TransitionFrame {
-                kind: target,
-                morph_from: None,
-                morph_t: 1.0,
-                scale_xy: self.current_scale_xy,
-                opacity: self.current_opacity,
-                active: self.active,
-            };
+            _ => config.transition.style,
+        };
+        let cfg = &config.transition;
+        self.advance(target, dt, cfg, style, center_of);
+        let u = self.progress(cfg);
+        if let Some(motion) = channels.filter(|_| cfg.enabled && u < 1.0) {
+            // Preserve the out/in kind split of built-in squash/pop animations.
+            // The channels themselves use linear time, independent of the contour easing.
+            self.current.morph_from = None;
+            self.current.scale_xy = Vec2::ONE;
+            self.current.opacity = 1.0;
+            self.current.sample = motion.sample(u, &config.effective_motion_params(motion));
         }
+        self.current
+    }
 
-        // Capture live state on interruption so there is never a visual pop/jump.
-        if target != self.to_kind {
-            self.from_kind = self.current_kind;
-            self.start_scale_xy = self.current_scale_xy;
-            self.start_opacity = self.current_opacity;
+    fn advance(
+        &mut self,
+        target: CursorKind,
+        dt: f32,
+        cfg: &TransitionConfig,
+        style: TransitionStyle,
+        center_of: impl Fn(CursorKind) -> Vec2,
+    ) -> TransitionFrame {
+        let dt = dt.clamp(0.0, 0.05);
+        if !cfg.enabled || style == TransitionStyle::Off {
             self.to_kind = target;
-            self.elapsed_sec = 0.0;
-            self.active = true;
+            self.elapsed_ms = cfg.shape_duration_ms() as f32;
+            let k = 1.0 - (-18.0 * dt).exp();
+            let scale_xy = self.current.scale_xy.lerp(Vec2::ONE, k);
+            let opacity = self.current.opacity + (1.0 - self.current.opacity) * k;
+            self.current = TransitionFrame::rest(target);
+            if (scale_xy - Vec2::ONE).length_squared() >= 1e-4 || (1.0 - opacity).abs() >= 0.01 {
+                self.current.scale_xy = scale_xy;
+                self.current.opacity = opacity;
+                self.current.active = true;
+            }
+            return self.current;
         }
 
-        if !self.active {
-            return TransitionFrame {
-                kind: self.to_kind,
-                morph_from: None,
-                morph_t: 1.0,
-                scale_xy: Vec2::ONE,
-                opacity: 1.0,
-                active: false,
+        if target != self.to_kind {
+            self.from_kind = self.current.kind;
+            self.start_scale_xy = self.current.scale_xy;
+            self.start_opacity = self.current.opacity;
+            // A switch interrupted during return starts at the last displayed center.
+            self.start_center = self
+                .current
+                .center_offset
+                .unwrap_or_else(|| center_of(self.from_kind));
+            self.to_kind = target;
+            self.elapsed_ms = 0.0;
+            self.current.active = true;
+        }
+        if !self.current.active {
+            return self.current;
+        }
+
+        self.elapsed_ms += dt * 1000.0;
+        let return_elapsed = self.elapsed_ms - cfg.shape_duration_ms() as f32;
+        let return_ms = cfg.return_duration_ms() as f32;
+        if return_elapsed >= return_ms {
+            self.current = TransitionFrame::rest(target);
+        } else if return_elapsed >= 0.0 {
+            let u = return_elapsed / return_ms;
+            let slide = u * u * (3.0 - 2.0 * u);
+            self.current = TransitionFrame {
+                center_offset: Some(self.start_center.lerp(center_of(target), slide)),
+                active: true,
+                ..TransitionFrame::rest(target)
             };
+        } else {
+            self.current = self.shape_frame(style, cfg, self.progress(cfg));
+            self.current.center_offset = cfg.morph_by_center.then_some(self.start_center);
         }
+        self.current
+    }
 
-        let dur = (cfg.duration_ms.clamp(60, 500) as f32) / 1000.0;
-        self.elapsed_sec += dt_c;
-        let t = (self.elapsed_sec / dur).clamp(0.0, 1.0);
-
-        if t >= 1.0 {
-            self.active = false;
-            self.from_kind = self.to_kind;
-            self.current_kind = self.to_kind;
-            self.current_scale_xy = Vec2::ONE;
-            self.current_opacity = 1.0;
-            self.start_scale_xy = Vec2::ONE;
-            self.start_opacity = 1.0;
-            return TransitionFrame {
-                kind: self.to_kind,
-                morph_from: None,
-                morph_t: 1.0,
-                scale_xy: Vec2::ONE,
-                opacity: 1.0,
-                active: false,
-            };
-        }
-
-        let frame = if self.from_kind == self.to_kind {
+    fn shape_frame(
+        &self,
+        style: TransitionStyle,
+        cfg: &TransitionConfig,
+        t: f32,
+    ) -> TransitionFrame {
+        if self.from_kind == self.to_kind {
             // Reversed back to the already-visible cursor: smoothly recover to rest.
             let k = cfg.curve.easing().sample(t).clamp(0.0, 1.2);
-            TransitionFrame {
-                kind: self.to_kind,
-                morph_from: None,
-                morph_t: 1.0,
+            return TransitionFrame {
                 scale_xy: self
                     .start_scale_xy
                     .lerp(Vec2::ONE, k)
                     .clamp(Vec2::splat(0.1), Vec2::splat(1.5)),
                 opacity: (self.start_opacity + (1.0 - self.start_opacity) * t).clamp(0.25, 1.0),
                 active: true,
-            }
-        } else {
-            match cfg.style {
-                TransitionStyle::Off => unreachable!("handled above"),
-                TransitionStyle::PathMorph => TransitionFrame {
-                    kind: self.to_kind,
-                    morph_from: Some(self.from_kind),
-                    morph_t: cfg.curve.easing().sample(t).clamp(0.0, 1.18),
-                    scale_xy: Vec2::ONE,
-                    opacity: 1.0,
-                    active: true,
-                },
-                TransitionStyle::ScalePop => Self::eval_scale_pop(
-                    self.from_kind,
-                    self.to_kind,
-                    self.start_scale_xy,
-                    self.start_opacity,
-                    t,
-                    cfg.curve,
-                ),
-                TransitionStyle::AxialSquash => Self::eval_axis_squash(
-                    self.from_kind,
-                    self.to_kind,
-                    self.start_scale_xy,
-                    self.start_opacity,
-                    t,
-                    cfg.curve,
-                    true,
-                ),
-                TransitionStyle::PerpSquash => Self::eval_axis_squash(
-                    self.from_kind,
-                    self.to_kind,
-                    self.start_scale_xy,
-                    self.start_opacity,
-                    t,
-                    cfg.curve,
-                    false,
-                ),
-            }
-        };
-
-        self.current_kind = frame.kind;
-        self.current_scale_xy = frame.scale_xy;
-        self.current_opacity = frame.opacity;
-        frame
+                ..TransitionFrame::rest(self.to_kind)
+            };
+        }
+        match style {
+            TransitionStyle::Off => unreachable!("handled above"),
+            TransitionStyle::PathMorph => TransitionFrame {
+                morph_from: Some(self.from_kind),
+                morph_t: cfg.contour_progress(t).clamp(0.0, 1.18),
+                active: true,
+                ..TransitionFrame::rest(self.to_kind)
+            },
+            TransitionStyle::ScalePop => Self::eval_scale_pop(
+                self.from_kind,
+                self.to_kind,
+                self.start_scale_xy,
+                self.start_opacity,
+                t,
+                cfg.curve,
+            ),
+            TransitionStyle::AxialSquash | TransitionStyle::PerpSquash => Self::eval_axis_squash(
+                self.from_kind,
+                self.to_kind,
+                self.start_scale_xy,
+                self.start_opacity,
+                t,
+                cfg.curve,
+                style == TransitionStyle::AxialSquash,
+            ),
+        }
     }
 
     fn eval_scale_pop(
@@ -215,24 +243,20 @@ impl TransitionAnimator {
             let scale_xy = start_scale.lerp(Vec2::splat(0.35), k);
             let opacity = start_opacity + (0.3 - start_opacity) * u;
             TransitionFrame {
-                kind: from,
-                morph_from: None,
-                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.2), Vec2::splat(1.35)),
                 opacity: opacity.clamp(0.25, 1.0),
                 active: true,
+                ..TransitionFrame::rest(from)
             }
         } else {
             let u = (t - split) / (1.0 - split);
             let k = curve.easing().sample(u).clamp(0.0, 1.35);
             let scale_xy = Vec2::splat(0.32).lerp(Vec2::ONE, k);
             TransitionFrame {
-                kind: to,
-                morph_from: None,
-                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.25), Vec2::splat(1.28)),
                 opacity: (0.3 + 0.7 * u).clamp(0.3, 1.0),
                 active: true,
+                ..TransitionFrame::rest(to)
             }
         }
     }
@@ -262,24 +286,20 @@ impl TransitionAnimator {
             let scale_xy = start_scale.lerp(out_squash, k);
             let opacity = start_opacity + (0.35 - start_opacity) * u;
             TransitionFrame {
-                kind: from,
-                morph_from: None,
-                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.1), Vec2::splat(1.5)),
                 opacity: opacity.clamp(0.3, 1.0),
                 active: true,
+                ..TransitionFrame::rest(from)
             }
         } else {
             let u = ((t - split) / (1.0 - split)).clamp(0.0, 1.0);
             let k = curve.easing().sample(u).clamp(0.0, 1.35);
             let scale_xy = in_from.lerp(Vec2::ONE, k);
             TransitionFrame {
-                kind: to,
-                morph_from: None,
-                morph_t: 1.0,
                 scale_xy: scale_xy.clamp(Vec2::splat(0.1), Vec2::splat(1.5)),
                 opacity: (0.35 + 0.65 * u).clamp(0.35, 1.0),
                 active: true,
+                ..TransitionFrame::rest(to)
             }
         }
     }

@@ -1,6 +1,77 @@
 use super::*;
 
 #[test]
+#[allow(clippy::expect_used)]
+fn switch_returns_the_finished_shape_from_the_previous_center() -> Result<(), RenderError> {
+    use cursor_core::{Config, MotionPack, MotionRegistry, TransitionAnimator};
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
+    let mut registry = MotionRegistry::with_builtin();
+    registry.register_pack(
+        MotionPack::from_json_str(include_str!(
+            "../../../../assets/packs/fluctus-extra.ffmpack"
+        ))
+        .expect("Extra pack"),
+    );
+    let mut config = Config::default();
+    config.transition.duration_ms = 100;
+    config.transition.hotspot_return_ms = 100;
+    config.transition.morph_by_center = true;
+    let from = CursorKind::Normal;
+    let to = CursorKind::Text;
+    let angle = 0.45;
+    let offset = renderer.center_offset(from, angle) - renderer.center_offset(to, angle);
+    assert!(offset.length() > 4.0);
+    let centroid = |pixels: &[u8]| {
+        let mut sum = Vec2::ZERO;
+        let mut weight = 0.0;
+        for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+            let alpha = pixel[3] as f32;
+            sum += Vec2::new((i % 128) as f32, (i / 128) as f32) * alpha;
+            weight += alpha;
+        }
+        sum / weight
+    };
+    for ssaa in [false, true] {
+        renderer.set_supersample_2x(ssaa);
+        let rest = FrameTransform {
+            angle_rad: angle,
+            scale: 1.5,
+            ..Default::default()
+        };
+        renderer.render_frame(to, &rest)?;
+        let aligned = renderer.frame_pixels().to_vec();
+        for id in ["path-morph", "scale-pop", "extra-fan-open"] {
+            config.motion_bindings.insert("switch".into(), id.into());
+            let mut anim = TransitionAnimator::new(from);
+            for tick in 1..=4 {
+                let frame = anim.update_bound(to, 0.05, &config, &registry, |kind| {
+                    renderer.center_offset(kind, angle)
+                });
+                let transform = rest.with_transition(frame);
+                renderer.render_frame(frame.kind, &transform)?;
+                if tick == 1 {
+                    if id == "path-morph" {
+                        assert_eq!(frame.morph_from, Some(from));
+                    } else {
+                        assert!(!transform.center_sample.is_neutral());
+                    }
+                } else {
+                    assert!(frame.sample.is_neutral());
+                    let displacement = centroid(renderer.frame_pixels()) - centroid(&aligned);
+                    let expected = offset * rest.scale * (4 - tick) as f32 * 0.5;
+                    assert!(
+                        displacement.distance(expected) < 0.25,
+                        "{id} tick {tick}: {displacement:?} vs {expected:?}"
+                    );
+                }
+            }
+            assert_eq!(renderer.frame_pixels(), aligned);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> {
     use cursor_core::{MotionSample, TrailPoint};
     let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;

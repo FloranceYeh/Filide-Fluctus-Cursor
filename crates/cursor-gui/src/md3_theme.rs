@@ -224,6 +224,11 @@ pub fn md3_switch_row(
 
 /// Compact live curve plot previewing how a `MotionCurve` responds over time.
 pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
+    let easing = curve.easing();
+    plot_curve(ui, tokens, |t| easing.sample(t));
+}
+
+pub fn plot_curve(ui: &mut egui::Ui, tokens: Md3Tokens, sample: impl Fn(f32) -> f32) {
     let size = egui::vec2(64.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
@@ -240,15 +245,13 @@ pub fn curve_preview(ui: &mut egui::Ui, curve: MotionCurve, tokens: Md3Tokens) {
     let pad_y = 6.0;
     let inner_w = (rect.width() - pad_x * 2.0).max(1.0);
     let inner_h = (rect.height() - pad_y * 2.0).max(1.0);
-    let easing = curve.easing();
-
     let steps = 20;
     let mut pts = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let u = i as f32 / steps as f32;
-        let y = easing.sample(u).clamp(-0.2, 1.35);
+        let y = sample(u).clamp(-0.2, 1.35);
         let px = rect.left() + pad_x + u * inner_w;
-        let py = rect.bottom() - pad_y - y.clamp(0.0, 1.0) * inner_h * 0.88;
+        let py = rect.bottom() - pad_y - y * inner_h * 0.88;
         pts.push(egui::pos2(px, py));
     }
     painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
