@@ -469,6 +469,10 @@ pub struct Config {
     /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
     #[serde(default = "default_true")]
     pub exclude_from_capture: bool,
+    /// Render the cursor into a lazily allocated 2x supersampled buffer and box-downsample
+    /// the cursor bounding box back to 1x to smooth edges on white backgrounds and fractional DPI.
+    #[serde(default)]
+    pub supersample_2x: bool,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
     pub inertia: InertiaConfig,
@@ -507,6 +511,7 @@ impl Default for Config {
             associate_ffcpack: true,
             associate_ffmpack: true,
             exclude_from_capture: true,
+            supersample_2x: false,
             max_fps: 144,
             idle_sleep_after_ms: 120,
             inertia: InertiaConfig::default(),
