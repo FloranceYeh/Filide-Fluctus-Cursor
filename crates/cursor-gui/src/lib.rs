@@ -342,6 +342,102 @@ impl SettingsApp {
         }
     }
 
+    fn handle_file_drop(&mut self, ctx: &egui::Context, tokens: Md3Tokens) {
+        let (hovered, dropped) = ctx.input(|i| {
+            let is_hovering = !i.raw.hovered_files.is_empty();
+            let paths: Vec<PathBuf> = i
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect();
+            (is_hovering, paths)
+        });
+
+        if !dropped.is_empty() {
+            let chosen = dropped
+                .iter()
+                .find(|p| {
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| {
+                            ext.eq_ignore_ascii_case("ffcpack")
+                                || ext.eq_ignore_ascii_case("ffmpack")
+                        })
+                })
+                .cloned()
+                .or_else(|| dropped.into_iter().next());
+            if let Some(path) = chosen {
+                self.request_import_dialog(path);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            return;
+        }
+
+        if hovered {
+            egui::Area::new(egui::Id::new("pack_drop_overlay"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(egui::pos2(0.0, 0.0))
+                .interactable(false)
+                .show(ctx, |ui| {
+                    let screen = ctx.screen_rect();
+                    let painter = ui.painter();
+                    painter.rect_filled(
+                        screen,
+                        CornerRadius::ZERO,
+                        tokens.surface_container_low.linear_multiply(0.86),
+                    );
+                    let inset = screen.shrink(18.0);
+                    let r = 18.0_f32;
+                    let mut pts = Vec::with_capacity(32);
+                    let arc_steps = 6usize;
+                    let corners = [
+                        (egui::pos2(inset.right() - r, inset.top() + r), -std::f32::consts::FRAC_PI_2, 0.0_f32),
+                        (egui::pos2(inset.right() - r, inset.bottom() - r), 0.0_f32, std::f32::consts::FRAC_PI_2),
+                        (egui::pos2(inset.left() + r, inset.bottom() - r), std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
+                        (egui::pos2(inset.left() + r, inset.top() + r), std::f32::consts::PI, std::f32::consts::PI * 1.5),
+                    ];
+                    for (center, start_a, end_a) in corners {
+                        for i in 0..=arc_steps {
+                            let t = i as f32 / arc_steps as f32;
+                            let a = start_a + (end_a - start_a) * t;
+                            pts.push(egui::pos2(center.x + a.cos() * r, center.y + a.sin() * r));
+                        }
+                    }
+                    if let Some(&first) = pts.first() {
+                        pts.push(first);
+                    }
+                    painter.add(egui::Shape::dashed_line(
+                        &pts,
+                        Stroke::new(2.0_f32, tokens.primary),
+                        8.0_f32,
+                        6.0_f32,
+                    ));
+                    let title = painter.layout_no_wrap(
+                        "松开以导入资源包".to_owned(),
+                        egui::FontId::new(18.0, semibold_family()),
+                        tokens.primary,
+                    );
+                    let sub = painter.layout_no_wrap(
+                        "支持 .ffcpack 光标包 与 .ffmpack 动效包".to_owned(),
+                        egui::FontId::proportional(13.0),
+                        tokens.on_surface_variant,
+                    );
+                    let center = inset.center();
+                    painter.galley(
+                        egui::pos2(center.x - title.size().x * 0.5, center.y - title.size().y - 4.0),
+                        title,
+                        tokens.primary,
+                    );
+                    painter.galley(
+                        egui::pos2(center.x - sub.size().x * 0.5, center.y + 6.0),
+                        sub,
+                        tokens.on_surface_variant,
+                    );
+                });
+        }
+    }
+
     fn render_import_confirm_modal(&mut self, ctx: &egui::Context, tokens: Md3Tokens) {
         let Some(pending) = self.pending_import.clone() else {
             return;
@@ -2364,6 +2460,7 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let tokens = apply_md3_theme(ctx, self.config.theme, self.config.cursor_seed_color);
         self.poll_pending_import(ctx);
+        self.handle_file_drop(ctx, tokens);
         self.poll_fingerprint_capture(ctx);
         self.poll_hotkey_recording(ctx);
         if self.last_fp_poll.elapsed().as_millis() >= 250 {
