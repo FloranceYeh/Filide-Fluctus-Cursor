@@ -68,6 +68,7 @@ enum ButtonAnimTab {
     Middle,
     Right,
     Scroll,
+    Finder,
 }
 
 #[derive(Debug, Clone)]
@@ -647,10 +648,10 @@ impl SettingsApp {
                 (NavPage::Preview, "光标预览"),
                 (NavPage::Playground, "关于与测试"),
                 (NavPage::Appearance, "主题与拓展"),
-                (NavPage::Motion, "移动与曲线"),
-                (NavPage::Buttons, "按键动画"),
+                (NavPage::Motion, "移动动画"),
+                (NavPage::Buttons, "事件动画"),
                 (NavPage::Fingerprints, "指纹映射"),
-                (NavPage::Performance, "寻针与性能"),
+                (NavPage::Performance, "辅助与性能"),
             ];
             for (page, label) in items {
                 let selected = self.page == page;
@@ -1488,7 +1489,7 @@ impl SettingsApp {
     }
 
     fn render_motion(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "移动与曲线", tokens);
+        page_heading(ui, "移动动画", tokens);
 
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "移动惯性", tokens);
@@ -1623,7 +1624,7 @@ impl SettingsApp {
     }
 
     fn render_buttons(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "按键动画", tokens);
+        page_heading(ui, "事件动画", tokens);
 
         sub_tab_bar(
             ui,
@@ -1633,6 +1634,7 @@ impl SettingsApp {
                 (ButtonAnimTab::Middle, "中键点击"),
                 (ButtonAnimTab::Right, "右键点击"),
                 (ButtonAnimTab::Scroll, "滚轮动画"),
+                (ButtonAnimTab::Finder, "寻针放大"),
             ],
             tokens,
         );
@@ -1858,9 +1860,34 @@ impl SettingsApp {
                     }
                 });
             }
+            ButtonAnimTab::Finder => {
+                md3_card(ui, tokens, |ui| {
+                    section_caption(ui, "寻针放大", tokens);
+                    if md3_switch_row(
+                        ui,
+                        "晃动寻找指针",
+                        "快速往返晃动鼠标时临时放大光标",
+                        &mut self.config.finder.enabled,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                    ui.add_space(4.0);
+                    slider_label(ui, "最大放大倍率", tokens);
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut self.config.finder.max_scale, 2.0..=7.0)
+                                .suffix("×"),
+                        )
+                        .changed()
+                    {
+                        self.dirty = true;
+                    }
+                });
+            }
         }
 
-        if self.button_tab != ButtonAnimTab::Scroll {
+        if !matches!(self.button_tab, ButtonAnimTab::Scroll | ButtonAnimTab::Finder) {
             ui.add_space(10.0);
             md3_card(ui, tokens, |ui| {
                 section_caption(ui, "全局点击参数", tokens);
@@ -2369,30 +2396,8 @@ impl SettingsApp {
     }
 
     fn render_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "寻针与性能", tokens);
+        page_heading(ui, "辅助与性能", tokens);
 
-        md3_card(ui, tokens, |ui| {
-            section_caption(ui, "寻针放大", tokens);
-            if md3_switch_row(
-                ui,
-                "晃动寻找指针",
-                "快速往返晃动鼠标时临时放大光标",
-                &mut self.config.finder.enabled,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-            ui.add_space(4.0);
-            slider_label(ui, "最大放大倍率", tokens);
-            if ui
-                .add(egui::Slider::new(&mut self.config.finder.max_scale, 2.0..=7.0).suffix("×"))
-                .changed()
-            {
-                self.dirty = true;
-            }
-        });
-
-        ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "性能与避让", tokens);
             slider_label(ui, "刷新率上限 (FPS)", tokens);
