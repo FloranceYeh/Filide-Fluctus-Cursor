@@ -177,8 +177,10 @@ impl SettingsApp {
         let installed_motion_packs = scan_motion_packs_dir(&packs_dir);
         let theme_for_preview = config.theme;
         let mut preview_renderer = RigVectorRenderer::new(320, 320, theme_for_preview)?;
-        apply_pack_to_renderer(&mut preview_renderer, config.pack_path.as_deref());
-        let (motion_registry, _) = load_motion_registry_for_gui(config.motion_pack_path.as_deref());
+        let init_cursor_paths = config.active_cursor_pack_paths();
+        apply_packs_to_renderer_gui(&mut preview_renderer, &init_cursor_paths);
+        let init_motion_paths = config.active_motion_pack_paths();
+        let (motion_registry, _) = load_motion_registry_paths_for_gui(&init_motion_paths);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_synced_static = if config.shell_cursor_fallback {
@@ -1025,13 +1027,15 @@ impl SettingsApp {
             // Built-in pack + scanned packs from packs_dir
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                let builtin_selected = self.config.pack_path.as_deref().map(str::trim).is_none()
-                    || self.config.pack_path.as_deref().map(str::trim) == Some("");
-                if chip_button(ui, builtin_selected, "FIlide Cursor（内置）", tokens).clicked()
+                let builtin_selected = self.config.active_cursor_pack_paths().is_empty();
+                if chip_button(ui, true, "FIlide Cursor（内置底包）", tokens)
+                    .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部光标包")
+                    .clicked()
                     && !builtin_selected
                 {
+                    self.config.enabled_cursor_packs.clear();
                     self.config.pack_path = None;
-                    self.status_text = apply_pack_to_renderer(&mut self.preview_renderer, None);
+                    self.status_text = apply_packs_to_renderer_gui(&mut self.preview_renderer, &[]);
                     self.dirty = true;
                 }
 
@@ -1043,10 +1047,9 @@ impl SettingsApp {
                     let entry_path_str = entry_path.to_string_lossy().into_owned();
                     let is_selected = self
                         .config
-                        .pack_path
-                        .as_deref()
-                        .map(str::trim)
-                        .is_some_and(|p| p == entry_path_str);
+                        .active_cursor_pack_paths()
+                        .iter()
+                        .any(|p| p == &entry_path_str);
                     let label = if entry.error.is_some() {
                         format!("{}（无效）", entry.name)
                     } else {
@@ -1062,17 +1065,21 @@ impl SettingsApp {
                             "固定配色"
                         };
                         if btn
-                            .on_hover_text(format!(
-                                "{seed_tag}
-{entry_path_str}"
-                            ))
+                            .on_hover_text(format!("{seed_tag}\n点击启用/停用（靠后覆盖靠前）\n{entry_path_str}"))
                             .clicked()
-                            && !is_selected
                         {
-                            self.config.pack_path = Some(entry_path_str.clone());
-                            self.status_text = apply_pack_to_renderer(
+                            let mut list = self.config.active_cursor_pack_paths();
+                            if let Some(pos) = list.iter().position(|p| p == &entry_path_str) {
+                                list.remove(pos);
+                            } else {
+                                list.push(entry_path_str.clone());
+                            }
+                            self.config.enabled_cursor_packs = list;
+                            self.config.pack_path = self.config.enabled_cursor_packs.last().cloned();
+                            let active = self.config.active_cursor_pack_paths();
+                            self.status_text = apply_packs_to_renderer_gui(
                                 &mut self.preview_renderer,
-                                self.config.pack_path.as_deref(),
+                                &active,
                             );
                             self.dirty = true;
                         }
@@ -1152,23 +1159,15 @@ impl SettingsApp {
             // Built-in motion pack + scanned .ffmpack packs from packs_dir
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                let builtin_motion_selected = self
-                    .config
-                    .motion_pack_path
-                    .as_deref()
-                    .map(str::trim)
-                    .is_none_or(str::is_empty);
-                if chip_button(
-                    ui,
-                    builtin_motion_selected,
-                    "Fluctus Motion（内置）",
-                    tokens,
-                )
-                .clicked()
+                let builtin_motion_selected = self.config.active_motion_pack_paths().is_empty();
+                if chip_button(ui, true, "Fluctus Motion（内置底包）", tokens)
+                    .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部动效包")
+                    .clicked()
                     && !builtin_motion_selected
                 {
+                    self.config.enabled_motion_packs.clear();
                     self.config.motion_pack_path = None;
-                    let (reg, msg) = load_motion_registry_for_gui(None);
+                    let (reg, msg) = load_motion_registry_paths_for_gui(&[]);
                     self.motion_registry = reg;
                     self.status_text = msg;
                     self.dirty = true;
@@ -1182,10 +1181,9 @@ impl SettingsApp {
                     let entry_path_str = entry_path.to_string_lossy().into_owned();
                     let is_selected = self
                         .config
-                        .motion_pack_path
-                        .as_deref()
-                        .map(str::trim)
-                        .is_some_and(|p| p == entry_path_str);
+                        .active_motion_pack_paths()
+                        .iter()
+                        .any(|p| p == &entry_path_str);
                     let label = if entry.error.is_some() {
                         format!("{}（无效）", entry.name)
                     } else {
@@ -1196,17 +1194,22 @@ impl SettingsApp {
                         btn.on_hover_text(format!("解析失败：{err}"));
                     } else if btn
                         .on_hover_text(format!(
-                            "{} 个动效
-{entry_path_str}",
+                            "{} 个动效\n点击启用/停用（靠后覆盖靠前）\n{entry_path_str}",
                             entry.motion_count
                         ))
                         .clicked()
-                        && !is_selected
                     {
-                        self.config.motion_pack_path = Some(entry_path_str.clone());
-                        let (reg, msg) = load_motion_registry_for_gui(
-                            self.config.motion_pack_path.as_deref(),
-                        );
+                        let mut list = self.config.active_motion_pack_paths();
+                        if let Some(pos) = list.iter().position(|p| p == &entry_path_str) {
+                            list.remove(pos);
+                        } else {
+                            list.push(entry_path_str.clone());
+                        }
+                        self.config.enabled_motion_packs = list;
+                        self.config.motion_pack_path =
+                            self.config.enabled_motion_packs.last().cloned();
+                        let active = self.config.active_motion_pack_paths();
+                        let (reg, msg) = load_motion_registry_paths_for_gui(&active);
                         self.motion_registry = reg;
                         self.status_text = msg;
                         self.dirty = true;
@@ -1907,10 +1910,14 @@ impl SettingsApp {
                                         let current_kind =
                                             entry.parsed_kind().unwrap_or(CursorKind::Normal);
                                         let mut selected = current_kind;
+                                        let fp_groups = self
+                                            .preview_renderer
+                                            .grouped_cursor_kinds(self.config.theme);
                                         if cursor_kind_selector(
                                             ui,
                                             &format!("custom_fp_kind_{idx}"),
                                             &mut selected,
+                                            &fp_groups,
                                             tokens,
                                         ) {
                                             entry.target_kind = selected.id().to_owned();
@@ -2030,10 +2037,14 @@ impl SettingsApp {
                                 });
                                 ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
+                                    let fp_groups = self
+                                        .preview_renderer
+                                        .grouped_cursor_kinds(self.config.theme);
                                     if cursor_kind_selector(
                                         ui,
                                         &format!("builtin_fp_kind_{idx}"),
                                         &mut selected_kind,
+                                        &fp_groups,
                                         tokens,
                                     ) {
                                         changed = true;
@@ -3538,33 +3549,53 @@ fn cursor_kind_selector(
     ui: &mut egui::Ui,
     id_salt: &str,
     current: &mut CursorKind,
+    groups: &[(String, Vec<CursorKind>)],
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
+    let current_source = groups
+        .iter()
+        .find(|(_, kinds)| kinds.contains(current))
+        .map(|(name, _)| name.as_str())
+        .unwrap_or("FIlide Cursor");
     egui::ComboBox::from_id_salt(id_salt)
         .selected_text(egui::RichText::new(cursor_kind_label(*current)).color(tokens.on_surface))
-        .width(132.0)
+        .width(156.0)
         .show_ui(ui, |ui| {
-            for kind in CursorKind::ALL_KNOWN {
-                let selected = *current == kind;
-                let color = if selected {
-                    tokens.primary
-                } else {
-                    tokens.on_surface
-                };
-                if ui
-                    .selectable_label(
-                        selected,
-                        egui::RichText::new(cursor_kind_label(kind)).color(color),
-                    )
-                    .clicked()
-                    && !selected
-                {
-                    *current = kind;
-                    changed = true;
+            for (group_idx, (source_name, kinds)) in groups.iter().enumerate() {
+                if group_idx > 0 {
+                    ui.separator();
+                }
+                ui.label(
+                    egui::RichText::new(source_name)
+                        .size(10.5)
+                        .color(tokens.on_surface_variant),
+                );
+                for &kind in kinds {
+                    let selected = *current == kind;
+                    let color = if selected {
+                        tokens.primary
+                    } else {
+                        tokens.on_surface
+                    };
+                    if ui
+                        .selectable_label(
+                            selected,
+                            egui::RichText::new(format!("  {}", cursor_kind_label(kind)))
+                                .color(color),
+                        )
+                        .on_hover_text(format!("来源：{source_name}"))
+                        .clicked()
+                        && !selected
+                    {
+                        *current = kind;
+                        changed = true;
+                    }
                 }
             }
-        });
+        })
+        .response
+        .on_hover_text(format!("来源：{current_source}"));
     changed
 }
 
@@ -3812,6 +3843,46 @@ fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
 #[cfg(not(target_os = "windows"))]
 fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {}
 
+fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionRegistry, String) {
+    let (registry, errors) = MotionRegistry::with_pack_paths(paths);
+    let msg = if !errors.is_empty() {
+        format!("部分动效包加载失败：{}", errors.join("；"))
+    } else if paths.is_empty() {
+        "当前使用内置 Fluctus Motion 动效包".to_owned()
+    } else {
+        format!("已叠加启用 {} 个外部动效包", paths.len())
+    };
+    (registry, msg)
+}
+
+fn apply_packs_to_renderer_gui(renderer: &mut RigVectorRenderer, paths: &[String]) -> String {
+    let mut loaded = Vec::new();
+    let mut errors = Vec::new();
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match cursor_core::CursorPack::from_file(Path::new(trimmed)) {
+            Ok(pack) => loaded.push(pack),
+            Err(err) => errors.push(err),
+        }
+    }
+    if loaded.is_empty() {
+        renderer.reset_default_pack();
+    } else {
+        renderer.set_packs(loaded);
+    }
+    if !errors.is_empty() {
+        format!("部分光标包加载失败：{}", errors.join("；"))
+    } else if paths.is_empty() {
+        "当前使用内置 FIlide Cursor 光标包".to_owned()
+    } else {
+        format!("已叠加启用 {} 个外部光标包", paths.len())
+    }
+}
+
+#[allow(dead_code)]
 fn load_motion_registry_for_gui(pack_path: Option<&str>) -> (MotionRegistry, String) {
     match MotionRegistry::with_optional_pack_path(pack_path) {
         Ok(registry) => {

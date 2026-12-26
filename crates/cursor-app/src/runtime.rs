@@ -74,8 +74,10 @@ impl AppRuntime {
         );
         let overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
-        apply_pack_to_renderer(&mut renderer, config.pack_path.as_deref());
-        let motion_registry = load_motion_registry(config.motion_pack_path.as_deref());
+        let cursor_paths = config.active_cursor_pack_paths();
+        apply_packs_to_renderer(&mut renderer, &cursor_paths);
+        let motion_paths = config.active_motion_pack_paths();
+        let motion_registry = load_motion_registry_paths(&motion_paths);
         renderer.set_seed_color(config.cursor_seed_color);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         renderer.set_base_scale(dpi_scale * config.cursor_size_scale);
@@ -154,11 +156,13 @@ impl AppRuntime {
             next.finder.window_ms as f64 / 1000.0,
             next.finder.required_reversals,
         );
-        if self.config.pack_path != next.pack_path {
-            apply_pack_to_renderer(&mut self.renderer, next.pack_path.as_deref());
+        let next_cursor_paths = next.active_cursor_pack_paths();
+        if self.config.active_cursor_pack_paths() != next_cursor_paths {
+            apply_packs_to_renderer(&mut self.renderer, &next_cursor_paths);
         }
-        if self.config.motion_pack_path != next.motion_pack_path {
-            self.motion_registry = load_motion_registry(next.motion_pack_path.as_deref());
+        let next_motion_paths = next.active_motion_pack_paths();
+        if self.config.active_motion_pack_paths() != next_motion_paths {
+            self.motion_registry = load_motion_registry_paths(&next_motion_paths);
         }
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
@@ -719,7 +723,8 @@ impl AppRuntime {
         let scale = (self.dpi_scale * self.config.cursor_size_scale).clamp(0.5, 4.0);
         let size = ((48.0 * scale).round() as u32).clamp(32, 160);
         let mut static_renderer = RigVectorRenderer::new(size, size, self.config.theme)?;
-        apply_pack_to_renderer(&mut static_renderer, self.config.pack_path.as_deref());
+        let cursor_paths = self.config.active_cursor_pack_paths();
+        apply_packs_to_renderer(&mut static_renderer, &cursor_paths);
         static_renderer.set_seed_color(self.config.cursor_seed_color);
         static_renderer.set_base_scale(scale);
         let rest = FrameTransform::default();
@@ -860,6 +865,36 @@ fn wrap_angle(angle: f32) -> f32 {
     a
 }
 
+fn load_motion_registry_paths(paths: &[String]) -> MotionRegistry {
+    let (registry, errors) = MotionRegistry::with_pack_paths(paths);
+    for err in errors {
+        tracing::warn!(?err, "failed to load an external .ffmpack motion pack");
+    }
+    registry
+}
+
+fn apply_packs_to_renderer(renderer: &mut RigVectorRenderer, paths: &[String]) {
+    let mut loaded = Vec::new();
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match cursor_core::CursorPack::from_file(Path::new(trimmed)) {
+            Ok(pack) => loaded.push(pack),
+            Err(err) => {
+                tracing::warn!(?err, path = %trimmed, "failed to load .ffcpack cursor pack");
+            }
+        }
+    }
+    if loaded.is_empty() {
+        renderer.reset_default_pack();
+    } else {
+        renderer.set_packs(loaded);
+    }
+}
+
+#[allow(dead_code)]
 fn load_motion_registry(pack_path: Option<&str>) -> MotionRegistry {
     match MotionRegistry::with_optional_pack_path(pack_path) {
         Ok(registry) => {
@@ -875,6 +910,7 @@ fn load_motion_registry(pack_path: Option<&str>) -> MotionRegistry {
     }
 }
 
+#[allow(dead_code)]
 fn apply_pack_to_renderer(renderer: &mut RigVectorRenderer, pack_path: Option<&str>) {
     let Some(raw) = pack_path.map(str::trim).filter(|s| !s.is_empty()) else {
         renderer.reset_default_pack();

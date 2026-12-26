@@ -459,6 +459,7 @@ impl MotionPack {
 #[derive(Debug, Clone)]
 pub struct MotionRegistry {
     motions: BTreeMap<String, MotionDef>,
+    motion_sources: BTreeMap<String, String>,
     order: Vec<String>,
     presets: BTreeMap<String, EventBinding>,
 }
@@ -474,6 +475,7 @@ impl MotionRegistry {
     pub fn with_builtin() -> Self {
         let mut registry = Self {
             motions: BTreeMap::new(),
+            motion_sources: BTreeMap::new(),
             order: Vec::new(),
             presets: BTreeMap::new(),
         };
@@ -491,18 +493,41 @@ impl MotionRegistry {
         Ok(registry)
     }
 
+    /// Creates a registry with the built-in pack and overlays multiple external `.ffmpack` files in order.
+    pub fn with_pack_paths(paths: &[String]) -> (Self, Vec<String>) {
+        let mut registry = Self::with_builtin();
+        let mut errors = Vec::new();
+        for raw in paths {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            match MotionPack::from_file(std::path::Path::new(trimmed)) {
+                Ok(pack) => registry.register_pack(pack),
+                Err(err) => errors.push(err),
+            }
+        }
+        (registry, errors)
+    }
+
     /// Registers a validated pack, overriding existing motions/presets with matching keys.
     pub fn register_pack(&mut self, pack: MotionPack) {
+        let source_name = pack.name;
         for motion in pack.motions {
             let id = motion.id.clone();
             if !self.motions.contains_key(&id) {
                 self.order.push(id.clone());
             }
+            self.motion_sources.insert(id.clone(), source_name.clone());
             self.motions.insert(id, motion);
         }
         for (slot, binding) in pack.presets {
             self.presets.insert(slot, binding);
         }
+    }
+
+    pub fn source_of(&self, id: &str) -> Option<&str> {
+        self.motion_sources.get(id).map(String::as_str)
     }
 
     pub fn get(&self, id: &str) -> Option<&MotionDef> {
