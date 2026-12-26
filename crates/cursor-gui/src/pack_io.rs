@@ -1,0 +1,291 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use cursor_core::{Config, MotionPack, MotionRegistry, ThemeVariant};
+use cursor_render::RigVectorRenderer;
+
+#[derive(Debug, Clone)]
+pub(crate) struct PackListEntry {
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) supports_seed: bool,
+    pub(crate) error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct MotionPackListEntry {
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) motion_count: usize,
+    pub(crate) error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PendingPackImport {
+    pub(crate) source: PathBuf,
+    pub(crate) file_name: String,
+    pub(crate) is_motion_pack: bool,
+    pub(crate) pack_name: Option<String>,
+    pub(crate) pack_version: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+pub(crate) type StaticCursorKey = (ThemeVariant, [u8; 3], u32, Vec<String>);
+
+
+#[cfg(windows)]
+pub(crate) fn pick_json_open_dialog() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("JSON 指纹规则", &["json"])
+        .pick_file()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn pick_json_open_dialog() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(windows)]
+pub(crate) fn pick_json_save_dialog() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_file_name("custom-fingerprints.json")
+        .add_filter("JSON 指纹规则", &["json"])
+        .save_file()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn pick_json_save_dialog() -> Option<PathBuf> {
+    None
+}
+
+
+pub(crate) fn load_config(path: &PathBuf) -> Result<Config> {
+    let raw = fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
+pub(crate) fn save_config(path: &PathBuf, config: &Config) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let json = serde_json::to_string_pretty(config)?;
+    fs::write(path, json)?;
+    Ok(())
+}
+
+
+pub(crate) fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionRegistry, String) {
+    let (registry, errors) = MotionRegistry::with_pack_paths(paths);
+    let msg = if !errors.is_empty() {
+        format!("部分动效包加载失败：{}", errors.join("；"))
+    } else if paths.is_empty() {
+        "当前使用内置 Fluctus Motion 动效包".to_owned()
+    } else {
+        format!("已叠加启用 {} 个外部动效包", paths.len())
+    };
+    (registry, msg)
+}
+
+pub(crate) fn apply_packs_to_renderer_gui(renderer: &mut RigVectorRenderer, paths: &[String]) -> String {
+    let mut loaded = Vec::new();
+    let mut errors = Vec::new();
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match cursor_core::CursorPack::from_file(Path::new(trimmed)) {
+            Ok(pack) => loaded.push(pack),
+            Err(err) => errors.push(err),
+        }
+    }
+    if loaded.is_empty() {
+        renderer.reset_default_pack();
+    } else {
+        renderer.set_packs(loaded);
+    }
+    if !errors.is_empty() {
+        format!("部分光标包加载失败：{}", errors.join("；"))
+    } else if paths.is_empty() {
+        "当前使用内置 FIlide Cursor 光标包".to_owned()
+    } else {
+        format!("已叠加启用 {} 个外部光标包", paths.len())
+    }
+}
+
+pub(crate) fn scan_motion_packs_dir(dir: &Path) -> Vec<MotionPackListEntry> {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = read_dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("ffmpack"))
+        })
+        .collect();
+    paths.sort();
+
+    paths
+        .into_iter()
+        .map(|path| match MotionPack::from_file(&path) {
+            Ok(pack) => MotionPackListEntry {
+                path: Some(path),
+                name: pack.name,
+                version: pack.version,
+                motion_count: pack.motions.len(),
+                error: None,
+            },
+            Err(err) => {
+                let fallback_name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("unknown")
+                    .to_owned();
+                MotionPackListEntry {
+                    path: Some(path),
+                    name: fallback_name,
+                    version: String::new(),
+                    motion_count: 0,
+                    error: Some(err),
+                }
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = read_dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"))
+        })
+        .collect();
+    paths.sort();
+
+    paths
+        .into_iter()
+        .map(|path| match cursor_core::CursorPack::from_file(&path) {
+            Ok(pack) => PackListEntry {
+                path: Some(path),
+                name: pack.name,
+                version: pack.version,
+                supports_seed: pack.palette.supports_seed,
+                error: None,
+            },
+            Err(err) => {
+                let fallback_name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("unknown")
+                    .to_owned();
+                PackListEntry {
+                    path: Some(path),
+                    name: fallback_name,
+                    version: String::new(),
+                    supports_seed: false,
+                    error: Some(err),
+                }
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn import_pack_file(
+    source: &Path,
+    packs_dir: &Path,
+) -> Result<(PathBuf, cursor_core::CursorPack), String> {
+    let is_ffcpack = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"));
+    if !is_ffcpack {
+        return Err("仅支持导入 .ffcpack 光标包文件".to_owned());
+    }
+    let pack = cursor_core::CursorPack::from_file(source)?;
+    fs::create_dir_all(packs_dir).map_err(|err| format!("创建光标包目录失败：{err}"))?;
+    let file_name = source
+        .file_name()
+        .ok_or_else(|| "无效的文件名".to_owned())?;
+    let dest = packs_dir.join(file_name);
+    let same_file = fs::canonicalize(source).ok() == fs::canonicalize(&dest).ok();
+    if !same_file {
+        fs::copy(source, &dest).map_err(|err| format!("复制光标包失败：{err}"))?;
+    }
+    Ok((dest, pack))
+}
+
+pub(crate) fn open_folder(dir: &Path) {
+    let _ = fs::create_dir_all(dir);
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(dir).spawn();
+}
+
+#[cfg(windows)]
+pub(crate) fn pick_ffcpack_dialog() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Fluctus Cursor Pack", &["ffcpack"])
+        .set_title("选择 .ffcpack 光标包")
+        .pick_file()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn pick_ffcpack_dialog() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(windows)]
+pub(crate) fn pick_ffmpack_dialog() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Fluctus Motion Pack", &["ffmpack"])
+        .set_title("选择 .ffmpack 动效包")
+        .pick_file()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn pick_ffmpack_dialog() -> Option<PathBuf> {
+    None
+}
+
+pub(crate) fn enable_motion_pack(config: &mut Config, path: String) {
+    let mut paths = config.active_motion_pack_paths();
+    paths.retain(|p| p != &path);
+    paths.push(path.clone());
+    config.enabled_motion_packs = paths;
+    config.motion_pack_path = Some(path);
+}
+
+pub(crate) fn import_motion_pack_file(
+    source: &Path,
+    packs_dir: &Path,
+) -> Result<(PathBuf, MotionPack), String> {
+    let pack = MotionPack::from_file(source)?;
+    fs::create_dir_all(packs_dir)
+        .map_err(|e| format!("无法创建动效包目录 '{}': {e}", packs_dir.display()))?;
+    let file_name = source
+        .file_name()
+        .ok_or_else(|| "无效的动效包文件名".to_owned())?;
+    let dest = packs_dir.join(file_name);
+    if source != dest {
+        fs::copy(source, &dest).map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
+    }
+    Ok((dest, pack))
+}
+
