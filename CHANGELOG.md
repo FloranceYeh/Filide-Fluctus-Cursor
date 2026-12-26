@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-26
+
+### Added
+- **Streamlined About page & Issue feedback form**: Replaced the legacy playground page with a dedicated `关于` page at the bottom of the navigation rail featuring a native vector cursor icon, wrapped Star/Releases buttons, related project links, a left-column quick actions card (`打开配置目录`, `复制诊断信息`), and a right-column full-height Issue form with compact template pills (`漏洞报告`, `功能请求`, `使用咨询`), editable title input, and URL-encoded GitHub Issue submission.
+- **Live environment diagnostics**: Added `os_version_string()` (`RtlGetVersion` on Windows for accurate Windows 10/11 reporting) and built-in/external `.ffcpack` / `.ffmpack` pack detection (filenames only, without leaking local user paths) to the pre-filled Issue diagnostics.
+- **Extended motion engine & curve previews**: Added extra cursor motion channels, synchronized center transition mode, display-rate follow mode, and visible-only looping cursor previews for response curves.
+- **Release workflow enhancements**: Updated `.github/workflows/release.yml` to fetch full git history, append release contributors to release notes, and upload `filide-cursor.ffcpack`, `fluctus-motion.ffmpack`, and `fluctus-extra.ffmpack`.
+
+### Changed
+- **Removed global reset button**: Removed the global `恢复默认设置` button from the navigation rail footer.
+- **Shell class chip alignment**: Matched custom native-fallback window class chip height and styling with built-in tags.
+- **Static cursor sync prompt**: Prompted static cursor sync when appearance settings change.
+
+### Fixed
+- **Capture exclusion default**: Disabled `exclude_from_capture` by default to prevent invisible cursors inside DXGI/WGC-captured windows (such as Lossless Scaling).
+- **Overlay stability & responsiveness**: Kept overlay origin stable during animations, throttled overlay z-order recovery, yielded cleanly during Alt+Tab and higher Z-order band occlusion, survived UAC desktop switches, reduced presentation overhead, improved drag responsiveness, and cached exact cursor poses, palettes, and morph contours.
+- **Wheel hook & GUI stability**: Avoided wheel hook startup deadlock, stabilized fingerprint previews while scrolling, and fixed a `NaN` layout panic in the About page Issue editor.
+
 ## [1.4.0] - 2026-12-25
 
 ### Added
