@@ -545,7 +545,7 @@ pub struct Config {
     pub associate_ffmpack: bool,
     /// Exclude the overlay window from screenshots and screen recordings via
     /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub exclude_from_capture: bool,
     /// Render the cursor into a lazily allocated 2x supersampled buffer and box-downsample
     /// the cursor bounding box back to 1x to smooth edges on white backgrounds and fractional DPI.
@@ -591,7 +591,7 @@ impl Default for Config {
             launch_on_startup: false,
             associate_ffcpack: true,
             associate_ffmpack: true,
-            exclude_from_capture: true,
+            exclude_from_capture: false,
             supersample_2x: false,
             follow_display_refresh: Some(true),
             max_fps: 144,
