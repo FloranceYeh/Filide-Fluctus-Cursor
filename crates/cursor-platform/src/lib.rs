@@ -7,7 +7,7 @@ mod paths;
 pub use backend::{BackendDescriptor, BackendId, BackendStage};
 pub use paths::{AppPaths, HostOs};
 
-use cursor_core::CursorSnapshot;
+use cursor_core::{CursorKind, CursorSnapshot};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
@@ -55,6 +55,8 @@ pub enum FileDialogKind {
     MotionPack,
     FingerprintImport,
     FingerprintExport,
+    CursorMappingsImport,
+    CursorMappingsExport,
 }
 
 /// Bounded image sample of the current system cursor, used by platform mapping UIs.
@@ -114,6 +116,15 @@ pub trait PlatformServices: Debug + Send + Sync {
     }
     fn capture_cursor_shape(&self) -> Result<CursorShapeSample, ServiceError> {
         Err(ServiceError::Unsupported("cursor shape capture"))
+    }
+    fn classify_cursor_shape(
+        &self,
+        _sample: &CursorShapeSample,
+    ) -> Result<Option<CursorKind>, ServiceError> {
+        Err(ServiceError::Unsupported("cursor shape classification"))
+    }
+    fn cursor_shape_seed(&self) -> Result<Option<i32>, ServiceError> {
+        Err(ServiceError::Unsupported("cursor shape change tracking"))
     }
 }
 

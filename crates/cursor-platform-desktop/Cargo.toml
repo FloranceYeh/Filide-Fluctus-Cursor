@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 cursor-platform.workspace = true
+cursor-core.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 cursor-platform-win.workspace = true

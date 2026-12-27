@@ -105,6 +105,16 @@ pub fn capture_cursor_shape() -> Result<CursorShapeSample, String> {
     Ok(sample)
 }
 
+#[cfg(target_os = "macos")]
+pub fn current_cursor_seed() -> Option<i32> {
+    macos::current_cursor_seed()
+}
+
+#[cfg(target_os = "macos")]
+pub fn classify_cursor_shape(sample: &CursorShapeSample) -> Option<CursorKind> {
+    macos::classify_sample(sample)
+}
+
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone)]
 struct CursorFingerprint {
@@ -178,7 +188,7 @@ impl MacCursorShapeWatcher {
     pub fn start() -> Self {
         Self {
             #[cfg(target_os = "macos")]
-            templates: macos::system_cursor_templates(),
+            templates: macos::system_cursor_templates().to_vec(),
             #[cfg(target_os = "macos")]
             seed_gate: SeedGate::default(),
             #[cfg(target_os = "macos")]
@@ -336,8 +346,8 @@ mod macos {
     use std::time::{Duration, Instant};
 
     use super::{
-        match_rgba_sample, mean_abs_diff, CursorFingerprint, CursorKind, MacCursorMappings,
-        RgbaSample,
+        match_rgba_sample, mean_abs_diff, CursorFingerprint, CursorKind, CursorShapeSample,
+        MacCursorMappings, RgbaSample,
     };
 
     const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
@@ -812,26 +822,29 @@ mod macos {
         assert!(!unsafe { class_getInstanceMethod(image, sel(CG_IMAGE)) }.is_null());
     }
 
-    pub fn system_cursor_templates() -> Vec<CursorFingerprint> {
-        // SAFETY: This function is called from the AppKit main thread.
-        unsafe {
-            with_autorelease_pool(|| {
-                let mut cursors = Vec::new();
-                for template in standard_cursor_templates() {
-                    let role = match template {
-                        CursorTemplate::Selector(_, role)
-                        | CursorTemplate::Divider(_, _, role)
-                        | CursorTemplate::FrameResize(_, _, role) => role,
-                    };
-                    if let Some(cursor) = template_cursor(&template) {
-                        if let Some(fingerprint) = cursor_fingerprint(cursor, role) {
-                            cursors.push(fingerprint);
+    pub fn system_cursor_templates() -> &'static [CursorFingerprint] {
+        static TEMPLATES: OnceLock<Vec<CursorFingerprint>> = OnceLock::new();
+        TEMPLATES.get_or_init(|| {
+            // SAFETY: Called on the AppKit main thread. Cached images are plain Rust data.
+            unsafe {
+                with_autorelease_pool(|| {
+                    let mut cursors = Vec::new();
+                    for template in standard_cursor_templates() {
+                        let role = match template {
+                            CursorTemplate::Selector(_, role)
+                            | CursorTemplate::Divider(_, _, role)
+                            | CursorTemplate::FrameResize(_, _, role) => role,
+                        };
+                        if let Some(cursor) = template_cursor(&template) {
+                            if let Some(fingerprint) = cursor_fingerprint(cursor, role) {
+                                cursors.push(fingerprint);
+                            }
                         }
                     }
-                }
-                cursors
-            })
-        }
+                    cursors
+                })
+            }
+        })
     }
 
     pub fn current_system_role(
@@ -843,6 +856,10 @@ mod macos {
             // Do not fall back to deprecated currentSystemCursor, which can stall for 5s.
             return None;
         };
+        let (role, best_role, best_mad) = match_rgba_sample(&sample, templates);
+        if role != CursorKind::UnknownCustom {
+            return Some(role);
+        }
         let mapped = mappings.mappings.iter().find(|mapping| {
             if !mapping.enabled {
                 return false;
@@ -865,7 +882,6 @@ mod macos {
         if let Some(mapping) = mapped {
             return CursorKind::from_id(&mapping.target_kind);
         }
-        let (role, best_role, best_mad) = match_rgba_sample(&sample, templates);
         let elapsed = started.elapsed();
         if elapsed > Duration::from_millis(20) {
             eprintln!(
@@ -884,6 +900,19 @@ mod macos {
 
     pub fn capture_current_sample() -> Option<RgbaSample> {
         cgs_global_cursor_sample()
+    }
+
+    pub fn classify_sample(sample: &CursorShapeSample) -> Option<CursorKind> {
+        let templates = system_cursor_templates();
+        let raw = RgbaSample {
+            pixels: sample.rgba.clone(),
+            width: usize::from(sample.width),
+            height: usize::from(sample.height),
+            hot_x: f64::from(sample.hot_x),
+            hot_y: f64::from(sample.hot_y),
+        };
+        let (role, _, _) = match_rgba_sample(&raw, &templates);
+        (role != CursorKind::UnknownCustom).then_some(role)
     }
 }
 
@@ -912,6 +941,12 @@ mod tests {
             templates: Vec::new(),
             #[cfg(target_os = "macos")]
             seed_gate: SeedGate::default(),
+            #[cfg(target_os = "macos")]
+            mappings: MacCursorMappings::default(),
+            #[cfg(target_os = "macos")]
+            mappings_path: None,
+            #[cfg(target_os = "macos")]
+            mappings_modified: None,
             role: UnknownCustom,
             pending_unknown: false,
             last_poll: Instant::now(),

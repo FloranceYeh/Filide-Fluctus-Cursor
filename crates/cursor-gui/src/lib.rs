@@ -76,6 +76,27 @@ enum FingerprintTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(target_os = "macos")]
+enum MacFingerprintTab {
+    Custom,
+    Builtin,
+}
+
+#[derive(Debug, Clone, Copy)]
+#[cfg(target_os = "macos")]
+enum MacCaptureMode {
+    Countdown {
+        deadline: Instant,
+    },
+    Recording {
+        deadline: Instant,
+        captured: usize,
+        last_seed: Option<i32>,
+        fallback_sample_at: Instant,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg(windows)]
 enum HotkeySlot {
     TogglePause,
@@ -133,7 +154,9 @@ struct SettingsApp {
     #[cfg(target_os = "macos")]
     mac_mappings_dirty: bool,
     #[cfg(target_os = "macos")]
-    mac_capture_deadline: Option<Instant>,
+    mac_capture_mode: Option<MacCaptureMode>,
+    #[cfg(target_os = "macos")]
+    mac_fp_tab: MacFingerprintTab,
     #[cfg(windows)]
     fp_path: PathBuf,
     #[cfg(windows)]
@@ -270,7 +293,9 @@ impl SettingsApp {
             #[cfg(target_os = "macos")]
             mac_mappings_dirty: false,
             #[cfg(target_os = "macos")]
-            mac_capture_deadline: None,
+            mac_capture_mode: None,
+            #[cfg(target_os = "macos")]
+            mac_fp_tab: MacFingerprintTab::Custom,
             #[cfg(windows)]
             fp_path,
             #[cfg(windows)]

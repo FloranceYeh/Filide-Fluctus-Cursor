@@ -844,6 +844,7 @@ dependencies = [
 name = "cursor-platform-desktop"
 version = "1.6.1"
 dependencies = [
+ "cursor-core",
  "cursor-platform",
  "cursor-platform-macos",
  "cursor-platform-win",

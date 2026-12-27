@@ -132,15 +132,24 @@ impl PlatformServices for DesktopServices {
             let (title, ext) = match kind {
                 FileDialogKind::CursorPack => ("Fluctus Cursor Pack", "ffcpack"),
                 FileDialogKind::MotionPack => ("Fluctus Motion Pack", "ffmpack"),
-                _ => ("Fingerprint JSON", "json"),
+                FileDialogKind::FingerprintImport | FileDialogKind::FingerprintExport => {
+                    ("Fingerprint JSON", "json")
+                }
+                FileDialogKind::CursorMappingsImport | FileDialogKind::CursorMappingsExport => {
+                    ("macOS Cursor Mappings", "json")
+                }
             };
             let dialog = rfd::FileDialog::new()
                 .set_title(title)
                 .add_filter(title, &[ext]);
-            Ok(if kind == FileDialogKind::FingerprintExport {
-                dialog.set_file_name("custom-fingerprints.json").save_file()
-            } else {
-                dialog.pick_file()
+            Ok(match kind {
+                FileDialogKind::FingerprintExport => {
+                    dialog.set_file_name("custom-fingerprints.json").save_file()
+                }
+                FileDialogKind::CursorMappingsExport => dialog
+                    .set_file_name("macos-cursor-mappings.json")
+                    .save_file(),
+                _ => dialog.pick_file(),
             })
         }
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -175,6 +184,32 @@ impl PlatformServices for DesktopServices {
         }
         #[cfg(not(target_os = "macos"))]
         Err(ServiceError::Unsupported("cursor shape capture"))
+    }
+
+    fn classify_cursor_shape(
+        &self,
+        sample: &CursorShapeSample,
+    ) -> Result<Option<cursor_core::CursorKind>, ServiceError> {
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(cursor_platform_macos::cursor_shape::classify_cursor_shape(
+                sample,
+            ));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = sample;
+            Err(ServiceError::Unsupported("cursor shape classification"))
+        }
+    }
+
+    fn cursor_shape_seed(&self) -> Result<Option<i32>, ServiceError> {
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(cursor_platform_macos::cursor_shape::current_cursor_seed());
+        }
+        #[cfg(not(target_os = "macos"))]
+        Err(ServiceError::Unsupported("cursor shape change tracking"))
     }
 }
 
