@@ -110,6 +110,8 @@ fn main() -> Result<()> {
         macos_session::accept()?;
         logging::init();
         let path = resolve_config_path(parse_arg(&args, "--config"));
+        cursor_platform_desktop::prepare_gui_process()
+            .map_err(|err| anyhow::anyhow!("could not activate settings GUI: {err}"))?;
         return cursor_gui::run_gui_with_commands(
             path,
             None,
