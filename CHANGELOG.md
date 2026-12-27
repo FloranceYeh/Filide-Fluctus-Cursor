@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-26
+
+### Added
+- **Community pack marketplace**: Added a built-in `社区市场` page backed by `Fluctus-Community-Packs` with local disk caching for `index.json` and preview PNGs, mandatory `sha256` / `size_bytes` verification on download, pagination (`10` packs per page) with a bounded async preview queue (`3` concurrent requests) and retry-on-failure, click-to-zoom preview lightbox, large filter pills, and collapsible `motion_names` chips on motion pack cards (no redundant corner label).
+- **Optional bitmap cursor compatibility**: Added `PackBitmap`, `PackBitmapFrame`, and optional `PackCursor.bitmap` in `cursor-core`, plus zero-dependency base64/PNG decoding and direct hotspot blit rendering (static or `.ani`-style multi-frame playback) in `cursor-render`. Vector deformation, drag/rotation, press animations, `PathMorph`, and seed-color recoloring are intentionally skipped for bitmap cursors.
+- **Pack management & compatibility warnings**: Added optional `min_ffc_version` with warn-only checks (never blocking local imports), right-click deletion for external `.ffcpack` / `.ffmpack` chips (including invalid packs), icon-matched light/dark pack badge colors, and extra author/metadata display for `Fluctus Extra`.
+- **Issue templates & promo assets**: Added GitHub issue templates linking to community pack submission, `AGENTS.md`, a community marketplace promo image (`assets/promo/marketplace-demo.png`), README link, and marketplace video scene script.
+
+### Changed
+- **Release workflow & docs split**: Stopped uploading pack files in `.github/workflows/release.yml`, linked pack guides directly to `Fluctus-Community-Packs`, and updated release contributor generation to resolve real GitHub `@login` mentions via the Compare API with `users.noreply.github.com` fallback.
+- **GUI structure & cleanup**: Split the monolithic `cursor-gui` `lib.rs` into `pages`, `widgets`, and `pack_io`, locked the marketplace refresh button width, removed the redundant curve animation preview strip and placeholder marketplace motion preview strip, and added unit tests for app settings, logging, and CLI parsing.
+
 ## [1.5.0] - 2026-12-26
 
 ### Added
