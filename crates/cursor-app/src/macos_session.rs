@@ -257,6 +257,16 @@ pub fn run(path: PathBuf) -> Result<()> {
         gui: None,
         state: CursorState::Inactive,
     };
+    match Session::start(&resident.path, "--macos-runtime") {
+        Ok(runtime) => {
+            resident.runtime = Some(runtime);
+            resident.state = CursorState::Starting;
+        }
+        Err(error) => {
+            tracing::error!(?error, "could not start cursor runtime on launch");
+            resident.state = CursorState::Failed;
+        }
+    }
     loop {
         let had_runtime = resident.runtime.is_some();
         let action = menu.next_action(resident.state);

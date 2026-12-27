@@ -1,6 +1,6 @@
 # macOS 桌面光标原型
 
-`cursor-platform-macos` 在 [M0 共享架构](platform-architecture.md) 上实现 `CursorInput` 和 `CursorPresenter`。无参数启动会创建菜单栏常驻进程，设置窗口、光标渲染和菜单分别运行在独立进程中。右键 **FFC** 可以打开设置、启用/暂停动态光标、切换主题或退出并还原系统光标；`--gui` 仍可单独打开设置。`--macos-prototype` 保留为限时手动试验入口，`--capabilities` 报告 `NativeRuntimeExperimental` 与 `cursor_overlay: true`。旧实验分支 `feat/macos` 的 `be5aa04` 可供对照。
+`cursor-platform-macos` 在 [M0 共享架构](platform-architecture.md) 上实现 `CursorInput` 和 `CursorPresenter`。无参数启动会创建菜单栏常驻进程并自动启动动态光标，设置窗口、光标渲染和菜单分别运行在独立进程中。右键 **FFC** 可以打开设置、暂停/恢复动态光标、切换主题或退出并还原系统光标；`--gui` 仍可单独打开设置。`--macos-prototype` 保留为限时手动试验入口，`--capabilities` 报告 `NativeRuntimeExperimental` 与 `cursor_overlay: true`。旧实验分支 `feat/macos` 的 `be5aa04` 可供对照。
 
 ## 构建与验包
 
@@ -20,7 +20,7 @@ lipo -archs "$exe"
 
 ## 在已登录的桌面上试用
 
-直接运行本机程序或双击 `.app` 后，菜单栏会出现 **FFC**。首次不会自动接管系统光标，右键菜单选择“启用动态光标”后才启动渲染进程。设置窗口关闭后渲染继续运行；选择“暂停动画”会释放原生光标隐藏计数，选择“退出并还原光标”会结束所有子进程并还原系统光标。
+直接运行本机程序或双击 `.app` 后，菜单栏会出现 **FFC**，动态光标会自动启动。设置窗口关闭后渲染继续运行；选择“暂停动画”会释放原生光标隐藏计数，选择“退出并还原光标”会结束所有子进程并还原系统光标。
 
 用 `--gui` 打开独立设置窗口，不会自动启动 macOS 光标接管。菜单进程只负责常驻、菜单事件和子进程生命周期，配置热加载由渲染进程完成。
 
