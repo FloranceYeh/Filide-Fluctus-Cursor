@@ -514,9 +514,6 @@ impl SettingsApp {
                                 }
                             });
                         });
-                } else if entry.kind == marketplace::CommunityPackKind::Motion {
-                    ui.add_space(6.0);
-                    draw_motion_pack_preview_strip(ui, &key, tokens, PackBadgeColors::motion(theme));
                 }
 
                 if let Some(err) = self.marketplace.install_error(&key) {
@@ -631,87 +628,3 @@ impl SettingsApp {
 
 }
 
-fn draw_motion_pack_preview_strip(ui: &mut egui::Ui, key: &str, tokens: Md3Tokens, accent: PackBadgeColors) {
-    const STRIP_HEIGHT: f32 = 54.0;
-    let width = ui.available_width().max(120.0);
-    let (rect, _resp) = ui.allocate_exact_size(
-        egui::vec2(width, STRIP_HEIGHT),
-        egui::Sense::hover(),
-    );
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        CornerRadius::same(10),
-        tokens.surface_container,
-        Stroke::new(1.0_f32, tokens.outline_variant),
-        egui::StrokeKind::Inside,
-    );
-
-    // Subtle horizontal track line and smooth oscillating cursor demo.
-    let pad_x = 24.0;
-    let track_left = rect.left() + pad_x;
-    let track_right = (rect.right() - pad_x).max(track_left + 40.0);
-    let center_y = rect.center().y;
-    painter.line_segment(
-        [
-            egui::pos2(track_left, center_y),
-            egui::pos2(track_right, center_y),
-        ],
-        Stroke::new(1.5_f32, tokens.outline_variant),
-    );
-
-    // Give each card a slight phase offset based on its key.
-    let phase = key.bytes().fold(0.0_f32, |acc, b| acc + b as f32) * 0.13;
-    let t = ui.input(|i| i.time) as f32 * 2.1 + phase;
-    let norm = 0.5 + 0.5 * (t.sin());
-    let x = egui::lerp(track_left..=track_right, norm);
-    let y = center_y + (t * 2.0).sin() * 5.0;
-    let vx = t.cos();
-    let tilt = vx * 0.28;
-
-    // Soft trail dots
-    for step in 1..=3 {
-        let dt = step as f32 * 0.12;
-        let ts = t - dt;
-        let sx = egui::lerp(track_left..=track_right, 0.5 + 0.5 * ts.sin());
-        let sy = center_y + (ts * 2.0).sin() * 5.0;
-        let alpha = (90 - step * 24).max(16) as u8;
-        let c = egui::Color32::from_rgba_unmultiplied(
-            accent.bg_active.r(),
-            accent.bg_active.g(),
-            accent.bg_active.b(),
-            alpha,
-        );
-        painter.circle_filled(egui::pos2(sx, sy), 4.0 - step as f32 * 0.6, c);
-    }
-
-    // Minimal tilted pointer glyph
-    let rot = |dx: f32, dy: f32| {
-        let (s, c) = tilt.sin_cos();
-        egui::pos2(x + dx * c - dy * s, y + dx * s + dy * c)
-    };
-    let arrow = vec![
-        rot(0.0, -9.0),
-        rot(8.0, 5.0),
-        rot(2.0, 4.0),
-        rot(4.5, 9.5),
-        rot(1.5, 10.5),
-        rot(-1.0, 5.0),
-        rot(-5.5, 7.0),
-    ];
-    painter.add(egui::Shape::convex_polygon(
-        arrow,
-        accent.bg_active,
-        Stroke::new(1.0_f32, accent.fg_active),
-    ));
-
-    painter.text(
-        egui::pos2(rect.right() - 10.0, rect.top() + 8.0),
-        egui::Align2::RIGHT_TOP,
-        "动态示意",
-        egui::FontId::proportional(10.0),
-        tokens.on_surface_variant,
-    );
-
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
-}
