@@ -70,6 +70,39 @@ fn settings_requires_an_explicit_launch() {
     }
 }
 
+#[test]
+fn launch_mode_keeps_capabilities_and_gui_routing_explicit() {
+    assert!(matches!(
+        parse_launch_mode(&args(&["app", "--capabilities"])),
+        Ok(LaunchMode::Capabilities)
+    ));
+    assert!(matches!(
+        parse_launch_mode(&args(&["app", "--gui", "--config", "cfg.json"])),
+        Ok(LaunchMode::Gui {
+            config: Some(_),
+            import: None
+        })
+    ));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn launch_mode_preserves_macos_priority_and_cli_compatibility() {
+    assert!(matches!(
+        parse_launch_mode(&args(&["app", "--macos-hide-helper", "--capabilities"])),
+        Ok(LaunchMode::Capabilities)
+    ));
+    assert!(matches!(
+        parse_launch_mode(&args(&["app", "--macos-prototype", "--seconds", "15"])),
+        Ok(LaunchMode::MacPrototype { .. })
+    ));
+    assert!(matches!(
+        parse_launch_mode(&args(&["app", "--macos-runtime", "--config", "cfg.json"])),
+        Ok(LaunchMode::MacRuntime { config }) if config.as_os_str() == "cfg.json"
+    ));
+    assert!(parse_launch_mode(&args(&["app", "--macos-runtime"])).is_err());
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn menu_launch_accepts_config_but_not_other_modes() {
