@@ -34,7 +34,7 @@ pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};
 pub use pack::{
     ColorRef, CursorPack, MaterialRole, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette,
-    PackShape, PackThemes,
+    PackBitmap, PackBitmapFrame, PackShape, PackThemes,
 };
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};

@@ -51,6 +51,7 @@ fn rect_cursor(pts: [[f32; 2]; 4], explicit_axis: Option<[f32; 2]>) -> PackCurso
         center: Some([16.0, 16.0]),
         axis: explicit_axis,
         radial: None,
+        bitmap: None,
         shapes: vec![PackShape {
             cmds: vec![
                 PackCmd::MoveTo { p: pts[0] },
@@ -118,4 +119,36 @@ fn pca_resolves_diagonal_and_horizontal_symmetric_axes() {
     )
     .resolved_rig();
     assert!(overridden.axis.x.abs() < 1e-4 && overridden.axis.y > 0.99);
+}
+
+#[test]
+fn cursor_pack_parses_optional_bitmap_and_frames() {
+    let json = r#"{
+        "name": "Bitmap Test",
+        "cursors": {
+            "light": {
+                "normal": {
+                    "hotspot": [4.0, 2.0],
+                    "bitmap": {
+                        "png_base64": "iVBORw0KGgo=",
+                        "size": [32.0, 32.0],
+                        "pixelated": true,
+                        "frames": [
+                            { "png_base64": "iVBORw0KGgo=", "duration_ms": 50 },
+                            { "png_base64": "iVBORw0KGgo=", "duration_ms": 150 }
+                        ]
+                    }
+                }
+            },
+            "dark": {}
+        }
+    }"#;
+    let pack = CursorPack::from_json_str(json).expect("valid bitmap pack");
+    let c = pack.cursors.light.get(&CursorKind::Normal).expect("normal cursor");
+    let bmp = c.bitmap.as_ref().expect("bitmap present");
+    assert!(bmp.pixelated);
+    assert_eq!(bmp.size, Some([32.0, 32.0]));
+    assert_eq!(bmp.frames.len(), 2);
+    assert_eq!(bmp.frames[0].duration_ms, 50);
+    assert_eq!(bmp.frames[1].duration_ms, 150);
 }
