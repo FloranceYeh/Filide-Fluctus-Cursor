@@ -3,7 +3,7 @@
 //! A menu-managed overlay and a standalone timed trial share the same presenter.
 
 pub mod cursor_hide;
-mod cursor_shape;
+pub mod cursor_shape;
 pub mod http;
 pub mod overlay;
 #[cfg(target_os = "macos")]
@@ -32,13 +32,27 @@ pub struct MacCursorInput {
 
 impl MacCursorInput {
     pub fn new() -> Result<Self, PlatformError> {
+        Self::with_mappings_path(None)
+    }
+
+    pub fn with_mappings_path(
+        mappings_path: Option<std::path::PathBuf>,
+    ) -> Result<Self, PlatformError> {
         overlay::initialize_app()?;
+        let mut shape = MacCursorShapeWatcher::start();
+        if let Some(path) = mappings_path {
+            shape = shape.with_mappings_path(path);
+        }
         Ok(Self {
             last: None,
-            shape: MacCursorShapeWatcher::start(),
+            shape,
             _main_thread: PhantomData,
         })
     }
+}
+
+pub fn capture_cursor_shape() -> Result<cursor_platform::CursorShapeSample, PlatformError> {
+    cursor_shape::capture_cursor_shape().map_err(PlatformError::MacOs)
 }
 
 impl CursorInput for MacCursorInput {

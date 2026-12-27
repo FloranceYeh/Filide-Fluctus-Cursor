@@ -141,7 +141,10 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                     NavPage::Fingerprints => {
                                         #[cfg(windows)]
                                         app.render_fingerprints(ui, tokens);
+                                        #[cfg(target_os = "macos")]
+                                        app.render_macos_mappings(ui, tokens);
                                         #[cfg(not(windows))]
+                                        #[cfg(not(target_os = "macos"))]
                                         ui.label("此平台尚未实现系统光标指纹映射");
                                     }
                                     NavPage::Performance => app.render_performance(ui, tokens),

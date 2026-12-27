@@ -815,6 +815,7 @@ dependencies = [
  "cursor-core",
  "cursor-platform",
  "cursor-platform-desktop",
+ "cursor-platform-macos",
  "cursor-platform-win",
  "cursor-render",
  "eframe",
@@ -835,6 +836,7 @@ name = "cursor-platform"
 version = "1.6.1"
 dependencies = [
  "cursor-core",
+ "serde",
  "thiserror 2.0.24",
 ]
 
@@ -856,6 +858,7 @@ dependencies = [
  "cursor-core",
  "cursor-platform",
  "glam",
+ "serde",
  "serde_json",
  "thiserror 2.0.24",
 ]

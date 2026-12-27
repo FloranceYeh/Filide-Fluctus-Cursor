@@ -369,7 +369,6 @@ pub(crate) fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key)
     Some(parts.join("+"))
 }
 
-#[cfg(windows)]
 pub(crate) fn cursor_kind_selector(
     ui: &mut egui::Ui,
     id_salt: &str,

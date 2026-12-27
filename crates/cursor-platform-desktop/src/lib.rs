@@ -1,8 +1,8 @@
 //! Composition of desktop services. Cursor takeover is supplied by native runtimes.
 #![forbid(unsafe_code)]
 use cursor_platform::{
-    AppPaths, BackendDescriptor, BackendId, FileDialogKind, PlatformCapabilities,
-    PlatformDiagnostics, PlatformServices, ServiceError,
+    AppPaths, BackendDescriptor, BackendId, CursorShapeSample, FileDialogKind,
+    PlatformCapabilities, PlatformDiagnostics, PlatformServices, ServiceError,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -85,6 +85,7 @@ impl PlatformServices for DesktopServices {
         };
         PlatformCapabilities {
             cursor_overlay: cfg!(any(windows, target_os = "macos")),
+            cursor_fingerprints: cfg!(target_os = "macos") || base.cursor_fingerprints,
             file_dialogs: cfg!(any(windows, target_os = "macos")),
             https: cfg!(any(windows, target_os = "macos")),
             ..base
@@ -160,6 +161,20 @@ impl PlatformServices for DesktopServices {
         let path = std::fs::canonicalize(path)?;
         std::process::Command::new(command).arg(path).spawn()?;
         Ok(())
+    }
+
+    fn capture_cursor_shape(&self) -> Result<CursorShapeSample, ServiceError> {
+        #[cfg(target_os = "macos")]
+        {
+            return cursor_platform_macos::capture_cursor_shape().map_err(|error| {
+                ServiceError::Failed {
+                    operation: "capture cursor shape",
+                    message: error.to_string(),
+                }
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        Err(ServiceError::Unsupported("cursor shape capture"))
     }
 }
 

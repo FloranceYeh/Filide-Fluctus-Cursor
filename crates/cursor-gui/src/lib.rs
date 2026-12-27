@@ -1,7 +1,11 @@
 use cursor_platform::{FileDialogKind, PlatformServices};
+#[cfg(target_os = "macos")]
+use cursor_platform_macos::cursor_shape::{macos_cursor_mappings_path, MacCursorMappings};
 use std::sync::Arc;
 
 mod launch;
+#[cfg(target_os = "macos")]
+mod macos_mappings;
 mod marketplace;
 mod md3_theme;
 mod native_window;
@@ -122,6 +126,14 @@ struct SettingsApp {
     button_event_tab: ButtonEventSubTab,
     #[cfg(windows)]
     fp_tab: FingerprintTab,
+    #[cfg(target_os = "macos")]
+    mac_mappings: MacCursorMappings,
+    #[cfg(target_os = "macos")]
+    mac_mappings_path: PathBuf,
+    #[cfg(target_os = "macos")]
+    mac_mappings_dirty: bool,
+    #[cfg(target_os = "macos")]
+    mac_capture_deadline: Option<Instant>,
     #[cfg(windows)]
     fp_path: PathBuf,
     #[cfg(windows)]
@@ -193,6 +205,10 @@ impl SettingsApp {
         let fp_path = custom_fingerprints_path(&config_path);
         #[cfg(windows)]
         let fp_config = FingerprintConfigFile::load(&fp_path);
+        #[cfg(target_os = "macos")]
+        let mac_mappings_path = macos_cursor_mappings_path(&config_path);
+        #[cfg(target_os = "macos")]
+        let mac_mappings = MacCursorMappings::load(&mac_mappings_path);
         let packs_dir = config_path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -247,6 +263,14 @@ impl SettingsApp {
             button_event_tab: ButtonEventSubTab::Click,
             #[cfg(windows)]
             fp_tab: FingerprintTab::Custom,
+            #[cfg(target_os = "macos")]
+            mac_mappings,
+            #[cfg(target_os = "macos")]
+            mac_mappings_path,
+            #[cfg(target_os = "macos")]
+            mac_mappings_dirty: false,
+            #[cfg(target_os = "macos")]
+            mac_capture_deadline: None,
             #[cfg(windows)]
             fp_path,
             #[cfg(windows)]
@@ -1035,6 +1059,8 @@ impl eframe::App for SettingsApp {
         self.handle_file_drop(ctx, tokens);
         #[cfg(windows)]
         self.poll_fingerprint_capture(ctx);
+        #[cfg(target_os = "macos")]
+        self.poll_macos_cursor_capture(ctx);
         #[cfg(windows)]
         self.poll_hotkey_recording(ctx);
         #[cfg(windows)]
@@ -1055,6 +1081,19 @@ impl eframe::App for SettingsApp {
                 Err(err) => {
                     self.status_text = format!("指纹配置保存失败：{err}");
                     self.fp_dirty = false;
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if self.mac_mappings_dirty {
+            match self.mac_mappings.save(&self.mac_mappings_path) {
+                Ok(()) => {
+                    self.mac_mappings_dirty = false;
+                    self.status_text = "macOS 光标映射已保存，运行时会自动热加载".to_owned();
+                }
+                Err(err) => {
+                    self.status_text = format!("macOS 光标映射保存失败：{err}");
+                    self.mac_mappings_dirty = false;
                 }
             }
         }

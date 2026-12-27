@@ -8,6 +8,7 @@ pub use backend::{BackendDescriptor, BackendId, BackendStage};
 pub use paths::{AppPaths, HostOs};
 
 use cursor_core::CursorSnapshot;
+use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
@@ -56,6 +57,41 @@ pub enum FileDialogKind {
     FingerprintExport,
 }
 
+/// Bounded image sample of the current system cursor, used by platform mapping UIs.
+/// Pixel dimensions are raster pixels; hotspot coordinates use the same pixel space.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CursorShapeSample {
+    pub width: u16,
+    pub height: u16,
+    pub hot_x: u16,
+    pub hot_y: u16,
+    pub rgba: Vec<u8>,
+}
+
+impl CursorShapeSample {
+    pub const MAX_EDGE: u16 = 256;
+
+    pub fn validate(&self) -> Result<(), ServiceError> {
+        let expected = usize::from(self.width)
+            .checked_mul(usize::from(self.height))
+            .and_then(|pixels| pixels.checked_mul(4));
+        if self.width == 0
+            || self.height == 0
+            || self.width > Self::MAX_EDGE
+            || self.height > Self::MAX_EDGE
+            || self.hot_x >= self.width
+            || self.hot_y >= self.height
+            || expected != Some(self.rgba.len())
+        {
+            return Err(ServiceError::Failed {
+                operation: "capture cursor shape",
+                message: "invalid or oversized cursor image sample".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Desktop services may be called from workers except for `pick_file`, which
 /// must be called on the GUI thread. Cancellation is `Ok(None)`. Failures and
 /// unavailable operations are errors. HTTPS must enforce the response limit,
@@ -75,6 +111,9 @@ pub trait PlatformServices: Debug + Send + Sync {
     }
     fn open_folder(&self, _path: &Path) -> Result<(), ServiceError> {
         Err(ServiceError::Unsupported("open folder"))
+    }
+    fn capture_cursor_shape(&self) -> Result<CursorShapeSample, ServiceError> {
+        Err(ServiceError::Unsupported("cursor shape capture"))
     }
 }
 

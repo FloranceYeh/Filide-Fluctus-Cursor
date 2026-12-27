@@ -20,5 +20,8 @@ tiny-skia.workspace = true
 [target.'cfg(windows)'.dependencies]
 cursor-platform-win.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+cursor-platform-macos.workspace = true
+
 [lints]
 workspace = true

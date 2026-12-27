@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use cursor_core::{Config, MotionRegistry};
 use cursor_platform::{CursorFrame, CursorInput, CursorPresenter};
-use cursor_platform_macos::{cursor_hide::SystemCursorHider, MacCursorInput, MacCursorPresenter};
+use cursor_platform_macos::{
+    cursor_hide::SystemCursorHider, cursor_shape::macos_cursor_mappings_path, MacCursorInput,
+    MacCursorPresenter,
+};
 use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
 
 const CURSOR_EDGE: u32 = 128;
@@ -299,7 +302,8 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
     };
     let (mut motion_registry, mut packs) = load_packs(&config);
     let mut presenter = MacCursorPresenter::new(CURSOR_EDGE, CURSOR_EDGE, !managed)?;
-    let mut input = MacCursorInput::new()?;
+    let mappings_path = macos_cursor_mappings_path(&config_path);
+    let mut input = MacCursorInput::with_mappings_path(Some(mappings_path))?;
     let mut timings = Timings::default();
     let mut hider = if config.hide_native_cursor {
         Some(HideHelperClient::spawn()?)

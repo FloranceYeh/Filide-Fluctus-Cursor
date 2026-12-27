@@ -4,6 +4,106 @@
 use std::time::{Duration, Instant};
 
 use cursor_core::CursorKind;
+use cursor_platform::CursorShapeSample;
+#[cfg(target_os = "macos")]
+use serde::{Deserialize, Serialize};
+
+#[cfg(target_os = "macos")]
+pub const MACOS_CURSOR_MAPPINGS_FILE: &str = "macos-cursor-mappings.json";
+
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MacCursorMapping {
+    pub label: String,
+    pub target_kind: String,
+    #[serde(default = "mapping_enabled")]
+    pub enabled: bool,
+    pub sample: CursorShapeSample,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MacCursorMappings {
+    #[serde(default)]
+    pub mappings: Vec<MacCursorMapping>,
+}
+
+#[cfg(target_os = "macos")]
+fn mapping_enabled() -> bool {
+    true
+}
+
+#[cfg(target_os = "macos")]
+impl MacCursorMappings {
+    pub fn load(path: &std::path::Path) -> Self {
+        let Ok(raw) = std::fs::read(path) else {
+            return Self::default();
+        };
+        if raw.len() > 4 * 1024 * 1024 {
+            return Self::default();
+        }
+        serde_json::from_slice(&raw)
+            .ok()
+            .filter(|file: &Self| {
+                file.mappings.len() <= 64
+                    && file.mappings.iter().all(|m| {
+                        m.sample.validate().is_ok()
+                            && CursorKind::from_id(&m.target_kind)
+                                .is_some_and(|kind| kind != CursorKind::UnknownCustom)
+                    })
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        if self.mappings.len() > 64 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "too many cursor mappings",
+            ));
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let bytes = serde_json::to_vec_pretty(self)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        if bytes.len() > 4 * 1024 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "cursor mappings file exceeds 4 MiB",
+            ));
+        }
+        let mut temporary = path.as_os_str().to_owned();
+        temporary.push(".tmp");
+        let temporary = std::path::PathBuf::from(temporary);
+        std::fs::write(&temporary, bytes)?;
+        std::fs::rename(temporary, path)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn macos_cursor_mappings_path(config_path: &std::path::Path) -> std::path::PathBuf {
+    config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join(MACOS_CURSOR_MAPPINGS_FILE)
+}
+
+#[cfg(target_os = "macos")]
+pub fn capture_cursor_shape() -> Result<CursorShapeSample, String> {
+    let sample =
+        macos::capture_current_sample().ok_or_else(|| "读取系统光标图像失败".to_owned())?;
+    let sample = CursorShapeSample {
+        width: u16::try_from(sample.width).map_err(|_| "光标图像宽度超出限制")?,
+        height: u16::try_from(sample.height).map_err(|_| "光标图像高度超出限制")?,
+        hot_x: sample.hot_x.round().clamp(0.0, f64::from(u16::MAX)) as u16,
+        hot_y: sample.hot_y.round().clamp(0.0, f64::from(u16::MAX)) as u16,
+        rgba: sample.pixels,
+    };
+    sample.validate().map_err(|err| err.to_string())?;
+    Ok(sample)
+}
 
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone)]
@@ -61,6 +161,12 @@ pub struct MacCursorShapeWatcher {
     templates: Vec<CursorFingerprint>,
     #[cfg(target_os = "macos")]
     seed_gate: SeedGate,
+    #[cfg(target_os = "macos")]
+    mappings: MacCursorMappings,
+    #[cfg(target_os = "macos")]
+    mappings_path: Option<std::path::PathBuf>,
+    #[cfg(target_os = "macos")]
+    mappings_modified: Option<std::time::SystemTime>,
     #[cfg(any(target_os = "macos", test))]
     pending_unknown: bool,
     role: CursorKind,
@@ -75,6 +181,12 @@ impl MacCursorShapeWatcher {
             templates: macos::system_cursor_templates(),
             #[cfg(target_os = "macos")]
             seed_gate: SeedGate::default(),
+            #[cfg(target_os = "macos")]
+            mappings: MacCursorMappings::default(),
+            #[cfg(target_os = "macos")]
+            mappings_path: None,
+            #[cfg(target_os = "macos")]
+            mappings_modified: None,
             #[cfg(any(target_os = "macos", test))]
             pending_unknown: false,
             role: CursorKind::UnknownCustom,
@@ -82,9 +194,18 @@ impl MacCursorShapeWatcher {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn with_mappings_path(mut self, path: std::path::PathBuf) -> Self {
+        self.mappings = MacCursorMappings::load(&path);
+        self.mappings_modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        self.mappings_path = Some(path);
+        self
+    }
+
     pub fn poll(&mut self) {
         #[cfg(target_os = "macos")]
         {
+            self.reload_mappings_if_changed();
             let seed = macos::current_cursor_seed();
             let interval_elapsed = self.last_poll.elapsed() >= Duration::from_millis(45);
             let seed_changed =
@@ -96,7 +217,7 @@ impl MacCursorShapeWatcher {
             if self.seed_gate.should_query(seed, confirm_unknown) {
                 self.last_poll = Instant::now();
                 self.seed_gate.mark_queried(seed);
-                if let Some(next) = macos::current_system_role(&self.templates) {
+                if let Some(next) = macos::current_system_role(&self.templates, &self.mappings) {
                     self.observe(next);
                 }
             }
@@ -106,6 +227,19 @@ impl MacCursorShapeWatcher {
             if self.last_poll.elapsed() >= Duration::from_millis(45) {
                 self.last_poll = Instant::now();
             }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reload_mappings_if_changed(&mut self) {
+        let Some(path) = &self.mappings_path else {
+            return;
+        };
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if modified != self.mappings_modified {
+            self.mappings = MacCursorMappings::load(path);
+            self.mappings_modified = modified;
+            self.seed_gate.has_queried = false;
         }
     }
 
@@ -201,7 +335,10 @@ mod macos {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
-    use super::{match_rgba_sample, CursorFingerprint, CursorKind, RgbaSample};
+    use super::{
+        match_rgba_sample, mean_abs_diff, CursorFingerprint, CursorKind, MacCursorMappings,
+        RgbaSample,
+    };
 
     const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
     const RTLD_LAZY: i32 = 1;
@@ -697,12 +834,37 @@ mod macos {
         }
     }
 
-    pub fn current_system_role(templates: &[CursorFingerprint]) -> Option<CursorKind> {
+    pub fn current_system_role(
+        templates: &[CursorFingerprint],
+        mappings: &MacCursorMappings,
+    ) -> Option<CursorKind> {
         let started = Instant::now();
         let Some(sample) = cgs_global_cursor_sample() else {
             // Do not fall back to deprecated currentSystemCursor, which can stall for 5s.
             return None;
         };
+        let mapped = mappings.mappings.iter().find(|mapping| {
+            if !mapping.enabled {
+                return false;
+            }
+            let stored = &mapping.sample;
+            if usize::from(stored.width) != sample.width
+                || usize::from(stored.height) != sample.height
+                || (f64::from(stored.hot_x) - sample.hot_x).abs() > 1.0
+                || (f64::from(stored.hot_y) - sample.hot_y).abs() > 1.0
+                || stored.rgba.len() != sample.pixels.len()
+            {
+                return false;
+            }
+            mean_abs_diff(&sample.pixels, &stored.rgba, false).min(mean_abs_diff(
+                &sample.pixels,
+                &stored.rgba,
+                true,
+            )) <= 12.0
+        });
+        if let Some(mapping) = mapped {
+            return CursorKind::from_id(&mapping.target_kind);
+        }
         let (role, best_role, best_mad) = match_rgba_sample(&sample, templates);
         let elapsed = started.elapsed();
         if elapsed > Duration::from_millis(20) {
@@ -718,6 +880,10 @@ mod macos {
             );
         }
         Some(role)
+    }
+
+    pub fn capture_current_sample() -> Option<RgbaSample> {
+        cgs_global_cursor_sample()
     }
 }
 
