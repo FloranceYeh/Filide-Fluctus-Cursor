@@ -8,7 +8,7 @@ body:
     attributes:
       label: 软件版本
       description: 可在设置界面左侧栏底部或「关于」页面查看
-      placeholder: "例如：v1.5.0"
+      placeholder: "例如：v1.6.0"
     validations:
       required: true
   - type: input
