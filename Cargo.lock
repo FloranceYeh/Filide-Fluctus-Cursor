@@ -1222,6 +1222,8 @@ dependencies = [
  "anyhow",
  "cursor-core",
  "cursor-gui",
+ "cursor-platform",
+ "cursor-platform-desktop",
  "cursor-platform-win",
  "cursor-render",
  "global-hotkey",

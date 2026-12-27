@@ -8,17 +8,23 @@
 //! Usage:
 //!   cursor-guard --pid <main_pid> --session <session_id> --backup <path>
 
+#[cfg(windows)]
 use std::env;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+#[cfg(windows)]
 use cursor_platform_win::process_watch::wait_for_process_exit;
+#[cfg(windows)]
 use cursor_platform_win::system_cursor::restore_from_backup_file;
 
+#[cfg(any(windows, test))]
 fn parse_arg(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
 
+#[cfg(windows)]
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
 
@@ -49,3 +55,9 @@ fn main() -> ExitCode {
 #[cfg(test)]
 #[path = "tests/main.rs"]
 mod tests;
+
+#[cfg(not(windows))]
+fn main() -> ExitCode {
+    eprintln!("Windows cursor recovery is unavailable on this platform");
+    ExitCode::FAILURE
+}
