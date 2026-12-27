@@ -57,11 +57,11 @@ python3 scripts/generate_promo_assets.py
 
 ## 社区拓展包
 
-Filide Fluctus Cursor 支持通过 \[ffcpack\[ 光标包和 \[ffmpack\[ 动效包扩展内置内容。社区拓展包统一收录在 [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) 仓库。
+Filide Fluctus Cursor 支持通过 `.ffcpack` 光标包和 `.ffmpack` 动效包扩展内置内容。社区拓展包统一收录在 [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) 仓库。
 
-- **Issue 投稿**：无需 Fork 或克隆仓库，直接填写 [社区包投稿 Issue 模板](https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml)，将 \[ffcpack\[ 或 \[ffmpack\[ 打包成 zip，并附上预览图。
+- **Issue 投稿**：无需 Fork 或克隆仓库，直接填写 [社区包投稿 Issue 模板](https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml)，将 `.ffcpack` 或 `.ffmpack` 打包成 zip，并附上预览图。
 - **自动预检**：Bot 会在 Issue 创建或编辑时下载附件，检查 zip 路径安全、文件大小、JSON 格式、包名、版本和包内数量，并把结果评论到 Issue。
-- **人工入库**：维护者确认包内容、预览图和分发协议后添加 \[approved\[ 标签，包会自动写入社区仓库并更新索引。
+- **人工入库**：维护者确认包内容、预览图和分发协议后添加 `approved` 标签，包会自动写入社区仓库并更新索引。
 - **PR 备用入口**：需要批量维护或直接使用 Git 的开发者，可以按社区仓库说明提交 PR。
 
 社区仓库中的包可以在设置界面的「主题与拓展」中导入，也可以通过文件关联或拖拽导入。包格式和字段说明见 [光标包开发与使用指南](docs/cursor-pack-guide.md) 与 [动效包开发与使用指南](docs/motion-pack-guide.md)。
