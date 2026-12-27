@@ -135,6 +135,10 @@ impl SystemCursorLease {
         self.active
     }
 
+    pub fn is_blank(&self) -> bool {
+        self.blank
+    }
+
     pub fn session_id(&self) -> &str {
         &self.session_id
     }
@@ -175,12 +179,12 @@ impl SystemCursorLease {
             self.active = true;
         }
 
-        self.blank = false;
         #[cfg(windows)]
         replace_standard_cursors_with_rgba(cursors)?;
 
         #[cfg(not(windows))]
         let _ = cursors;
+        self.blank = false;
 
         Ok(())
     }
