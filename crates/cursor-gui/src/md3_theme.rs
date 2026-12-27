@@ -19,6 +19,16 @@ pub struct Md3Tokens {
     pub error: Color32,
 }
 
+/// Fixed dimensions for the frameless settings shell.
+pub(crate) struct LayoutTokens;
+
+impl LayoutTokens {
+    pub(crate) const WINDOW_CORNER_RADIUS: u8 = 14;
+    pub(crate) const CONTENT_NW_RADIUS: u8 = 18;
+    pub(crate) const TITLEBAR_HEIGHT: f32 = 40.0;
+    pub(crate) const NAV_RAIL_WIDTH: f32 = 176.0;
+}
+
 /// Semantic pack badge colors matching `assets/ffcpack-file-icon.ico` (emerald)
 /// and `assets/ffmpack-file-icon.ico` (sky blue). Independent of the user's seed color.
 #[derive(Debug, Clone, Copy)]

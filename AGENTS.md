@@ -20,7 +20,7 @@ crates/
 ├── cursor-platform/      # OS-neutral input, frame, desktop-service and path contracts
 ├── cursor-platform-desktop/ # Native desktop-service composition and dialogs
 ├── cursor-platform-win/  # Win32 hooks, overlay window, shell guard, elevation, DPI, WinINet HTTP (`http.rs`)
-├── cursor-render/        # Geometry cache, rig vector renderer (`tiny-skia`), transforms (`d2d_backend.rs` is a placeholder)
+├── cursor-render/        # Geometry cache, rig vector renderer (`tiny-skia`), transforms (shared geometry and rig rendering)
 ├── cursor-guard/         # Watchdog / recovery helper binary
 ├── cursor-gui/           # Settings GUI (`eframe` / `egui` 0.31 + MD3 theme)
 │   └── src/
