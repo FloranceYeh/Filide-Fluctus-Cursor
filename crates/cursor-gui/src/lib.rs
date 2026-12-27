@@ -1071,11 +1071,11 @@ impl eframe::App for SettingsApp {
         // rounded background once, and keep individual panels transparent so square
         // corners never poke past the window frame.
         let screen_rect = ctx.screen_rect();
-        ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Background,
-            egui::Id::new("frameless_shell_bg"),
-        ))
-        .rect_filled(screen_rect, WINDOW_CORNER_RADIUS, tokens.surface_container);
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            screen_rect,
+            WINDOW_CORNER_RADIUS,
+            tokens.surface_container,
+        );
 
         egui::TopBottomPanel::top("md3_titlebar")
             .show_separator_line(false)
