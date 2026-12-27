@@ -81,19 +81,16 @@ pub struct CommunityPackEntry {
     pub sha256: String,
     #[serde(default)]
     pub previews: Vec<String>,
-    #[allow(dead_code)]
     #[serde(default)]
     pub item_count: Option<usize>,
     #[serde(default)]
     pub motion_count: Option<usize>,
-    #[allow(dead_code)]
     #[serde(default)]
     pub preset_count: Option<usize>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
     pub license: Option<String>,
-    #[allow(dead_code)]
     #[serde(default)]
     pub homepage: Option<String>,
     #[serde(default)]

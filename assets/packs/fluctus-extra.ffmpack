@@ -2,6 +2,7 @@
   "format_version": 1,
   "name": "Fluctus Extra",
   "version": "1.1.0",
+  "author": "Filide-Fluctus-Cursor",
   "motions": [
     {
       "id": "extra-speed-fold",

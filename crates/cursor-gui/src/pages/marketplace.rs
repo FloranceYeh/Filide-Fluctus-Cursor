@@ -408,15 +408,38 @@ impl SettingsApp {
                 {
                     meta_parts.push(format!("要求 ≥ v{min_v}"));
                 }
+                if let Some(ic) = entry.item_count {
+                    meta_parts.push(format!("{ic} 套主题"));
+                }
                 if let Some(mc) = entry.motion_count {
                     meta_parts.push(format!("{mc} 个动效"));
                 }
-                if !meta_parts.is_empty() {
-                    ui.label(
-                        egui::RichText::new(meta_parts.join(" · "))
-                            .size(11.0)
-                            .color(tokens.on_surface_variant),
-                    );
+                if let Some(pc) = entry.preset_count.filter(|&n| n > 0) {
+                    meta_parts.push(format!("{pc} 个预设"));
+                }
+                let homepage_url = entry
+                    .homepage
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| u.starts_with("https://"));
+                if !meta_parts.is_empty() || homepage_url.is_some() {
+                    ui.horizontal_wrapped(|ui| {
+                        if !meta_parts.is_empty() {
+                            ui.label(
+                                egui::RichText::new(meta_parts.join(" · "))
+                                    .size(11.0)
+                                    .color(tokens.on_surface_variant),
+                            );
+                        }
+                        if let Some(url) = homepage_url {
+                            if ui
+                                .link(egui::RichText::new("主页 ↗").size(11.0))
+                                .clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            }
+                        }
+                    });
                 }
 
                 if let Some(desc) = entry

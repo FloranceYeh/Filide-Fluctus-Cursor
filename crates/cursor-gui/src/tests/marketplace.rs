@@ -15,7 +15,7 @@ fn sha256_matches_nist_vectors_and_real_pack() {
         include_str!("../../../../assets/packs/fluctus-extra.ffmpack").replace("\r\n", "\n");
     assert_eq!(
         sha256_hex(real_motion.as_bytes()),
-        "b8087824f606c757aead73a9c91c1f7a9e12867b353fa900ac6df86e0274c986"
+        "0ddcf6e46b6ab936b2ed17c782c3650fb86cb36b65cadcfadc840bfad5c62953"
     );
 }
 
