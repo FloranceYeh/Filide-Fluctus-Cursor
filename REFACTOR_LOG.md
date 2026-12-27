@@ -42,8 +42,8 @@ workspace 测试共通过 156 个非空测试用例，0 失败。测试分组包
 | --- | --- | --- | --- |
 | C01 | 已完成 | `d67f305` | 建立分支、回退 tag、记录基线 |
 | C02 | 已完成 | `087090e` | Windows 模块命名对称化；门禁通过 |
-| C03 | 已完成 | 本提交 | `macos_prototype` 改名为 `macos_runtime`；CLI 参数保持兼容 |
-| C04 | 待执行 | — | 移除无引用 D2D 占位实现 |
+| C03 | 已完成 | `429f7c7` | `macos_prototype` 改名为 `macos_runtime`；CLI 参数保持兼容 |
+| C04 | 已完成 | 本提交 | 移除无引用 D2D 占位实现；`cursor-render` 门禁通过 |
 | C05 | 待执行 | — | 集中 GUI 壳层布局常量 |
 | C06 | 待执行 | — | 抽取 `LaunchMode` 启动分发 |
 | C07 | 待执行 | — | 抽取 macOS 管道命令枚举 |
