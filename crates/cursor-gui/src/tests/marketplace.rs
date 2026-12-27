@@ -295,3 +295,22 @@ fn preview_cache_round_trips_respects_ttl_and_uses_safe_names() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn min_version_warning_is_non_blocking_and_accurate() {
+    assert!(min_version_warning(None, "1.5.0").is_none());
+    assert!(min_version_warning(Some(""), "1.5.0").is_none());
+    assert!(min_version_warning(Some("1.5.0"), "1.5.0").is_none());
+    assert!(min_version_warning(Some("1.4.0"), "1.5.0").is_none());
+    let warn = min_version_warning(Some("2.0.0"), "1.5.0").expect("should warn");
+    assert!(warn.contains("2.0.0") && warn.contains("1.5.0"));
+    assert!(min_version_warning(Some("not-a-semver"), "1.5.0").is_some());
+
+    let cursor_pack: cursor_core::CursorPack =
+        serde_json::from_str(r#"{"name":"Test","min_ffc_version":"1.5.0"}"#).unwrap();
+    assert_eq!(cursor_pack.min_ffc_version.as_deref(), Some("1.5.0"));
+
+    let motion_pack: cursor_core::MotionPack =
+        serde_json::from_str(r#"{"name":"Test","min_ffc_version":"2.0.0"}"#).unwrap();
+    assert_eq!(motion_pack.min_ffc_version.as_deref(), Some("2.0.0"));
+}

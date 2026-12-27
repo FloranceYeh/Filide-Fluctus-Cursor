@@ -11,6 +11,7 @@ pub(crate) struct PackListEntry {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) supports_seed: bool,
+    pub(crate) min_ffc_version: Option<String>,
     pub(crate) error: Option<String>,
 }
 
@@ -20,6 +21,7 @@ pub(crate) struct MotionPackListEntry {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) motion_count: usize,
+    pub(crate) min_ffc_version: Option<String>,
     pub(crate) error: Option<String>,
 }
 
@@ -141,6 +143,7 @@ pub(crate) fn scan_motion_packs_dir(dir: &Path) -> Vec<MotionPackListEntry> {
                 name: pack.name,
                 version: pack.version,
                 motion_count: pack.motions.len(),
+                min_ffc_version: pack.min_ffc_version,
                 error: None,
             },
             Err(err) => {
@@ -154,6 +157,7 @@ pub(crate) fn scan_motion_packs_dir(dir: &Path) -> Vec<MotionPackListEntry> {
                     name: fallback_name,
                     version: String::new(),
                     motion_count: 0,
+                    min_ffc_version: None,
                     error: Some(err),
                 }
             }
@@ -184,6 +188,7 @@ pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
                 name: pack.name,
                 version: pack.version,
                 supports_seed: pack.palette.supports_seed,
+                min_ffc_version: pack.min_ffc_version,
                 error: None,
             },
             Err(err) => {
@@ -197,6 +202,7 @@ pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
                     name: fallback_name,
                     version: String::new(),
                     supports_seed: false,
+                    min_ffc_version: None,
                     error: Some(err),
                 }
             }

@@ -260,7 +260,14 @@ impl SettingsApp {
                 self.preview_renderer.set_pack(pack);
                 self.config.pack_path = Some(dest_str.clone());
                 self.installed_packs = scan_packs_dir(&self.packs_dir);
-                self.status_text = format!("已导入并启用：{name} v{version}");
+                self.status_text = if let Some(warn) = marketplace::min_version_warning(
+                    self.preview_renderer.active_pack().min_ffc_version.as_deref(),
+                    env!("CARGO_PKG_VERSION"),
+                ) {
+                    format!("已导入并启用：{name} v{version}；⚠ {warn}")
+                } else {
+                    format!("已导入并启用：{name} v{version}")
+                };
                 // The destination may replace an already active pack at the same path,
                 // which the path-based appearance key cannot detect on its own.
                 self.static_sync_prompt_visible = true;
@@ -591,11 +598,24 @@ impl SettingsApp {
                                                             &self.config.active_motion_pack_paths(),
                                                         );
                                                     self.motion_registry = reg;
-                                                    self.status_text = format!(
-                                                        "已导入并启用动效包：{}（{} 个动效）",
-                                                        pack.name,
-                                                        pack.motions.len()
-                                                    );
+                                                    self.status_text = if let Some(warn) =
+                                                        marketplace::min_version_warning(
+                                                            pack.min_ffc_version.as_deref(),
+                                                            env!("CARGO_PKG_VERSION"),
+                                                        )
+                                                    {
+                                                        format!(
+                                                            "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
+                                                            pack.name,
+                                                            pack.motions.len()
+                                                        )
+                                                    } else {
+                                                        format!(
+                                                            "已导入并启用动效包：{}（{} 个动效）",
+                                                            pack.name,
+                                                            pack.motions.len()
+                                                        )
+                                                    };
                                                     self.dirty = true;
                                                 }
                                                 Err(err) => {

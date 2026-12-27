@@ -614,6 +614,19 @@ pub fn is_version_compatible(current: &str, required: &str) -> bool {
     }
 }
 
+/// Returns a non-blocking warning message if a pack declares a `min_ffc_version`
+/// higher than (or unparseable relative to) `current`.
+pub fn min_version_warning(min_ffc_version: Option<&str>, current: &str) -> Option<String> {
+    let required = min_ffc_version.map(str::trim).filter(|s| !s.is_empty())?;
+    if !is_version_compatible(current, required) {
+        Some(format!(
+            "建议 Filide Fluctus Cursor v{required} 或更高版本（当前 v{current}）"
+        ))
+    } else {
+        None
+    }
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a_2f98,

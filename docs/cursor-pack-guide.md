@@ -79,6 +79,7 @@
 | `name` | `string` | 必填 | 光标包显示名称 |
 | `version` | `string` | `"1.0.0"` | 语义化版本号 |
 | `author` | `string` | `""` | 作者名称 |
+| `min_ffc_version` | `string?` | `null` | 可选。建议的最低客户端版本；本地导入低于该版本时仅发出警告，不会拦截 |
 | `canvas_size` | `f32` | `32.0` | 逻辑画布尺寸（所有坐标均基于此坐标系） |
 | `palette` | `PackPalette` | 默认支持种子色 | 语义色板与 `material-colors` 映射规则 |
 | `cursors` | `PackThemes` | 空 | 分 `light` / `dark` 两套光标映射 |
