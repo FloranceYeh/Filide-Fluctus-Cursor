@@ -830,10 +830,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "cursor-platform"
+version = "1.6.1"
+dependencies = [
+ "cursor-core",
+ "thiserror 2.0.24",
+]
+
+[[package]]
+name = "cursor-platform-desktop"
+version = "1.6.1"
+dependencies = [
+ "cursor-platform",
+ "cursor-platform-win",
+ "rfd",
+]
+
+[[package]]
 name = "cursor-platform-win"
 version = "1.6.1"
 dependencies = [
  "cursor-core",
+ "cursor-platform",
  "glam",
  "serde",
  "serde_json",

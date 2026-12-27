@@ -14,6 +14,8 @@ pub mod ipc;
 pub mod overlay_win;
 pub mod process_watch;
 pub mod refresh;
+#[cfg(windows)]
+pub mod services;
 pub mod shell_guard;
 pub mod single_instance;
 pub mod system_cursor;

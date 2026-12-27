@@ -1,0 +1,165 @@
+//! Composition of desktop services. Cursor takeover is supplied by native runtimes.
+#![forbid(unsafe_code)]
+use cursor_platform::{
+    AppPaths, BackendDescriptor, BackendId, FileDialogKind, PlatformCapabilities,
+    PlatformDiagnostics, PlatformServices, ServiceError,
+};
+use std::path::Path;
+use std::sync::Arc;
+
+pub fn native_services() -> Arc<dyn PlatformServices> {
+    Arc::new(DesktopServices)
+}
+
+#[derive(Debug)]
+pub struct DesktopServices;
+
+impl PlatformServices for DesktopServices {
+    fn backend(&self) -> BackendDescriptor {
+        #[cfg(windows)]
+        {
+            return BackendDescriptor::native_runtime_available(BackendId::Windows);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            return BackendDescriptor::native_runtime_planned(BackendId::MacOs);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let id = match std::env::var("XDG_SESSION_TYPE").as_deref() {
+                Ok("x11") => BackendId::LinuxX11,
+                Ok("wayland") => BackendId::LinuxWayland,
+                _ => BackendId::LinuxUnknown,
+            };
+            return BackendDescriptor::native_runtime_planned(id);
+        }
+        #[allow(unreachable_code)]
+        BackendDescriptor::shared_only(BackendId::Unsupported)
+    }
+
+    fn paths(&self) -> AppPaths {
+        AppPaths::discover()
+    }
+    fn capabilities(&self) -> PlatformCapabilities {
+        let base = {
+            #[cfg(windows)]
+            {
+                cursor_platform_win::services::WindowsServices.capabilities()
+            }
+            #[cfg(not(windows))]
+            {
+                PlatformCapabilities::default()
+            }
+        };
+        PlatformCapabilities {
+            file_dialogs: cfg!(any(windows, target_os = "macos")),
+            ..base
+        }
+    }
+    fn diagnostics(&self) -> PlatformDiagnostics {
+        #[cfg(windows)]
+        {
+            cursor_platform_win::services::WindowsServices.diagnostics()
+        }
+        #[cfg(not(windows))]
+        {
+            PlatformDiagnostics {
+                os_version: std::env::consts::OS.into(),
+                elevated: None,
+                system_dpi: None,
+            }
+        }
+    }
+    fn http_get_bytes(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, ServiceError> {
+        #[cfg(windows)]
+        {
+            cursor_platform_win::services::WindowsServices.http_get_bytes(url, max_bytes)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (url, max_bytes);
+            Err(ServiceError::Unsupported("HTTPS"))
+        }
+    }
+    fn pick_file(&self, kind: FileDialogKind) -> Result<Option<std::path::PathBuf>, ServiceError> {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let (title, ext) = match kind {
+                FileDialogKind::CursorPack => ("Fluctus Cursor Pack", "ffcpack"),
+                FileDialogKind::MotionPack => ("Fluctus Motion Pack", "ffmpack"),
+                _ => ("Fingerprint JSON", "json"),
+            };
+            let dialog = rfd::FileDialog::new()
+                .set_title(title)
+                .add_filter(title, &[ext]);
+            Ok(if kind == FileDialogKind::FingerprintExport {
+                dialog.set_file_name("custom-fingerprints.json").save_file()
+            } else {
+                dialog.pick_file()
+            })
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            let _ = kind;
+            Err(ServiceError::Unsupported("file dialogs"))
+        }
+    }
+    fn open_folder(&self, path: &Path) -> Result<(), ServiceError> {
+        std::fs::create_dir_all(path)?;
+        #[cfg(windows)]
+        let command = "explorer.exe";
+        #[cfg(target_os = "macos")]
+        let command = "open";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let command = "xdg-open";
+        // Canonical absolute paths cannot be interpreted as command options.
+        let path = std::fs::canonicalize(path)?;
+        std::process::Command::new(command).arg(path).spawn()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn backend_descriptor_matches_the_host() {
+        let backend = native_services().backend();
+        #[cfg(windows)]
+        assert_eq!(
+            backend,
+            BackendDescriptor::native_runtime_available(BackendId::Windows)
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            backend,
+            BackendDescriptor::native_runtime_planned(BackendId::MacOs)
+        );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            backend.stage,
+            cursor_platform::BackendStage::NativeRuntimePlanned
+        );
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+        assert_eq!(
+            backend,
+            BackendDescriptor::shared_only(BackendId::Unsupported)
+        );
+    }
+
+    #[test]
+    fn unsupported_runtime_is_reported_honestly() {
+        let services = native_services();
+        assert_eq!(services.capabilities().cursor_overlay, cfg!(windows));
+        assert_eq!(services.capabilities().https, cfg!(windows));
+        #[cfg(not(windows))]
+        {
+            assert!(matches!(
+                services.http_get_bytes("https://example.com", 1),
+                Err(ServiceError::Unsupported(_))
+            ));
+            assert_eq!(services.diagnostics().elevated, None);
+            assert_eq!(services.diagnostics().system_dpi, None);
+        }
+    }
+}

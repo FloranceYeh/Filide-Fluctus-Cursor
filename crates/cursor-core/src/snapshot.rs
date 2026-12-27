@@ -21,9 +21,10 @@ impl ButtonMask {
 /// Small immutable frame snapshot produced by the platform input tracker.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CursorSnapshot {
-    /// Cursor position in DPI-independent pixels (DIPs).
+    /// Desktop position in the input backend's coordinate space. Windows uses
+    /// physical pixels. Input and presentation must agree on the same space.
     pub position: Vec2,
-    /// Estimated velocity in DIPs/sec.
+    /// Estimated velocity in desktop coordinate units per second.
     pub velocity: Vec2,
     /// Active cursor role reported by the OS.
     pub kind: CursorKind,
@@ -31,7 +32,7 @@ pub struct CursorSnapshot {
     pub buttons: ButtonMask,
     /// Accumulated mouse wheel delta since the previous frame (`120` = one notch).
     pub wheel_delta: i32,
-    /// Whether the OS cursor is currently visible (`CURSOR_SHOWING` is set).
+    /// Whether the native backend reports the system cursor as visible.
     pub visible: bool,
     /// Monotonic timestamp in seconds.
     pub timestamp_sec: f64,

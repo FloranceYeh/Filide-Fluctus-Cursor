@@ -1,0 +1,18 @@
+[package]
+name = "cursor-platform-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+cursor-platform.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+cursor-platform-win.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd.workspace = true
+
+[lints]
+workspace = true
