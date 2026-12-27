@@ -6,8 +6,9 @@ use glam::Vec2;
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameTransform<'a> {
+    /// Screen-relative offsets in logical animation units. Radii use pack units.
     pub trail: &'a [TrailPoint],
-    /// Hotspot displacement from the frame center, in output pixels.
+    /// Hotspot displacement from the frame center, in logical animation units.
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
     /// Authoritative unified cursor rotation angle in radians around `hotspot`.

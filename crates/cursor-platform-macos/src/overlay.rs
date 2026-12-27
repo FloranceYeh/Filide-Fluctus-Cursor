@@ -13,8 +13,8 @@ mod native {
         pub fn ffc_overlay_present(
             handle: *mut c_void,
             pixels: *const u8,
-            width: u32,
-            height: u32,
+            width_pixels: u32,
+            height_pixels: u32,
             x: f64,
             y: f64,
             logical_width: f64,
@@ -24,7 +24,7 @@ mod native {
         pub fn ffc_overlay_stop_requested(handle: *mut c_void) -> bool;
         pub fn ffc_overlay_scroll_available(handle: *mut c_void) -> bool;
         pub fn ffc_overlay_take_scroll(handle: *mut c_void) -> i32;
-        pub fn ffc_pointer_scale() -> f64;
+        pub fn ffc_backing_scale_at(x: f64, y: f64) -> f64;
     }
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -95,13 +95,14 @@ pub struct MacOverlayWindow {
     #[cfg(target_os = "macos")]
     handle: std::ptr::NonNull<std::ffi::c_void>,
     #[cfg(target_os = "macos")]
-    width: u32,
+    width_points: u32,
     #[cfg(target_os = "macos")]
-    height: u32,
+    height_points: u32,
     _main_thread: PhantomData<Rc<()>>,
 }
 
 impl MacOverlayWindow {
+    /// Creates a window with dimensions in logical screen points.
     pub fn new(width: u32, height: u32) -> Result<Self, PlatformError> {
         if width == 0 || height == 0 {
             return Err(PlatformError::MacOs("overlay size must be positive".into()));
@@ -115,8 +116,8 @@ impl MacOverlayWindow {
                 })?;
             Ok(Self {
                 handle,
-                width,
-                height,
+                width_points: width,
+                height_points: height,
                 _main_thread: PhantomData,
             })
         }
@@ -162,14 +163,18 @@ impl MacOverlayWindow {
         0
     }
 
-    pub fn pointer_scale(&self) -> f64 {
+    /// Backing pixels per point for the same CoreGraphics sample used by animation.
+    pub fn backing_scale_at(&self, position: (f64, f64)) -> f64 {
         #[cfg(target_os = "macos")]
         // SAFETY: Main-thread NSScreen access.
         unsafe {
-            native::ffc_pointer_scale().clamp(1.0, 4.0)
+            native::ffc_backing_scale_at(position.0, position.1).clamp(1.0, 4.0)
         }
         #[cfg(not(target_os = "macos"))]
-        1.0
+        {
+            let _ = position;
+            1.0
+        }
     }
 
     pub fn set_visible(&mut self, visible: bool) {
@@ -189,10 +194,18 @@ impl MacOverlayWindow {
         frame
             .validate()
             .map_err(|e| PlatformError::MacOs(e.to_string()))?;
+        #[cfg(target_os = "macos")]
         let position = if frame.late_latch {
-            current_mouse_location().unwrap_or((frame.position.0 as f64, frame.position.1 as f64))
+            // Preserve the raster density chosen for this frame at a display boundary.
+            current_mouse_location()
+                .filter(|&point| {
+                    (self.backing_scale_at(point) - frame.width as f64 / self.width_points as f64)
+                        .abs()
+                        < 1e-6
+                })
+                .unwrap_or(frame.position)
         } else {
-            (frame.position.0 as f64, frame.position.1 as f64)
+            frame.position
         };
         #[cfg(target_os = "macos")]
         // SAFETY: Buffer length validated above. Bridge copies it before returning.
@@ -204,8 +217,8 @@ impl MacOverlayWindow {
                 frame.height,
                 position.0,
                 position.1,
-                self.width as f64,
-                self.height as f64,
+                self.width_points as f64,
+                self.height_points as f64,
             ) {
                 return Ok(());
             }
@@ -214,10 +227,7 @@ impl MacOverlayWindow {
             ))
         }
         #[cfg(not(target_os = "macos"))]
-        {
-            let _ = position;
-            Err(PlatformError::UnsupportedPlatform)
-        }
+        Err(PlatformError::UnsupportedPlatform)
     }
 }
 

@@ -39,6 +39,7 @@ pub struct RigVectorRenderer {
     theme: ThemeVariant,
     seed_color: [u8; 3],
     base_scale: f32,
+    output_scale: cursor_core::CoordinateScale,
     default_pack: CursorPack,
     extra_packs: Vec<CursorPack>,
     pack_revision: u64,
@@ -62,6 +63,7 @@ impl RigVectorRenderer {
             theme,
             seed_color: default_pack.palette.default_seed,
             base_scale: 1.0,
+            output_scale: cursor_core::CoordinateScale::ONE,
             default_pack,
             extra_packs: Vec::new(),
             pack_revision: 0,
@@ -214,8 +216,21 @@ impl RigVectorRenderer {
         resolve_pack_color(color_ref, palette, self.seed_color, self.theme, recolorable)
     }
 
+    /// Raster pixels per logical animation unit. Independent of user size and SSAA.
+    pub fn set_output_scale(&mut self, scale: cursor_core::CoordinateScale) {
+        if self.output_scale != scale {
+            self.output_scale = scale;
+            self.invalidate_render_cache();
+        }
+    }
+
+    fn raster_scale(&self) -> f32 {
+        self.base_scale * self.output_scale.factor()
+    }
+
+    /// User-selected cursor size relative to pack viewBox geometry.
     pub fn set_base_scale(&mut self, scale: f32) {
-        if self.base_scale!=scale.clamp(0.5, 8.0) {
+        if self.base_scale != scale.clamp(0.5, 8.0) {
             self.base_scale = scale.clamp(0.5, 8.0);
             self.invalidate_render_cache();
         }
@@ -526,9 +541,11 @@ impl RigVectorRenderer {
         let switching = from_kind != to_kind;
         let t = if switching { transform.morph_t } else { 1.0 };
         let tc = t.clamp(0.0, 1.0);
-        let cx = pixmap.width() as f32 * 0.5 + transform.hotspot.x * ssaa_scale;
-        let cy = pixmap.height() as f32 * 0.5 + transform.hotspot.y * ssaa_scale;
-        let s = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
+        let cx = pixmap.width() as f32 * 0.5
+            + transform.hotspot.x * self.output_scale.factor() * ssaa_scale;
+        let cy = pixmap.height() as f32 * 0.5
+            + transform.hotspot.y * self.output_scale.factor() * ssaa_scale;
+        let s = (transform.scale * self.raster_scale() * ssaa_scale).max(0.05);
 
         let hx = from.hotspot[0] + (to.hotspot[0] - from.hotspot[0]) * tc;
         let hy = from.hotspot[1] + (to.hotspot[1] - from.hotspot[1]) * tc;
@@ -702,19 +719,20 @@ fn draw_trail(
     transform: &FrameTransform,
     color: [u8; 3],
     base_scale: f32,
+    output_scale: f32,
     ssaa: f32,
     dirty: &mut Option<[f32; 4]>,
 ) {
     let size = Vec2::new(target.width() as f32, target.height() as f32);
     let center = size * 0.5;
-    let hotspot = center + transform.hotspot * ssaa;
+    let hotspot = center + transform.hotspot * output_scale * ssaa;
     let stride = target.width() as usize;
     let pixels = target.data_mut();
     let opacity = transform.opacity * transform.motion_sample.opacity;
     for pair in transform.trail.windows(2) {
         let (head, tail) = (pair[0], pair[1]);
-        let a = hotspot + head.offset * ssaa;
-        let b = hotspot + tail.offset * ssaa;
+        let a = hotspot + head.offset * output_scale * ssaa;
+        let b = hotspot + tail.offset * output_scale * ssaa;
         let delta = b - a;
         let len_sq = delta.length_squared().max(0.001);
         let pad = Vec2::splat(head.radius.max(tail.radius) * base_scale * ssaa + 1.0);
@@ -1113,12 +1131,14 @@ impl CursorRenderer for RigVectorRenderer {
             if let Some(Some(src)) = self.bitmap_cache.get(&cache_key) {
                 let logical_w = bmp.size.map(|s| s[0]).unwrap_or(canvas_size).max(1.0);
                 let logical_h = bmp.size.map(|s| s[1]).unwrap_or(canvas_size).max(1.0);
-                let sx = (logical_w * self.base_scale) / src.width().max(1) as f32;
-                let sy = (logical_h * self.base_scale) / src.height().max(1) as f32;
-                let cx = self.pixmap.width() as f32 * 0.5;
-                let cy = self.pixmap.height() as f32 * 0.5;
-                let tx = cx - hotspot[0] * self.base_scale;
-                let ty = cy - hotspot[1] * self.base_scale;
+                let sx = (logical_w * self.raster_scale()) / src.width().max(1) as f32;
+                let sy = (logical_h * self.raster_scale()) / src.height().max(1) as f32;
+                let cx = self.pixmap.width() as f32 * 0.5
+                    + transform.hotspot.x * self.output_scale.factor();
+                let cy = self.pixmap.height() as f32 * 0.5
+                    + transform.hotspot.y * self.output_scale.factor();
+                let tx = cx - hotspot[0] * self.raster_scale();
+                let ty = cy - hotspot[1] * self.raster_scale();
                 let xf = Transform::from_scale(sx, sy).post_translate(tx, ty);
                 let paint = PixmapPaint {
                     opacity: transform.opacity.clamp(0.0, 1.0),
@@ -1169,15 +1189,16 @@ impl CursorRenderer for RigVectorRenderer {
         let mut dirty_bounds: Option<[f32; 4]> = None;
 
         let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5
-            + transform.hotspot * ssaa_scale;
-        let scale = (transform.scale * self.base_scale * ssaa_scale).max(0.05);
+            + transform.hotspot * self.output_scale.factor() * ssaa_scale;
+        let scale = (transform.scale * self.raster_scale() * ssaa_scale).max(0.05);
         if !transform.trail.is_empty() {
             let (accent, _) = self.dot_colors(palette);
             draw_trail(
                 &mut target,
                 transform,
                 accent,
-                self.base_scale,
+                self.raster_scale(),
+                self.output_scale.factor(),
                 ssaa_scale,
                 &mut dirty_bounds,
             );

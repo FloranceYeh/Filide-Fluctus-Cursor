@@ -56,7 +56,10 @@ impl CursorPresenter for crate::overlay_win::OverlayWindow {
             frame.width,
             frame.height,
             frame.pixels,
-            frame.position,
+            (
+                frame.position.0.round() as i32,
+                frame.position.1.round() as i32,
+            ),
             frame.late_latch,
         )
     }

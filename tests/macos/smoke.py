@@ -25,6 +25,16 @@ def trial(config, hide, stop=None):
             log = ''.join(start)
             if f'hide_count_held={str(hide).lower()}' not in log:
                 raise RuntimeError(log)
+            geometry = re.search(
+                r'geometry points=([\d.]+)x([\d.]+) raster_pixels=(\d+)x(\d+) contents_scale=([\d.]+)',
+                log)
+            if not geometry:
+                raise RuntimeError(log)
+            width_pt, height_pt, width_px, height_px, scale = map(float, geometry.groups())
+            if (width_pt != 128 or height_pt != 128 or
+                    width_px != width_pt * scale or height_px != height_pt * scale):
+                raise RuntimeError(log)
+            print(geometry.group())
             if stop:
                 app.send_signal(stop)
                 log += app.communicate(timeout=5)[1]
@@ -70,7 +80,7 @@ def main():
             trial(path, hide)
         for stop in (signal.SIGINT, signal.SIGTERM):
             trial(path, True, stop)
-    print('PASS: packs, role sequence, native yield, timeout, SIGINT and SIGTERM')
+    print('PASS: point/pixel geometry, packs, role sequence, native yield, timeout, SIGINT and SIGTERM')
 
 
 if __name__ == '__main__':

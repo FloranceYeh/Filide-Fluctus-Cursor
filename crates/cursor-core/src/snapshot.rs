@@ -21,10 +21,11 @@ impl ButtonMask {
 /// Small immutable frame snapshot produced by the platform input tracker.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CursorSnapshot {
-    /// Desktop position in the input backend's coordinate space. Windows uses
-    /// physical pixels. Input and presentation must agree on the same space.
+    /// Native input uses desktop coordinates (macOS pt, Windows physical px).
+    /// `MotionCoordinates::normalize` produces a separate, continuous logical
+    /// position for animation. Only the native sample is used for placement.
     pub position: Vec2,
-    /// Estimated velocity in desktop coordinate units per second.
+    /// Estimated velocity per second in the same units as `position`.
     pub velocity: Vec2,
     /// Active cursor role reported by the OS.
     pub kind: CursorKind,

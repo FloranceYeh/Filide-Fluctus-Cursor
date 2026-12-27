@@ -44,7 +44,7 @@ impl CursorInput for RecordedInput {
 struct MemoryPresenter {
     frames: usize,
     images: HashSet<Vec<u8>>,
-    position: (i32, i32),
+    position: (f64, f64),
 }
 
 impl CursorPresenter for MemoryPresenter {
@@ -78,12 +78,14 @@ fn packs_input_animation_render_and_presentation_work_without_native_apis(
     ))?);
     let mut scene = SceneAnimator::new(&config, &registry);
     let mut input = RecordedInput::default();
+    let mut coordinates = cursor_core::MotionCoordinates::default();
     let mut presenter = MemoryPresenter::default();
     let mut last_kind = CursorKind::Normal;
     let mut active_ticks = 0;
     for tick in 0..180 {
         let snap = input.sample_cursor(tick as f64 / 120.0)?;
-        let frame = scene.step(&snap, 1.0 / 120.0, &config, &registry, &renderer);
+        let motion = coordinates.normalize(&snap, cursor_core::CoordinateScale::ONE);
+        let frame = scene.step(&motion, 1.0 / 120.0, &config, &registry, &renderer);
         last_kind = frame.kind;
         active_ticks += usize::from(frame.active);
         renderer.render_frame(frame.kind, &frame.transform)?;
@@ -92,13 +94,13 @@ fn packs_input_animation_render_and_presentation_work_without_native_apis(
             width,
             height,
             pixels: renderer.frame_pixels(),
-            position: (snap.position.x as i32, snap.position.y as i32),
+            position: (snap.position.x as f64, snap.position.y as f64),
             late_latch: frame.transform.trail.is_empty(),
         })?;
     }
     assert_eq!(presenter.frames, 180);
     assert_eq!(last_kind, CursorKind::Text);
-    assert_eq!(presenter.position, (20, 50));
+    assert_eq!(presenter.position, (20.0, 50.0));
     assert!(active_ticks > 10);
     assert!(
         presenter.images.len() > 20,

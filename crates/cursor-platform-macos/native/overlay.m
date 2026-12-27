@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <stdint.h>
+#include <stdio.h>
 
 // This bridge is confined to the AppKit main thread. ARC owns all AppKit objects.
 @interface FFCOverlay : NSObject
@@ -11,6 +12,7 @@
 @property id localMonitor;
 @property double wheel;
 @property BOOL stopRequested;
+@property CGFloat loggedRasterScale;
 @end
 
 @implementation FFCOverlay
@@ -118,8 +120,17 @@ bool ffc_overlay_present(void *handle, const uint8_t *pixels, uint32_t width, ui
         if (!NSEqualPoints(overlay.window.frame.origin, origin)) {
             [overlay.window setFrameOrigin:origin];
         }
+        // The image is already rasterized at backing resolution. Window geometry is in points.
+        overlay.window.contentView.layer.contentsScale = (CGFloat)width / logicalWidth;
         overlay.window.contentView.layer.contents = (__bridge id)image;
         [CATransaction commit];
+        CGFloat rasterScale = overlay.window.contentView.layer.contentsScale;
+        if (overlay.loggedRasterScale != rasterScale) {
+            NSSize points = overlay.window.contentView.bounds.size;
+            fprintf(stderr, "[macos-overlay] geometry points=%gx%g raster_pixels=%ux%u contents_scale=%g\n",
+                    points.width, points.height, width, height, rasterScale);
+            overlay.loggedRasterScale = rasterScale;
+        }
         CGImageRelease(image);
         if (overlay.window.alphaValue == 0) overlay.window.alphaValue = 1;
         if (!overlay.window.visible) [overlay.window orderFrontRegardless];
@@ -172,9 +183,10 @@ int32_t ffc_overlay_take_scroll(void *handle) {
     return whole;
 }
 
-double ffc_pointer_scale(void) {
+double ffc_backing_scale_at(double x, double y) {
     @autoreleasepool {
-        NSPoint point = NSEvent.mouseLocation;
+        double mainHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
+        NSPoint point = NSMakePoint(x, mainHeight - y);
         for (NSScreen *screen in NSScreen.screens) {
             if (NSPointInRect(point, screen.frame)) return screen.backingScaleFactor;
         }

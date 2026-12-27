@@ -161,11 +161,17 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         renderer.set_seed_color(config.cursor_seed_color);
         renderer.set_supersample_2x(config.supersample_2x);
         renderer.set_packs(packs.clone());
-        renderer.set_base_scale(config.cursor_size_scale * scale as f32);
+        renderer.set_base_scale(config.cursor_size_scale);
+        renderer.set_output_scale(
+            cursor_core::CoordinateScale::new(scale as f32)
+                .ok_or_else(|| anyhow::anyhow!("invalid backing scale {scale}"))?,
+        );
         eprintln!("[macos-prototype] backing_scale={scale}");
         Ok(renderer)
     };
-    let mut scale = presenter.pointer_scale();
+    let initial = input.sample_cursor(0.0)?;
+    let mut scale =
+        presenter.backing_scale_at((initial.position.x as f64, initial.position.y as f64));
     let mut renderer = make_renderer(scale)?;
     let mut frames = 0u64;
     let mut yielded = 0u64;
@@ -175,6 +181,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     let mut scroll_total = 0i64;
 
     let mut scene = SceneAnimator::new(&config, &motion_registry);
+    let mut motion_coordinates = cursor_core::MotionCoordinates::default();
     // Account for first-time AppKit event dispatch separately from animation.
     timings.measure("startup_pump", || presenter.pump_events());
     let start = Instant::now();
@@ -199,6 +206,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         scroll_total += sample.wheel_delta as i64;
         button_samples +=
             u64::from(sample.buttons.left || sample.buttons.middle || sample.buttons.right);
+        let motion = motion_coordinates.normalize(&sample, cursor_core::CoordinateScale::ONE);
         let changed = role != Some(sample.kind);
         if changed {
             eprintln!("[macos-prototype] role={:?}", sample.kind);
@@ -214,19 +222,23 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
             previous = now;
             continue;
         }
-        let next_scale = timings.measure("scale", || presenter.pointer_scale());
+        let next_scale = timings.measure("scale", || {
+            presenter.backing_scale_at((sample.position.x as f64, sample.position.y as f64))
+        });
         if next_scale != scale {
             scale = next_scale;
             renderer = timings.measure("rebuild", || make_renderer(scale))?;
         }
+        let mut late_latch = true;
         timings.measure("render", || {
             let frame = scene.step(
-                &sample,
+                &motion,
                 elapsed.as_secs_f32().clamp(0.001, 0.05),
                 &config,
                 &motion_registry,
                 &renderer,
             );
+            late_latch = frame.transform.trail.is_empty();
             renderer.render_frame(frame.kind, &frame.transform)
         })?;
         let (width, height) = renderer.frame_size();
@@ -235,11 +247,8 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
                 width,
                 height,
                 pixels: renderer.frame_pixels(),
-                position: (
-                    sample.position.x.round() as i32,
-                    sample.position.y.round() as i32,
-                ),
-                late_latch: true,
+                position: (sample.position.x as f64, sample.position.y as f64),
+                late_latch,
             })
         })?;
         // Acquire the hide count only after the replacement frame was uploaded.

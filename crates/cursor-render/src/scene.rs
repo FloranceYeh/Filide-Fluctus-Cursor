@@ -52,6 +52,7 @@ impl SceneAnimator {
         self.transition = TransitionAnimator::new(kind);
     }
 
+    /// Input position and velocity must use logical animation units.
     pub fn step<'a>(
         &'a mut self,
         snap: &CursorSnapshot,

@@ -80,8 +80,9 @@ pub trait PlatformServices: Debug + Send + Sync {
 
 /// Input uses the native backend's desktop coordinate space and seconds.
 /// Input and presentation must use the same coordinate space. Windows uses
-/// physical screen pixels. Backends using logical points must convert rendered
-/// frame placement and motion sensitivity at their display boundary. Platform
+/// physical screen pixels and macOS uses logical points. Before animation, use
+/// `cursor_core::MotionCoordinates` with native units per logical unit. Keep the
+/// original sample for native placement and use output scale for rasterization. Platform
 /// cursor identity is resolved by the native backend before producing a sample.
 /// This trait deliberately has no Send bound because native APIs may be affine.
 pub trait CursorInput {
@@ -98,7 +99,8 @@ pub struct CursorFrame<'a> {
     pub width: u32,
     pub height: u32,
     pub pixels: &'a [u8],
-    pub position: (i32, i32),
+    /// Floating-point native coordinates retain sub-point macOS positions.
+    pub position: (f64, f64),
     pub late_latch: bool,
 }
 
@@ -107,10 +109,15 @@ impl CursorFrame<'_> {
         let len = (self.width as usize)
             .checked_mul(self.height as usize)
             .and_then(|n| n.checked_mul(4));
-        if self.width == 0 || self.height == 0 || len != Some(self.pixels.len()) {
+        if self.width == 0
+            || self.height == 0
+            || len != Some(self.pixels.len())
+            || !self.position.0.is_finite()
+            || !self.position.1.is_finite()
+        {
             return Err(ServiceError::Failed {
                 operation: "present frame",
-                message: "invalid RGBA dimensions or byte length".into(),
+                message: "invalid RGBA dimensions, byte length or desktop position".into(),
             });
         }
         Ok(())
@@ -129,6 +136,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frame_preserves_fractional_negative_positions_and_rejects_nonfinite() {
+        let mut frame = CursorFrame {
+            width: 1,
+            height: 1,
+            pixels: &[0; 4],
+            position: (-100.25, -0.5),
+            late_latch: false,
+        };
+        assert!(frame.validate().is_ok());
+        for position in [(f64::NAN, 0.0), (0.0, f64::INFINITY)] {
+            frame.position = position;
+            assert!(frame.validate().is_err());
+        }
+    }
+
+    #[test]
     fn frame_rejects_invalid_dimensions_and_overflow() {
         for (width, height, pixels) in [
             (0, 1, &[][..]),
@@ -139,7 +162,7 @@ mod tests {
                 width,
                 height,
                 pixels,
-                position: (0, 0),
+                position: (0.0, 0.0),
                 late_latch: false
             }
             .validate()
@@ -149,7 +172,7 @@ mod tests {
             width: 1,
             height: 1,
             pixels: &[0; 4],
-            position: (-1, 2),
+            position: (-1.25, 2.5),
             late_latch: true
         }
         .validate()
