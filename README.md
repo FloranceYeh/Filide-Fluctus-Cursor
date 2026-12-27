@@ -2,7 +2,7 @@
 
 ![Filide-Fluctus-Cursor Banner](assets/promo/hero-banner.png)
 
-基于 Rust Cargo Workspace 的 Windows 动态光标覆盖层引擎，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**FIlide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
+基于 Rust Cargo Workspace 的动态光标引擎，Windows 提供当前完整的系统光标运行时，macOS 和 Linux 先复用共享功能与预览管线，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**FIlide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
 
 > **命名说明**：**Filide** 代表静态视觉风格（如 **FIlide Cursor**、**Filide Font**）；*Fluctus*（波动 / 流动）代表这套风格动起来的动态语言。**Filide Fluctus Cursor**（可简称 **Fluctus Cursor**，请勿简称为 **FIlide Cursor**）是基于纯 Rust 打造的动态光标引擎，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
 
@@ -120,31 +120,40 @@ Filide-Fluctus-Cursor/
 │   └── generate_promo_video.py      # 宣传视频生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack / .ffmpack 模型、SlotPlayer、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
-│   ├── cursor-platform-win/  # 唯一允许 unsafe / Win32 API 的隔离层（覆盖层、DPI V2、钩子、cursor_mappings 映射表、轮廓指纹匹配、MagShowSystemCursor 隐藏、备份恢复、UIPI 避让、HKCU 文件关联与 IPC）
-│   ├── cursor-render/        # RigVectorRenderer、material-colors 色板解析与渲染抽象
+│   ├── cursor-platform/      # OS 无关的平台契约、能力、目录和坐标边界
+│   ├── cursor-platform-desktop/ # 宿主服务组合与后端状态探测
+│   ├── cursor-platform-win/  # Win32 API 隔离层（覆盖层、DPI V2、钩子、cursor_mappings 映射表、轮廓指纹匹配、MagShowSystemCursor 隐藏、备份恢复、UIPI 避让、HKCU 文件关联与 IPC）
+│   ├── cursor-render/        # SceneAnimator、RigVectorRenderer、material-colors 色板解析与渲染抽象
 │   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包叠层热切换、ParamSchema 自动渲染、完整内嵌 FilideFontSC）
 │   ├── cursor-guard/         # 独立崩溃恢复守护进程
 │   └── cursor-app/           # 统一入口（主循环、托盘线程、--gui / --guard / --import 分发、build.rs 多图标嵌入）
-    ├── architecture.md
-    └── recovery-protocol.md
+└── docs/
+    ├── platform-architecture.md # 跨平台边界与能力说明
+    ├── roadmap.md               # 多平台里程碑与验收标准
+    └── macos-rebuild.md         # macOS 原生后端验收清单
 ```
+
+## 跨平台架构
+
+共享功能与系统底层的边界、macOS/Linux 接入状态和后续里程碑见 [跨平台架构](docs/platform-architecture.md) 与 [多平台路线图](docs/roadmap.md)。[M0 变更与回退记录](docs/roadmap.md#m0-变更与回退记录) 列出了各层提交及回退顺序。当前 macOS 和 Linux 支持共享 GUI、配置、包管理与窗口内预览，系统光标接管仍待原生后端实现。
 
 ## 快速构建与测试
 
 ### 系统要求
-- **运行环境**：Windows 10 / 11（64 位）；原生圆角窗口特性需要 Windows 11。
+- **完整运行环境**：Windows 10 / 11（64 位）；原生圆角窗口特性需要 Windows 11。
+- **共享功能环境**：macOS 与 Linux 可构建并运行设置 GUI、配置、包管理和窗口内预览。系统光标接管按后端路线图逐步接入。
 - **工具链**：Rust（`rust-toolchain.toml` 指定版本，含 Cargo）。
 
 ```shell
 # 重新构建主程序（增量构建）
 cargo build --release -p filide-fluctus-cursor
 
-# 跨平台运行核心、渲染与 GUI 测试
-cargo test -p cursor-core -p cursor-render -p cursor-gui -p cursor-platform-win
+# 运行整个工作区测试
+cargo test --workspace --locked
 
 # 格式与静态检查
 cargo fmt --all -- --check
-cargo clippy -p cursor-core -p cursor-render -p cursor-gui --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked
 
 # 完全清理后重新构建主程序
 cargo clean

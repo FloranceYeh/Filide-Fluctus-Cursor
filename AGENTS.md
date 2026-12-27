@@ -4,7 +4,7 @@ Guidance for coding agents working in **Filide Fluctus Cursor**.
 
 ## Project Overview
 
-- **Product**: Windows-only single-`.exe` dynamic cursor overlay engine with *Fluctus* motion for **FIlide Cursor**.
+- **Product**: Dynamic cursor engine with shared *Fluctus* motion, packs, rendering and GUI for **FIlide Cursor**. The production desktop runtime is Windows-only. macOS and Linux share the settings/preview foundation and await native cursor backends. See `docs/platform-architecture.md`.
 - **License**: `GPL-3.0-only`
 - **Toolchain**: Rust `stable` (`rust-version = "1.80"`, edition `2021`), components `rustfmt`, `clippy` (see `rust-toolchain.toml`).
 - **Brand casing**:
@@ -17,6 +17,8 @@ Guidance for coding agents working in **Filide Fluctus Cursor**.
 ```text
 crates/
 ├── cursor-core/          # Platform-agnostic config, motion/rig math, `.ffcpack` / `.ffmpack` parsing
+├── cursor-platform/      # OS-neutral input, frame, desktop-service and path contracts
+├── cursor-platform-desktop/ # Native desktop-service composition and dialogs
 ├── cursor-platform-win/  # Win32 hooks, overlay window, shell guard, elevation, DPI, WinINet HTTP (`http.rs`)
 ├── cursor-render/        # Geometry cache, rig vector renderer (`tiny-skia`), transforms (`d2d_backend.rs` is a placeholder)
 ├── cursor-guard/         # Watchdog / recovery helper binary
@@ -25,7 +27,7 @@ crates/
 │       ├── lib.rs            # App state, lifecycle, import modal, nav rail, preview, `run_gui`
 │       ├── pages/            # One module per nav page: `appearance`, `motion`, `buttons`, `fingerprints`, `performance`, `marketplace`, `about`
 │       ├── widgets.rs        # Shared MD3 controls, selectors, parameter rows, collapsible chip boxes
-│       ├── pack_io.rs        # Config load/save, pack directory scanning/importing, file dialogs
+│       ├── pack_io.rs        # Config load/save, pack directory scanning/importing
 │       ├── marketplace.rs    # Community pack index fetch, SHA-256 verification, atomic install
 │       ├── md3_theme.rs      # Material Design 3 tokens, fonts, cards, switches
 │       ├── curve_animation.rs
@@ -40,7 +42,7 @@ assets/
 
 ## Build & Verification Commands
 
-Run from the repository root on Windows:
+Run shared tests and checks from the repository root on Windows, macOS or Linux. Native desktop runtime validation requires its actual OS.
 
 ```bash
 # Formatting & lints
@@ -63,7 +65,7 @@ cargo build --release
   - `missing_debug_implementations = "warn"`
   - `clippy::all = "warn"`, `clippy::unwrap_used = "warn"`, `clippy::expect_used = "warn"`
 - **Dependencies (`deny.toml`)**: No wildcard versions, no unknown registries/git sources, and stick to the allowed licenses (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `MPL-2.0`, `Unicode-3.0`, `Zlib`).
-- **Networking**: Keep the binary lean—avoid pulling in heavy HTTP/TLS crates. Use `cursor_platform_win::http` (WinINet, HTTPS-only, `INTERNET_OPEN_TYPE_PRECONFIG`, explicit timeouts).
+- **Networking**: Keep the binary lean. Shared code uses injected `PlatformServices::http_get_bytes`. Windows implements it through `cursor_platform_win::http` with WinINet, HTTPS-only, `INTERNET_OPEN_TYPE_PRECONFIG` and explicit timeouts. Other backends must report unsupported operations honestly. Avoid heavy HTTP/TLS dependencies.
 - **Keep `cursor-gui` modular**: Put new settings pages under `crates/cursor-gui/src/pages/`, reusable UI components in `widgets.rs`, and pack/config file helpers in `pack_io.rs` instead of growing `lib.rs`.
 
 ## GUI & Security Gotchas
