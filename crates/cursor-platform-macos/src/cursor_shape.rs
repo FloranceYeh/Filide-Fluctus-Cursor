@@ -97,7 +97,9 @@ impl MacCursorShapeWatcher {
             if self.seed_gate.should_query(seed, confirm_unknown) {
                 self.last_poll = Instant::now();
                 self.seed_gate.mark_queried(seed);
-                self.observe(macos::current_system_role(&self.templates));
+                if let Some(next) = macos::current_system_role(&self.templates) {
+                    self.observe(next);
+                }
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -454,7 +456,6 @@ mod macos {
         unsafe { sel_registerName(name.as_ptr() as *const c_char) }
     }
 
-    const CURRENT_CURSOR: &[u8] = b"currentSystemCursor\0";
     const TIFF: &[u8] = b"TIFFRepresentation\0";
 
     fn cursor_class_method(name: &[u8]) -> Option<(*mut c_void, *mut c_void)> {
@@ -721,7 +722,6 @@ mod macos {
 
     #[test]
     fn appkit_selectors_resolve_without_sending_ui_messages() {
-        assert!(cursor_class_method(CURRENT_CURSOR).is_some());
         assert!(cursor_class_method(b"arrowCursor\0").is_some());
         let image = cls(b"NSImage\0");
         assert!(!image.is_null());
@@ -751,48 +751,27 @@ mod macos {
         }
     }
 
-    pub fn current_system_role(templates: &[CursorFingerprint]) -> CursorKind {
+    pub fn current_system_role(templates: &[CursorFingerprint]) -> Option<CursorKind> {
         let started = Instant::now();
-        if let Some(sample) = cgs_global_cursor_sample() {
-            let (role, best_role, best_mad) = match_rgba_sample(&sample, templates);
-            let elapsed = started.elapsed();
-            if elapsed > Duration::from_millis(20) {
-                eprintln!(
-                    "[macos-prototype] shape detail cgs=true query_ms={:.3}",
-                    elapsed.as_secs_f64() * 1000.0
-                );
-            }
-            if role == CursorKind::UnknownCustom {
-                eprintln!(
-                    "[macos-prototype] cgs unmatched rect={}x{} hot={:.1},{:.1} best={best_role:?} mad={best_mad:.2}",
-                    sample.width, sample.height, sample.hot_x, sample.hot_y
-                );
-            }
-            return role;
+        let Some(sample) = cgs_global_cursor_sample() else {
+            // Do not fall back to deprecated currentSystemCursor, which can stall for 5s.
+            return None;
+        };
+        let (role, best_role, best_mad) = match_rgba_sample(&sample, templates);
+        let elapsed = started.elapsed();
+        if elapsed > Duration::from_millis(20) {
+            eprintln!(
+                "[macos-prototype] shape detail cgs=true query_ms={:.3}",
+                elapsed.as_secs_f64() * 1000.0
+            );
         }
-        // Fallback when CGSGetGlobalCursorData is unavailable.
-        // SAFETY: This function is called from the AppKit main thread.
-        unsafe {
-            with_autorelease_pool(|| {
-                let Some((class, current_selector)) = cursor_class_method(CURRENT_CURSOR) else {
-                    return CursorKind::UnknownCustom;
-                };
-                let cursor = msg0(class, current_selector);
-                let queried = Instant::now();
-                let current = cursor_fingerprint(cursor, CursorKind::Normal, Some(templates));
-                let finished = Instant::now();
-                if finished.duration_since(started) > Duration::from_millis(20) {
-                    eprintln!(
-                        "[macos-prototype] shape detail cgs=false query_ms={:.3} fingerprint_ms={:.3}",
-                        queried.duration_since(started).as_secs_f64() * 1000.0,
-                        finished.duration_since(queried).as_secs_f64() * 1000.0
-                    );
-                }
-                current.map_or(CursorKind::UnknownCustom, |item| {
-                    match_fingerprint(&item, templates)
-                })
-            })
+        if role == CursorKind::UnknownCustom {
+            eprintln!(
+                "[macos-prototype] cgs unmatched rect={}x{} hot={:.1},{:.1} best={best_role:?} mad={best_mad:.2}",
+                sample.width, sample.height, sample.hot_x, sample.hot_y
+            );
         }
+        Some(role)
     }
 }
 

@@ -61,6 +61,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     #[cfg(target_os = "macos")]
+    if args.iter().any(|a| a == "--macos-hide-helper") {
+        return macos_prototype::run_hide_helper();
+    }
+    #[cfg(target_os = "macos")]
     if args.iter().any(|a| a == "--macos-prototype") {
         logging::init();
         let path = resolve_config_path(parse_arg(&args, "--config"));
