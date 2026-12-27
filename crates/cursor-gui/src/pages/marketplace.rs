@@ -463,6 +463,31 @@ impl SettingsApp {
                     );
                 }
 
+                if entry.kind == marketplace::CommunityPackKind::Motion
+                    && !entry.motion_names.is_empty()
+                {
+                    ui.add_space(6.0);
+                    let items: Vec<(usize, &str)> = entry
+                        .motion_names
+                        .iter()
+                        .map(String::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .enumerate()
+                        .collect();
+                    if !items.is_empty() {
+                        let box_id = format!("marketplace_motions_{key}");
+                        let _ = crate::widgets::dashed_collapsible_chip_box(
+                            ui,
+                            &box_id,
+                            &items,
+                            None,
+                            &format!("包含动效（{}）", items.len()),
+                            tokens,
+                        );
+                    }
+                }
+
                 if let Some(url) = preview_url.as_deref() {
                     ui.add_space(6.0);
                     const PREVIEW_HEIGHT: f32 = 150.0;
