@@ -1,0 +1,115 @@
+//! Explicitly activated macOS cursor prototype.
+//!
+//! The presenter and cursor lease are only created by the opt-in prototype
+//! command. Normal application startup does not acquire cursor ownership.
+
+pub mod cursor_hide;
+mod cursor_shape;
+pub mod overlay;
+
+use cursor_core::CursorSnapshot;
+use cursor_platform::{CursorFrame, CursorInput, CursorPresenter, ServiceError};
+use cursor_shape::MacCursorShapeWatcher;
+use std::{marker::PhantomData, rc::Rc, time::Instant};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum PlatformError {
+    #[error("macOS API error: {0}")]
+    MacOs(String),
+    #[error("operation is only supported on macOS")]
+    UnsupportedPlatform,
+}
+
+#[derive(Debug)]
+pub struct MacCursorInput {
+    last: Option<((f64, f64), Instant)>,
+    shape: MacCursorShapeWatcher,
+    _main_thread: PhantomData<Rc<()>>,
+}
+
+impl MacCursorInput {
+    pub fn new() -> Result<Self, PlatformError> {
+        overlay::initialize_app()?;
+        Ok(Self {
+            last: None,
+            shape: MacCursorShapeWatcher::start(),
+            _main_thread: PhantomData,
+        })
+    }
+}
+
+impl CursorInput for MacCursorInput {
+    type Error = PlatformError;
+
+    fn sample_cursor(&mut self, now_sec: f64) -> Result<CursorSnapshot, Self::Error> {
+        let (x, y) = overlay::current_mouse_location().ok_or_else(|| {
+            PlatformError::MacOs("CoreGraphics could not sample the pointer position".into())
+        })?;
+        let now = Instant::now();
+        let velocity = self.last.map_or((0.0, 0.0), |((px, py), at)| {
+            let dt = now.duration_since(at).as_secs_f64().max(1.0 / 1000.0);
+            ((x - px) / dt, (y - py) / dt)
+        });
+        self.last = Some(((x, y), now));
+        self.shape.poll();
+        let buttons = overlay::mouse_buttons();
+        Ok(CursorSnapshot {
+            position: glam::Vec2::new(x as f32, y as f32),
+            velocity: glam::Vec2::new(velocity.0 as f32, velocity.1 as f32),
+            kind: self.shape.current_role(),
+            buttons,
+            wheel_delta: 0,
+            visible: true,
+            timestamp_sec: now_sec,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct MacCursorPresenter {
+    window: overlay::MacOverlayWindow,
+}
+
+impl MacCursorPresenter {
+    pub fn new(width: u32, height: u32) -> Result<Self, PlatformError> {
+        Ok(Self {
+            window: overlay::MacOverlayWindow::new(width, height)?,
+        })
+    }
+
+    pub fn pump_events(&mut self) {
+        self.window.pump_events();
+    }
+
+    pub fn pointer_scale(&self) -> f64 {
+        self.window.pointer_scale()
+    }
+    pub fn take_scroll(&mut self) -> i32 {
+        self.window.take_scroll()
+    }
+    pub fn scroll_available(&self) -> bool {
+        self.window.scroll_available()
+    }
+    pub fn stop_requested(&self) -> bool {
+        self.window.stop_requested()
+    }
+
+    pub fn set_visible(&mut self, visible: bool) {
+        self.window.set_visible(visible);
+    }
+}
+
+impl CursorPresenter for MacCursorPresenter {
+    type Error = PlatformError;
+
+    fn present_cursor(&mut self, frame: CursorFrame<'_>) -> Result<(), Self::Error> {
+        self.window.present(frame)
+    }
+}
+
+impl From<ServiceError> for PlatformError {
+    fn from(value: ServiceError) -> Self {
+        Self::MacOs(value.to_string())
+    }
+}
