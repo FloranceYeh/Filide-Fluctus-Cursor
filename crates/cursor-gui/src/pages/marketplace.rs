@@ -100,6 +100,8 @@ impl SettingsApp {
 
         // Top toolbar card: full-width segmented filter bar, rounded search row, and footer links.
         md3_card(ui, tokens, |ui| {
+            let prev_filter = self.marketplace.filter;
+            let prev_search = self.marketplace.search.clone();
             sub_tab_bar_compact(
                 ui,
                 &mut self.marketplace.filter,
@@ -110,6 +112,9 @@ impl SettingsApp {
                 ],
                 tokens,
             );
+            if self.marketplace.filter != prev_filter {
+                self.marketplace.page = 0;
+            }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let refresh_label = if self.marketplace.is_loading_index() {
@@ -125,12 +130,18 @@ impl SettingsApp {
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::symmetric(12, 6))
                     .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.marketplace.search)
-                                .frame(false)
-                                .hint_text("搜索名称、作者或简介...")
-                                .desired_width((search_w - 24.0).max(120.0)),
-                        );
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.marketplace.search)
+                                    .frame(false)
+                                    .hint_text("搜索名称、作者或简介...")
+                                    .desired_width((search_w - 24.0).max(120.0)),
+                            )
+                            .changed()
+                            && self.marketplace.search != prev_search
+                        {
+                            self.marketplace.page = 0;
+                        }
                     });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -255,11 +266,16 @@ impl SettingsApp {
             return;
         }
 
+        let total_filtered = filtered.len();
+        let (current_page, total_pages, page_start, page_end) =
+            marketplace::paginate_range(total_filtered, self.marketplace.page, marketplace::MARKET_PAGE_SIZE);
+        self.marketplace.page = current_page;
+
         let active_cursor_paths = self.config.active_cursor_pack_paths();
         let active_motion_paths = self.config.active_motion_pack_paths();
         let theme = self.config.theme;
 
-        for entry in filtered {
+        for entry in filtered.into_iter().skip(page_start).take(page_end - page_start) {
             let key = entry.unique_key();
             let preview_url = entry.preview_url_for_theme(theme);
             if let Some(url) = preview_url.as_deref() {
@@ -522,11 +538,11 @@ impl SettingsApp {
                                             Some((entry.name.clone(), url.to_owned()));
                                     }
                                 } else if self.marketplace.preview_failed(url) {
-                                    ui.label(
-                                        egui::RichText::new("预览图加载失败")
-                                            .size(11.0)
-                                            .color(tokens.on_surface_variant),
-                                    );
+                                    if chip_button(ui, false, "预览图加载失败，点击重试", tokens)
+                                        .clicked()
+                                    {
+                                        self.marketplace.retry_preview(url, ui.ctx());
+                                    }
                                 } else {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
@@ -551,6 +567,45 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
+        }
+
+        if total_pages > 1 {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let prev_enabled = current_page > 0;
+                if ui
+                    .add_enabled(
+                        prev_enabled,
+                        egui::Button::new("上一页").corner_radius(CornerRadius::same(12)),
+                    )
+                    .clicked()
+                {
+                    self.marketplace.page = current_page.saturating_sub(1);
+                }
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "第 {} / {} 页 · 共 {} 个",
+                        current_page + 1,
+                        total_pages,
+                        total_filtered
+                    ))
+                    .size(12.0)
+                    .color(tokens.on_surface_variant),
+                );
+                ui.add_space(8.0);
+                let next_enabled = current_page + 1 < total_pages;
+                if ui
+                    .add_enabled(
+                        next_enabled,
+                        egui::Button::new("下一页").corner_radius(CornerRadius::same(12)),
+                    )
+                    .clicked()
+                {
+                    self.marketplace.page = current_page + 1;
+                }
+            });
+            ui.add_space(6.0);
         }
 
         // Lightbox overlay when a preview image is clicked.
