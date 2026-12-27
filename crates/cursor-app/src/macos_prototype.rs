@@ -1,3 +1,5 @@
+use std::io::{Read, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -7,6 +9,9 @@ use cursor_platform_macos::{cursor_hide::SystemCursorHider, MacCursorInput, MacC
 use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
 
 const CURSOR_EDGE: u32 = 128;
+const CMD_HIDE: u8 = b'H';
+const CMD_SHOW: u8 = b'S';
+const CMD_QUIT: u8 = b'Q';
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 extern "C" fn request_stop(_: libc::c_int) {
@@ -44,6 +49,104 @@ impl Drop for Signals {
             // SAFETY: Restore the previous handler after cursor restoration.
             unsafe {
                 libc::sigaction(signal, &old, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+/// Headless helper process that isolates `SetsCursorInBackground` +
+/// `CGDisplayHideCursor` on its own `CGSConnectionID` so any WindowServer 5s
+/// timeout cannot stall the overlay renderer. Restores the cursor on EOF/signal.
+pub fn run_hide_helper() -> Result<()> {
+    let _signals = Signals::install()?;
+    let mut hider = SystemCursorHider::new();
+    let mut stdin = std::io::stdin().lock();
+    let mut buf = [0u8; 1];
+    while !STOP.load(std::sync::atomic::Ordering::Relaxed) {
+        match stdin.read(&mut buf) {
+            Ok(0) => break,
+            Ok(_) => match buf[0] {
+                CMD_HIDE => {
+                    if let Err(err) = hider.set_hidden(true) {
+                        eprintln!("[macos-hide-helper] hide failed: {err}");
+                    }
+                }
+                CMD_SHOW => {
+                    if let Err(err) = hider.set_hidden(false) {
+                        eprintln!("[macos-hide-helper] show failed: {err}");
+                    }
+                }
+                CMD_QUIT => break,
+                _ => {}
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    let _ = hider.set_hidden(false);
+    Ok(())
+}
+
+struct HideHelperClient {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    hidden: bool,
+}
+
+impl HideHelperClient {
+    fn spawn() -> Result<Self> {
+        let exe = std::env::current_exe().context("resolve current executable path")?;
+        let mut child = Command::new(exe)
+            .arg("--macos-hide-helper")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .context("spawn macOS hide helper")?;
+        let stdin = child.stdin.take();
+        Ok(Self {
+            child,
+            stdin,
+            hidden: false,
+        })
+    }
+
+    fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    fn send(&mut self, cmd: u8) -> Result<()> {
+        if let Some(stdin) = self.stdin.as_mut() {
+            stdin.write_all(&[cmd]).context("write to hide helper")?;
+            stdin.flush().context("flush hide helper pipe")?;
+        }
+        Ok(())
+    }
+
+    fn set_hidden(&mut self, hide: bool) -> Result<()> {
+        if self.hidden == hide {
+            return Ok(());
+        }
+        self.send(if hide { CMD_HIDE } else { CMD_SHOW })?;
+        self.hidden = hide;
+        Ok(())
+    }
+}
+
+impl Drop for HideHelperClient {
+    fn drop(&mut self) {
+        let _ = self.send(CMD_QUIT);
+        // Closing stdin sends EOF immediately so the helper restores even if
+        // the parent exits abruptly.
+        drop(self.stdin.take());
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) | Err(_) => return,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Ok(None) => return,
             }
         }
     }
@@ -102,7 +205,7 @@ impl Timings {
         self.0.entry(name).or_default().measure(name, work)
     }
 
-    fn set_hidden(&mut self, hider: &mut SystemCursorHider, hide: bool) -> Result<()> {
+    fn set_hidden(&mut self, hider: &mut HideHelperClient, hide: bool) -> Result<()> {
         if hider.is_hidden() != hide {
             self.measure(if hide { "hide" } else { "show" }, || {
                 hider.set_hidden(hide)
@@ -125,7 +228,8 @@ impl Drop for Timings {
     }
 }
 
-/// Explicit local prototype. It owns the system cursor only while this loop runs.
+/// Explicit local prototype. It isolates native cursor hiding in a headless
+/// helper process so WindowServer timeouts cannot stall the overlay loop.
 pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     let _signals = Signals::install()?;
     let config: Config = crate::settings::load_or_default(&config_path)
@@ -151,8 +255,15 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     let mut presenter = MacCursorPresenter::new(CURSOR_EDGE, CURSOR_EDGE)?;
     let mut input = MacCursorInput::new()?;
     let mut timings = Timings::default();
-    let mut hider = SystemCursorHider::new();
-    eprintln!("[macos-prototype] experimental background hiding uses private SkyLight API. Shape detection uses deprecated currentSystemCursor.");
+    let mut hider = if config.hide_native_cursor {
+        Some(HideHelperClient::spawn()?)
+    } else {
+        None
+    };
+    eprintln!(
+        "[macos-prototype] shape=CGSGetGlobalCursorData hide_helper={}",
+        hider.is_some()
+    );
     eprintln!("[macos-prototype] running for {run_seconds}s. Press Control-C or click FFC in the menu bar to stop and restore. Global scroll monitor={}", presenter.scroll_available());
     let frame_time = Duration::from_secs_f64(1.0 / (config.max_fps as f64).clamp(30.0, 240.0));
     let make_renderer = |scale: f64| -> Result<RigVectorRenderer> {
@@ -216,7 +327,9 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         if sample.kind == cursor_core::CursorKind::UnknownCustom {
             yielded += 1;
             if changed {
-                timings.set_hidden(&mut hider, false)?;
+                if let Some(helper) = hider.as_mut() {
+                    timings.set_hidden(helper, false)?;
+                }
                 timings.measure("overlay_hide", || presenter.set_visible(false));
             }
             previous = now;
@@ -252,18 +365,23 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
             })
         })?;
         // Acquire the hide count only after the replacement frame was uploaded.
-        timings.set_hidden(&mut hider, config.hide_native_cursor)?;
+        if let Some(helper) = hider.as_mut() {
+            timings.set_hidden(helper, config.hide_native_cursor)?;
+        }
         if frames == 0 {
             eprintln!(
                 "[macos-prototype] first frame presented, hide_count_held={}",
-                hider.is_hidden()
+                hider.as_ref().is_some_and(HideHelperClient::is_hidden)
             );
         }
         frames += 1;
         previous = now;
     }
-    timings.set_hidden(&mut hider, false)?;
+    if let Some(helper) = hider.as_mut() {
+        timings.set_hidden(helper, false)?;
+    }
     timings.measure("overlay_hide", || presenter.set_visible(false));
+    drop(hider);
     drop(timings);
     eprintln!("[macos-prototype] stopped. Balanced hide count. frames={frames} native_yield_samples={yielded} button_samples={button_samples} scroll_total={scroll_total} roles={roles:?}");
     Ok(())
