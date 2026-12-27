@@ -152,7 +152,7 @@ impl Drop for HideHelperClient {
     }
 }
 
-/// The explicit prototype defaults to a bounded one-minute local trial.
+/// The explicit runtime defaults to a bounded one-minute local trial.
 pub fn parse_seconds(args: &[String]) -> Result<u64> {
     match args.iter().position(|arg| arg == "--seconds") {
         None => Ok(60),

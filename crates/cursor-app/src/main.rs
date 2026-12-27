@@ -2,7 +2,7 @@
 
 mod logging;
 #[cfg(target_os = "macos")]
-mod macos_prototype;
+mod macos_runtime;
 #[cfg(target_os = "macos")]
 mod macos_session;
 mod settings;
@@ -80,21 +80,21 @@ fn main() -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     if args.iter().any(|a| a == "--macos-hide-helper") {
-        return macos_prototype::run_hide_helper();
+        return macos_runtime::run_hide_helper();
     }
     #[cfg(target_os = "macos")]
     if args.get(1).is_some_and(|arg| arg == "--macos-runtime") {
         let path = parse_arg(&args, "--config")
             .ok_or_else(|| anyhow::anyhow!("--macos-runtime requires --config"))?;
         macos_session::accept()?;
-        return macos_prototype::run(path.into(), None);
+        return macos_runtime::run(path.into(), None);
     }
     #[cfg(target_os = "macos")]
     if args.iter().any(|a| a == "--macos-prototype") {
         logging::init();
         let path = resolve_config_path(parse_arg(&args, "--config"));
-        let seconds = macos_prototype::parse_seconds(&args)?;
-        return macos_prototype::run(path, Some(seconds));
+        let seconds = macos_runtime::parse_seconds(&args)?;
+        return macos_runtime::run(path, Some(seconds));
     }
     #[cfg(windows)]
     if args.iter().any(|a| a == "--guard") {
