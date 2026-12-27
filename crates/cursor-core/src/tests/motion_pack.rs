@@ -64,6 +64,8 @@ fn parses_filters_and_resolves_params() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn clamps_float_override_and_rejects_invalid_bounds() {
     let mut overrides = BTreeMap::new();
     overrides.insert("amplitude".to_owned(), ParamValue::Float(9.0));
@@ -200,6 +202,8 @@ fn motion_sample_combine_and_neutral_check() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn expanded_tracks_sample_and_legacy_motions_default_to_hotspot() {
     let source = r#"{
       "format_version": 1,
@@ -233,6 +237,8 @@ fn expanded_tracks_sample_and_legacy_motions_default_to_hotspot() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn enabled_when_gates_and_validates() {
     let pack = MotionPack::builtin();
     let spinner = pack
@@ -299,6 +305,8 @@ fn enabled_when_gates_and_validates() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn slot_player_advances_signs_and_settles() {
     let mut p = SlotPlayer::default();
     assert!(!p.is_active());
@@ -363,6 +371,8 @@ fn gesture_detector_double_click_and_long_press() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn slot_player_hold_stays_at_end_until_released() {
     let mut p = SlotPlayer::default();
     p.trigger_with_hold(100, 1.0, true);

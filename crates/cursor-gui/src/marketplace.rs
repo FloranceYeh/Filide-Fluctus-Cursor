@@ -643,8 +643,6 @@ pub fn install_pack_bytes(
     Ok(dest)
 }
 
-/// Pure-Rust FIPS 180-4 SHA-256 digest returned as lowercase hexadecimal.
-
 fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
     let trimmed = raw.trim().trim_start_matches(['v', 'V']);
     let core = trimmed.split(['-', '+']).next()?;
@@ -680,6 +678,7 @@ pub fn min_version_warning(min_ffc_version: Option<&str>, current: &str) -> Opti
     }
 }
 
+/// Pure-Rust FIPS 180-4 SHA-256 digest returned as lowercase hexadecimal.
 pub fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a_2f98,

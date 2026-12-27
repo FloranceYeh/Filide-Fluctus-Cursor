@@ -1,8 +1,11 @@
 //! Current desktop scan mode, separately for the monitor under the pointer.
 //! Querying display topology every frame is expensive; HMONITOR lookup alone is cheap.
+#[cfg(any(windows, test))]
 use std::collections::HashMap;
+#[cfg(any(windows, test))]
 use std::time::{Duration, Instant};
 
+#[cfg(any(windows, test))]
 const RECHECK: Duration = Duration::from_secs(3);
 const FALLBACK_HZ: f64 = 60.0;
 #[cfg(windows)]
@@ -15,8 +18,11 @@ pub(crate) fn display_changed() {
 
 #[derive(Debug, Default)]
 pub struct DisplayRefresh {
+    #[cfg(any(windows, test))]
     entries: HashMap<isize, f64>,
+    #[cfg(any(windows, test))]
     since: Option<Instant>,
+    #[cfg(any(windows, test))]
     epoch: u32,
 }
 
@@ -39,6 +45,7 @@ impl DisplayRefresh {
         FALLBACK_HZ
     }
 
+    #[cfg(any(windows, test))]
     fn cached(
         &mut self,
         key: isize,
@@ -63,6 +70,7 @@ impl DisplayRefresh {
 }
 
 // Zero / one can mean "default" in legacy drivers. Ignore unusable modes, not ordinary high Hz.
+#[cfg(any(windows, test))]
 fn validated_rate(num: u32, den: u32) -> Option<f64> {
     let hz = f64::from(num) / f64::from(den);
     (hz.is_finite() && hz > 1.0 && hz <= 10_000.0).then_some(hz)

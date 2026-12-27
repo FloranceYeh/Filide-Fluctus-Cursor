@@ -16,6 +16,8 @@ fn older_config_defaults_startup_to_disabled() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn monitor_refresh_migration_and_manual_cap() {
     let old_144: super::Config = serde_json::from_str(r#"{"max_fps":144}"#).unwrap();
     let factory = super::Config::default();

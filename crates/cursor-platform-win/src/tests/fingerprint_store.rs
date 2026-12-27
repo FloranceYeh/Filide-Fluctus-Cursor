@@ -52,6 +52,8 @@ fn custom_rule_overrides_builtin_and_disable_works() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn json_round_trip_preserves_custom_and_overrides() {
     let tmp = std::env::temp_dir().join(format!("ffc-fp-store-test-{}.json", std::process::id()));
     let _ = fs::remove_file(&tmp);

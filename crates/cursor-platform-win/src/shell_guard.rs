@@ -82,28 +82,49 @@ const ACTIVE_TASK_SWITCHER_CLASSES: &[&str] = &[
     "ForegroundStaging",
 ];
 
+#[cfg(windows)]
 const MAX_ZORDER_WALK: usize = 256;
 
+#[cfg(any(windows, test))]
 const ZBID_DESKTOP: u32 = 1;
+#[cfg(any(windows, test))]
 const ZBID_UIACCESS: u32 = 2;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_IHM: u32 = 3;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_NOTIFICATION: u32 = 4;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_APPCHROME: u32 = 5;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_MOGO: u32 = 6;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_EDGY: u32 = 7;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_INACTIVEMOBODY: u32 = 8;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_INACTIVEDOCK: u32 = 9;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_ACTIVEMOBODY: u32 = 10;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_ACTIVEDOCK: u32 = 11;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_BACKGROUND: u32 = 12;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_SEARCH: u32 = 13;
+#[cfg(any(windows, test))]
 const ZBID_GENUINE_WINDOWS: u32 = 14;
+#[cfg(any(windows, test))]
 const ZBID_IMMERSIVE_RESTRICTED: u32 = 15;
+#[cfg(any(windows, test))]
 const ZBID_SYSTEM_TOOLS: u32 = 16;
+#[cfg(any(windows, test))]
 const ZBID_LOCK: u32 = 17;
+#[cfg(any(windows, test))]
 const ZBID_ABOVELOCK_UX: u32 = 18;
 
+#[cfg(any(windows, test))]
 const EX_STYLE_LAYERED: u32 = 0x0008_0000;
+#[cfg(any(windows, test))]
 const EX_STYLE_TRANSPARENT: u32 = 0x0000_0020;
 
 /// Result of inspecting the shell surfaces and Z-order stack around the pointer.
@@ -605,6 +626,7 @@ impl ShellGuard {
     }
 }
 
+#[cfg(any(windows, test))]
 fn z_band_rank(band: u32) -> Option<u8> {
     match band {
         ZBID_DESKTOP => Some(0),
@@ -629,6 +651,7 @@ fn z_band_rank(band: u32) -> Option<u8> {
     }
 }
 
+#[cfg(any(windows, test))]
 fn is_higher_z_band(target_band: u32, self_band: u32) -> bool {
     if target_band == 0 || target_band == self_band {
         return false;
@@ -651,14 +674,17 @@ fn cursor_margin_for_scale(scale: f32) -> i32 {
     (36.0 * clamped).round() as i32
 }
 
+#[cfg(any(windows, test))]
 fn rects_overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
     a.0 < b.2 && a.2 > b.0 && a.1 < b.3 && a.3 > b.1
 }
 
+#[cfg(any(windows, test))]
 fn is_trivial_rect(rect: (i32, i32, i32, i32)) -> bool {
     rect.2.saturating_sub(rect.0) <= 1 || rect.3.saturating_sub(rect.1) <= 1
 }
 
+#[cfg(any(windows, test))]
 fn is_click_through_ex_style(ex_style: u32) -> bool {
     (ex_style & EX_STYLE_LAYERED) != 0 && (ex_style & EX_STYLE_TRANSPARENT) != 0
 }

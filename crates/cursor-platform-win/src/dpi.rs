@@ -84,7 +84,9 @@ pub fn dpi_for_point(x: i32, y: i32) -> u32 {
             match proc {
                 Some(p) => {
                     // Intentionally keep `shcore.dll` loaded for the lifetime of the process.
-                    Some(unsafe { transmute::<_, GetDpiForMonitorFn>(p) })
+                    Some(unsafe {
+                        transmute::<unsafe extern "system" fn() -> isize, GetDpiForMonitorFn>(p)
+                    })
                 }
                 None => {
                     unsafe {

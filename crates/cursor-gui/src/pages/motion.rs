@@ -73,14 +73,8 @@ impl SettingsApp {
                 .and_then(|id| self.motion_registry.get(id))
             {
                 if motion.operator.is_none() {
-                    self.dirty |= render_motion_params(
-                        ui,
-                        "move",
-                        motion,
-                        &mut self.config,
-                        &mut self.preview_renderer,
-                        tokens,
-                    );
+                    self.dirty |=
+                        render_motion_params(ui, "move", motion, &mut self.config, tokens);
                 }
             }
 

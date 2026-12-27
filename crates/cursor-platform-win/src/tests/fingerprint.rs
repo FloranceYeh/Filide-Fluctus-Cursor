@@ -17,6 +17,8 @@ fn empty_alpha_returns_none() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn exact_hash_hit_returns_full_score() {
     let mut reg = FingerprintRegistry::new();
     let fp =
@@ -29,6 +31,8 @@ fn exact_hash_hit_returns_full_score() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn scaled_silhouette_matches_above_threshold() {
     let mut reg = FingerprintRegistry::new();
     let base =
@@ -48,6 +52,8 @@ fn scaled_silhouette_matches_above_threshold() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn different_shape_is_rejected() {
     let mut reg = FingerprintRegistry::new();
     let tall_bar =
@@ -62,6 +68,8 @@ fn different_shape_is_rejected() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn format_rust_literal_contains_hash_and_silhouette() {
     let fp =
         CursorFingerprint::from_alpha_grid(32, 32, &make_rect_alpha(32, 8, 8, 24, 24), (16, 16))
@@ -88,6 +96,8 @@ fn builtin_templates_self_match() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn thin_one_pixel_col_resize_extracts_non_empty_fingerprint() {
     let (w, h) = (32usize, 32usize);
     let mut alpha = vec![0u8; w * h];
@@ -101,6 +111,8 @@ fn thin_one_pixel_col_resize_extracts_non_empty_fingerprint() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn solid_zoom_plus_and_minus_have_distinct_luma_masks_and_hashes() {
     let w = 32usize;
     let h = 32usize;

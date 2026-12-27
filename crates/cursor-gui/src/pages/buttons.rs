@@ -236,14 +236,8 @@ impl SettingsApp {
                         .flat_map(|(_, ms)| ms.iter())
                         .find(|m| m.id == sel_id)
                     {
-                        app.dirty |= render_motion_params(
-                            ui,
-                            slot,
-                            motion,
-                            &mut app.config,
-                            &mut app.preview_renderer,
-                            tokens,
-                        );
+                        app.dirty |=
+                            render_motion_params(ui, slot, motion, &mut app.config, tokens);
                     }
                 }
             });
@@ -539,11 +533,6 @@ impl SettingsApp {
                                 schema,
                                 val,
                                 enabled,
-                                &mut self.preview_renderer,
-                                self.config.theme,
-                                self.config.cursor_seed_color,
-                                (motion.operator.as_deref() == Some("scroll_spinner"))
-                                    .then_some(&self.config.scroll),
                                 tokens,
                             ) {
                                 any_changed = true;
@@ -676,10 +665,6 @@ impl SettingsApp {
                                 schema,
                                 val,
                                 enabled,
-                                &mut self.preview_renderer,
-                                self.config.theme,
-                                self.config.cursor_seed_color,
-                                None,
                                 tokens,
                             ) {
                                 any_changed = true;
