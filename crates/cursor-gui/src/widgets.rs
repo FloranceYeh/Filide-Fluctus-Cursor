@@ -7,7 +7,6 @@ use cursor_core::{
 use cursor_render::RigVectorRenderer;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
-use crate::curve_animation;
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, semibold_family, Md3Tokens};
 use crate::HotkeySlot;
 
@@ -534,10 +533,10 @@ pub(crate) fn button_anim_card(
     action: &mut ButtonAction,
     curve: &mut MotionCurve,
     strength: &mut f32,
-    rebound:f32,
-    renderer:&mut RigVectorRenderer,
-    theme:ThemeVariant,
-    seed:[u8;3],
+    _rebound:f32,
+    _renderer:&mut RigVectorRenderer,
+    _theme:ThemeVariant,
+    _seed:[u8;3],
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
@@ -598,12 +597,6 @@ pub(crate) fn button_anim_card(
         }
         ui.add_space(6.0);
         changed |= curve_field(ui, "响应曲线", id_salt, curve, tokens, curve_preview);
-        let custom=selected_motion_id.as_deref().is_some_and(|id|click_groups.iter().flat_map(|(_,ms)|ms.iter())
-            .any(|m|m.id==id && m.operator.is_none() && !m.channels.is_empty()));
-        let demo=if custom || *action==ButtonAction::None {curve_animation::Demo::Response(*curve)} else {
-            curve_animation::Demo::Click{curve:*curve,action:*action,strength:*strength,rebound}
-        };
-        curve_animation::show(ui,id_salt,demo,renderer,theme,seed,tokens);
         ui.add_space(6.0);
         field_label(ui, "强度", tokens);
         changed |= ui
@@ -694,10 +687,10 @@ pub(crate) fn render_param_schema_row(
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
-    renderer:&mut RigVectorRenderer,
-    theme:ThemeVariant,
-    seed:[u8;3],
-    scroll:Option<&cursor_core::ScrollAnimConfig>,
+    _renderer:&mut RigVectorRenderer,
+    _theme:ThemeVariant,
+    _seed:[u8;3],
+    _scroll:Option<&cursor_core::ScrollAnimConfig>,
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
@@ -751,11 +744,6 @@ pub(crate) fn render_param_schema_row(
         }
         (cursor_core::ParamKind::Curve { .. }, cursor_core::ParamValue::Curve(curve)) => {
             changed |= curve_field(ui, &schema.label, id_salt, curve, tokens, curve_preview);
-            if enabled {
-                let demo=if let Some(cfg)=scroll {let mut cfg=cfg.clone();cfg.curve=*curve;curve_animation::Demo::Scroll(cfg)}
-                    else {curve_animation::Demo::Response(*curve)};
-                curve_animation::show(ui,id_salt,demo,renderer,theme,seed,tokens);
-            }
         }
         _ => {}
     });

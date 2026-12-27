@@ -1,4 +1,3 @@
-mod curve_animation;
 mod marketplace;
 mod md3_theme;
 mod pack_io;
@@ -884,17 +883,6 @@ impl SettingsApp {
                     }
                 },
             );
-            let motion=self.config.effective_motion_id("switch").and_then(|id|self.motion_registry.get(id));
-            let custom=motion.is_some_and(|m|m.operator.is_none() && !m.channels.is_empty());
-            if motion.is_some_and(|m|m.operator.as_deref()==Some("path_morph")) {
-                cfg.style=TransitionStyle::PathMorph;
-            }
-            let demo=if custom {curve_animation::Demo::Response(cfg.curve)}
-                else {curve_animation::Demo::Switch(cfg)};
-            curve_animation::show(ui,"transition",demo,
-                &mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,tokens);
-
-
             ui.add_space(6.0);
             field_label(ui, "形变过渡时长 (ms)", tokens);
             if ui
@@ -957,7 +945,6 @@ impl SettingsApp {
 
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        curve_animation::prune(ctx);
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
         let os_theme=ctx.theme();
