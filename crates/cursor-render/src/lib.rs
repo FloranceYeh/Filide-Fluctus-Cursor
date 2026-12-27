@@ -5,6 +5,8 @@ pub mod color_palette;
 pub mod cursor_geometry;
 pub mod d2d_backend;
 mod pointer;
+mod scene;
+pub use scene::{SceneAnimator, SceneFrame};
 pub mod rig_renderer;
 pub mod transform;
 

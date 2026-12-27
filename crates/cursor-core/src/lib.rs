@@ -10,6 +10,7 @@ pub mod move_player;
 pub mod pacer;
 pub mod pack;
 pub mod policy;
+pub mod presentation;
 pub mod rig;
 pub mod scroll;
 pub mod snapshot;
@@ -33,10 +34,11 @@ pub use motion_pack::{
 pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};
 pub use pack::{
-    ColorRef, CursorPack, MaterialRole, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette,
-    PackBitmap, PackBitmapFrame, PackShape, PackThemes,
+    ColorRef, CursorPack, MaterialRole, PackBitmap, PackBitmapFrame, PackCmd, PackColorToken,
+    PackCursor, PackDash, PackPalette, PackShape, PackThemes,
 };
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
+pub use presentation::PresentationGate;
 pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
 pub use scroll::ScrollSpinner;
 pub use snapshot::{ButtonMask, CursorSnapshot};
