@@ -68,7 +68,7 @@ cursor-render     cursor-platform
 | 每个逻辑单位对应的输出像素 | 指针采样点所属屏幕的 backing scale | 所在显示器 DPI / 96 | 由后端提供，可支持小数倍率 |
 | 图像缓冲区 | 物理像素 | 物理像素 | 物理像素 |
 
-一个逻辑单位在 macOS 对应一个屏幕 pt，在 Windows 对应一个 96 DPI DIP。这是共享动效的数值基准，不承诺不同显示器上的物理毫米大小一致。[Apple 高分辨率指南](https://developer.apple.com/library/archive/documentation/GraphicsAnimation/Conceptual/HighResolutionOSX/Explained/Explained.html)说明屏幕 pt 与物理英寸没有固定关系。[Microsoft DPI 指南](https://learn.microsoft.com/en-us/windows/win32/learnwin32/dpi-and-device-independent-pixels)定义 Windows DIP 与 DPI 的换算。这里不进行印刷 pt 的 72/96 换算。
+一个逻辑单位在 macOS 对应一个屏幕 pt，在 Windows 对应一个 96 DPI DIP。这是共享动效的数值基准，不承诺不同显示器上的物理毫米大小一致。macOS 的系统鼠标速度和加速度已经反映在 CoreGraphics 给出的桌面点位置中，不能再把 Retina backing scale 乘到移动位移上；backing scale 只用于决定帧的输出像素密度。[Apple 高分辨率指南](https://developer.apple.com/library/archive/documentation/GraphicsAnimation/Conceptual/HighResolutionOSX/Explained/Explained.html)说明屏幕 pt 与物理英寸没有固定关系。[Microsoft DPI 指南](https://learn.microsoft.com/en-us/windows/win32/learnwin32/dpi-and-device-independent-pixels)定义 Windows DIP 与 DPI 的换算。这里不进行印刷 pt 的 72/96 换算。
 
 `MotionCoordinates` 从原生采样生成独立的连续逻辑位置，供 `SceneAnimator` 使用。每次把相邻原生位置之差除以当前原生输入倍率，累计到逻辑位置，同时归一化速度。首次采样建立原点。显示器倍率改变而指针静止时，逻辑位置保持不变。桌面暂停恢复时可以丢弃原生位置历史并保留逻辑锚点。原生采样继续用于窗口定位、显示器选择及系统避让。
 

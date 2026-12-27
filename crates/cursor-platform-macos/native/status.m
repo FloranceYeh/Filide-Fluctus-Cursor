@@ -19,9 +19,9 @@
 - (void)selectCommand:(NSMenuItem *)sender { self.command = (int)sender.tag; }
 @end
 
-// Draws a crisp 18x18 monochrome pointer template icon that automatically
-// adapts to light and dark macOS menu bars.
-static NSImage *ffc_status_template_image(void) {
+// Draws the app's original cursor mark as a crisp monochrome template icon.
+// AppKit automatically adapts it to light and dark menu bars.
+NSImage *ffc_status_template_image(void) {
     NSImage *image = [NSImage imageWithSize:NSMakeSize(18.0, 18.0)
                                     flipped:NO
                              drawingHandler:^BOOL(NSRect dstRect) {
@@ -29,30 +29,32 @@ static NSImage *ffc_status_template_image(void) {
         [[NSColor blackColor] setFill];
         [[NSColor blackColor] setStroke];
 
-        // Minimal dynamic pointer silhouette (bottom-up coordinates).
+        // The asymmetrical rounded cursor outline mirrors assets/app-icon.png.
         NSBezierPath *pointer = [NSBezierPath bezierPath];
-        [pointer moveToPoint:NSMakePoint(4.2, 15.2)];
-        [pointer lineToPoint:NSMakePoint(4.2, 3.6)];
-        [pointer lineToPoint:NSMakePoint(7.5, 6.7)];
-        [pointer lineToPoint:NSMakePoint(9.9, 2.7)];
-        [pointer lineToPoint:NSMakePoint(11.9, 3.7)];
-        [pointer lineToPoint:NSMakePoint(9.6, 7.6)];
-        [pointer lineToPoint:NSMakePoint(13.8, 7.8)];
-        [pointer closePath];
+        [pointer moveToPoint:NSMakePoint(4.8, 2.4)];
+        [pointer curveToPoint:NSMakePoint(5.9, 2.7)
+                controlPoint1:NSMakePoint(5.2, 2.3)
+                controlPoint2:NSMakePoint(5.5, 2.4)];
+        [pointer lineToPoint:NSMakePoint(13.7, 7.8)];
+        [pointer curveToPoint:NSMakePoint(14.7, 9.7)
+                controlPoint1:NSMakePoint(14.4, 8.4)
+                controlPoint2:NSMakePoint(14.8, 8.9)];
+        [pointer lineToPoint:NSMakePoint(12.4, 14.7)];
+        [pointer curveToPoint:NSMakePoint(10.5, 15.8)
+                controlPoint1:NSMakePoint(12.0, 15.5)
+                controlPoint2:NSMakePoint(11.4, 16.0)];
+        [pointer lineToPoint:NSMakePoint(6.4, 15.2)];
+        [pointer curveToPoint:NSMakePoint(4.1, 13.2)
+                controlPoint1:NSMakePoint(5.0, 15.0)
+                controlPoint2:NSMakePoint(4.1, 14.3)];
+        [pointer lineToPoint:NSMakePoint(4.1, 4.4)];
+        [pointer curveToPoint:NSMakePoint(4.8, 2.4)
+                controlPoint1:NSMakePoint(4.1, 3.3)
+                controlPoint2:NSMakePoint(4.3, 2.7)];
         pointer.lineJoinStyle = NSLineJoinStyleRound;
-        pointer.lineWidth = 0.6;
-        [pointer fill];
+        pointer.lineCapStyle = NSLineCapStyleRound;
+        pointer.lineWidth = 1.4;
         [pointer stroke];
-
-        // Subtle motion arc suggesting fluid cursor dynamics.
-        NSBezierPath *arc = [NSBezierPath bezierPath];
-        [arc moveToPoint:NSMakePoint(11.5, 14.5)];
-        [arc curveToPoint:NSMakePoint(15.5, 9.8)
-            controlPoint1:NSMakePoint(14.0, 13.8)
-            controlPoint2:NSMakePoint(15.3, 12.0)];
-        arc.lineCapStyle = NSLineCapStyleRound;
-        arc.lineWidth = 1.4;
-        [arc stroke];
         return YES;
     }];
     image.template = YES;

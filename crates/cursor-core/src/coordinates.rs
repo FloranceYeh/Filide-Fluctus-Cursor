@@ -1,6 +1,11 @@
 //! Logical animation units are macOS points or Windows DIPs at 96 DPI.
 //! Native desktop origins stay with the backend. Raster density is independent
 //! of cursor-pack geometry, user size, and internal supersampling.
+//!
+//! macOS pointer acceleration and tracking speed are already reflected in the
+//! CoreGraphics desktop-point positions. Do not apply Retina backing scale or a
+//! Windows-style DPI conversion to those input deltas; backing scale only picks
+//! the output raster density.
 use crate::CursorSnapshot;
 use glam::Vec2;
 

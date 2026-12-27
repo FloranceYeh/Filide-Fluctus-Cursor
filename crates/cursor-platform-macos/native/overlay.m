@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+NSImage *ffc_status_template_image(void);
+
 // This bridge is confined to the AppKit main thread. ARC owns all AppKit objects.
 @interface FFCOverlay : NSObject
 @property NSWindow *window;
@@ -134,7 +136,9 @@ void *ffc_overlay_create(uint32_t width, uint32_t height, bool stopItem) {
         if (stopItem) {
             overlay.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
             if (!overlay.status.button) { [overlay invalidate]; return NULL; }
-            overlay.status.button.title = @"FFC";
+            overlay.status.button.image = ffc_status_template_image();
+            overlay.status.button.imagePosition = NSImageOnly;
+            overlay.status.button.title = @"";
             // A tracking NSMenu would block the main-thread frame pump (and its
             // timeout) while the system pointer may be hidden. Stop in one click.
             overlay.status.button.toolTip = @"Stop and restore system cursor";
