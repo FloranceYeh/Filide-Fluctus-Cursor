@@ -117,7 +117,7 @@ impl SettingsApp {
                 } else {
                     "刷新列表"
                 };
-                let refresh_w = 78.0_f32;
+                let refresh_w = 88.0_f32;
                 let search_w = (ui.available_width() - refresh_w - 22.0).max(140.0);
                 egui::Frame::NONE
                     .fill(tokens.surface_container_high)
@@ -134,8 +134,8 @@ impl SettingsApp {
                     });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add_enabled(
-                            !self.marketplace.is_loading_index(),
+                        .add_sized(
+                            egui::vec2(refresh_w, 30.0),
                             egui::Button::new(
                                 egui::RichText::new(refresh_label)
                                     .size(12.0)
@@ -143,10 +143,15 @@ impl SettingsApp {
                             )
                             .fill(tokens.surface_container_high)
                             .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                            .corner_radius(CornerRadius::same(14))
-                            .min_size(egui::vec2(refresh_w, 30.0)),
+                            .corner_radius(CornerRadius::same(14)),
                         )
+                        .on_hover_text(if self.marketplace.is_loading_index() {
+                            "正在拉取索引..."
+                        } else {
+                            "刷新社区索引"
+                        })
                         .clicked()
+                        && !self.marketplace.is_loading_index()
                     {
                         self.marketplace.request_refresh(ui.ctx());
                     }
@@ -478,11 +483,19 @@ impl SettingsApp {
                                         .min(pad_h / size.y.max(1.0))
                                         .min(1.0);
                                     let display = size * scale;
-                                    ui.add(
-                                        egui::Image::from_texture(handle)
-                                            .corner_radius(CornerRadius::same(8))
-                                            .fit_to_exact_size(display),
-                                    );
+                                    let resp = ui
+                                        .add(
+                                            egui::Image::from_texture(handle)
+                                                .sense(egui::Sense::click())
+                                                .corner_radius(CornerRadius::same(8))
+                                                .fit_to_exact_size(display),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text("点击放大预览");
+                                    if resp.clicked() {
+                                        self.marketplace.lightbox_preview =
+                                            Some((entry.name.clone(), url.to_owned()));
+                                    }
                                 } else if self.marketplace.preview_failed(url) {
                                     ui.label(
                                         egui::RichText::new("预览图加载失败")
@@ -516,6 +529,103 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
+        }
+
+        // Lightbox overlay when a preview image is clicked.
+        if let Some((title, url)) = self.marketplace.lightbox_preview.clone() {
+            let mut close = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            let screen = ui.ctx().screen_rect();
+            let card_max_w = (screen.width() * 0.88).max(240.0);
+            let card_max_h = (screen.height() * 0.84).max(180.0);
+            let header_h = 30.0_f32;
+            let card_pad = 14.0_f32;
+            let gap_h = 8.0_f32;
+
+            egui::Area::new(egui::Id::new("marketplace_preview_lightbox_bg"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(screen.min)
+                .show(ui.ctx(), |ui| {
+                    let (bg_rect, bg_resp) =
+                        ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                    ui.painter().rect_filled(
+                        bg_rect,
+                        CornerRadius::ZERO,
+                        egui::Color32::from_black_alpha(180),
+                    );
+                    if bg_resp.clicked() {
+                        close = true;
+                    }
+                });
+
+            egui::Area::new(egui::Id::new("marketplace_preview_lightbox_card"))
+                .order(egui::Order::Tooltip)
+                .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::NONE
+                        .fill(tokens.surface_container_low)
+                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::same(card_pad as i8))
+                        .show(ui, |ui| {
+                            let inner_w = (card_max_w - card_pad * 2.0).max(180.0);
+                            let max_img_h =
+                                (card_max_h - card_pad * 2.0 - header_h - gap_h).max(100.0);
+                            let img_size = self
+                                .marketplace
+                                .preview_texture(&url)
+                                .map(|handle| {
+                                    let size = handle.size_vec2();
+                                    let scale = (inner_w / size.x.max(1.0))
+                                        .min(max_img_h / size.y.max(1.0));
+                                    size * scale
+                                });
+                            let content_w = img_size.map(|s| s.x.max(200.0)).unwrap_or(240.0);
+                            ui.set_width(content_w);
+
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(content_w, header_h),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(&title)
+                                                .size(14.0)
+                                                .family(semibold_family())
+                                                .color(tokens.on_surface),
+                                        )
+                                        .truncate(),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if chip_button(ui, false, "关闭", tokens).clicked() {
+                                                close = true;
+                                            }
+                                        },
+                                    );
+                                },
+                            );
+                            ui.add_space(gap_h);
+                            if let (Some(handle), Some(display)) =
+                                (self.marketplace.preview_texture(&url), img_size)
+                            {
+                                ui.add(
+                                    egui::Image::from_texture(handle)
+                                        .corner_radius(CornerRadius::same(10))
+                                        .fit_to_exact_size(display),
+                                );
+                            } else {
+                                ui.label(
+                                    egui::RichText::new("预览图暂不可用")
+                                        .size(12.0)
+                                        .color(tokens.on_surface_variant),
+                                );
+                            }
+                        });
+                });
+            if close {
+                self.marketplace.lightbox_preview = None;
+            }
         }
     }
 

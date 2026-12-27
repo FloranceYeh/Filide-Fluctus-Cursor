@@ -106,6 +106,7 @@ impl SettingsApp {
                 }
 
                 let packs_snapshot = self.installed_packs.clone();
+                let mut delete_cursor: Option<(std::path::PathBuf, String)> = None;
                 for entry in packs_snapshot {
                     let Some(entry_path) = entry.path else {
                         continue;
@@ -123,19 +124,29 @@ impl SettingsApp {
                     };
                     let btn = pack_chip_button(ui, is_selected, &label, PackBadgeColors::cursor(self.config.theme));
                     if let Some(err) = entry.error {
-                        btn.on_hover_text(format!("解析失败：{err}"));
+                        let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此光标包").clicked() {
+                                delete_cursor = Some((entry_path.clone(), entry.name.clone()));
+                                ui.close_menu();
+                            }
+                        });
                     } else {
                         let seed_tag = if entry.supports_seed {
                             "支持种子色"
                         } else {
                             "固定配色"
                         };
-                        if btn
-                            .on_hover_text(format!(
-                                "{seed_tag}\n点击启用/停用（靠后覆盖靠前）\n{entry_path_str}"
-                            ))
-                            .clicked()
-                        {
+                        let resp = btn.on_hover_text(format!(
+                            "{seed_tag}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}"
+                        ));
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此光标包").clicked() {
+                                delete_cursor = Some((entry_path.clone(), entry.name.clone()));
+                                ui.close_menu();
+                            }
+                        });
+                        if resp.clicked() {
                             let mut list = self.config.active_cursor_pack_paths();
                             if let Some(pos) = list.iter().position(|p| p == &entry_path_str) {
                                 list.remove(pos);
@@ -149,6 +160,27 @@ impl SettingsApp {
                             self.status_text =
                                 apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                             self.dirty = true;
+                        }
+                    }
+                }
+                if let Some((del_path, del_name)) = delete_cursor {
+                    let del_str = del_path.to_string_lossy().into_owned();
+                    match std::fs::remove_file(&del_path) {
+                        Ok(()) => {
+                            let mut list = self.config.active_cursor_pack_paths();
+                            list.retain(|p| p != &del_str);
+                            self.config.enabled_cursor_packs = list;
+                            self.config.pack_path =
+                                self.config.enabled_cursor_packs.last().cloned();
+                            let active = self.config.active_cursor_pack_paths();
+                            let _ =
+                                apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
+                            self.installed_packs = scan_packs_dir(&self.packs_dir);
+                            self.status_text = format!("已删除光标包：{del_name}");
+                            self.dirty = true;
+                        }
+                        Err(err) => {
+                            self.status_text = format!("删除光标包失败：{err}");
                         }
                     }
                 }
@@ -250,6 +282,7 @@ impl SettingsApp {
                 }
 
                 let motion_packs_snapshot = self.installed_motion_packs.clone();
+                let mut delete_motion: Option<(std::path::PathBuf, String)> = None;
                 for entry in motion_packs_snapshot {
                     let Some(entry_path) = entry.path else {
                         continue;
@@ -267,28 +300,61 @@ impl SettingsApp {
                     };
                     let btn = pack_chip_button(ui, is_selected, &label, PackBadgeColors::motion(self.config.theme));
                     if let Some(err) = entry.error {
-                        btn.on_hover_text(format!("解析失败：{err}"));
-                    } else if btn
-                        .on_hover_text(format!(
-                            "{} 个动效\n点击启用/停用（靠后覆盖靠前）\n{entry_path_str}",
+                        let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此动效包").clicked() {
+                                delete_motion = Some((entry_path.clone(), entry.name.clone()));
+                                ui.close_menu();
+                            }
+                        });
+                    } else {
+                        let resp = btn.on_hover_text(format!(
+                            "{} 个动效\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
                             entry.motion_count
-                        ))
-                        .clicked()
-                    {
-                        let mut list = self.config.active_motion_pack_paths();
-                        if let Some(pos) = list.iter().position(|p| p == &entry_path_str) {
-                            list.remove(pos);
-                        } else {
-                            list.push(entry_path_str.clone());
+                        ));
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此动效包").clicked() {
+                                delete_motion = Some((entry_path.clone(), entry.name.clone()));
+                                ui.close_menu();
+                            }
+                        });
+                        if resp.clicked() {
+                            let mut list = self.config.active_motion_pack_paths();
+                            if let Some(pos) = list.iter().position(|p| p == &entry_path_str) {
+                                list.remove(pos);
+                            } else {
+                                list.push(entry_path_str.clone());
+                            }
+                            self.config.enabled_motion_packs = list;
+                            self.config.motion_pack_path =
+                                self.config.enabled_motion_packs.last().cloned();
+                            let active = self.config.active_motion_pack_paths();
+                            let (reg, msg) = load_motion_registry_paths_for_gui(&active);
+                            self.motion_registry = reg;
+                            self.status_text = msg;
+                            self.dirty = true;
                         }
-                        self.config.enabled_motion_packs = list;
-                        self.config.motion_pack_path =
-                            self.config.enabled_motion_packs.last().cloned();
-                        let active = self.config.active_motion_pack_paths();
-                        let (reg, msg) = load_motion_registry_paths_for_gui(&active);
-                        self.motion_registry = reg;
-                        self.status_text = msg;
-                        self.dirty = true;
+                    }
+                }
+                if let Some((del_path, del_name)) = delete_motion {
+                    let del_str = del_path.to_string_lossy().into_owned();
+                    match std::fs::remove_file(&del_path) {
+                        Ok(()) => {
+                            let mut list = self.config.active_motion_pack_paths();
+                            list.retain(|p| p != &del_str);
+                            self.config.enabled_motion_packs = list;
+                            self.config.motion_pack_path =
+                                self.config.enabled_motion_packs.last().cloned();
+                            let active = self.config.active_motion_pack_paths();
+                            let (reg, _) = load_motion_registry_paths_for_gui(&active);
+                            self.motion_registry = reg;
+                            self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
+                            self.status_text = format!("已删除动效包：{del_name}");
+                            self.dirty = true;
+                        }
+                        Err(err) => {
+                            self.status_text = format!("删除动效包失败：{err}");
+                        }
                     }
                 }
             });
