@@ -11,12 +11,7 @@ fn main() -> eframe::Result<()> {
         .windows(2)
         .find(|pair| pair[0] == "--config")
         .map(|pair| PathBuf::from(&pair[1]))
-        .unwrap_or_else(|| {
-            let base = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir);
-            base.join("FilideFluctusCursor").join("default-config.json")
-        });
+        .unwrap_or_else(|| cursor_platform::AppPaths::discover().config_file());
 
     if let Some(parent) = config_path.parent() {
         if !parent.as_os_str().is_empty() {

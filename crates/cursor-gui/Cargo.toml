@@ -8,7 +8,8 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 cursor-core.workspace = true
-cursor-platform-win.workspace = true
+cursor-platform.workspace = true
+cursor-platform-desktop.workspace = true
 cursor-render.workspace = true
 eframe.workspace = true
 glam.workspace = true
@@ -17,7 +18,7 @@ serde_json.workspace = true
 tiny-skia.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-rfd.workspace = true
+cursor-platform-win.workspace = true
 
 [lints]
 workspace = true

@@ -51,8 +51,10 @@ fn import_and_scan_packs_dir_round_trip() {
 
 #[test]
 fn percent_encode_query_value_encodes_reserved_and_utf8() {
-    let encoded = percent_encode_query_value("a-z_0.9~ 问题
-&b=c#d?e+f");
+    let encoded = percent_encode_query_value(
+        "a-z_0.9~ 问题
+&b=c#d?e+f",
+    );
     assert_eq!(
         encoded,
         "a-z_0.9~%20%E9%97%AE%E9%A2%98%0A%26b%3Dc%23d%3Fe%2Bf"
@@ -62,14 +64,18 @@ fn percent_encode_query_value_encodes_reserved_and_utf8() {
 #[test]
 fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     let mut config = Config::default();
-    config.pack_path =
-        Some(r"C:\Users\Alice\AppData\Roaming\packs\filide-cursor.ffcpack".into());
-    config.motion_pack_path =
-        Some("/home/alice/.config/packs/fluctus-extra.ffmpack".into());
+    config.pack_path = Some(r"C:\Users\Alice\AppData\Roaming\packs\filide-cursor.ffcpack".into());
+    config.motion_pack_path = Some("/home/alice/.config/packs/fluctus-extra.ffmpack".into());
     config.exclude_from_capture = false;
     config.supersample_2x = true;
 
-    let template = build_issue_template(IssueTemplate::BugReport, &config, "Windows 11 (10.0.26100)", true, 144);
+    let template = build_issue_template(
+        IssueTemplate::BugReport,
+        &config,
+        "Windows 11 (10.0.26100)",
+        Some(true),
+        Some(144),
+    );
     assert!(template.contains("## 问题描述"));
     assert!(template.contains("## 复现步骤"));
     assert!(template.contains(&format!("v{}", env!("CARGO_PKG_VERSION"))));
@@ -81,12 +87,25 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     assert!(!template.contains("主题 (theme)"));
     assert!(template.contains("FIlide Cursor（内置底包） + filide-cursor.ffcpack"));
     assert!(template.contains("Fluctus Motion（内置底包） + fluctus-extra.ffmpack"));
-    let default_diag = build_diagnostics_text(&Config::default(), "Windows 11", false, 96);
+    let default_diag =
+        build_diagnostics_text(&Config::default(), "Windows 11", Some(false), Some(96));
     assert!(default_diag.contains("光标包 (.ffcpack): FIlide Cursor（内置底包）"));
     assert!(default_diag.contains("动效包 (.ffmpack): Fluctus Motion（内置底包）"));
-    let feat = build_issue_template(IssueTemplate::FeatureRequest, &config, "Windows 11", false, 96);
+    let feat = build_issue_template(
+        IssueTemplate::FeatureRequest,
+        &config,
+        "Windows 11",
+        Some(false),
+        Some(96),
+    );
     assert!(feat.contains("## 功能描述"));
-    let question = build_issue_template(IssueTemplate::Question, &config, "Windows 11", false, 96);
+    let question = build_issue_template(
+        IssueTemplate::Question,
+        &config,
+        "Windows 11",
+        Some(false),
+        Some(96),
+    );
     assert!(question.contains("## 想咨询的问题"));
     let url = build_issue_url("[Bug] 光标闪烁", "内容");
     assert_eq!(
@@ -105,10 +124,8 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
 
 #[test]
 fn about_page_renders_without_panic() {
-    let config_path = std::env::temp_dir().join(format!(
-        "ffc_about_render_test_{}.json",
-        std::process::id()
-    ));
+    let config_path =
+        std::env::temp_dir().join(format!("ffc_about_render_test_{}.json", std::process::id()));
     let mut app = SettingsApp::new(config_path).expect("SettingsApp::new");
     app.page = NavPage::Playground;
     let ctx = egui::Context::default();
@@ -124,6 +141,67 @@ fn about_page_renders_without_panic() {
     let _ = ctx.run(raw, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             app.render_playground(ui, tokens);
+        });
+    });
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn injected_desktop_services_preserve_cancellation_and_report_errors() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join("ffc-gui-service-test");
+    let mut app = SettingsApp::with_services(
+        root.join("settings.json"),
+        Arc::new(TestServices::new(root.clone())),
+    )
+    .expect("injected GUI");
+    app.status_text = "unchanged".into();
+    assert!(app.pick_file(FileDialogKind::CursorPack).is_none());
+    assert_eq!(app.status_text, "unchanged");
+    let mut failing = TestServices::new(root.clone());
+    failing.fail_dialog = true;
+    app.services = Arc::new(failing);
+    assert!(app.pick_file(FileDialogKind::MotionPack).is_none());
+    assert!(app.status_text.contains("test file dialog"));
+    app.open_packs_folder();
+    assert!(app.status_text.contains("test folder"));
+    let facts = app.services.diagnostics();
+    let text = build_diagnostics_text(
+        &app.config,
+        &facts.os_version,
+        facts.elevated,
+        facts.system_dpi,
+    );
+    assert!(text.contains("test backend"));
+    assert!(text.contains("管理员权限: 不适用"));
+    assert!(text.contains("系统 DPI: 不适用"));
+    assert!(!text.contains(root.to_string_lossy().as_ref()));
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn shared_settings_pages_render_with_an_injected_backend() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join("ffc-shared-pages-test");
+    let mut app =
+        SettingsApp::with_services(root.join("config.json"), Arc::new(TestServices::new(root)))
+            .expect("injected GUI");
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+    let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(900.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            app.render_appearance(ui, tokens);
+            app.render_motion(ui, tokens);
+            app.render_buttons(ui, tokens);
+            app.render_performance(ui, tokens);
         });
     });
 }

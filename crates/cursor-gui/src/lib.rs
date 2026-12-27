@@ -1,10 +1,15 @@
+use cursor_platform::{FileDialogKind, PlatformServices};
+use std::sync::Arc;
+
 mod marketplace;
 mod md3_theme;
+mod native_window;
 mod pack_io;
 mod pages;
 mod preview;
 mod seed_color_picker;
 mod widgets;
+use native_window::apply_native_window_rounding;
 
 use pack_io::*;
 use pages::about::*;
@@ -17,13 +22,12 @@ use anyhow::Result;
 use std::time::Instant;
 
 use cursor_core::{
-    Config, CursorKind, MotionEventKind, MotionPack, MotionRegistry, ThemeVariant, TransitionAnimator, TransitionCenterMode, TransitionConfig,
-    TransitionStyle,
+    Config, CursorKind, MotionEventKind, MotionPack, MotionRegistry, ThemeVariant,
+    TransitionAnimator, TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
-use cursor_platform_win::fingerprint_store::{
-    custom_fingerprints_path,
-    FingerprintConfigFile,
-};
+#[cfg(windows)]
+use cursor_platform_win::fingerprint_store::{custom_fingerprints_path, FingerprintConfigFile};
+#[cfg(windows)]
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_render::{PointerAnimator, RenderError, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
@@ -52,12 +56,14 @@ enum NavPage {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 enum FingerprintTab {
     Custom,
     Builtin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 enum HotkeySlot {
     TogglePause,
     CaptureFingerprint,
@@ -65,6 +71,7 @@ enum HotkeySlot {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg(windows)]
 enum CaptureMode {
     Countdown {
         deadline: Instant,
@@ -92,7 +99,6 @@ enum ButtonEventSubTab {
     Scroll,
 }
 
-
 /// Shared signal file path used when the running daemon forwards a `.ffcpack`
 /// double-click import path to an already-open settings GUI window.
 pub fn pending_import_signal_path(config_path: &Path) -> PathBuf {
@@ -119,7 +125,8 @@ pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
 }
 
 struct SettingsApp {
-    theme_cache: Option<(ThemeVariant, [u8;3], egui::Theme, Md3Tokens)>,
+    services: Arc<dyn PlatformServices>,
+    theme_cache: Option<(ThemeVariant, [u8; 3], egui::Theme, Md3Tokens)>,
     config: Config,
     config_path: PathBuf,
     packs_dir: PathBuf,
@@ -128,13 +135,21 @@ struct SettingsApp {
     page: NavPage,
     button_tab: ButtonAnimTab,
     button_event_tab: ButtonEventSubTab,
+    #[cfg(windows)]
     fp_tab: FingerprintTab,
+    #[cfg(windows)]
     fp_path: PathBuf,
+    #[cfg(windows)]
     fp_config: FingerprintConfigFile,
+    #[cfg(windows)]
     std_tracker: CursorTracker,
+    #[cfg(windows)]
     fp_dirty: bool,
+    #[cfg(windows)]
     shell_class_input: String,
+    #[cfg(windows)]
     fp_capture: Option<CaptureMode>,
+    #[cfg(windows)]
     recording_hotkey: Option<HotkeySlot>,
     dirty: bool,
     status_text: String,
@@ -156,15 +171,42 @@ struct SettingsApp {
     pending_import: Option<PendingPackImport>,
     marketplace: marketplace::MarketplaceState,
     last_import_poll: Instant,
+    #[cfg(windows)]
     last_fp_poll: Instant,
     start_time: Instant,
     last_frame: Instant,
 }
 
 impl SettingsApp {
+    fn pick_file(&mut self, kind: FileDialogKind) -> Option<PathBuf> {
+        match self.services.pick_file(kind) {
+            Ok(path) => path,
+            Err(err) => {
+                self.status_text = format!("文件选择失败：{err}");
+                None
+            }
+        }
+    }
+
+    fn open_packs_folder(&mut self) {
+        if let Err(err) = self.services.open_folder(&self.packs_dir) {
+            self.status_text = format!("打开目录失败：{err}");
+        }
+    }
+
+    #[cfg(test)]
     fn new(config_path: PathBuf) -> Result<Self, RenderError> {
+        Self::with_services(config_path, cursor_platform_desktop::native_services())
+    }
+
+    fn with_services(
+        config_path: PathBuf,
+        services: Arc<dyn PlatformServices>,
+    ) -> Result<Self, RenderError> {
         let config = load_config(&config_path).unwrap_or_default();
+        #[cfg(windows)]
         let fp_path = custom_fingerprints_path(&config_path);
+        #[cfg(windows)]
         let fp_config = FingerprintConfigFile::load(&fp_path);
         let packs_dir = config_path
             .parent()
@@ -199,12 +241,13 @@ impl SettingsApp {
         };
         let issue_template = IssueTemplate::BugReport;
         let issue_title = default_issue_title(issue_template).to_owned();
+        let diagnostics = services.diagnostics();
         let issue_draft = build_issue_template(
             issue_template,
             &config,
-            &cursor_platform_win::elevation::os_version_string(),
-            cursor_platform_win::elevation::is_current_process_elevated(),
-            cursor_platform_win::dpi::system_dpi(),
+            &diagnostics.os_version,
+            diagnostics.elevated,
+            diagnostics.system_dpi,
         );
         Ok(Self {
             theme_cache: None,
@@ -216,13 +259,21 @@ impl SettingsApp {
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
             button_event_tab: ButtonEventSubTab::Click,
+            #[cfg(windows)]
             fp_tab: FingerprintTab::Custom,
+            #[cfg(windows)]
             fp_path,
+            #[cfg(windows)]
             fp_config,
+            #[cfg(windows)]
             std_tracker: CursorTracker::new_without_hook(),
+            #[cfg(windows)]
             fp_dirty: false,
+            #[cfg(windows)]
             shell_class_input: String::new(),
+            #[cfg(windows)]
             fp_capture: None,
+            #[cfg(windows)]
             recording_hotkey: None,
             dirty: false,
             status_text: "已就绪".to_owned(),
@@ -242,8 +293,10 @@ impl SettingsApp {
             last_synced_static: initial_synced_static,
             last_seen_static: initial_static_key,
             pending_import: None,
-            marketplace: marketplace::MarketplaceState::default(),
+            marketplace: marketplace::MarketplaceState::new(Arc::clone(&services)),
+            services,
             last_import_poll: Instant::now(),
+            #[cfg(windows)]
             last_fp_poll: Instant::now(),
             start_time: Instant::now(),
             last_frame: Instant::now(),
@@ -260,7 +313,10 @@ impl SettingsApp {
                 self.config.pack_path = Some(dest_str.clone());
                 self.installed_packs = scan_packs_dir(&self.packs_dir);
                 self.status_text = if let Some(warn) = marketplace::min_version_warning(
-                    self.preview_renderer.active_pack().min_ffc_version.as_deref(),
+                    self.preview_renderer
+                        .active_pack()
+                        .min_ffc_version
+                        .as_deref(),
                     env!("CARGO_PKG_VERSION"),
                 ) {
                     format!("已导入并启用：{name} v{version}；⚠ {warn}")
@@ -719,6 +775,11 @@ impl SettingsApp {
                 (NavPage::Playground, "关于"),
             ];
             for (page, label) in items {
+                if page == NavPage::Fingerprints
+                    && !self.services.capabilities().cursor_fingerprints
+                {
+                    continue;
+                }
                 let selected = self.page == page;
                 let fill = if selected {
                     tokens.primary_container
@@ -940,19 +1001,22 @@ impl SettingsApp {
             }
         });
     }
-
 }
 
 impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
-        let os_theme=ctx.theme();
+        let os_theme = ctx.theme();
         let tokens = match self.theme_cache {
-            Some((old_theme,old_seed,old_os,tokens)) if old_theme==theme && old_seed==seed && old_os==os_theme => tokens,
+            Some((old_theme, old_seed, old_os, tokens))
+                if old_theme == theme && old_seed == seed && old_os == os_theme =>
+            {
+                tokens
+            }
             _ => {
-                let tokens=apply_md3_theme(ctx,theme,seed);
-                self.theme_cache=Some((theme,seed,ctx.theme(),tokens));
+                let tokens = apply_md3_theme(ctx, theme, seed);
+                self.theme_cache = Some((theme, seed, ctx.theme(), tokens));
                 tokens
             }
         };
@@ -961,8 +1025,11 @@ impl eframe::App for SettingsApp {
             self.apply_installed_marketplace_pack(outcome);
         }
         self.handle_file_drop(ctx, tokens);
+        #[cfg(windows)]
         self.poll_fingerprint_capture(ctx);
+        #[cfg(windows)]
         self.poll_hotkey_recording(ctx);
+        #[cfg(windows)]
         if self.last_fp_poll.elapsed().as_millis() >= 250 {
             self.last_fp_poll = Instant::now();
             let status_signal = capture_status_signal_path(&self.config_path);
@@ -1117,7 +1184,10 @@ impl eframe::App for SettingsApp {
                                         NavPage::Motion => self.render_motion(ui, tokens),
                                         NavPage::Buttons => self.render_buttons(ui, tokens),
                                         NavPage::Fingerprints => {
-                                            self.render_fingerprints(ui, tokens)
+                                            #[cfg(windows)]
+                                            self.render_fingerprints(ui, tokens);
+                                            #[cfg(not(windows))]
+                                            ui.label("此平台尚未实现系统光标指纹映射");
                                         }
                                         NavPage::Performance => self.render_performance(ui, tokens),
                                     });
@@ -1129,7 +1199,7 @@ impl eframe::App for SettingsApp {
 
         self.detect_static_cursor_appearance_change();
 
-        if self.static_sync_prompt_visible {
+        if self.static_sync_prompt_visible && self.services.capabilities().static_cursor_install {
             egui::Area::new(egui::Id::new("static_sync_toast"))
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
@@ -1201,6 +1271,7 @@ impl eframe::App for SettingsApp {
         if self.dirty {
             self.save();
         }
+        #[cfg(windows)]
         if self.fp_dirty {
             match self.fp_config.save(&self.fp_path) {
                 Ok(()) => self.fp_dirty = false,
@@ -1220,6 +1291,19 @@ pub fn run_gui(config_path: PathBuf) -> eframe::Result<()> {
 pub fn run_gui_with_import(
     config_path: PathBuf,
     initial_import: Option<PathBuf>,
+) -> eframe::Result<()> {
+    run_gui_with_services(
+        config_path,
+        initial_import,
+        cursor_platform_desktop::native_services(),
+    )
+}
+
+/// Inject native services at the application composition boundary.
+pub fn run_gui_with_services(
+    config_path: PathBuf,
+    initial_import: Option<PathBuf>,
+    services: Arc<dyn PlatformServices>,
 ) -> eframe::Result<()> {
     const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
     let icon = egui::IconData {
@@ -1244,7 +1328,7 @@ pub fn run_gui_with_import(
         Box::new(move |cc| {
             apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
-            let mut app = SettingsApp::new(config_path)?;
+            let mut app = SettingsApp::with_services(config_path, services)?;
             if let Some(import_path) = initial_import {
                 app.page = NavPage::Appearance;
                 app.request_import_dialog(import_path);
@@ -1255,46 +1339,9 @@ pub fn run_gui_with_import(
     )
 }
 
-#[cfg(target_os = "windows")]
-fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
-    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-    const DWMWCP_ROUND: i32 = 2;
-
-    #[link(name = "user32")]
-    extern "system" {
-        fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> isize;
-    }
-
-    #[link(name = "dwmapi")]
-    extern "system" {
-        fn DwmSetWindowAttribute(
-            hwnd: isize,
-            dw_attribute: u32,
-            pv_attribute: *const core::ffi::c_void,
-            cb_attribute: u32,
-        ) -> i32;
-    }
-
-    let title: Vec<u16> = "Filide Fluctus Cursor\0".encode_utf16().collect();
-    // SAFETY: `title` is null-terminated UTF-16; `pref` is a valid 4-byte i32 for DWM.
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if hwnd != 0 {
-            let pref = DWMWCP_ROUND;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                (&pref as *const i32).cast(),
-                std::mem::size_of::<i32>() as u32,
-            );
-        }
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {}
-
-
 #[cfg(test)]
 #[path = "tests/lib.rs"]
 mod pack_ui_tests;
+
+#[cfg(test)]
+mod test_services;

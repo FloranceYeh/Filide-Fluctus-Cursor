@@ -6,11 +6,12 @@ use eframe::egui::{self, CornerRadius};
 use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens, PackBadgeColors};
 use crate::pack_io::{
     apply_packs_to_renderer_gui, enable_motion_pack, import_motion_pack_file,
-    load_motion_registry_paths_for_gui, open_folder, pick_ffcpack_dialog, pick_ffmpack_dialog,
-    scan_motion_packs_dir, scan_packs_dir,
+    load_motion_registry_paths_for_gui, scan_motion_packs_dir, scan_packs_dir,
 };
 use crate::seed_color_picker;
-use crate::widgets::{chip_button, field_label, pack_chip_button, page_heading, section_caption, slider_label};
+use crate::widgets::{
+    chip_button, field_label, pack_chip_button, page_heading, section_caption, slider_label,
+};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -69,7 +70,7 @@ impl SettingsApp {
                 field_label(ui, "光标包 (.ffcpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if chip_button(ui, false, "打开目录", tokens).clicked() {
-                        open_folder(&self.packs_dir);
+                        self.open_packs_folder();
                     }
                     if chip_button(ui, false, "刷新", tokens).clicked() {
                         self.installed_packs = scan_packs_dir(&self.packs_dir);
@@ -79,7 +80,9 @@ impl SettingsApp {
                         );
                     }
                     if chip_button(ui, false, "导入光标包", tokens).clicked() {
-                        if let Some(selected) = pick_ffcpack_dialog() {
+                        if let Some(selected) =
+                            self.pick_file(cursor_platform::FileDialogKind::CursorPack)
+                        {
                             self.import_and_activate_pack(&selected);
                         } else {
                             self.status_text =
@@ -229,7 +232,7 @@ impl SettingsApp {
                 field_label(ui, "动效包 (.ffmpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if chip_button(ui, false, "打开目录", tokens).clicked() {
-                        open_folder(&self.packs_dir);
+                        self.open_packs_folder();
                     }
                     if chip_button(ui, false, "刷新", tokens).clicked() {
                         self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
@@ -239,7 +242,9 @@ impl SettingsApp {
                         );
                     }
                     if chip_button(ui, false, "导入动效包", tokens).clicked() {
-                        if let Some(selected) = pick_ffmpack_dialog() {
+                        if let Some(selected) =
+                            self.pick_file(cursor_platform::FileDialogKind::MotionPack)
+                        {
                             match import_motion_pack_file(&selected, &self.packs_dir) {
                                 Ok((dest, pack)) => {
                                     let dest_str = dest.to_string_lossy().into_owned();
@@ -254,8 +259,7 @@ impl SettingsApp {
                                         crate::marketplace::min_version_warning(
                                             pack.min_ffc_version.as_deref(),
                                             env!("CARGO_PKG_VERSION"),
-                                        )
-                                    {
+                                        ) {
                                         format!(
                                             "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
                                             pack.name,
@@ -540,5 +544,4 @@ impl SettingsApp {
             });
         });
     }
-
 }

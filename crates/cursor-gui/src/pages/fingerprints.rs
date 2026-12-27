@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Instant;
 
 use cursor_core::CursorKind;
@@ -7,13 +8,13 @@ use cursor_platform_win::fingerprint_store::{
     BuiltinFingerprintOverride, CustomFingerprintEntry, FingerprintConfigFile,
 };
 use cursor_platform_win::tracker::CursorTracker;
-use eframe::egui::{self};
+use eframe::egui::{self, CornerRadius, Stroke};
 
 use crate::md3_theme::{self, md3_card, semibold_family, Md3Tokens};
-use crate::pack_io::{pick_json_open_dialog, pick_json_save_dialog};
+
 use crate::widgets::{
-    chip_button, cursor_kind_label, cursor_kind_selector, page_heading, paint_fingerprint_preview,
-    section_caption, sub_tab_bar,
+    chip_button, cursor_kind_label, cursor_kind_selector, page_heading, section_caption,
+    sub_tab_bar,
 };
 use crate::{CaptureMode, FingerprintTab, SettingsApp};
 
@@ -173,7 +174,9 @@ impl SettingsApp {
                         }
 
                         if chip_button(ui, false, "导入 JSON", tokens).clicked() {
-                            if let Some(src) = pick_json_open_dialog() {
+                            if let Some(src) =
+                                self.pick_file(cursor_platform::FileDialogKind::FingerprintImport)
+                            {
                                 let imported = FingerprintConfigFile::load(&src);
                                 let added = self.fp_config.merge_from(imported);
                                 if added > 0 {
@@ -183,7 +186,9 @@ impl SettingsApp {
                             }
                         }
                         if chip_button(ui, false, "导出 JSON", tokens).clicked() {
-                            if let Some(dst) = pick_json_save_dialog() {
+                            if let Some(dst) =
+                                self.pick_file(cursor_platform::FileDialogKind::FingerprintExport)
+                            {
                                 match self.fp_config.save(&dst) {
                                     Ok(()) => {
                                         self.status_text =
@@ -232,90 +237,90 @@ impl SettingsApp {
                         ui.push_id(("custom_fingerprint", entry.exact_hash), |ui| {
                             md3_card(ui, tokens, |ui| {
                                 ui.horizontal(|ui| {
-                                paint_fingerprint_preview(
-                                    ui,
-                                    &entry.silhouette,
-                                    &entry.luma_mask,
-                                    40.0,
-                                    tokens,
-                                );
-                                ui.add_space(4.0);
-                                ui.vertical(|ui| {
-                                    ui.horizontal_wrapped(|ui| {
-                                        let edit = egui::TextEdit::singleline(&mut entry.label)
-                                            .desired_width(140.0)
-                                            .text_color(tokens.on_surface);
-                                        if ui.add(edit).changed() {
-                                            self.fp_dirty = true;
-                                        }
-                                        if !entry.enabled {
-                                            ui.label(
-                                                egui::RichText::new("待处理")
-                                                    .size(11.0)
-                                                    .family(semibold_family())
-                                                    .color(tokens.primary),
-                                            );
-                                        }
-                                        ui.label(
-                                            egui::RichText::new(format!(
-                                                "0x{:08x}",
-                                                entry.exact_hash & 0xffff_ffff
-                                            ))
-                                            .size(11.0)
-                                            .monospace()
-                                            .color(tokens.on_surface_variant),
-                                        );
-                                    });
+                                    paint_fingerprint_preview(
+                                        ui,
+                                        &entry.silhouette,
+                                        &entry.luma_mask,
+                                        40.0,
+                                        tokens,
+                                    );
                                     ui.add_space(4.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        let current_kind =
-                                            entry.parsed_kind().unwrap_or(CursorKind::Normal);
-                                        let mut selected = current_kind;
-                                        let fp_groups = self
-                                            .preview_renderer
-                                            .grouped_cursor_kinds(self.config.theme);
-                                        if cursor_kind_selector(
-                                            ui,
-                                            &format!("custom_fp_kind_{idx}"),
-                                            &mut selected,
-                                            &fp_groups,
-                                            tokens,
-                                        ) {
-                                            entry.target_kind = selected.id().to_owned();
-                                            entry.enabled = true;
-                                            self.fp_dirty = true;
-                                        }
-                                        let mut sim = entry.min_similarity.unwrap_or(0.86);
-                                        ui.label(
-                                            egui::RichText::new("阈值")
-                                                .size(11.5)
+                                    ui.vertical(|ui| {
+                                        ui.horizontal_wrapped(|ui| {
+                                            let edit = egui::TextEdit::singleline(&mut entry.label)
+                                                .desired_width(140.0)
+                                                .text_color(tokens.on_surface);
+                                            if ui.add(edit).changed() {
+                                                self.fp_dirty = true;
+                                            }
+                                            if !entry.enabled {
+                                                ui.label(
+                                                    egui::RichText::new("待处理")
+                                                        .size(11.0)
+                                                        .family(semibold_family())
+                                                        .color(tokens.primary),
+                                                );
+                                            }
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "0x{:08x}",
+                                                    entry.exact_hash & 0xffff_ffff
+                                                ))
+                                                .size(11.0)
+                                                .monospace()
                                                 .color(tokens.on_surface_variant),
-                                        );
-                                        if ui
-                                            .add(
-                                                egui::Slider::new(&mut sim, 0.65..=1.0)
-                                                    .fixed_decimals(2),
-                                            )
-                                            .changed()
-                                        {
-                                            entry.min_similarity = Some(sim);
-                                            self.fp_dirty = true;
-                                        }
+                                            );
+                                        });
+                                        ui.add_space(4.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            let current_kind =
+                                                entry.parsed_kind().unwrap_or(CursorKind::Normal);
+                                            let mut selected = current_kind;
+                                            let fp_groups = self
+                                                .preview_renderer
+                                                .grouped_cursor_kinds(self.config.theme);
+                                            if cursor_kind_selector(
+                                                ui,
+                                                &format!("custom_fp_kind_{idx}"),
+                                                &mut selected,
+                                                &fp_groups,
+                                                tokens,
+                                            ) {
+                                                entry.target_kind = selected.id().to_owned();
+                                                entry.enabled = true;
+                                                self.fp_dirty = true;
+                                            }
+                                            let mut sim = entry.min_similarity.unwrap_or(0.86);
+                                            ui.label(
+                                                egui::RichText::new("阈值")
+                                                    .size(11.5)
+                                                    .color(tokens.on_surface_variant),
+                                            );
+                                            if ui
+                                                .add(
+                                                    egui::Slider::new(&mut sim, 0.65..=1.0)
+                                                        .fixed_decimals(2),
+                                                )
+                                                .changed()
+                                            {
+                                                entry.min_similarity = Some(sim);
+                                                self.fp_dirty = true;
+                                            }
+                                        });
                                     });
-                                });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if chip_button(ui, false, "删除", tokens).clicked() {
-                                            remove_idx = Some(idx);
-                                        }
-                                        if md3_theme::md3_switch(ui, &mut entry.enabled, tokens)
-                                            .changed()
-                                        {
-                                            self.fp_dirty = true;
-                                        }
-                                    },
-                                );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if chip_button(ui, false, "删除", tokens).clicked() {
+                                                remove_idx = Some(idx);
+                                            }
+                                            if md3_theme::md3_switch(ui, &mut entry.enabled, tokens)
+                                                .changed()
+                                            {
+                                                self.fp_dirty = true;
+                                            }
+                                        },
+                                    );
                                 });
                             });
                         });
@@ -365,82 +370,83 @@ impl SettingsApp {
                     ui.push_id(("builtin_fingerprint", hash), |ui| {
                         md3_card(ui, tokens, |ui| {
                             ui.horizontal(|ui| {
-                            paint_fingerprint_preview(
-                                ui,
-                                &def.fingerprint.silhouette,
-                                &def.fingerprint.luma_mask,
-                                40.0,
-                                tokens,
-                            );
-                            ui.add_space(4.0);
-                            ui.vertical(|ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(def.label)
-                                            .size(13.0)
-                                            .family(semibold_family())
-                                            .color(tokens.on_surface),
-                                    );
-                                    if is_modified {
-                                        ui.label(
-                                            egui::RichText::new("已修改")
-                                                .size(11.0)
-                                                .family(semibold_family())
-                                                .color(tokens.primary),
-                                        );
-                                    }
-                                    ui.label(
-                                        egui::RichText::new(format!(
-                                            "默认: {}",
-                                            cursor_kind_label(def.kind)
-                                        ))
-                                        .size(11.0)
-                                        .color(tokens.on_surface_variant),
-                                    );
-                                });
+                                paint_fingerprint_preview(
+                                    ui,
+                                    &def.fingerprint.silhouette,
+                                    &def.fingerprint.luma_mask,
+                                    40.0,
+                                    tokens,
+                                );
                                 ui.add_space(4.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    let fp_groups = self
-                                        .preview_renderer
-                                        .grouped_cursor_kinds(self.config.theme);
-                                    if cursor_kind_selector(
-                                        ui,
-                                        &format!("builtin_fp_kind_{idx}"),
-                                        &mut selected_kind,
-                                        &fp_groups,
-                                        tokens,
-                                    ) {
-                                        changed = true;
-                                    }
-                                    ui.label(
-                                        egui::RichText::new("阈值")
-                                            .size(11.5)
+                                ui.vertical(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(def.label)
+                                                .size(13.0)
+                                                .family(semibold_family())
+                                                .color(tokens.on_surface),
+                                        );
+                                        if is_modified {
+                                            ui.label(
+                                                egui::RichText::new("已修改")
+                                                    .size(11.0)
+                                                    .family(semibold_family())
+                                                    .color(tokens.primary),
+                                            );
+                                        }
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "默认: {}",
+                                                cursor_kind_label(def.kind)
+                                            ))
+                                            .size(11.0)
                                             .color(tokens.on_surface_variant),
-                                    );
-                                    if ui
-                                        .add(
-                                            egui::Slider::new(&mut sim, 0.65..=1.0)
-                                                .fixed_decimals(2),
-                                        )
-                                        .changed()
-                                    {
-                                        changed = true;
-                                    }
+                                        );
+                                    });
+                                    ui.add_space(4.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        let fp_groups = self
+                                            .preview_renderer
+                                            .grouped_cursor_kinds(self.config.theme);
+                                        if cursor_kind_selector(
+                                            ui,
+                                            &format!("builtin_fp_kind_{idx}"),
+                                            &mut selected_kind,
+                                            &fp_groups,
+                                            tokens,
+                                        ) {
+                                            changed = true;
+                                        }
+                                        ui.label(
+                                            egui::RichText::new("阈值")
+                                                .size(11.5)
+                                                .color(tokens.on_surface_variant),
+                                        );
+                                        if ui
+                                            .add(
+                                                egui::Slider::new(&mut sim, 0.65..=1.0)
+                                                    .fixed_decimals(2),
+                                            )
+                                            .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    });
                                 });
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if is_modified
-                                        && chip_button(ui, false, "恢复默认", tokens).clicked()
-                                    {
-                                        reset = true;
-                                    }
-                                    if md3_theme::md3_switch(ui, &mut enabled, tokens).changed() {
-                                        changed = true;
-                                    }
-                                },
-                            );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if is_modified
+                                            && chip_button(ui, false, "恢复默认", tokens).clicked()
+                                        {
+                                            reset = true;
+                                        }
+                                        if md3_theme::md3_switch(ui, &mut enabled, tokens).changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    },
+                                );
                             });
                         });
                     });
@@ -478,5 +484,50 @@ impl SettingsApp {
             }
         }
     }
+}
 
+pub(crate) fn paint_fingerprint_preview(
+    ui: &mut egui::Ui,
+    silhouette: &[u64; cursor_platform_win::fingerprint::SILHOUETTE_WORDS],
+    luma_mask: &[u64; cursor_platform_win::fingerprint::SILHOUETTE_WORDS],
+    size: f32,
+    tokens: Md3Tokens,
+) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(8), tokens.surface_container);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(8),
+        Stroke::new(1.0_f32, tokens.outline_variant),
+        egui::StrokeKind::Inside,
+    );
+    let dim = cursor_platform_win::fingerprint::FINGERPRINT_DIM;
+    let pad = 4.0;
+    let inner = (size - pad * 2.0).max(1.0);
+    let cell = inner / dim as f32;
+    let has_luma = luma_mask.iter().any(|&w| w != 0);
+    let mut mesh = egui::Mesh::default();
+    for gy in 0..dim {
+        for gx in 0..dim {
+            let bit = gy * dim + gx;
+            if (silhouette[bit / 64] & (1u64 << (bit % 64))) != 0 {
+                let is_dark = (luma_mask[bit / 64] & (1u64 << (bit % 64))) != 0;
+                let color = if has_luma && !is_dark {
+                    tokens.primary.linear_multiply(0.32)
+                } else {
+                    tokens.primary
+                };
+                let p0 = egui::pos2(
+                    rect.left() + pad + gx as f32 * cell,
+                    rect.top() + pad + gy as f32 * cell,
+                );
+                let px = egui::Rect::from_min_size(p0, egui::vec2(cell, cell));
+                mesh.add_colored_rect(px, color);
+            }
+        }
+    }
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::Mesh(Arc::new(mesh)));
+    }
 }
