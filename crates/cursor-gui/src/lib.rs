@@ -33,7 +33,7 @@ use cursor_render::{PointerAnimator, RenderError, RigVectorRenderer};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
     apply_md3_theme, curve_preview, install_filide_font, md3_card, md3_switch_row, semibold_family,
-    Md3Tokens,
+    LayoutTokens, Md3Tokens,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1015,8 +1015,6 @@ impl SettingsApp {
     }
 }
 
-const WINDOW_CORNER_RADIUS: CornerRadius = CornerRadius::same(14);
-
 impl eframe::App for SettingsApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         egui::Color32::TRANSPARENT.to_normalized_gamma_f32()
@@ -1103,13 +1101,13 @@ impl eframe::App for SettingsApp {
         let screen_rect = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             screen_rect,
-            WINDOW_CORNER_RADIUS,
+            CornerRadius::same(LayoutTokens::WINDOW_CORNER_RADIUS),
             tokens.surface_container,
         );
 
         egui::TopBottomPanel::top("md3_titlebar")
             .show_separator_line(false)
-            .exact_height(40.0)
+            .exact_height(LayoutTokens::TITLEBAR_HEIGHT)
             .frame(
                 egui::Frame::new()
                     .fill(egui::Color32::TRANSPARENT)
@@ -1175,7 +1173,7 @@ impl eframe::App for SettingsApp {
         egui::SidePanel::left("md3_nav_rail")
             .show_separator_line(false)
             .resizable(false)
-            .exact_width(176.0)
+            .exact_width(LayoutTokens::NAV_RAIL_WIDTH)
             .frame(
                 egui::Frame::new()
                     .fill(egui::Color32::TRANSPARENT)
@@ -1203,10 +1201,10 @@ impl eframe::App for SettingsApp {
                     .fill(tokens.surface)
                     .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
                     .corner_radius(CornerRadius {
-                        nw: 18,
+                        nw: LayoutTokens::CONTENT_NW_RADIUS,
                         ne: 0,
                         sw: 0,
-                        se: 14,
+                        se: LayoutTokens::WINDOW_CORNER_RADIUS,
                     })
                     .inner_margin(Margin::same(0))
                     .show(ui, |ui| {
@@ -1307,7 +1305,7 @@ impl eframe::App for SettingsApp {
         ))
         .rect_stroke(
             screen_rect,
-            WINDOW_CORNER_RADIUS,
+            CornerRadius::same(LayoutTokens::WINDOW_CORNER_RADIUS),
             Stroke::new(1.0_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
