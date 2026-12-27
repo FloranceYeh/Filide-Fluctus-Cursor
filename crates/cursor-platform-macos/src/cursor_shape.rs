@@ -1,5 +1,5 @@
 //! Low-latency macOS cursor shape detection using `CGSCurrentCursorSeed` and
-//! `CGSGetGlobalCursorData`, with a TIFF fallback if CGS cursor data is unavailable.
+//! `CGSGetGlobalCursorData` with rendered RGBA templates.
 
 use std::time::{Duration, Instant};
 
@@ -8,7 +8,6 @@ use cursor_core::CursorKind;
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone)]
 struct CursorFingerprint {
-    tiff: Vec<u8>,
     rgba: Vec<u8>,
     width: f64,
     height: f64,
@@ -130,13 +129,6 @@ impl MacCursorShapeWatcher {
 
 #[cfg(any(target_os = "macos", test))]
 impl CursorFingerprint {
-    fn matches_geometry(&self, width: f64, height: f64, hot_x: f64, hot_y: f64) -> bool {
-        (self.width - width).abs() < 0.01
-            && (self.height - height).abs() < 0.01
-            && (self.hot_x - hot_x).abs() < 0.01
-            && (self.hot_y - hot_y).abs() < 0.01
-    }
-
     fn matches_cgs_geometry(&self, width: f64, height: f64, hot_x: f64, hot_y: f64) -> bool {
         (self.width - width).abs() < 1.0
             && (self.height - height).abs() < 1.0
@@ -202,21 +194,6 @@ fn match_rgba_sample(
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-fn match_fingerprint(current: &CursorFingerprint, templates: &[CursorFingerprint]) -> CursorKind {
-    if let Some(template) = templates.iter().find(|item| {
-        item.matches_geometry(current.width, current.height, current.hot_x, current.hot_y)
-            && item.tiff == current.tiff
-    }) {
-        return template.role;
-    }
-
-    // Geometry alone is not a reliable semantic signal. A custom arrow can have
-    // the same aspect ratio as an I-beam, and a custom tool cursor can resemble a
-    // resize cursor. Keep the native cursor visible for an unknown fingerprint.
-    CursorKind::UnknownCustom
-}
-
 #[cfg(target_os = "macos")]
 mod macos {
     use std::ffi::{c_char, c_void};
@@ -224,7 +201,7 @@ mod macos {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
-    use super::{match_fingerprint, match_rgba_sample, CursorFingerprint, CursorKind, RgbaSample};
+    use super::{match_rgba_sample, CursorFingerprint, CursorKind, RgbaSample};
 
     const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
     const RTLD_LAZY: i32 = 1;
@@ -456,7 +433,7 @@ mod macos {
         unsafe { sel_registerName(name.as_ptr() as *const c_char) }
     }
 
-    const TIFF: &[u8] = b"TIFFRepresentation\0";
+    const CG_IMAGE: &[u8] = b"CGImageForProposedRect:context:hints:\0";
 
     fn cursor_class_method(name: &[u8]) -> Option<(*mut c_void, *mut c_void)> {
         let class = cls(b"NSCursor\0");
@@ -497,7 +474,7 @@ mod macos {
         ) -> *mut c_void = unsafe { transmute(objc_msgSend as *const ()) };
         f(
             receiver,
-            sel(b"CGImageForProposedRect:context:hints:\0"),
+            sel(CG_IMAGE),
             rect,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
@@ -579,7 +556,6 @@ mod macos {
     unsafe fn cursor_fingerprint(
         cursor: *mut c_void,
         role: CursorKind,
-        candidates: Option<&[CursorFingerprint]>,
     ) -> Option<CursorFingerprint> {
         if cursor.is_null() {
             return None;
@@ -590,38 +566,8 @@ mod macos {
         }
         let size = unsafe { msg_size(image, sel(b"size\0")) };
         let hot = unsafe { msg_point(cursor, sel(b"hotSpot\0")) };
-        // Reject impossible matches before asking AppKit to encode every representation.
-        if let Some(templates) = candidates {
-            if !templates
-                .iter()
-                .any(|item| item.matches_geometry(size.width, size.height, hot.x, hot.y))
-            {
-                return None;
-            }
-        }
-        let representation = unsafe { msg0(image, sel(TIFF)) };
-        if representation.is_null() {
-            return None;
-        }
-
-        let bytes: extern "C" fn(*mut c_void, *mut c_void) -> *const u8 =
-            unsafe { transmute(objc_msgSend as *const ()) };
-        let length: extern "C" fn(*mut c_void, *mut c_void) -> usize =
-            unsafe { transmute(objc_msgSend as *const ()) };
-        let data = bytes(representation, sel(b"bytes\0"));
-        let len = length(representation, sel(b"length\0"));
-        if data.is_null() || len == 0 || len > 1_048_576 {
-            return None;
-        }
-        let tiff = unsafe { std::slice::from_raw_parts(data, len) }.to_vec();
-        let rgba = if candidates.is_none() {
-            unsafe { render_ns_image_rgba(image, size) }.unwrap_or_default()
-        } else {
-            Vec::new()
-        };
         Some(CursorFingerprint {
-            tiff,
-            rgba,
+            rgba: unsafe { render_ns_image_rgba(image, size) }?,
             width: size.width,
             height: size.height,
             hot_x: hot.x,
@@ -726,7 +672,7 @@ mod macos {
         let image = cls(b"NSImage\0");
         assert!(!image.is_null());
         // SAFETY: Runtime metadata inspection only; no AppKit UI on the test thread.
-        assert!(!unsafe { class_getInstanceMethod(image, sel(TIFF)) }.is_null());
+        assert!(!unsafe { class_getInstanceMethod(image, sel(CG_IMAGE)) }.is_null());
     }
 
     pub fn system_cursor_templates() -> Vec<CursorFingerprint> {
@@ -741,7 +687,7 @@ mod macos {
                         | CursorTemplate::FrameResize(_, _, role) => role,
                     };
                     if let Some(cursor) = template_cursor(&template) {
-                        if let Some(fingerprint) = cursor_fingerprint(cursor, role, None) {
+                        if let Some(fingerprint) = cursor_fingerprint(cursor, role) {
                             cursors.push(fingerprint);
                         }
                     }
@@ -820,7 +766,6 @@ mod tests {
     }
 
     fn fingerprint(
-        tiff: &[u8],
         rgba: &[u8],
         width: f64,
         height: f64,
@@ -829,7 +774,6 @@ mod tests {
         role: CursorKind,
     ) -> CursorFingerprint {
         CursorFingerprint {
-            tiff: tiff.to_vec(),
             rgba: rgba.to_vec(),
             width,
             height,
@@ -841,15 +785,7 @@ mod tests {
 
     #[test]
     fn rgba_sample_matches_exact_and_bgra_order() {
-        let tpl = fingerprint(
-            b"",
-            &[10, 20, 30, 255],
-            1.0,
-            1.0,
-            0.0,
-            0.0,
-            CursorKind::Pointer,
-        );
+        let tpl = fingerprint(&[10, 20, 30, 255], 1.0, 1.0, 0.0, 0.0, CursorKind::Pointer);
         let exact = RgbaSample {
             pixels: vec![10, 20, 30, 255],
             width: 1,
@@ -873,7 +809,7 @@ mod tests {
 
     #[test]
     fn rgba_sample_rejects_custom_color_with_same_geometry() {
-        let tpl = fingerprint(b"", &[0, 0, 0, 255], 1.0, 1.0, 0.0, 0.0, CursorKind::Normal);
+        let tpl = fingerprint(&[0, 0, 0, 255], 1.0, 1.0, 0.0, 0.0, CursorKind::Normal);
         let red = RgbaSample {
             pixels: vec![255, 0, 0, 255],
             width: 1,
@@ -885,60 +821,47 @@ mod tests {
     }
 
     #[test]
-    fn exact_tiff_match_takes_precedence_over_geometry() {
-        let arrow = fingerprint(b"arrow", &[], 16.0, 16.0, 0.0, 0.0, CursorKind::Normal);
-        let hand = fingerprint(b"hand", &[], 16.0, 16.0, 0.0, 0.0, CursorKind::Pointer);
-
+    fn exact_pixels_take_precedence_over_similar_template() {
+        let arrow = fingerprint(&[10, 10, 10, 255], 1.0, 1.0, 0.0, 0.0, CursorKind::Normal);
+        let hand = fingerprint(&[0, 0, 0, 255], 1.0, 1.0, 0.0, 0.0, CursorKind::Pointer);
+        let sample = RgbaSample {
+            pixels: hand.rgba.clone(),
+            width: 1,
+            height: 1,
+            hot_x: 0.0,
+            hot_y: 0.0,
+        };
         assert_eq!(
-            match_fingerprint(&hand, &[arrow, hand.clone()]),
+            match_rgba_sample(&sample, &[arrow, hand]).0,
             CursorKind::Pointer
         );
     }
 
     #[test]
-    fn matching_geometry_does_not_override_a_different_image() {
-        let hand = fingerprint(
-            b"hand-template",
-            &[],
-            20.0,
-            20.0,
-            8.0,
-            2.0,
-            CursorKind::Pointer,
-        );
-        let current = fingerprint(
-            b"system-hand",
-            &[],
-            20.0,
-            20.0,
-            8.0,
-            2.0,
-            CursorKind::Normal,
-        );
-
-        assert_eq!(
-            match_fingerprint(&current, &[hand]),
-            CursorKind::UnknownCustom
-        );
-    }
-
-    #[test]
-    fn different_hotspot_yields_to_native() {
-        let arrow = fingerprint(b"arrow", &[], 16.0, 16.0, 0.0, 0.0, CursorKind::Normal);
-        let other = CursorFingerprint {
-            hot_x: 6.0,
-            ..arrow.clone()
+    fn incompatible_templates_yield_to_native() {
+        let sample = RgbaSample {
+            pixels: vec![255; 16],
+            width: 2,
+            height: 2,
+            hot_x: 0.0,
+            hot_y: 0.0,
         };
-        assert_eq!(
-            match_fingerprint(&other, &[arrow]),
-            CursorKind::UnknownCustom
-        );
-    }
-
-    #[test]
-    fn unmatched_custom_cursors_yield_to_native() {
-        let custom = fingerprint(b"custom", &[], 30.0, 10.0, 15.0, 5.0, CursorKind::Normal);
-
-        assert_eq!(match_fingerprint(&custom, &[]), CursorKind::UnknownCustom);
+        let arrow = fingerprint(&sample.pixels, 2.0, 2.0, 0.0, 0.0, CursorKind::Normal);
+        for templates in [
+            vec![],
+            vec![CursorFingerprint {
+                hot_x: 1.0,
+                ..arrow.clone()
+            }],
+            vec![CursorFingerprint {
+                rgba: vec![255; 4],
+                ..arrow
+            }],
+        ] {
+            assert_eq!(
+                match_rgba_sample(&sample, &templates).0,
+                CursorKind::UnknownCustom
+            );
+        }
     }
 }
