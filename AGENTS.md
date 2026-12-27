@@ -47,7 +47,7 @@ Run shared tests and checks from the repository root on Windows, macOS or Linux.
 ```bash
 # Formatting & lints
 cargo fmt --check
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 
 # Tests
 cargo test -p cursor-gui

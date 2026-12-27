@@ -141,3 +141,32 @@ git diff --cached --exit-code 9f9ea1c -- && git commit -m "revert: roll back the
 ## M2 原型回退记录
 
 2026-12-27 的 `a6f1672` 在 `de4bcbe` 上加入独立后端、实验入口和依赖锁定。后续的 `test(macos): exercise pack loading, role transitions and cursor release` 加入独立测试窗口、脚本与验收文档。需要整体撤销时先停止原型，确认工作区干净并检查后续依赖，再按从新到旧的顺序分别用 `git revert` 撤销测试与实现。仅停用原型时省略 `--macos-prototype` 即可。
+
+## 仓库格式与 lint 维护记录
+
+2026-12-27 清理坐标归一化验证时发现的全仓格式差异和 Clippy 警告。本轮范围涵盖已暴露的维护问题，后续原生功能验收仍按各平台里程碑推进。
+
+### 提交与范围
+
+| 提交 | 维护内容 |
+| --- | --- |
+| `abc6cfb` | 独立应用全工作区 rustfmt，便于单独检查和回退格式变化 |
+| `09c9b30` | 修正 Windows 条件编译、函数指针类型标注、渲染缓存访问、GUI 无用参数和测试错误处理，增加形状切换缓存像素回归测试 |
+| `ci: enforce formatting and warning-free platform checks` | 三平台 CI 加入格式检查和 `-D warnings`，同步代理指南与本维护记录 |
+
+已有测试中用于确认夹具和必需值的 `unwrap`、`expect` 保留在具体测试函数内，并附有局部 Clippy 豁免及说明。生产代码未增加警告豁免，工作区也未全局放宽 lint。本轮未修改依赖和锁文件。
+
+### 验证结果
+
+- `cargo fmt --all --check` 和 `git diff --check` 通过。
+- Intel macOS 上 `cargo test --workspace --locked --offline` 通过，共 151 个测试，无失败。
+- `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 本机通过。显式指定 `x86_64-apple-darwin`、`aarch64-apple-darwin`、`x86_64-pc-windows-gnu` 和 `x86_64-unknown-linux-gnu` 的同等检查均通过。
+- `cargo build --workspace --release --locked --offline` 在 Intel macOS 上通过。
+- `python3 tests/macos/smoke.py` 通过，覆盖真实光标包和动效包、角色序列、未知自定义光标让出、原生隐藏开关、隐藏计数平衡，以及超时、SIGINT 和 SIGTERM 恢复。测试验证 128×128 pt 窗口对应 2× 下的 256×256 px 栅格。
+- 本次冒烟测试未观察到秒级阻塞。隐藏开启时，采样、渲染和呈现的最大耗时分别约为 10.93 ms、3.97 ms 和 9.16 ms，启动事件泵仍记录到约 29 至 37 ms 的慢调用。
+
+跨目标 Clippy 覆盖编译与静态检查。Apple Silicon、Windows 和 Linux 的原生桌面运行，以及任意第三方应用映射、物理鼠标灵敏度和真实混合 DPI 多显示器行为，仍需对应环境验收。更新后的远程 CI 待推送后执行。
+
+### 回退顺序
+
+需要撤销本轮时，先检查后续提交的依赖并确认工作区干净，再依次撤销 CI 门槛提交、`09c9b30` 代码修复，最后按需撤销 `abc6cfb` 格式整理。使用 `git revert` 保留维护历史。坐标归一化提交 `92cabd3` 属于前一轮功能修复，本轮回退范围不包含该提交。
