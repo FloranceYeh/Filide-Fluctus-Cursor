@@ -1003,7 +1003,13 @@ impl SettingsApp {
     }
 }
 
+const WINDOW_CORNER_RADIUS: CornerRadius = CornerRadius::same(14);
+
 impl eframe::App for SettingsApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        egui::Color32::TRANSPARENT.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
@@ -1061,14 +1067,22 @@ impl eframe::App for SettingsApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(400));
         }
 
-        // Seamless frameless MD3 shell: title bar and nav rail share `surface_container`
-        // with no harsh panel separator lines.
+        // Seamless frameless MD3 shell with fixed 14 px rounded corners: paint the
+        // rounded background once, and keep individual panels transparent so square
+        // corners never poke past the window frame.
+        let screen_rect = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Background,
+            egui::Id::new("frameless_shell_bg"),
+        ))
+        .rect_filled(screen_rect, WINDOW_CORNER_RADIUS, tokens.surface_container);
+
         egui::TopBottomPanel::top("md3_titlebar")
             .show_separator_line(false)
             .exact_height(40.0)
             .frame(
                 egui::Frame::new()
-                    .fill(tokens.surface_container)
+                    .fill(egui::Color32::TRANSPARENT)
                     .inner_margin(Margin {
                         left: 16,
                         right: 12,
@@ -1134,7 +1148,7 @@ impl eframe::App for SettingsApp {
             .exact_width(176.0)
             .frame(
                 egui::Frame::new()
-                    .fill(tokens.surface_container)
+                    .fill(egui::Color32::TRANSPARENT)
                     .inner_margin(Margin {
                         left: 14,
                         right: 12,
@@ -1146,11 +1160,12 @@ impl eframe::App for SettingsApp {
                 self.render_nav_rail(ui, tokens);
             });
 
-        // Content area sits inside the shell with a single rounded top-left corner.
+        // Content area sits inside the shell with a rounded top-left corner and a
+        // bottom-right corner matching the outer 14 px window frame.
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(tokens.surface_container)
+                    .fill(egui::Color32::TRANSPARENT)
                     .inner_margin(Margin::same(0)),
             )
             .show(ctx, |ui| {
@@ -1161,7 +1176,7 @@ impl eframe::App for SettingsApp {
                         nw: 18,
                         ne: 0,
                         sw: 0,
-                        se: 0,
+                        se: 14,
                     })
                     .inner_margin(Margin::same(0))
                     .show(ui, |ui| {
@@ -1256,14 +1271,13 @@ impl eframe::App for SettingsApp {
         }
 
         // Subtle outer border around the frameless window so edges stay crisp on any wallpaper.
-        let screen_rect = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::new("frameless_border"),
         ))
         .rect_stroke(
             screen_rect,
-            CornerRadius::ZERO,
+            WINDOW_CORNER_RADIUS,
             Stroke::new(1.0_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
@@ -1318,6 +1332,7 @@ pub fn run_gui_with_services(
             .with_min_inner_size([640.0, 480.0])
             .with_icon(std::sync::Arc::new(icon))
             .with_decorations(false)
+            .with_transparent(true)
             .with_title("Filide Fluctus Cursor"),
         ..Default::default()
     };
