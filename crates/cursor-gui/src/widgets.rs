@@ -605,7 +605,6 @@ pub(crate) fn render_motion_params(
     slot: &str,
     motion: &cursor_core::MotionDef,
     config: &mut Config,
-    renderer: &mut RigVectorRenderer,
     tokens: Md3Tokens,
 ) -> bool {
     let mut resolved = config.effective_motion_params(motion);
@@ -622,10 +621,6 @@ pub(crate) fn render_motion_params(
             param,
             entry,
             enabled,
-            renderer,
-            config.theme,
-            config.cursor_seed_color,
-            (motion.operator.as_deref() == Some("scroll_spinner")).then_some(&config.scroll),
             tokens,
         );
     }
@@ -643,10 +638,6 @@ pub(crate) fn render_param_schema_row(
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
-    _renderer: &mut RigVectorRenderer,
-    _theme: ThemeVariant,
-    _seed: [u8; 3],
-    _scroll: Option<&cursor_core::ScrollAnimConfig>,
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;

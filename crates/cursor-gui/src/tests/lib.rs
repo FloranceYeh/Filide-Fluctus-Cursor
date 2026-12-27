@@ -63,11 +63,13 @@ fn percent_encode_query_value_encodes_reserved_and_utf8() {
 
 #[test]
 fn build_issue_template_strips_full_pack_paths_and_includes_env() {
-    let mut config = Config::default();
-    config.pack_path = Some(r"C:\Users\Alice\AppData\Roaming\packs\filide-cursor.ffcpack".into());
-    config.motion_pack_path = Some("/home/alice/.config/packs/fluctus-extra.ffmpack".into());
-    config.exclude_from_capture = false;
-    config.supersample_2x = true;
+    let config = Config {
+        pack_path: Some(r"C:\Users\Alice\AppData\Roaming\packs\filide-cursor.ffcpack".into()),
+        motion_pack_path: Some("/home/alice/.config/packs/fluctus-extra.ffmpack".into()),
+        exclude_from_capture: false,
+        supersample_2x: true,
+        ..Config::default()
+    };
 
     let template = build_issue_template(
         IssueTemplate::BugReport,
@@ -123,6 +125,8 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn about_page_renders_without_panic() {
     let config_path =
         std::env::temp_dir().join(format!("ffc_about_render_test_{}.json", std::process::id()));

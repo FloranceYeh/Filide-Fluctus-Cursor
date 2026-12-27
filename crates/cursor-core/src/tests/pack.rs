@@ -122,6 +122,8 @@ fn pca_resolves_diagonal_and_horizontal_symmetric_axes() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used)]
 fn cursor_pack_parses_optional_bitmap_and_frames() {
     let json = r#"{
         "name": "Bitmap Test",

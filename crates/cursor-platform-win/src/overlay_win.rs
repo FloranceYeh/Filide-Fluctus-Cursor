@@ -850,7 +850,7 @@ pub fn pump_messages() -> bool {
     true
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn cursor_origin(
     live: Option<(i32, i32)>,
     sampled: (i32, i32),

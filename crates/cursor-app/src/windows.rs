@@ -89,7 +89,7 @@ pub fn run(args: &[String], import_path: Option<PathBuf>) -> Result<()> {
     logging::init();
     // When relaunching with UAC elevation, wait for the previous instance to release
     // the single-instance mutex and cursor lease first.
-    if let Some(wait_pid_str) = parse_arg(&args, "--wait-pid") {
+    if let Some(wait_pid_str) = parse_arg(args, "--wait-pid") {
         if let Ok(wait_pid) = wait_pid_str.parse::<u32>() {
             let _ = wait_for_process_exit(wait_pid);
         }
@@ -117,7 +117,7 @@ pub fn run(args: &[String], import_path: Option<PathBuf>) -> Result<()> {
         let _ = restore_from_backup_file(&backup_path, None);
     }
 
-    let config_path = resolve_config_path(parse_arg(&args, "--config"));
+    let config_path = resolve_config_path(parse_arg(args, "--config"));
     let config = settings::load_or_default(&config_path)?;
     tracing::info!(
         config = %config_path.display(),

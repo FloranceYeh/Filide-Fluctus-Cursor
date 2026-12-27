@@ -25,14 +25,16 @@ pub struct CursorTracker {
 
 impl CursorTracker {
     pub fn new() -> Self {
-        let mut tracker = Self::new_without_hook();
+        let tracker = Self::new_without_hook();
         #[cfg(windows)]
-        {
+        let tracker = {
+            let mut tracker = tracker;
             tracker.wheel_hook = crate::wheel_hook::WheelHook::start();
             if tracker.wheel_hook.is_none() {
                 tracing::warn!("wheel hook unavailable; pointer tracking remains active");
             }
-        }
+            tracker
+        };
         tracker
     }
 

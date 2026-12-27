@@ -602,10 +602,19 @@ impl RigVectorRenderer {
 
         // Contour extraction/alignment is independent of per-frame movement, dot, AA, or pivot.
         let mut cache = self.morph_cache.borrow_mut();
-        if !cache
+        if cache
             .as_ref()
-            .is_some_and(|m| m.kinds == (from_kind, to_kind))
+            .is_some_and(|m| m.kinds != (from_kind, to_kind))
         {
+            *cache = None;
+        }
+        let MorphPair {
+            from_pts,
+            to_pts,
+            from_style,
+            to_style,
+            ..
+        } = cache.get_or_insert_with(|| {
             let (to_pts, to_style) =
                 extract_primary_contour(to, to_palette, self.seed_color, self.theme);
             let (from_pts, from_style) = if switching {
@@ -618,21 +627,14 @@ impl RigVectorRenderer {
             } else {
                 to_pts
             };
-            *cache = Some(MorphPair {
+            MorphPair {
                 kinds: (from_kind, to_kind),
                 from_pts,
                 to_pts,
                 from_style,
                 to_style,
-            });
-        }
-        let MorphPair {
-            from_pts,
-            to_pts,
-            from_style,
-            to_style,
-            ..
-        } = cache.as_ref().expect("cached contour");
+            }
+        });
 
         let mut contour = [Vec2::ZERO; MORPH_SAMPLES];
         for i in 0..MORPH_SAMPLES {
@@ -1153,10 +1155,9 @@ impl CursorRenderer for RigVectorRenderer {
             let canvas_size = self.active_pack().canvas_size.max(1.0);
             let (frame_idx, frame_b64) = select_bitmap_frame(&bmp, transform.time_sec);
             let cache_key = (kind, frame_idx);
-            if !self.bitmap_cache.contains_key(&cache_key) {
-                let decoded = decode_bitmap_pixmap(frame_b64);
-                self.bitmap_cache.insert(cache_key, decoded);
-            }
+            self.bitmap_cache
+                .entry(cache_key)
+                .or_insert_with(|| decode_bitmap_pixmap(frame_b64));
             if let Some(Some(src)) = self.bitmap_cache.get(&cache_key) {
                 let logical_w = bmp.size.map(|s| s[0]).unwrap_or(canvas_size).max(1.0);
                 let logical_h = bmp.size.map(|s| s[1]).unwrap_or(canvas_size).max(1.0);
@@ -1213,10 +1214,20 @@ impl CursorRenderer for RigVectorRenderer {
         };
 
         // Borrow resolved geometry after taking the drawing target; no per-frame pack clones.
-        let (cursor, palette) = self
+        let Some((cursor, palette)) = self
             .lookup_pack_cursor(kind)
             .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
-            .expect("resolved cursor");
+        else {
+            // Preserve the allocated drawing surface if cursor resolution ever changes.
+            if use_ssaa {
+                self.ssaa_pixmap = Some(target);
+            } else {
+                self.pixmap = target;
+            }
+            return Err(RenderError::Backend(
+                "resolved cursor unavailable".to_owned(),
+            ));
+        };
         let mut dirty_bounds: Option<[f32; 4]> = None;
 
         let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5

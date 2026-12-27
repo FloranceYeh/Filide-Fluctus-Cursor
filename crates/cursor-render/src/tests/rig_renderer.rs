@@ -263,6 +263,8 @@ fn supersample_2x_renders_premultiplied_normal_and_morph_frames() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn frame_cache_preserves_upstream_ssaa_morph_dot_and_trail_pixels() {
     let mut cached = RigVectorRenderer::new(96, 96, ThemeVariant::Light).unwrap();
     let mut ref_renderer = RigVectorRenderer::new(96, 96, ThemeVariant::Light).unwrap();
@@ -319,6 +321,8 @@ fn frame_cache_preserves_upstream_ssaa_morph_dot_and_trail_pixels() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn renders_inline_png_bitmap_directly() {
     let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
     let json = format!(
@@ -346,4 +350,34 @@ fn renders_inline_png_bitmap_directly() {
         .chunks_exact(4)
         .any(|p| p[0] > 200 && p[1] < 20 && p[2] < 20 && p[3] > 200);
     assert!(has_red, "expected rendered red bitmap pixels");
+}
+
+#[test]
+fn morph_cache_reuse_and_pair_changes_match_fresh_contours() -> Result<(), RenderError> {
+    let mut renderer = RigVectorRenderer::new(96, 96, ThemeVariant::Light)?;
+    for supersample in [false, true] {
+        renderer.set_supersample_2x(supersample);
+        for (from, to) in [
+            (CursorKind::Normal, CursorKind::Text),
+            (CursorKind::Normal, CursorKind::Text),
+            (CursorKind::Text, CursorKind::Help),
+            (CursorKind::Help, CursorKind::Normal),
+            (CursorKind::Normal, CursorKind::Text),
+        ] {
+            for morph_t in [0.25, 0.7] {
+                let transform = FrameTransform {
+                    morph_from: Some(from),
+                    morph_t,
+                    ..FrameTransform::default()
+                };
+                renderer.render_frame(to, &transform)?;
+                let reused = renderer.frame_pixels().to_vec();
+                renderer.morph_cache.replace(None);
+                renderer.invalidate_render_cache();
+                renderer.render_frame(to, &transform)?;
+                assert_eq!(renderer.frame_pixels(), reused);
+            }
+        }
+    }
+    Ok(())
 }

@@ -88,6 +88,8 @@ fn wheel_is_local_including_the_smoothing_tail() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::unwrap_used)]
 fn preview_texture_fills_the_visible_rounded_frame() -> Result<(), cursor_render::RenderError> {
     let mut app = SettingsApp::new("test-preview/config.json".into())?;
     let tokens = Md3Tokens::for_theme(app.config.theme, app.config.cursor_seed_color);

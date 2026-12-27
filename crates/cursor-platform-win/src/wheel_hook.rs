@@ -165,18 +165,20 @@ mod tests {
     }
 
     #[test]
-    fn hook_pump_remains_responsive_without_pumping_the_render_thread() {
-        let hook = WheelHook::start().expect("Windows hook registration");
+    fn hook_pump_remains_responsive_without_pumping_the_render_thread(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let hook = WheelHook::start().ok_or("Windows hook registration failed")?;
         assert_ne!(hook.thread_id, unsafe {
             windows::Win32::System::Threading::GetCurrentThreadId()
         });
         // No fake input, cursor movements, keystrokes or changes to the user's desktop.
-        unsafe { PostThreadMessageW(hook.thread_id, TEST_PING, WPARAM(0), LPARAM(0)) }.unwrap();
+        unsafe { PostThreadMessageW(hook.thread_id, TEST_PING, WPARAM(0), LPARAM(0)) }?;
         let until = Instant::now() + Duration::from_secs(2);
         while TEST_PONG.load(Ordering::Acquire) != hook.thread_id {
             assert!(Instant::now() < until, "hook pump blocked on UI thread");
             thread::sleep(Duration::from_millis(2));
         }
         drop(hook); // releases and joins the worker without needing a UI message pump
+        Ok(())
     }
 }

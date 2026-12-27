@@ -300,6 +300,8 @@ fn preview_cache_round_trips_respects_ttl_and_uses_safe_names() {
 }
 
 #[test]
+// Fixture creation and required values are assertions in this test.
+#[allow(clippy::expect_used, clippy::unwrap_used)]
 fn min_version_warning_is_non_blocking_and_accurate() {
     assert!(min_version_warning(None, "1.5.0").is_none());
     assert!(min_version_warning(Some(""), "1.5.0").is_none());
