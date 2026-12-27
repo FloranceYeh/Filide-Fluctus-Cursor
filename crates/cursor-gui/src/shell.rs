@@ -1,0 +1,220 @@
+use eframe::egui;
+
+use super::*;
+
+pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens) {
+    // Seamless frameless MD3 shell with fixed 14 px rounded corners: paint the
+    // rounded background once, and keep individual panels transparent so square
+    // corners never poke past the window frame.
+    let screen_rect = ctx.screen_rect();
+    ctx.layer_painter(egui::LayerId::background()).rect_filled(
+        screen_rect,
+        CornerRadius::same(LayoutTokens::WINDOW_CORNER_RADIUS),
+        tokens.surface_container,
+    );
+
+    egui::TopBottomPanel::top("md3_titlebar")
+        .show_separator_line(false)
+        .exact_height(LayoutTokens::TITLEBAR_HEIGHT)
+        .frame(
+            egui::Frame::new()
+                .fill(egui::Color32::TRANSPARENT)
+                .inner_margin(Margin {
+                    left: 16,
+                    right: 12,
+                    top: 6,
+                    bottom: 4,
+                }),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                // Exact button widths: 28 + 8 (spacing) + 28 + 8 (gap) = 72 px.
+                let drag_width = (ui.available_width() - 72.0).max(60.0);
+                let (drag_rect, drag_resp) =
+                    ui.allocate_exact_size(egui::vec2(drag_width, 28.0), egui::Sense::drag());
+                if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                ui.painter().text(
+                    egui::pos2(drag_rect.left() + 2.0, drag_rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    "Filide Fluctus Cursor",
+                    egui::FontId::proportional(13.5),
+                    tokens.on_surface,
+                );
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Zero horizontal button_padding so icon buttons stay exact 28x26 pills
+                    // instead of inheriting the global 14px text-button padding.
+                    ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                    let close_btn = egui::Button::new(
+                        egui::RichText::new("×").size(14.5).color(tokens.on_surface),
+                    )
+                    .fill(tokens.surface_container_high)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(13));
+                    if ui
+                        .add_sized(egui::vec2(28.0, 26.0), close_btn)
+                        .on_hover_text("关闭")
+                        .clicked()
+                    {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+
+                    let min_btn = egui::Button::new(
+                        egui::RichText::new("—").size(12.0).color(tokens.on_surface),
+                    )
+                    .fill(tokens.surface_container_high)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(13));
+                    if ui
+                        .add_sized(egui::vec2(28.0, 26.0), min_btn)
+                        .on_hover_text("最小化")
+                        .clicked()
+                    {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+                });
+            });
+        });
+
+    egui::SidePanel::left("md3_nav_rail")
+        .show_separator_line(false)
+        .resizable(false)
+        .exact_width(LayoutTokens::NAV_RAIL_WIDTH)
+        .frame(
+            egui::Frame::new()
+                .fill(egui::Color32::TRANSPARENT)
+                .inner_margin(Margin {
+                    left: 14,
+                    right: 12,
+                    top: 8,
+                    bottom: 14,
+                }),
+        )
+        .show(ctx, |ui| {
+            app.render_nav_rail(ui, tokens);
+        });
+
+    // Content area sits inside the shell with a rounded top-left corner and a
+    // bottom-right corner matching the outer 14 px window frame.
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::new()
+                .fill(egui::Color32::TRANSPARENT)
+                .inner_margin(Margin::same(0)),
+        )
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(tokens.surface)
+                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                .corner_radius(CornerRadius {
+                    nw: LayoutTokens::CONTENT_NW_RADIUS,
+                    ne: 0,
+                    sw: 0,
+                    se: LayoutTokens::WINDOW_CORNER_RADIUS,
+                })
+                .inner_margin(Margin::same(0))
+                .show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            egui::Frame::new()
+                                .inner_margin(Margin {
+                                    left: 22,
+                                    right: 18,
+                                    top: 22,
+                                    bottom: 22,
+                                })
+                                .show(ui, |ui| match app.page {
+                                    NavPage::Preview => app.render_preview(ui, tokens),
+                                    NavPage::Playground => app.render_playground(ui, tokens),
+                                    NavPage::Appearance => app.render_appearance(ui, tokens),
+                                    NavPage::Marketplace => app.render_marketplace(ui, tokens),
+                                    NavPage::Motion => app.render_motion(ui, tokens),
+                                    NavPage::Buttons => app.render_buttons(ui, tokens),
+                                    NavPage::Fingerprints => {
+                                        #[cfg(windows)]
+                                        app.render_fingerprints(ui, tokens);
+                                        #[cfg(not(windows))]
+                                        ui.label("此平台尚未实现系统光标指纹映射");
+                                    }
+                                    NavPage::Performance => app.render_performance(ui, tokens),
+                                });
+                        });
+                });
+        });
+
+    app.render_import_confirm_modal(ctx, tokens);
+
+    app.detect_static_cursor_appearance_change();
+
+    if app.static_sync_prompt_visible && app.services.capabilities().static_cursor_install {
+        egui::Area::new(egui::Id::new("static_sync_toast"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(tokens.surface_container_low)
+                        .stroke(Stroke::new(1.0_f32, tokens.primary))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_max_width(290.0);
+                            ui.label(
+                                egui::RichText::new("同步到静态回退光标？")
+                                    .family(semibold_family())
+                                    .size(13.0)
+                                    .color(tokens.on_surface),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "已修改主题、光标包、种子色或光标大小，点击立即同步到静态回退光标。",
+                                )
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                            );
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new("立即同步")
+                                                .size(12.0)
+                                                .color(tokens.on_primary),
+                                        )
+                                        .fill(tokens.primary)
+                                        .corner_radius(CornerRadius::same(14)),
+                                    )
+                                    .clicked()
+                                {
+                                    app.config.static_sync_revision =
+                                        app.config.static_sync_revision.wrapping_add(1);
+                                    app.last_synced_static = Some(app.current_static_key());
+                                    app.static_sync_prompt_visible = false;
+                                    app.dirty = true;
+                                    app.save();
+                                    app.status_text = "已同步静态回退光标".to_owned();
+                                }
+                                if chip_button(ui, false, "暂不", tokens).clicked() {
+                                    app.static_sync_prompt_visible = false;
+                                }
+                            });
+                        });
+                });
+    }
+
+    // Subtle outer border around the frameless window so edges stay crisp on any wallpaper.
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("frameless_border"),
+    ))
+    .rect_stroke(
+        screen_rect,
+        CornerRadius::same(LayoutTokens::WINDOW_CORNER_RADIUS),
+        Stroke::new(1.0_f32, tokens.outline_variant),
+        egui::StrokeKind::Inside,
+    );
+}
