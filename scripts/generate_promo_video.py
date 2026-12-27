@@ -682,7 +682,7 @@ def scene2_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
                     (226, 245, 239, 255), tokens["accent"], pad_x=14, pad_y=5)
 
     d = ImageDraw.Draw(img)
-    draw_text_c(d, W * 0.5, 622, "完全复用引擎 rig-local 过渡方程 · 默认 220 ms", fonts["small"], (122, 138, 134, 255))
+    draw_text_c(d, W * 0.5, 622, "支持三种中心过渡模式 · 默认 220 ms", fonts["small"], (122, 138, 134, 255))
     return img
 
 
@@ -796,7 +796,7 @@ def scene4_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
         draw_text_c(d, cx, y0 + 338, sub, fonts["tiny"], (116, 134, 130, 255))
 
     d = ImageDraw.Draw(img)
-    draw_text_c(d, W * 0.5, 622, "完全复用 rig_renderer.rs 顶点形变 · 独立强度 0× ~ 2×", fonts["small"], (122, 138, 134, 255))
+    draw_text_c(d, W * 0.5, 622, "左 / 中 / 右三键独立曲线与强度 · 0× ~ 2×", fonts["small"], (122, 138, 134, 255))
     return img
 
 
@@ -953,7 +953,7 @@ def scene7_frame(
             paste_sprite(img, sp, cx, cy, scale_x=kp, scale_y=kp, shadow_alpha=0.14, shadow_offset=(0, 3))
             d = ImageDraw.Draw(img)
 
-        draw_text_c(d, W * 0.5, 636, "多包热切换 · 免管理员文件关联 · 设置界面动态读取", fonts["small"], (116, 134, 130, 255))
+        draw_text_c(d, W * 0.5, 636, "多包叠层热切换 · 右键删除 · 免管理员文件关联", fonts["small"], (116, 134, 130, 255))
     return img
 
 

@@ -551,7 +551,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
 
     cx = lx
     cy = 318
-    for label in ["丝滑 PathMorph 变形", "惯性拖拽 & 滚轮旋转", "常驻仅约 5 MB"]:
+    for label in ["丝滑 PathMorph 变形", "惯性拖拽 & 滚轮旋转", "社区市场一键安装"]:
         cx = draw_pill(
             draw,
             cx,
@@ -581,12 +581,12 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
             pad_y=7,
         ) + 12
 
-    draw.text((lx, 464), "不注入目标进程 · Per-Monitor DPI V2 · 单文件 EXE 架构", font=f_small, fill=(120, 142, 158))
+    draw.text((lx, 464), "不注入目标进程 · Per-Monitor DPI V2 · 多包叠层热切换", font=f_small, fill=(120, 142, 158))
 
     # Right showcase glass card (alpha-composited properly)
     card = [726, 62, 1222, 478]
     draw.rounded_rectangle(card, radius=28, fill=(16, 26, 34, 198), outline=(255, 255, 255, 42), width=1)
-    draw.text((758, 86), "内置模板 · filide-cursor.ffcpack", font=f_small, fill=(148, 198, 182))
+    draw.text((758, 86), "内置模板 · FIlide Cursor (.ffcpack)", font=f_small, fill=(148, 198, 182))
 
     # Showcase 3x3 real vector cursors (mix of Light & Dark styling feel)
     showcase = [
