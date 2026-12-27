@@ -38,6 +38,16 @@ cursor-render     cursor-platform
 | `cursor-app` | 命令行分发、配置与启动组合 | `windows.rs`、`windows_runtime.rs`、`windows_tray.rs` 仅用于 Windows |
 | `cursor-guard` | Windows 异常恢复辅助进程 | 其他平台明确返回失败 |
 
+### 独立可执行入口
+
+工作区保留三个有明确边界的可执行入口：
+
+- `Filide-Fluctus-Cursor` 是产品运行时入口。它解析启动参数，选择菜单栏、GUI、Windows 运行时或 macOS 实验运行时，并组合配置、桌面服务和原生后端。
+- `cursor-gui` 是可独立启动的共享设置入口。它负责创建 eframe 窗口、准备默认配置，并调用 `cursor_gui::run_gui`；产品入口则通过服务注入复用同一 GUI。
+- `cursor-guard` 是 Windows 独立恢复进程。它只等待主进程退出，并在备份文件仍存在时恢复系统光标方案；其他系统会明确返回不可用。
+
+`Filide-Fluctus-Cursor` 与 `cursor-guard` 都需要读取少量命令行参数。两者目前各自保留本地的 `parse_arg`，因为它们属于不同的可执行入口，参数集合、编译条件和失败行为也不同。提取共享 CLI crate 会把只有两个调用方的简单扫描提升为跨入口契约，并增加与平台条件编译无关的依赖面；在参数语义稳定且确实出现共享需求前，保持本地实现更容易回退和审查。
+
 渲染 crate 在集成测试中以开发依赖使用平台契约，生产依赖保持独立。
 
 ## 输入、动画与呈现
