@@ -477,12 +477,12 @@ impl SettingsApp {
                         .collect();
                     if !items.is_empty() {
                         let box_id = format!("marketplace_motions_{key}");
-                        let _ = crate::widgets::dashed_collapsible_chip_box(
+                        let _ = crate::widgets::dashed_collapsible_chip_box_labeled(
                             ui,
                             &box_id,
                             &items,
                             None,
-                            &format!("包含动效（{}）", items.len()),
+                            "",
                             tokens,
                         );
                     }
