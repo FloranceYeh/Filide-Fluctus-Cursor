@@ -45,3 +45,21 @@ fn resolve_config_path_uses_explicit_value_when_provided() {
         PathBuf::from("custom/path.json")
     );
 }
+
+#[test]
+fn only_macos_defaults_to_settings_on_desktop_launch() {
+    for launch in [args(&["app"]), args(&["app", "-psn_0_123"])] {
+        assert_eq!(should_open_gui(&launch), cfg!(target_os = "macos"));
+    }
+    assert!(should_open_gui(&args(&[
+        "app", "--gui", "--config", "cfg.json"
+    ])));
+    for flag in [
+        "--macos-prototype",
+        "--macos-hide-helper",
+        "--capabilities",
+        "--unknown",
+    ] {
+        assert!(!should_open_gui(&args(&["app", flag])));
+    }
+}

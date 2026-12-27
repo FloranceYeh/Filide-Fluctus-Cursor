@@ -50,6 +50,12 @@ fn resolve_config_path(explicit: Option<String>) -> PathBuf {
     })
 }
 
+fn should_open_gui(args: &[String]) -> bool {
+    // Finder launches the app without a mode (older versions may pass a PSN).
+    args.iter().any(|a| a == "--gui")
+        || (cfg!(target_os = "macos") && args.iter().skip(1).all(|a| a.starts_with("-psn_")))
+}
+
 fn main() -> Result<()> {
     #[cfg(windows)]
     cursor_platform_win::dpi::enable_per_monitor_dpi_awareness();
@@ -80,7 +86,7 @@ fn main() -> Result<()> {
         return windows::run_dump_fingerprints(&args);
     }
     let import_path = parse_import_path(&args);
-    if args.iter().any(|a| a == "--gui") {
+    if should_open_gui(&args) {
         logging::init();
         let path = resolve_config_path(parse_arg(&args, "--config"));
         return cursor_gui::run_gui_with_services(path, import_path, services)
