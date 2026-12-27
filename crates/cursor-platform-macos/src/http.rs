@@ -132,7 +132,7 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
     }
     let mut output = Vec::with_capacity(compact.len() / 4 * 3);
     for (index, chunk) in compact.chunks_exact(4).enumerate() {
-        let last = index + 4 == compact.len();
+        let last = (index + 1) * 4 == compact.len();
         let pad2 = chunk[2] == b'=';
         let pad3 = chunk[3] == b'=';
         if chunk[0] == b'=' || chunk[1] == b'=' || (pad2 && !pad3) || (!last && (pad2 || pad3)) {
@@ -171,5 +171,22 @@ mod tests {
     fn transport_rejects_non_https_and_zero_limit() {
         assert!(super::http_get_bytes("http://example.com", 1024).is_err());
         assert!(super::http_get_bytes("https://example.com", 0).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn decodes_github_contents_padding_and_line_breaks() {
+        assert_eq!(
+            super::decode_base64("TQ==").as_deref().ok(),
+            Some(b"M".as_slice())
+        );
+        assert_eq!(
+            super::decode_base64("TWE=").as_deref().ok(),
+            Some(b"Ma".as_slice())
+        );
+        assert_eq!(
+            super::decode_base64("TWFu\n").as_deref().ok(),
+            Some(b"Man".as_slice())
+        );
     }
 }
