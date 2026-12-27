@@ -6,7 +6,7 @@ use crate::pack_io::{
     apply_packs_to_renderer_gui, enable_motion_pack, load_motion_registry_paths_for_gui,
     scan_motion_packs_dir, scan_packs_dir,
 };
-use crate::widgets::{chip_button, page_heading, sub_tab_bar_compact};
+use crate::widgets::{chip_button, page_heading, sub_tab_bar};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -102,7 +102,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             let prev_filter = self.marketplace.filter;
             let prev_search = self.marketplace.search.clone();
-            sub_tab_bar_compact(
+            sub_tab_bar(
                 ui,
                 &mut self.marketplace.filter,
                 &[
