@@ -20,7 +20,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
             egui::Frame::new()
                 .fill(egui::Color32::TRANSPARENT)
                 .inner_margin(Margin {
-                    left: 16,
+                    left: if cfg!(target_os = "macos") { 80 } else { 16 },
                     right: 12,
                     top: 6,
                     bottom: 4,
@@ -28,8 +28,10 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // Exact button widths: 28 + 8 (spacing) + 28 + 8 (gap) = 72 px.
-                let drag_width = (ui.available_width() - 72.0).max(60.0);
+                // On Windows/Linux reserve room for custom close/minimize pills (72 px).
+                // On macOS native traffic lights occupy the left margin instead.
+                let right_reserve = if cfg!(target_os = "macos") { 0.0 } else { 72.0 };
+                let drag_width = (ui.available_width() - right_reserve).max(60.0);
                 let (drag_rect, drag_resp) =
                     ui.allocate_exact_size(egui::vec2(drag_width, 28.0), egui::Sense::drag());
                 if drag_resp.drag_started_by(egui::PointerButton::Primary) {
@@ -43,38 +45,40 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                     tokens.on_surface,
                 );
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Zero horizontal button_padding so icon buttons stay exact 28x26 pills
-                    // instead of inheriting the global 14px text-button padding.
-                    ui.spacing_mut().button_padding = egui::Vec2::ZERO;
-                    let close_btn = egui::Button::new(
-                        egui::RichText::new("×").size(14.5).color(tokens.on_surface),
-                    )
-                    .fill(tokens.surface_container_high)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(13));
-                    if ui
-                        .add_sized(egui::vec2(28.0, 26.0), close_btn)
-                        .on_hover_text("关闭")
-                        .clicked()
-                    {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
+                if !cfg!(target_os = "macos") {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Zero horizontal button_padding so icon buttons stay exact 28x26 pills
+                        // instead of inheriting the global 14px text-button padding.
+                        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                        let close_btn = egui::Button::new(
+                            egui::RichText::new("×").size(14.5).color(tokens.on_surface),
+                        )
+                        .fill(tokens.surface_container_high)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(13));
+                        if ui
+                            .add_sized(egui::vec2(28.0, 26.0), close_btn)
+                            .on_hover_text("关闭")
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
 
-                    let min_btn = egui::Button::new(
-                        egui::RichText::new("—").size(12.0).color(tokens.on_surface),
-                    )
-                    .fill(tokens.surface_container_high)
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(13));
-                    if ui
-                        .add_sized(egui::vec2(28.0, 26.0), min_btn)
-                        .on_hover_text("最小化")
-                        .clicked()
-                    {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                    }
-                });
+                        let min_btn = egui::Button::new(
+                            egui::RichText::new("—").size(12.0).color(tokens.on_surface),
+                        )
+                        .fill(tokens.surface_container_high)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(13));
+                        if ui
+                            .add_sized(egui::vec2(28.0, 26.0), min_btn)
+                            .on_hover_text("最小化")
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                    });
+                }
             });
         });
 
