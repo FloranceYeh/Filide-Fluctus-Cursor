@@ -4,12 +4,13 @@
 
 ## 1. 存放位置、导入与多包叠层
 
-- **内置模板**：`assets/packs/fluctus-motion.ffmpack`（`Fluctus Motion` v1.0.0，编译时嵌入程序，作为默认动效包与缺失项回退源）。
+- **内置模板**：`assets/packs/fluctus-motion.ffmpack`（`Fluctus Motion` v1.0.0，编译时嵌入程序，作为默认动效包与缺失项回退源）。同目录下的 `assets/packs/fluctus-extra.ffmpack` 为随仓扩展/示例包（已包含 `author` 字段），亦同步至社区仓库供按需安装。
 - **外部动效包目录**：与 `.ffcpack` 同级存放在 `%LOCALAPPDATA%\FilideFluctusCursor\packs\`。
 - **导入方式**：
   - **拖放导入**：直接将 `.ffmpack` 文件拖入设置窗口即可校验并导入。
   - **双击关联打开**：默认启用 HKCU 免管理员 `.ffmpack` 文件关联（专属图标资源 `,2`），双击文件自动唤起主 GUI 并弹出确认框；可在「辅助与性能」页面开关。
-  - **在 GUI 中管理**：前往 **「主题与拓展」** 管理已安装的动效包，支持启用多个动效包**叠加生效**（`enabled_motion_packs`，后启用项覆盖前者）。
+  - **社区市场安装**：前往 **「社区市场」** 浏览并一键安装或更新社区动效包。索引与 PNG 预览图缓存在 `%LOCALAPPDATA%\FilideFluctusCursor\cache\`（7 天 TTL），下载时强制校验 `sha256`、`size_bytes`（> 0 时）和 `min_ffc_version`；预览支持 PNG（`preview-light.png` / `preview-dark.png`，跳过 `.gif`）与点击灯箱放大，无 PNG 预览图时卡片会回退显示「动态示意」占位动画条。
+  - **在 GUI 中管理**：前往 **「主题与拓展」** 管理已安装的动效包，支持启用多个动效包**叠加生效**（`enabled_motion_packs`，后启用项覆盖前者）；在外部 `.ffmpack` 筹码（含无效包）上**右键**选择「删除此动效包」即可删除文件并自动重载。
 - **独立槽位播放器（`SlotPlayer`）**：运行与 GUI 预览统一通过各事件槽位独立的 `SlotPlayer` 互斥调度，切换为外部动效时会自动抑制对应槽位的内置通道，不再依赖内置 ID 黑名单。
 - **分包折叠标签盒**：在「移动动画」与「事件动画」各子页中，候选动效按来源动效包拆分为独立的虚线折叠标签盒展示。
 
