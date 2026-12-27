@@ -122,6 +122,7 @@ Filide-Fluctus-Cursor/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack / .ffmpack 模型、SlotPlayer、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）
 │   ├── cursor-platform/      # OS 无关的平台契约、能力、目录和坐标边界
 │   ├── cursor-platform-desktop/ # 宿主服务组合与后端状态探测
+│   ├── cursor-platform-macos/ # macOS 实验后端（输入、光标识别、隐藏与浮层）
 │   ├── cursor-platform-win/  # Win32 API 隔离层（覆盖层、DPI V2、钩子、cursor_mappings 映射表、轮廓指纹匹配、MagShowSystemCursor 隐藏、备份恢复、UIPI 避让、HKCU 文件关联与 IPC）
 │   ├── cursor-render/        # SceneAnimator、RigVectorRenderer、material-colors 色板解析与渲染抽象
 │   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包叠层热切换、ParamSchema 自动渲染、完整内嵌 FilideFontSC）
@@ -135,34 +136,38 @@ Filide-Fluctus-Cursor/
 
 ## 跨平台架构
 
-共享功能与系统底层的边界、macOS/Linux 接入状态和后续里程碑见 [跨平台架构](docs/platform-architecture.md) 与 [多平台路线图](docs/roadmap.md)。[M0 变更与回退记录](docs/roadmap.md#m0-变更与回退记录) 列出了各层提交及回退顺序。当前 macOS 和 Linux 支持共享 GUI、配置、包管理与窗口内预览，系统光标接管仍待原生后端实现。
+共享功能与系统底层的边界、macOS/Linux 接入状态和后续里程碑见 [跨平台架构](docs/platform-architecture.md) 与 [多平台路线图](docs/roadmap.md)。[M0 变更与回退记录](docs/roadmap.md#m0-变更与回退记录) 列出了各层提交及回退顺序。macOS 和 Linux 支持共享 GUI、配置、包管理与窗口内预览。macOS 另有可手动启用的[实验性桌面光标后端](docs/macos-rebuild.md)。
 
 ## 快速构建与测试
 
 ### 系统要求
 - **完整运行环境**：Windows 10 / 11（64 位）；原生圆角窗口特性需要 Windows 11。
-- **共享功能环境**：macOS 与 Linux 可构建并运行设置 GUI、配置、包管理和窗口内预览。系统光标接管按后端路线图逐步接入。
-- **工具链**：Rust（`rust-toolchain.toml` 指定版本，含 Cargo）。
+- **工具链**：Rust（`rust-toolchain.toml` 指定版本，含 Cargo）。在 macOS 上还需安装 Xcode 或 Xcode Command Line Tools。
 
 ```shell
-# 重新构建主程序（增量构建）
-cargo build --release -p filide-fluctus-cursor
+# Windows 和 macOS 使用同一命令构建本机主程序
+cargo build --release --locked -p filide-fluctus-cursor
 
 # 运行整个工作区测试
 cargo test --workspace --locked
 
 # 格式与静态检查
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked
-
-# 完全清理后重新构建主程序
-cargo clean
-cargo build --release -p filide-fluctus-cursor
+cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
-Release 构建产物位于 `target/release/Filide-Fluctus-Cursor.exe`。
+| 平台 | 本地 Cargo 产物 | Release 压缩包内容 |
+| --- | --- | --- |
+| Windows x64 | `target/release/Filide-Fluctus-Cursor.exe` | `.exe`、默认配置、许可证与说明 |
+| macOS | `target/release/Filide-Fluctus-Cursor` | `Filide Fluctus Cursor.app`（Universal 2，Intel 和 Apple Silicon） |
+
+在 GitHub Actions 中手动运行 [Release](.github/workflows/release.yml)，保留 `publish_release` 未勾选即可只构建并下载两套 ZIP 和 SHA-256 校验文件。推送与 Cargo 版本匹配的 `vX.Y.Z` 标签时，两端均构建成功后才会发布到同一个 GitHub Release。
+
+macOS 下直接运行本机产物或双击 `.app` 默认打开设置和预览，不接管系统光标。发布包的部署目标为 macOS 11.0，目前仅做 ad-hoc 签名，未经 Developer ID 签名和 Apple 公证，下载后可能受 Gatekeeper 限制。
 
 ## 数据、日志与备份路径
+
+macOS 的配置和外部包位于 `~/Library/Application Support/FilideFluctusCursor/`，日志位于 `~/Library/Logs/FilideFluctusCursor/app.log`。以下为 Windows 路径：
 
 - 配置文件：`%LOCALAPPDATA%\FilideFluctusCursor\default-config.json`
 - 外部光标包目录：`%LOCALAPPDATA%\FilideFluctusCursor\packs\`
