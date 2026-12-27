@@ -36,9 +36,6 @@ assets/
 ├── fonts/                # `FilideFontSC-Regular.ttf`, `FilideFontSC-SemiBold.ttf`
 ├── packs/                # Built-in `filide-cursor.ffcpack`, `fluctus-motion.ffmpack`, `fluctus-extra.ffmpack`
 └── default-config.json
-docs/
-├── cursor-pack-guide.md  # `.ffcpack` schema & authoring guide
-└── motion-pack-guide.md  # `.ffmpack` schema & authoring guide
 ```
 
 ## Build & Verification Commands

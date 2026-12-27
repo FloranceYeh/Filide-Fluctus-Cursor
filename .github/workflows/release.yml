@@ -73,9 +73,6 @@ jobs:
           path: |
             dist/*.zip
             dist/*.sha256
-            assets/packs/filide-cursor.ffcpack
-            assets/packs/fluctus-motion.ffmpack
-            assets/packs/fluctus-extra.ffmpack
 
       - name: Extract release notes from CHANGELOG.md
         id: notes
@@ -115,9 +112,6 @@ jobs:
           files: |
             dist/*.zip
             dist/*.sha256
-            assets/packs/filide-cursor.ffcpack
-            assets/packs/fluctus-motion.ffmpack
-            assets/packs/fluctus-extra.ffmpack
 
       - name: Publish GitHub Release (auto-generated notes)
         if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release) && steps.notes.outputs.has_notes != 'true'
@@ -128,6 +122,3 @@ jobs:
           files: |
             dist/*.zip
             dist/*.sha256
-            assets/packs/filide-cursor.ffcpack
-            assets/packs/fluctus-motion.ffmpack
-            assets/packs/fluctus-extra.ffmpack
