@@ -80,14 +80,27 @@ pub fn run_gui_with_commands(
         height: 32,
     };
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1000.0, 720.0])
+        .with_min_inner_size([900.0, 640.0])
+        .with_icon(Arc::new(icon))
+        .with_transparent(true)
+        .with_title("Filide Fluctus Cursor");
+    if cfg!(target_os = "macos") {
+        // Keep native top-left macOS traffic lights while letting the egui shell
+        // fill the full window with a transparent titlebar.
+        viewport = viewport
+            .with_decorations(true)
+            .with_fullsize_content_view(true)
+            .with_title_shown(false)
+            .with_titlebar_shown(false)
+            .with_titlebar_buttons_shown(true);
+    } else {
+        viewport = viewport.with_decorations(false);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1000.0, 720.0])
-            .with_min_inner_size([900.0, 640.0])
-            .with_icon(Arc::new(icon))
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_title("Filide Fluctus Cursor"),
+        viewport,
         ..Default::default()
     };
 

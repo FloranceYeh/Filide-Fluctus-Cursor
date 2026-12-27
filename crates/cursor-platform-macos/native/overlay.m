@@ -85,6 +85,17 @@ bool ffc_configure_gui_window_chrome(double radius) {
         if (!window || !window.contentView) return false;
         window.opaque = NO;
         window.backgroundColor = NSColor.clearColor;
+        window.titlebarAppearsTransparent = YES;
+        window.titleVisibility = NSWindowTitleHidden;
+        window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+        for (NSNumber *buttonType in @[
+            @(NSWindowCloseButton),
+            @(NSWindowMiniaturizeButton),
+            @(NSWindowZoomButton),
+        ]) {
+            NSButton *button = [window standardWindowButton:buttonType.integerValue];
+            if (button) button.hidden = NO;
+        }
         window.contentView.wantsLayer = YES;
         CALayer *layer = window.contentView.layer;
         if (!layer) return false;

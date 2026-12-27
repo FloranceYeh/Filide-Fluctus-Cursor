@@ -19,13 +19,61 @@
 - (void)selectCommand:(NSMenuItem *)sender { self.command = (int)sender.tag; }
 @end
 
+// Draws a crisp 18x18 monochrome pointer template icon that automatically
+// adapts to light and dark macOS menu bars.
+static NSImage *ffc_status_template_image(void) {
+    NSImage *image = [NSImage imageWithSize:NSMakeSize(18.0, 18.0)
+                                    flipped:NO
+                             drawingHandler:^BOOL(NSRect dstRect) {
+        (void)dstRect;
+        [[NSColor blackColor] setFill];
+        [[NSColor blackColor] setStroke];
+
+        // Minimal dynamic pointer silhouette (bottom-up coordinates).
+        NSBezierPath *pointer = [NSBezierPath bezierPath];
+        [pointer moveToPoint:NSMakePoint(4.2, 15.2)];
+        [pointer lineToPoint:NSMakePoint(4.2, 3.6)];
+        [pointer lineToPoint:NSMakePoint(7.5, 6.7)];
+        [pointer lineToPoint:NSMakePoint(9.9, 2.7)];
+        [pointer lineToPoint:NSMakePoint(11.9, 3.7)];
+        [pointer lineToPoint:NSMakePoint(9.6, 7.6)];
+        [pointer lineToPoint:NSMakePoint(13.8, 7.8)];
+        [pointer closePath];
+        pointer.lineJoinStyle = NSLineJoinStyleRound;
+        pointer.lineWidth = 0.6;
+        [pointer fill];
+        [pointer stroke];
+
+        // Subtle motion arc suggesting fluid cursor dynamics.
+        NSBezierPath *arc = [NSBezierPath bezierPath];
+        [arc moveToPoint:NSMakePoint(11.5, 14.5)];
+        [arc curveToPoint:NSMakePoint(15.5, 9.8)
+            controlPoint1:NSMakePoint(14.0, 13.8)
+            controlPoint2:NSMakePoint(15.3, 12.0)];
+        arc.lineCapStyle = NSLineCapStyleRound;
+        arc.lineWidth = 1.4;
+        [arc stroke];
+        return YES;
+    }];
+    image.template = YES;
+    return image;
+}
+
 void *ffc_status_create(void) {
     @autoreleasepool {
+        // Keep the menu bar resident process out of the Dock even if launched
+        // outside an `.app` bundle where `LSUIElement` is not applied.
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+
         FFCStatus *status = [FFCStatus new];
-        status.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+        status.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
         NSStatusBarButton *button = status.item.button;
         if (!button) return NULL;
-        button.title = @"FFC";
+        NSImage *icon = ffc_status_template_image();
+        button.image = icon;
+        button.imagePosition = NSImageOnly;
+        button.title = @"";
         button.toolTip = @"Filide Fluctus Cursor";
         status.menu = [NSMenu new];
         [status add:@"打开设置…" command:1];
