@@ -5,10 +5,7 @@ use std::sync::Mutex;
 use tracing_subscriber::EnvFilter;
 
 pub fn log_file_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("FilideFluctusCursor").join("app.log")
+    cursor_platform::AppPaths::discover().log_file()
 }
 
 pub fn init() {

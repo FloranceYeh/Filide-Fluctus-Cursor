@@ -1,17 +1,18 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(any(windows, test))]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(any(windows, test))]
 use std::time::SystemTime;
 
 use anyhow::Result;
+#[cfg(any(windows, test))]
 use cursor_core::Config;
 
 const EMBEDDED_DEFAULT_CONFIG: &str = include_str!("../../../assets/default-config.json");
 
 pub fn default_config_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("FilideFluctusCursor").join("default-config.json")
+    cursor_platform::AppPaths::discover().config_file()
 }
 
 pub fn ensure_default_config() -> Result<PathBuf> {
@@ -26,6 +27,7 @@ pub fn ensure_default_config() -> Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(any(windows, test))]
 pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     let p = path.as_ref();
     if !p.exists() {
@@ -48,6 +50,7 @@ pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     }
 }
 
+#[cfg(any(windows, test))]
 pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {
     let p = path.as_ref();
     if let Some(parent) = p.parent() {
@@ -61,11 +64,13 @@ pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {
 }
 
 /// Lightweight mtime-based config hot-reload watcher (zero extra dependencies).
+#[cfg(any(windows, test))]
 pub struct ConfigWatcher {
     path: PathBuf,
     last_modified: Option<SystemTime>,
 }
 
+#[cfg(any(windows, test))]
 impl ConfigWatcher {
     pub fn new(path: PathBuf) -> Self {
         let last_modified = fs::metadata(&path).and_then(|m| m.modified()).ok();

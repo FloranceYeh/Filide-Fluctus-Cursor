@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     resolve_display_mode, Config, CursorDisplayMode, CursorKind, FramePacer, MotionRegistry,
-    PaceMode, PointerFinder, ThemeVariant, TransitionAnimator,
+    PaceMode, PresentationGate, ThemeVariant,
 };
+use cursor_platform::{CursorFrame, CursorInput, CursorPresenter};
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
 use cursor_platform_win::fingerprint_store::{
     custom_fingerprints_path, CustomFingerprintEntry, FingerprintConfigFile, FingerprintFileWatcher,
@@ -19,7 +20,7 @@ use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorHider, S
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_platform_win::PlatformError;
-use cursor_render::{CursorRenderer, FrameTransform, PointerAnimator, RigVectorRenderer};
+use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer, SceneAnimator};
 
 use crate::settings::{save_config, ConfigWatcher};
 use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent};
@@ -27,7 +28,10 @@ use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayContro
 const OVERLAY_SIZE: u32 = 384;
 
 fn retryable_frame_error(err: &anyhow::Error) -> bool {
-    matches!(err.downcast_ref::<PlatformError>(), Some(PlatformError::Win32(_)))
+    matches!(
+        err.downcast_ref::<PlatformError>(),
+        Some(PlatformError::Win32(_))
+    )
 }
 
 /// Absolute deadlines avoid adding Windows wake-up lateness to every frame. Reset after a
@@ -40,7 +44,11 @@ struct ActiveClock {
 impl ActiveClock {
     fn wait(&mut self, began: Instant, period: Duration) {
         let mut next = match self.deadline {
-            Some((last, prev)) if prev == period && began.saturating_duration_since(last) < period => last + period,
+            Some((last, prev))
+                if prev == period && began.saturating_duration_since(last) < period =>
+            {
+                last + period
+            }
             _ => began + period,
         };
         let now = Instant::now();
@@ -50,46 +58,6 @@ impl ActiveClock {
             next = now;
         }
         self.deadline = Some((next, period));
-    }
-}
-
-
-/// Below the safe input/animation update rate, rate-limit only image submission.
-#[derive(Default)]
-struct PresentationGate {
-    next: Option<(f64,Duration)>,
-    pending:bool,
-}
-impl PresentationGate {
-    fn present(&mut self,now:f64,period:Duration,update:Duration,active:bool,overlay:bool)->bool {
-        if !overlay {
-            *self=Self::default();
-            return false;
-        }
-        if !active {
-            // Publish the final settled pose if an active simulation tick was skipped.
-            let pending=self.pending;
-            *self=Self::default();
-            return pending;
-        }
-        if period<=update {
-            *self=Self::default();
-            return true;
-        }
-        let seconds=period.as_secs_f64();
-        match self.next {
-            Some((due,old)) if old==period => {
-                if now+0.0001<due {
-                    self.pending=true;
-                    return false;
-                }
-                let periods=((now-due)/seconds).floor().max(0.)+1.;
-                self.next=Some((due+periods*seconds,period));
-            }
-            _=>self.next=Some((now+seconds,period)),
-        }
-        self.pending=false;
-        true
     }
 }
 
@@ -118,9 +86,10 @@ impl TopmostRecovery {
             self.since = now;
             // A competing window may briefly drop behind us after each raise.
             if let Some(id) = blocker {
-                if !self.last_raise.is_some_and(|(last, at)| {
-                    last == id && now - at < 2.0 * COOLDOWN_SEC
-                }) {
+                if !self
+                    .last_raise
+                    .is_some_and(|(last, at)| last == id && now - at < 2.0 * COOLDOWN_SEC)
+                {
                     self.attempts = 0;
                 }
             }
@@ -136,7 +105,10 @@ impl TopmostRecovery {
         if self.attempts >= 2 {
             return RecoveryAction::Fallback;
         }
-        if self.last_raise.is_some_and(|(_, at)| now - at < COOLDOWN_SEC) {
+        if self
+            .last_raise
+            .is_some_and(|(_, at)| now - at < COOLDOWN_SEC)
+        {
             return RecoveryAction::Fallback;
         }
         self.last_raise = Some((id, now));
@@ -189,33 +161,12 @@ mod cadence_tests {
         let err = anyhow::Error::from(PlatformError::Win32("GetCursorInfo failed".to_owned()))
             .context("sampling cursor");
         assert!(retryable_frame_error(&err));
-        assert!(!retryable_frame_error(&PlatformError::UnsupportedPlatform.into()));
-        assert!(!retryable_frame_error(&anyhow::anyhow!("invalid cursor geometry")));
-    }
-    #[test]
-    fn low_display_mode_does_not_throttle_simulation_or_submit_every_update() {
-        let config=Config::default();
-        let hz=5.0;
-        let output=config.active_frame_period(hz);
-        let update=config.active_update_period(hz);
-        assert!(update.as_secs_f64()<0.05);
-        let mut gate=PresentationGate::default();
-        let count=(0..60).filter(|i|gate.present(*i as f64*update.as_secs_f64(),output,update,true,true)).count();
-        assert_eq!(count,5);
-        assert!(gate.present(1.0,output,update,false,true)); // final skipped pose is flushed
-        assert!(!gate.present(1.1,output,update,false,true));
-        assert!(gate.present(1.2,output,update,true,true)); // restart
-        assert!(!gate.present(1.21,output,update,true,false)); // native fallback
-        assert!(gate.present(1.22,output,update,true,true)); // immediate new overlay
-        for hz in [30.0,32.0,59.94,144.0] {
-            let output=config.active_frame_period(hz);
-            let update=config.active_update_period(hz);
-            let steps=(1.0/update.as_secs_f64()).round() as usize;
-            let mut gate=PresentationGate::default();
-            let count=(0..steps).filter(|i|gate.present(*i as f64*update.as_secs_f64(),output,update,true,true)).count();
-            assert!((count as f64-hz).abs()<1.1);
-            assert!(update.as_secs_f64() <= 1.0/60.0+1e-9);
-        }
+        assert!(!retryable_frame_error(
+            &PlatformError::UnsupportedPlatform.into()
+        ));
+        assert!(!retryable_frame_error(&anyhow::anyhow!(
+            "invalid cursor geometry"
+        )));
     }
 }
 pub struct AppRuntime {
@@ -233,9 +184,7 @@ pub struct AppRuntime {
     active_period: Duration,
     output_period: Duration,
     presentation_gate: PresentationGate,
-    pointer: PointerAnimator,
-    finder: PointerFinder,
-    transition: TransitionAnimator,
+    scene: SceneAnimator,
     renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
     dpi_scale: f32,
@@ -256,10 +205,6 @@ impl AppRuntime {
         sync_file_association(config.associate_ffcpack);
         sync_motion_file_association(config.associate_ffmpack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
-        let finder = PointerFinder::new(
-            config.finder.window_ms as f64 / 1000.0,
-            config.finder.required_reversals,
-        );
         let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
         if let Err(err) = overlay.set_exclude_from_capture(config.exclude_from_capture) {
             tracing::warn!(
@@ -273,8 +218,7 @@ impl AppRuntime {
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
         let motion_paths = config.active_motion_pack_paths();
         let motion_registry = load_motion_registry_paths(&motion_paths);
-        let mut pointer = PointerAnimator::default();
-        pointer.movement.configure(&config, &motion_registry);
+        let scene = SceneAnimator::new(&config, &motion_registry);
         renderer.set_seed_color(config.cursor_seed_color);
         renderer.set_supersample_2x(config.supersample_2x);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
@@ -316,9 +260,7 @@ impl AppRuntime {
             active_period: Duration::from_secs_f64(1.0 / 60.0),
             output_period: Duration::from_secs_f64(1.0 / 60.0),
             presentation_gate: Default::default(),
-            pointer,
-            finder,
-            transition: TransitionAnimator::new(CursorKind::Normal),
+            scene,
             renderer,
             motion_registry,
             dpi_scale,
@@ -349,10 +291,6 @@ impl AppRuntime {
             &next.extra_protected_shell_classes,
             &next.disabled_protected_shell_classes,
         );
-        self.finder = PointerFinder::new(
-            next.finder.window_ms as f64 / 1000.0,
-            next.finder.required_reversals,
-        );
         let next_cursor_paths = next.active_cursor_pack_paths();
         if self.config.active_cursor_pack_paths() != next_cursor_paths {
             apply_packs_to_renderer(&mut self.renderer, &next_cursor_paths);
@@ -362,9 +300,7 @@ impl AppRuntime {
         if !next_motion_paths.is_empty() || !self.config.active_motion_pack_paths().is_empty() {
             self.motion_registry = load_motion_registry_paths(&next_motion_paths);
         }
-        self.pointer
-            .movement
-            .configure(&next, &self.motion_registry);
+        self.scene.configure(&next, &self.motion_registry);
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
@@ -645,7 +581,7 @@ impl AppRuntime {
         if self.desktop_suspended {
             self.tracker.reset_input_history();
         }
-        let snap = self.tracker.sample(now_sec)?;
+        let snap = self.tracker.sample_cursor(now_sec)?;
         let monitor_dpi = cursor_platform_win::dpi::dpi_for_point(
             snap.position.x.round() as i32,
             snap.position.y.round() as i32,
@@ -706,7 +642,7 @@ impl AppRuntime {
                         return Ok(self.pacer.mode());
                     }
                     // The target may have changed while hidden. Start with its current pose.
-                    self.transition = TransitionAnimator::new(snap.kind);
+                    self.scene.reset_transition(snap.kind);
                     self.overlay.show();
                 }
                 CursorDisplayMode::StaticFallback => {
@@ -724,7 +660,7 @@ impl AppRuntime {
             }
             self.last_mode = mode_applied.then_some(mode);
             if mode != CursorDisplayMode::DynamicOverlay {
-                self.pointer.reset();
+                self.scene.reset_pointer();
             }
         }
 
@@ -742,64 +678,14 @@ impl AppRuntime {
             self.shell_guard.invalidate_z_order();
         }
 
-        let (mut transform, pointer_active) = self.pointer.step(
+        let scene_frame = self.scene.step(
             &snap,
             dt,
             &self.config,
             &self.motion_registry,
             &self.renderer,
-            true,
         );
-
-        let finder_motion = self
-            .config
-            .effective_motion_id("finder")
-            .and_then(|id| self.motion_registry.get(id));
-        let finder_uses_decl = self.config.finder.enabled
-            && finder_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
-        let (finder_max_scale, finder_sensitivity) = if let Some(m) = finder_motion {
-            if m.operator.as_deref() == Some("magnify_focus") {
-                let params = self.config.effective_motion_params(m);
-                let ms = match params.get("max_scale") {
-                    Some(cursor_core::ParamValue::Float(v)) => *v,
-                    _ => self.config.finder.max_scale,
-                };
-                let sv = match params.get("sensitivity") {
-                    Some(cursor_core::ParamValue::Float(v)) => *v,
-                    _ => self.config.finder.sensitivity,
-                };
-                (ms, sv)
-            } else {
-                (self.config.finder.max_scale, self.config.finder.sensitivity)
-            }
-        } else {
-            (self.config.finder.max_scale, self.config.finder.sensitivity)
-        };
-        let raw_finder_scale = self.finder.update_with_sensitivity(
-            snap.position,
-            now_sec,
-            finder_max_scale,
-            finder_sensitivity,
-            self.config.finder.enabled,
-        );
-        let finder_scale = if finder_uses_decl {
-            1.0
-        } else {
-            raw_finder_scale
-        };
-
-        let tr = self.transition.update_bound(
-            snap.kind,
-            dt,
-            &self.config,
-            &self.motion_registry,
-            |kind| self.renderer.center_offset(kind, transform.angle_rad),
-        );
-        let has_activity = mode_changed
-            || pointer_active
-            || tr.active
-            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
-            || finder_scale > 1.01;
+        let has_activity = mode_changed || scene_frame.active;
 
         let pace = self
             .pacer
@@ -808,34 +694,35 @@ impl AppRuntime {
 
         if pace == PaceMode::Active {
             let hz = if self.config.follows_display_refresh() {
-                self.display_refresh.hz_at(snap.position.x as i32, snap.position.y as i32)
-            } else { 60.0 };
+                self.display_refresh
+                    .hz_at(snap.position.x as i32, snap.position.y as i32)
+            } else {
+                60.0
+            };
             self.output_period = self.config.active_frame_period(hz);
             self.active_period = self.config.active_update_period(hz);
         }
         if self.presentation_gate.present(
-            now_sec, self.output_period, self.active_period,
-            pace == PaceMode::Active, true,
+            now_sec,
+            self.output_period,
+            self.active_period,
+            pace == PaceMode::Active,
+            true,
         ) {
-            if let Some(motion) =
-                finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
-            {
-                let span = (finder_max_scale - 1.0).max(0.1);
-                let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
-                let sample = motion.sample(u, &self.config.effective_motion_params(motion));
-                transform.motion_sample = transform.motion_sample.combine(&sample);
-            }
-            transform.scale = finder_scale;
             // A trail stores screen-relative offsets from this sample. Keep that common anchor
             // when trailing, otherwise latch the latest hotspot after rasterization and DIB copy.
-            let late_latch = transform.trail.is_empty();
+            let late_latch = scene_frame.transform.trail.is_empty();
             self.renderer
-                .render_frame(tr.kind, &transform.with_transition(tr))?;
+                .render_frame(scene_frame.kind, &scene_frame.transform)?;
             let (w, h) = self.renderer.frame_size();
             let sampled = (snap.position.x as i32, snap.position.y as i32);
-            self.overlay.present_cursor_canvas(
-                w, h, self.renderer.frame_pixels(), sampled, late_latch,
-            )?;
+            self.overlay.present_cursor(CursorFrame {
+                width: w,
+                height: h,
+                pixels: self.renderer.frame_pixels(),
+                position: sampled,
+                late_latch,
+            })?;
         }
 
         Ok(pace)
@@ -876,12 +763,9 @@ impl AppRuntime {
                     "failed to restore visible system cursors while suspending for inactive desktop"
                 );
             }
-            self.pointer.reset();
+            self.scene.reset_pointer();
             self.tracker.reset_input_history();
-            self.finder = PointerFinder::new(
-                self.config.finder.window_ms as f64 / 1000.0,
-                self.config.finder.required_reversals,
-            );
+            self.scene.reset_finder(&self.config);
             self.last_mode = None;
             self.presentation_gate = PresentationGate::default();
             self.desktop_suspended = true;
@@ -928,9 +812,9 @@ impl AppRuntime {
                 // A desktop switch can happen after the preflight check. Sampling,
                 // SetWindowPos and GDI submission may then fail for that frame.
                 Err(err) if retryable_frame_error(&err) => {
-                    if last_platform_error.map_or(true, |t| {
-                        now.duration_since(t) >= Duration::from_secs(5)
-                    }) {
+                    if last_platform_error
+                        .map_or(true, |t| now.duration_since(t) >= Duration::from_secs(5))
+                    {
                         tracing::warn!(?err, "cursor frame unavailable; will retry");
                         last_platform_error = Some(now);
                     }
@@ -942,10 +826,14 @@ impl AppRuntime {
                 Err(err) => return Err(err),
             };
             match pace {
-                PaceMode::Active => clock.wait(now,self.active_period),
+                PaceMode::Active => clock.wait(now, self.active_period),
                 PaceMode::Idle | PaceMode::Paused => {
                     clock = ActiveClock::default();
-                    thread::sleep(if pace==PaceMode::Idle {idle_poll}else{paused_poll});
+                    thread::sleep(if pace == PaceMode::Idle {
+                        idle_poll
+                    } else {
+                        paused_poll
+                    });
                 }
             }
         }
@@ -1020,10 +908,8 @@ impl Drop for AppRuntime {
 }
 
 pub fn default_backup_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("FilideFluctusCursor")
+    cursor_platform::AppPaths::discover()
+        .config_dir
         .join("cursor-scheme-backup.json")
 }
 
