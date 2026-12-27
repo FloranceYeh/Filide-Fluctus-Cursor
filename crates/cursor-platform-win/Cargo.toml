@@ -13,6 +13,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+cursor-platform.workspace = true
+
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 features = [
