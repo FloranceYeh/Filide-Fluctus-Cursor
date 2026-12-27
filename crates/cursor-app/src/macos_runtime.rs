@@ -11,6 +11,7 @@ use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
 const CURSOR_EDGE: u32 = 128;
 const CMD_HIDE: u8 = b'H';
 const CMD_SHOW: u8 = b'S';
+const CMD_REASSERT: u8 = b'R';
 const CMD_QUIT: u8 = b'Q';
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -76,6 +77,11 @@ pub fn run_hide_helper() -> Result<()> {
                         eprintln!("[macos-hide-helper] show failed: {err}");
                     }
                 }
+                CMD_REASSERT => {
+                    if let Err(err) = hider.reassert_hidden() {
+                        eprintln!("[macos-hide-helper] reassert failed: {err}");
+                    }
+                }
                 CMD_QUIT => break,
                 _ => {}
             },
@@ -129,6 +135,13 @@ impl HideHelperClient {
         }
         self.send(if hide { CMD_HIDE } else { CMD_SHOW })?;
         self.hidden = hide;
+        Ok(())
+    }
+
+    fn reassert_hidden(&mut self) -> Result<()> {
+        if self.hidden {
+            self.send(CMD_REASSERT)?;
+        }
         Ok(())
     }
 }
@@ -388,6 +401,11 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
             }
             previous = now;
             continue;
+        }
+        if config.hide_native_cursor {
+            if let Some(helper) = hider.as_mut() {
+                helper.reassert_hidden()?;
+            }
         }
         let next_scale = timings.measure("scale", || {
             presenter.backing_scale_at((sample.position.x as f64, sample.position.y as f64))

@@ -7,6 +7,9 @@ type Result<T> = std::result::Result<T, PlatformError>;
 trait CursorBackend {
     fn hide(&mut self) -> Result<()>;
     fn show(&mut self) -> Result<()>;
+    fn is_visible(&self) -> Option<bool> {
+        None
+    }
 }
 
 #[derive(Debug, Default)]
@@ -60,6 +63,14 @@ impl<B: CursorBackend> HideLease<B> {
         }
         Ok(())
     }
+
+    fn reassert(&mut self) -> Result<()> {
+        if matches!(self.state, HideState::Held) && self.backend.is_visible() == Some(true) {
+            self.release()?;
+            self.acquire()?;
+        }
+        Ok(())
+    }
 }
 
 impl<B: CursorBackend> Drop for HideLease<B> {
@@ -96,6 +107,11 @@ impl SystemCursorHider {
     pub fn emergency_restore(&mut self) -> Result<()> {
         self.0.release()
     }
+
+    /// Re-establish our hide count if macOS or another app made the cursor visible.
+    pub fn reassert_hidden(&mut self) -> Result<()> {
+        self.0.reassert()
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -115,6 +131,7 @@ mod macos {
         fn CGMainDisplayID() -> u32;
         fn CGDisplayHideCursor(display: u32) -> i32;
         fn CGDisplayShowCursor(display: u32) -> i32;
+        fn CGCursorIsVisible() -> i32;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -268,6 +285,11 @@ mod macos {
                 )));
             }
             Ok(())
+        }
+
+        fn is_visible(&self) -> Option<bool> {
+            // SAFETY: CoreGraphics documents this zero-argument visibility query.
+            Some(unsafe { CGCursorIsVisible() != 0 })
         }
     }
 }
