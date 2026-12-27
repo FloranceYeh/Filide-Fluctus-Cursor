@@ -4,6 +4,7 @@
 
 pub mod cursor_hide;
 mod cursor_shape;
+pub mod http;
 pub mod overlay;
 #[cfg(target_os = "macos")]
 pub mod status;

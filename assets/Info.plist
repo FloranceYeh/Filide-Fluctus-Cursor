@@ -16,6 +16,8 @@
     <string>6.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>LSUIElement</key>
+    <true/>
     <!-- Release packaging adds the Cargo version and macOS deployment target. -->
 </dict>
 </plist>

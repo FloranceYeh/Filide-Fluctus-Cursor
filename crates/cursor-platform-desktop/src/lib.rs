@@ -54,6 +54,7 @@ impl PlatformServices for DesktopServices {
         PlatformCapabilities {
             cursor_overlay: cfg!(any(windows, target_os = "macos")),
             file_dialogs: cfg!(any(windows, target_os = "macos")),
+            https: cfg!(any(windows, target_os = "macos")),
             ..base
         }
     }
@@ -76,7 +77,17 @@ impl PlatformServices for DesktopServices {
         {
             cursor_platform_win::services::WindowsServices.http_get_bytes(url, max_bytes)
         }
+        #[cfg(target_os = "macos")]
+        {
+            cursor_platform_macos::http::http_get_bytes(url, max_bytes).map_err(|error| {
+                ServiceError::Failed {
+                    operation: "HTTPS",
+                    message: error.to_string(),
+                }
+            })
+        }
         #[cfg(not(windows))]
+        #[cfg(not(target_os = "macos"))]
         {
             let _ = (url, max_bytes);
             Err(ServiceError::Unsupported("HTTPS"))
@@ -155,8 +166,11 @@ mod tests {
             services.capabilities().cursor_overlay,
             cfg!(any(windows, target_os = "macos"))
         );
-        assert_eq!(services.capabilities().https, cfg!(windows));
-        #[cfg(not(windows))]
+        assert_eq!(
+            services.capabilities().https,
+            cfg!(any(windows, target_os = "macos"))
+        );
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             assert!(matches!(
                 services.http_get_bytes("https://example.com", 1),
