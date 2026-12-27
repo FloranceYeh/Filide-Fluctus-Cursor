@@ -1,11 +1,16 @@
 use cursor_core::{
-    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionPivot, MotionStyle, PackCmd,
-    PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
+    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionPivot, MotionStyle, PackBitmap,
+    PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
+use std::collections::HashMap;
 use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
+    Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint,
+    Stroke, StrokeDash, Transform,
 };
+
+const MAX_BITMAP_EDGE: u32 = 512;
+const MAX_BITMAP_ENCODED_BYTES: usize = 512 * 1024;
 
 use crate::color_palette::resolve_pack_color;
 
@@ -37,6 +42,7 @@ pub struct RigVectorRenderer {
     default_pack: CursorPack,
     extra_packs: Vec<CursorPack>,
     pack_revision: u64,
+    bitmap_cache: HashMap<(CursorKind, usize), Option<Pixmap>>,
 }
 
 impl RigVectorRenderer {
@@ -59,6 +65,7 @@ impl RigVectorRenderer {
             default_pack,
             extra_packs: Vec::new(),
             pack_revision: 0,
+            bitmap_cache: HashMap::new(),
         })
     }
 
@@ -246,6 +253,7 @@ impl RigVectorRenderer {
     fn invalidate_render_cache(&mut self) {
         self.last_pose=None;
         self.morph_cache.get_mut().take();
+        self.bitmap_cache.clear();
     }
 
     pub fn frame_size(&self) -> (u32, u32) {
@@ -1061,19 +1069,69 @@ impl CursorRenderer for RigVectorRenderer {
     ) -> Result<(), RenderError> {
         // A trail borrows screen-relative history, so never cache a trailing frame.
         // Only dashed shapes read time_sec; identical non-dashed poses are exact pixel matches.
-        let dashed=|k|self.lookup_pack_cursor(k)
-            .or_else(||self.lookup_pack_cursor(CursorKind::Normal))
-            .is_some_and(|(c,_)|c.shapes.iter().any(|s|s.dash.is_some()));
-        let key=transform.trail.is_empty().then(||{
-            let mut pose:FrameTransform<'static>=FrameTransform{trail:&[],..*transform};
-            if !dashed(kind) && !transform.morph_from.is_some_and(dashed){pose.time_sec=0.0;}
-            (kind,pose)
+        let time_sensitive = |k| {
+            self.lookup_pack_cursor(k)
+                .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
+                .is_some_and(|(c, _)| {
+                    if let Some(bmp) = &c.bitmap {
+                        bmp.frames.len() > 1
+                    } else {
+                        c.shapes.iter().any(|s| s.dash.is_some())
+                    }
+                })
+        };
+        let key = transform.trail.is_empty().then(|| {
+            let mut pose: FrameTransform<'static> = FrameTransform { trail: &[], ..*transform };
+            if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
+                pose.time_sec = 0.0;
+            }
+            (kind, pose)
         });
-        if key.is_some() && self.last_pose==key {return Ok(());}
-        self.last_pose=None;
+        if key.is_some() && self.last_pose == key {
+            return Ok(());
+        }
+        self.last_pose = None;
         self.pixmap.fill(Color::TRANSPARENT);
 
-        if self.lookup_pack_cursor(kind).or_else(||self.lookup_pack_cursor(CursorKind::Normal)).is_none() {
+        let Some((resolved_cursor, _resolved_palette)) = self
+            .lookup_pack_cursor(kind)
+            .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
+        else {
+            return Ok(());
+        };
+
+        // Optional bitmap compatibility path: draw directly at hotspot without vector deformation or recoloring.
+        if let Some(bmp) = resolved_cursor.bitmap.clone() {
+            let hotspot = resolved_cursor.hotspot;
+            let canvas_size = self.active_pack().canvas_size.max(1.0);
+            let (frame_idx, frame_b64) = select_bitmap_frame(&bmp, transform.time_sec);
+            let cache_key = (kind, frame_idx);
+            if !self.bitmap_cache.contains_key(&cache_key) {
+                let decoded = decode_bitmap_pixmap(frame_b64);
+                self.bitmap_cache.insert(cache_key, decoded);
+            }
+            if let Some(Some(src)) = self.bitmap_cache.get(&cache_key) {
+                let logical_w = bmp.size.map(|s| s[0]).unwrap_or(canvas_size).max(1.0);
+                let logical_h = bmp.size.map(|s| s[1]).unwrap_or(canvas_size).max(1.0);
+                let sx = (logical_w * self.base_scale) / src.width().max(1) as f32;
+                let sy = (logical_h * self.base_scale) / src.height().max(1) as f32;
+                let cx = self.pixmap.width() as f32 * 0.5;
+                let cy = self.pixmap.height() as f32 * 0.5;
+                let tx = cx - hotspot[0] * self.base_scale;
+                let ty = cy - hotspot[1] * self.base_scale;
+                let xf = Transform::from_scale(sx, sy).post_translate(tx, ty);
+                let paint = PixmapPaint {
+                    opacity: transform.opacity.clamp(0.0, 1.0),
+                    quality: if bmp.pixelated {
+                        FilterQuality::Nearest
+                    } else {
+                        FilterQuality::Bilinear
+                    },
+                    ..PixmapPaint::default()
+                };
+                self.pixmap.draw_pixmap(0, 0, src.as_ref(), &paint, xf, None);
+            }
+            self.last_pose = key;
             return Ok(());
         }
 
@@ -1217,3 +1275,80 @@ impl CursorRenderer for RigVectorRenderer {
 #[cfg(test)]
 #[path = "tests/rig_renderer.rs"]
 mod pack_invariant_tests;
+
+fn select_bitmap_frame(bmp: &PackBitmap, time_sec: f64) -> (usize, &str) {
+    if bmp.frames.is_empty() {
+        return (0, &bmp.png_base64);
+    }
+    let total_ms: u64 = bmp
+        .frames
+        .iter()
+        .map(|f| u64::from(f.duration_ms.max(16)))
+        .sum();
+    if total_ms == 0 {
+        return (0, &bmp.frames[0].png_base64);
+    }
+    let now_ms = (time_sec.max(0.0) * 1000.0) as u64 % total_ms;
+    let mut acc = 0u64;
+    for (idx, frame) in bmp.frames.iter().enumerate() {
+        acc += u64::from(frame.duration_ms.max(16));
+        if now_ms < acc {
+            return (idx, &frame.png_base64);
+        }
+    }
+    (0, &bmp.frames[0].png_base64)
+}
+
+fn decode_bitmap_pixmap(b64: &str) -> Option<Pixmap> {
+    if b64.is_empty() || b64.len() > MAX_BITMAP_ENCODED_BYTES {
+        return None;
+    }
+    let bytes = decode_base64(b64)?;
+    let pixmap = Pixmap::decode_png(&bytes).ok()?;
+    if pixmap.width() == 0
+        || pixmap.height() == 0
+        || pixmap.width() > MAX_BITMAP_EDGE
+        || pixmap.height() > MAX_BITMAP_EDGE
+    {
+        return None;
+    }
+    Some(pixmap)
+}
+
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let filtered: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if filtered.is_empty() || filtered.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(filtered.len() / 4 * 3);
+    for chunk in filtered.chunks_exact(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return None;
+        }
+    }
+    Some(out)
+}
+

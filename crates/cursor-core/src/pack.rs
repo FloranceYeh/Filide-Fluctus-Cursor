@@ -161,6 +161,10 @@ pub struct PackCursor {
     pub radial: Option<bool>,
     #[serde(default)]
     pub shapes: Vec<PackShape>,
+    /// Optional inline raster bitmap (takes precedence over `shapes`).
+    /// Rendered directly at `hotspot` without vector deformation or recoloring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitmap: Option<PackBitmap>,
     #[serde(skip)]
     cached_rig: OnceLock<CursorRig>,
 }
@@ -355,6 +359,30 @@ pub struct PackShape {
     pub recolorable: bool,
     #[serde(default)]
     pub dash: Option<PackDash>,
+}
+
+/// Optional inline PNG bitmap entry for static `.cur` or frame-based `.ani` compatibility.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackBitmap {
+    pub png_base64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f32; 2]>,
+    #[serde(default)]
+    pub pixelated: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<PackBitmapFrame>,
+}
+
+/// A single frame inside an animated bitmap cursor entry (e.g. converted from `.ani`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackBitmapFrame {
+    pub png_base64: String,
+    #[serde(default = "default_frame_duration_ms")]
+    pub duration_ms: u32,
+}
+
+fn default_frame_duration_ms() -> u32 {
+    100
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

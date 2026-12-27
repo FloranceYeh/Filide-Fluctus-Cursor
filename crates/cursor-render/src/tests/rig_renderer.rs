@@ -290,3 +290,29 @@ fn frame_cache_preserves_upstream_ssaa_morph_dot_and_trail_pixels() {
         }
     }
 }
+
+#[test]
+fn renders_inline_png_bitmap_directly() {
+    let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    let json = format!(
+        r#"{{
+            "name": "Red Dot",
+            "cursors": {{
+                "light": {{
+                    "normal": {{
+                        "hotspot": [16.0, 16.0],
+                        "bitmap": {{ "png_base64": "{png_b64}", "size": [16.0, 16.0], "pixelated": true }}
+                    }}
+                }},
+                "dark": {{}}
+            }}
+        }}"#
+    );
+    let pack = CursorPack::from_json_str(&json).unwrap();
+    let mut renderer = RigVectorRenderer::new(64, 64, ThemeVariant::Light).unwrap();
+    renderer.set_pack(pack);
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default()).unwrap();
+    let px = renderer.frame_pixels();
+    let has_red = px.chunks_exact(4).any(|p| p[0] > 200 && p[1] < 20 && p[2] < 20 && p[3] > 200);
+    assert!(has_red, "expected rendered red bitmap pixels");
+}
