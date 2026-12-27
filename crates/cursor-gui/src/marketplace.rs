@@ -88,6 +88,8 @@ pub struct CommunityPackEntry {
     #[serde(default)]
     pub preset_count: Option<usize>,
     #[serde(default)]
+    pub motion_names: Vec<String>,
+    #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
     pub license: Option<String>,
