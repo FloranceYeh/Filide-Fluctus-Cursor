@@ -865,6 +865,7 @@ name = "cursor-render"
 version = "1.6.1"
 dependencies = [
  "cursor-core",
+ "cursor-platform",
  "glam",
  "material-colors",
  "thiserror 2.0.24",

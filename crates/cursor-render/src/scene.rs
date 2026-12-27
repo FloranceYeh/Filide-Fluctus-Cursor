@@ -1,0 +1,128 @@
+//! Shared live cursor scene. Input sampling, visibility policy, pacing and
+//! presentation belong to native runtimes. This module only advances animation.
+use crate::{FrameTransform, PointerAnimator, RigVectorRenderer};
+use cursor_core::{
+    Config, CursorKind, CursorSnapshot, MotionRegistry, PointerFinder, TransitionAnimator,
+};
+
+#[derive(Debug)]
+pub struct SceneFrame<'a> {
+    pub kind: CursorKind,
+    pub transform: FrameTransform<'a>,
+    pub active: bool,
+}
+
+#[derive(Debug)]
+pub struct SceneAnimator {
+    pointer: PointerAnimator,
+    finder: PointerFinder,
+    transition: TransitionAnimator,
+}
+
+impl SceneAnimator {
+    pub fn new(config: &Config, registry: &MotionRegistry) -> Self {
+        let mut scene = Self {
+            pointer: PointerAnimator::default(),
+            finder: PointerFinder::new(
+                config.finder.window_ms as f64 / 1000.0,
+                config.finder.required_reversals,
+            ),
+            transition: TransitionAnimator::new(CursorKind::Normal),
+        };
+        scene.configure(config, registry);
+        scene
+    }
+    pub fn configure(&mut self, config: &Config, registry: &MotionRegistry) {
+        self.finder = PointerFinder::new(
+            config.finder.window_ms as f64 / 1000.0,
+            config.finder.required_reversals,
+        );
+        self.pointer.movement.configure(config, registry);
+    }
+    pub fn reset_finder(&mut self, config: &Config) {
+        self.finder = PointerFinder::new(
+            config.finder.window_ms as f64 / 1000.0,
+            config.finder.required_reversals,
+        );
+    }
+    pub fn reset_pointer(&mut self) {
+        self.pointer.reset();
+    }
+    pub fn reset_transition(&mut self, kind: CursorKind) {
+        self.transition = TransitionAnimator::new(kind);
+    }
+
+    pub fn step<'a>(
+        &'a mut self,
+        snap: &CursorSnapshot,
+        dt: f32,
+        config: &Config,
+        registry: &MotionRegistry,
+        renderer: &RigVectorRenderer,
+    ) -> SceneFrame<'a> {
+        let now_sec = snap.timestamp_sec;
+        let (mut transform, pointer_active) = self
+            .pointer
+            .step(snap, dt, config, registry, renderer, true);
+
+        let finder_motion = config
+            .effective_motion_id("finder")
+            .and_then(|id| registry.get(id));
+        let finder_uses_decl = config.finder.enabled
+            && finder_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+        let (finder_max_scale, finder_sensitivity) = if let Some(m) = finder_motion {
+            if m.operator.as_deref() == Some("magnify_focus") {
+                let params = config.effective_motion_params(m);
+                let ms = match params.get("max_scale") {
+                    Some(cursor_core::ParamValue::Float(v)) => *v,
+                    _ => config.finder.max_scale,
+                };
+                let sv = match params.get("sensitivity") {
+                    Some(cursor_core::ParamValue::Float(v)) => *v,
+                    _ => config.finder.sensitivity,
+                };
+                (ms, sv)
+            } else {
+                (config.finder.max_scale, config.finder.sensitivity)
+            }
+        } else {
+            (config.finder.max_scale, config.finder.sensitivity)
+        };
+        let raw_finder_scale = self.finder.update_with_sensitivity(
+            snap.position,
+            now_sec,
+            finder_max_scale,
+            finder_sensitivity,
+            config.finder.enabled,
+        );
+        let finder_scale = if finder_uses_decl {
+            1.0
+        } else {
+            raw_finder_scale
+        };
+
+        let tr = self
+            .transition
+            .update_bound(snap.kind, dt, config, registry, |kind| {
+                renderer.center_offset(kind, transform.angle_rad)
+            });
+        let active = pointer_active
+            || tr.active
+            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
+            || finder_scale > 1.01;
+
+        if let Some(motion) = finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
+        {
+            let span = (finder_max_scale - 1.0).max(0.1);
+            let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
+            let sample = motion.sample(u, &config.effective_motion_params(motion));
+            transform.motion_sample = transform.motion_sample.combine(&sample);
+        }
+        transform.scale = finder_scale;
+        SceneFrame {
+            kind: tr.kind,
+            transform: transform.with_transition(tr),
+            active,
+        }
+    }
+}
