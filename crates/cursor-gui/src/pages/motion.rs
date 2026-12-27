@@ -1,7 +1,6 @@
 use cursor_core::{MotionEventKind, MotionStyle};
 use eframe::egui::{self};
 
-use crate::curve_animation;
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
     animation_header, curve_field, dashed_collapsible_chip_box, field_label,
@@ -133,17 +132,6 @@ impl SettingsApp {
                 tokens,
                 curve_preview,
             );
-            let motion=self.config.effective_motion_id("move").and_then(|id|self.motion_registry.get(id));
-            let custom=motion.is_some_and(|m|m.operator.is_none() && !m.channels.is_empty());
-            let mut cfg=self.config.inertia.clone();
-            cfg.style=match motion.and_then(|m|m.operator.as_deref()) {
-                Some("anchored_drag")=>MotionStyle::AnchoredDrag,Some("elastic_bend")=>MotionStyle::ElasticBend,
-                Some("glide_tilt")=>MotionStyle::GlideTilt,Some("follow_heading")=>MotionStyle::FollowHeading,_=>cfg.style
-            };
-            let demo=if custom {curve_animation::Demo::Response(cfg.curve)} else {curve_animation::Demo::Move(cfg)};
-            curve_animation::show(ui,"inertia",demo,&mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,tokens);
-
-
             ui.add_space(10.0);
             field_label(ui, "甩动强度 (0× ~ 5×)", tokens);
             if ui
