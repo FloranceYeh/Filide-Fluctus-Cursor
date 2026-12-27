@@ -2,11 +2,11 @@
 
 ## 范围与当前状态
 
-本次拆分以主线 `9f9ea1c`、版本 `1.6.1` 为基线，目标覆盖 Windows、macOS 和 Linux。现有包格式、配置字段和 Windows 发布产物保持兼容。旧 macOS 实验代码保留在 `feat/macos`，本轮没有迁回其隐藏光标与角色猜测实现。
+本次拆分以主线 `9f9ea1c`、版本 `1.6.1` 为基线，目标覆盖 Windows、macOS 和 Linux。现有包格式、配置字段和 Windows 发布产物保持兼容。旧 macOS 实验代码保留在 `feat/macos`。
 
 共同维护的产品功能包括 `.ffcpack`、`.ffmpack`、主题、种子色、包叠加、配置、动效计算、像素渲染、设置页面和市场安装校验。各系统后端负责原生输入、系统光标所有权、桌面呈现、权限、事件循环及恢复。
 
-macOS 和 Linux 当前可以构建共享设置 GUI 与窗口内实时预览。两者的桌面光标接管后端尚未实现，启动默认运行模式会返回明确错误。`--gui` 进入设置界面，`--capabilities` 输出后端状态和当前实现的能力。
+macOS 和 Linux 可以构建共享设置 GUI 与窗口内预览。默认启动仍不接管光标。`--gui` 进入设置界面，`--capabilities` 输出正式能力。macOS 可通过 `--macos-prototype` 单独启动限时桌面实验。
 
 ## 依赖方向
 
@@ -33,6 +33,7 @@ cursor-render     cursor-platform
 | `cursor-platform` | `CursorInput`、`CursorPresenter`、`PlatformServices`、后端描述、能力与目录类型 | 无原生依赖，禁止 unsafe |
 | `cursor-platform-desktop` | 选择和组合宿主服务、后端状态、原生文件对话框、打开目录 | 新系统服务在这里组合 |
 | `cursor-platform-win` | Win32 输入、呈现、系统光标、DPI、shell、WinINet 和服务适配 | 保留 Windows 原生策略 |
+| `cursor-platform-macos` | CoreGraphics 采样、AppKit 透明窗口、系统模板与隐藏计数 | 由 `cursor-app` 在 macOS 目标直接引用，仅限实验入口 |
 | `cursor-gui` | 共用页面、预览、包管理、市场及设置状态 | 通用操作通过注入服务，Windows 页面单独编译 |
 | `cursor-app` | 命令行分发、配置与启动组合 | `windows.rs`、`runtime.rs`、`tray.rs` 仅用于 Windows |
 | `cursor-guard` | Windows 异常恢复辅助进程 | 其他平台明确返回失败 |
@@ -65,7 +66,7 @@ Windows 指纹映射、shell 避让、登录启动、提权、文件关联与原
 | --- | --- | --- | --- |
 | 包格式、配置、共享渲染和动画 | 已接入 | 已接入 | 已接入 |
 | 通用设置与窗口内预览 | 已接入 | 可构建 | 可构建 |
-| 桌面动态光标 | 保留现有实现 | 待实现 | 待实现 |
+| 桌面动态光标 | 保留现有实现 | 限时原型，待验收 | 待实现 |
 | HTTPS 市场下载 | WinINet | 待实现 | 待实现 |
 | 原生文件对话框 | 已接入 | rfd 已接入 | 待实现 |
 | 打开包目录 | explorer | open | xdg-open，需要桌面提供该命令 |
