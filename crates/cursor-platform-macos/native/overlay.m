@@ -7,6 +7,8 @@
 // This bridge is confined to the AppKit main thread. ARC owns all AppKit objects.
 @interface FFCOverlay : NSObject
 @property NSWindow *window;
+@property CALayer *cursorLayer;
+@property NSRect activeScreenFrame;
 @property NSStatusItem *status;
 @property id globalMonitor;
 @property id localMonitor;
@@ -27,14 +29,23 @@
     if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
     if (_localMonitor) [NSEvent removeMonitor:_localMonitor];
     if (_status) [NSStatusBar.systemStatusBar removeStatusItem:_status];
+    [_cursorLayer removeFromSuperlayer];
     [_window orderOut:nil];
     [_window close];
     _globalMonitor = nil;
     _localMonitor = nil;
     _status = nil;
+    _cursorLayer = nil;
     _window = nil;
 }
 @end
+
+static NSRect ffc_screen_frame_for_point(NSPoint appKitPoint, NSRect fallback) {
+    for (NSScreen *screen in NSScreen.screens) {
+        if (NSPointInRect(appKitPoint, screen.frame)) return screen.frame;
+    }
+    return !NSIsEmptyRect(fallback) ? fallback : (NSScreen.mainScreen ? NSScreen.mainScreen.frame : fallback);
+}
 
 bool ffc_app_init(void) {
     if (!NSThread.isMainThread) return false;
@@ -53,9 +64,11 @@ void *ffc_overlay_create(uint32_t width, uint32_t height) {
     if (!ffc_app_init()) return NULL;
     @autoreleasepool {
         FFCOverlay *overlay = [FFCOverlay new];
-        overlay.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
+        NSRect initialFrame = NSScreen.mainScreen ? NSScreen.mainScreen.frame : NSMakeRect(0, 0, width, height);
+        overlay.window = [[NSWindow alloc] initWithContentRect:initialFrame
             styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
         if (!overlay.window) return NULL;
+        overlay.activeScreenFrame = initialFrame;
         overlay.window.releasedWhenClosed = NO;
         overlay.window.opaque = NO;
         overlay.window.hasShadow = NO;
@@ -66,7 +79,12 @@ void *ffc_overlay_create(uint32_t width, uint32_t height) {
             NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorFullScreenAuxiliary;
         overlay.window.contentView.wantsLayer = YES;
         if (!overlay.window.contentView.layer) { [overlay invalidate]; return NULL; }
-        overlay.window.contentView.layer.contentsGravity = kCAGravityResize;
+        overlay.cursorLayer = [CALayer layer];
+        overlay.cursorLayer.contentsGravity = kCAGravityResize;
+        overlay.cursorLayer.anchorPoint = CGPointMake(0.5, 0.5);
+        overlay.cursorLayer.bounds = CGRectMake(0, 0, width, height);
+        overlay.cursorLayer.hidden = YES;
+        [overlay.window.contentView.layer addSublayer:overlay.cursorLayer];
         overlay.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
         if (!overlay.status.button) { [overlay invalidate]; return NULL; }
         overlay.status.button.title = @"FFC";
@@ -114,25 +132,29 @@ bool ffc_overlay_present(void *handle, const uint8_t *pixels, uint32_t width, ui
         // AppKit's desktop origin is the main display's bottom-left, including
         // when another display extends to negative desktop coordinates.
         double mainHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
-        NSPoint origin = NSMakePoint(x - logicalWidth / 2, mainHeight - y - logicalHeight / 2);
+        NSPoint appKitPoint = NSMakePoint(x, mainHeight - y);
+        NSRect screenFrame = ffc_screen_frame_for_point(appKitPoint, overlay.activeScreenFrame);
+        if (!NSEqualRects(screenFrame, overlay.activeScreenFrame)) {
+            [overlay.window setFrame:screenFrame display:NO];
+            overlay.activeScreenFrame = screenFrame;
+        }
+        CGPoint localPos = CGPointMake(appKitPoint.x - screenFrame.origin.x,
+                                       appKitPoint.y - screenFrame.origin.y);
+        CGFloat rasterScale = (CGFloat)width / logicalWidth;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        if (!NSEqualPoints(overlay.window.frame.origin, origin)) {
-            [overlay.window setFrameOrigin:origin];
-        }
-        // The image is already rasterized at backing resolution. Window geometry is in points.
-        overlay.window.contentView.layer.contentsScale = (CGFloat)width / logicalWidth;
-        overlay.window.contentView.layer.contents = (__bridge id)image;
+        overlay.cursorLayer.bounds = CGRectMake(0, 0, logicalWidth, logicalHeight);
+        overlay.cursorLayer.position = localPos;
+        overlay.cursorLayer.contentsScale = rasterScale;
+        overlay.cursorLayer.contents = (__bridge id)image;
+        overlay.cursorLayer.hidden = NO;
         [CATransaction commit];
-        CGFloat rasterScale = overlay.window.contentView.layer.contentsScale;
         if (overlay.loggedRasterScale != rasterScale) {
-            NSSize points = overlay.window.contentView.bounds.size;
-            fprintf(stderr, "[macos-overlay] geometry points=%gx%g raster_pixels=%ux%u contents_scale=%g\n",
-                    points.width, points.height, width, height, rasterScale);
+            fprintf(stderr, "[macos-overlay] stationary-window points=%gx%g raster_pixels=%ux%u contents_scale=%g\n",
+                    logicalWidth, logicalHeight, width, height, rasterScale);
             overlay.loggedRasterScale = rasterScale;
         }
         CGImageRelease(image);
-        if (overlay.window.alphaValue == 0) overlay.window.alphaValue = 1;
         if (!overlay.window.visible) [overlay.window orderFrontRegardless];
         return true;
     }
@@ -141,9 +163,13 @@ bool ffc_overlay_present(void *handle, const uint8_t *pixels, uint32_t width, ui
 void ffc_overlay_visible(void *handle, bool visible) {
     @autoreleasepool {
         FFCOverlay *overlay = (__bridge FFCOverlay *)handle;
-        // Avoid window reordering on every transition into a custom cursor.
-        CGFloat alpha = visible ? 1 : 0;
-        if (overlay.window.alphaValue != alpha) overlay.window.alphaValue = alpha;
+        BOOL hidden = !visible;
+        if (overlay.cursorLayer.hidden != hidden) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            overlay.cursorLayer.hidden = hidden;
+            [CATransaction commit];
+        }
     }
 }
 
