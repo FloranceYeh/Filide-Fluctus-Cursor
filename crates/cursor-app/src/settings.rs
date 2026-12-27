@@ -1,12 +1,12 @@
 use std::fs;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(any(windows, test))]
 use std::time::SystemTime;
 
 use anyhow::Result;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 use cursor_core::Config;
 
 const EMBEDDED_DEFAULT_CONFIG: &str = include_str!("../../../assets/default-config.json");
@@ -27,7 +27,7 @@ pub fn ensure_default_config() -> Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     let p = path.as_ref();
     if !p.exists() {

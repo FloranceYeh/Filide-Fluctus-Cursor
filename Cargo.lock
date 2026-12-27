@@ -848,6 +848,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cursor-platform-macos"
+version = "1.6.1"
+dependencies = [
+ "cc",
+ "cursor-core",
+ "cursor-platform",
+ "glam",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "cursor-platform-win"
 version = "1.6.1"
 dependencies = [
@@ -1224,9 +1235,11 @@ dependencies = [
  "cursor-gui",
  "cursor-platform",
  "cursor-platform-desktop",
+ "cursor-platform-macos",
  "cursor-platform-win",
  "cursor-render",
  "global-hotkey",
+ "libc",
  "serde_json",
  "tracing",
  "tracing-subscriber",

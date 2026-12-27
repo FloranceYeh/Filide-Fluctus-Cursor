@@ -1,0 +1,214 @@
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use cursor_core::{Config, MotionRegistry};
+use cursor_platform::{CursorFrame, CursorInput, CursorPresenter};
+use cursor_platform_macos::{cursor_hide::SystemCursorHider, MacCursorInput, MacCursorPresenter};
+use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
+
+const CURSOR_EDGE: u32 = 128;
+static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn request_stop(_: libc::c_int) {
+    STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+struct Signals {
+    previous: Vec<(libc::c_int, libc::sigaction)>,
+}
+impl Signals {
+    fn install() -> Result<Self> {
+        STOP.store(false, std::sync::atomic::Ordering::Relaxed);
+        let mut guard = Self {
+            previous: Vec::new(),
+        };
+        for signal in [libc::SIGINT, libc::SIGTERM] {
+            // SAFETY: sigaction is initialized with a signal-safe atomic handler.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = request_stop as *const () as usize;
+                libc::sigemptyset(&mut action.sa_mask);
+                let mut old = std::mem::zeroed();
+                if libc::sigaction(signal, &action, &mut old) != 0 {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+                guard.previous.push((signal, old));
+            }
+        }
+        Ok(guard)
+    }
+}
+impl Drop for Signals {
+    fn drop(&mut self) {
+        for (signal, old) in self.previous.drain(..) {
+            // SAFETY: Restore the previous handler after cursor restoration.
+            unsafe {
+                libc::sigaction(signal, &old, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+/// The explicit prototype defaults to a bounded one-minute local trial.
+pub fn parse_seconds(args: &[String]) -> Result<u64> {
+    match args.iter().position(|arg| arg == "--seconds") {
+        None => Ok(60),
+        Some(index) => {
+            let value = args
+                .get(index + 1)
+                .context("--seconds requires a positive integer")?;
+            let seconds: u64 = value
+                .parse()
+                .context("--seconds requires a positive integer")?;
+            anyhow::ensure!(seconds > 0, "--seconds must be greater than zero");
+            Ok(seconds)
+        }
+    }
+}
+
+/// Explicit local prototype. It owns the system cursor only while this loop runs.
+pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
+    let _signals = Signals::install()?;
+    let config: Config = crate::settings::load_or_default(&config_path)
+        .with_context(|| format!("load config from {}", config_path.display()))?;
+    let motion_paths = config.active_motion_pack_paths();
+    let (motion_registry, warnings) = MotionRegistry::with_pack_paths(&motion_paths);
+    let loaded_motion = motion_paths.len() - warnings.len();
+    for warning in warnings {
+        eprintln!("[macos-prototype] ignored motion pack: {warning}");
+    }
+
+    let mut packs = Vec::new();
+    for path in config.active_cursor_pack_paths() {
+        match cursor_core::CursorPack::from_file(&path) {
+            Ok(pack) => packs.push(pack),
+            Err(error) => eprintln!("[macos-prototype] ignored cursor pack {path}: {error}"),
+        }
+    }
+    eprintln!(
+        "[macos-prototype] external_cursor_packs={} external_motion_packs={loaded_motion}",
+        packs.len()
+    );
+    let mut presenter = MacCursorPresenter::new(CURSOR_EDGE, CURSOR_EDGE)?;
+    let mut input = MacCursorInput::new()?;
+    let mut hider = SystemCursorHider::new();
+    eprintln!("[macos-prototype] experimental background hiding uses private SkyLight API. Shape detection uses deprecated currentSystemCursor.");
+    eprintln!("[macos-prototype] running for {run_seconds}s. Press Control-C or click FFC in the menu bar to stop and restore. Global scroll monitor={}", presenter.scroll_available());
+    let frame_time = Duration::from_secs_f64(1.0 / (config.max_fps as f64).clamp(30.0, 240.0));
+    let make_renderer = |scale: f64| -> Result<RigVectorRenderer> {
+        let edge = (CURSOR_EDGE as f64 * scale).round() as u32;
+        let mut renderer = RigVectorRenderer::new(edge, edge, config.theme)?;
+        renderer.set_seed_color(config.cursor_seed_color);
+        renderer.set_supersample_2x(config.supersample_2x);
+        renderer.set_packs(packs.clone());
+        renderer.set_base_scale(config.cursor_size_scale * scale as f32);
+        eprintln!("[macos-prototype] backing_scale={scale}");
+        Ok(renderer)
+    };
+    let mut scale = presenter.pointer_scale();
+    let mut renderer = make_renderer(scale)?;
+    let mut frames = 0u64;
+    let mut yielded = 0u64;
+    let mut role = None;
+    let mut roles = std::collections::BTreeSet::new();
+    let mut button_samples = 0u64;
+    let mut scroll_total = 0i64;
+
+    let mut scene = SceneAnimator::new(&config, &motion_registry);
+    let start = Instant::now();
+    let mut previous = start;
+    loop {
+        presenter.pump_events();
+        if STOP.load(std::sync::atomic::Ordering::Relaxed) || presenter.stop_requested() {
+            break;
+        }
+        let now = Instant::now();
+        let elapsed = now.duration_since(previous);
+        if elapsed < frame_time {
+            std::thread::sleep(frame_time - elapsed);
+            continue;
+        }
+        let timestamp = now.duration_since(start).as_secs_f64();
+        if timestamp >= run_seconds as f64 {
+            break;
+        }
+        let mut sample = input.sample_cursor(timestamp)?;
+        sample.wheel_delta = presenter.take_scroll();
+        scroll_total += sample.wheel_delta as i64;
+        button_samples +=
+            u64::from(sample.buttons.left || sample.buttons.middle || sample.buttons.right);
+        if role != Some(sample.kind) {
+            eprintln!("[macos-prototype] role={:?}", sample.kind);
+            role = Some(sample.kind);
+            roles.insert(format!("{:?}", sample.kind));
+        }
+        if sample.kind == cursor_core::CursorKind::UnknownCustom {
+            yielded += 1;
+            hider.set_hidden(false)?;
+            presenter.set_visible(false);
+            presenter.pump_events();
+            previous = now;
+            continue;
+        }
+        let next_scale = presenter.pointer_scale();
+        if next_scale != scale {
+            scale = next_scale;
+            renderer = make_renderer(scale)?;
+        }
+        let frame = scene.step(
+            &sample,
+            elapsed.as_secs_f32().clamp(0.001, 0.05),
+            &config,
+            &motion_registry,
+            &renderer,
+        );
+        renderer.render_frame(frame.kind, &frame.transform)?;
+        let (width, height) = renderer.frame_size();
+        presenter.present_cursor(CursorFrame {
+            width,
+            height,
+            pixels: renderer.frame_pixels(),
+            position: (
+                sample.position.x.round() as i32,
+                sample.position.y.round() as i32,
+            ),
+            late_latch: true,
+        })?;
+        // Acquire the hide count only after the replacement frame was uploaded.
+        hider.set_hidden(config.hide_native_cursor)?;
+        if frames == 0 {
+            eprintln!(
+                "[macos-prototype] first frame presented, hide_count_held={}",
+                hider.is_hidden()
+            );
+        }
+        frames += 1;
+        previous = now;
+    }
+    hider.set_hidden(false)?;
+    presenter.set_visible(false);
+    eprintln!("[macos-prototype] stopped. Balanced hide count. frames={frames} native_yield_samples={yielded} button_samples={button_samples} scroll_total={scroll_total} roles={roles:?}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn prototype_duration_is_bounded_and_validated() -> Result<()> {
+        assert_eq!(parse_seconds(&args(&[]))?, 60);
+        assert_eq!(parse_seconds(&args(&["--seconds", "5"]))?, 5);
+        for values in [
+            &["--seconds"][..],
+            &["--seconds", "0"],
+            &["--seconds", "-1"],
+            &["--seconds", "oops"],
+        ] {
+            assert!(parse_seconds(&args(values)).is_err());
+        }
+        Ok(())
+    }
+}

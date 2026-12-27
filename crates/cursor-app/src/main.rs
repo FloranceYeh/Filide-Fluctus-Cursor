@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod logging;
+#[cfg(target_os = "macos")]
+mod macos_prototype;
 #[cfg(windows)]
 mod runtime;
 mod settings;
@@ -57,6 +59,13 @@ fn main() -> Result<()> {
         println!("backend: {:#?}", services.backend());
         println!("capabilities: {:#?}", services.capabilities());
         return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    if args.iter().any(|a| a == "--macos-prototype") {
+        logging::init();
+        let path = resolve_config_path(parse_arg(&args, "--config"));
+        let seconds = macos_prototype::parse_seconds(&args)?;
+        return macos_prototype::run(path, seconds);
     }
     #[cfg(windows)]
     if args.iter().any(|a| a == "--guard") {
