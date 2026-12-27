@@ -102,7 +102,7 @@ Windows 指纹映射、shell 避让、登录启动、提权、文件关联与原
 | 打开包目录 | explorer | open | xdg-open，需要桌面提供该命令 |
 | 系统指纹、静态主题安装等 Windows 设置 | 保留现有实现 | 不显示 | 不显示 |
 
-Linux 当前可通过已有拖放、导入参数与本地包目录工作流加载包。后续可接入桌面门户文件选择。非 Windows HTTPS 实现仍需满足既有体积与安全约束，本次没有增加通用 HTTP/TLS 依赖。
+Linux 当前可通过已有拖放、导入参数与本地包目录工作流加载包。后续可接入桌面门户文件选择。非 Windows HTTPS 实现仍需满足既有体积与安全约束，本次没有增加通用 HTTP/TLS 依赖。X11 与 Wayland 的原生边界、协议限制和接入顺序见 [Linux 平台架构](linux-architecture.md)。
 
 ## 应用目录
 

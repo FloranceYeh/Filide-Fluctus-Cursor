@@ -46,12 +46,12 @@ workspace 测试共通过 156 个非空测试用例，0 失败。测试分组包
 | C04 | 已完成 | `0689edf` | 移除无引用 D2D 占位实现；`cursor-render` 门禁通过 |
 | C05 | 已完成 | `2662e36` | 集中 GUI 壳层布局常量；数值保持 14/18/40/176 |
 | C06 | 已完成 | `157822f` | 抽取 `LaunchMode` 启动分发并补充路由测试 |
-| C07 | 已完成 | 本提交 | 抽取 `SessionCommand`；保持 `G/R/F/T` 字节协议 |
-| C08 | 已完成 | 待提交 | 文档记录独立入口与 `parse_arg` 保持本地的理由；门禁通过 |
-| C09 | 已完成 | 待提交 | 拆出 `cursor-gui/src/launch.rs`，保留 GUI 公开入口和 signal 路径兼容；门禁通过 |
-| C10 | 已完成 | 待提交 | 拆出 `cursor-gui/src/shell.rs`，保留背景层、面板、弹窗和前景边框绘制顺序；门禁通过 |
+| C07 | 已完成 | `e3aa5a4` | 抽取 `SessionCommand`；保持 `G/R/F/T` 字节协议 |
+| C08 | 已完成 | `7436461` | 文档记录独立入口与 `parse_arg` 保持本地的理由；门禁通过 |
+| C09 | 已完成 | `4bfa5f0` | 拆出 `cursor-gui/src/launch.rs`，保留 GUI 公开入口和 signal 路径兼容；门禁通过 |
+| C10 | 已完成 | `e683512` | 拆出 `cursor-gui/src/shell.rs`，保留背景层、面板、弹窗和前景边框绘制顺序；门禁通过 |
 | C11 | 延期 | — | 当前为 macOS 环境，未修改 Windows 原生轮询；待 Windows 原生门禁环境单独拆分和验证 |
-| C12 | 待执行 | — | 补充贡献指南、Linux 架构说明与总结 |
+| C12 | 已完成 | `4a2f136` | 新增 `CONTRIBUTING.md` 与 `docs/linux-architecture.md`，并补充架构文档交叉链接 |
 
 ## 执行规则
 
