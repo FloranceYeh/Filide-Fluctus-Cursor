@@ -1,4 +1,5 @@
-//! Main-thread macOS cursor shape detection using the active AppKit cursor.
+//! Non-blocking macOS cursor shape detection using `CGSCurrentCursorSeed`
+//! and an off-thread `+[NSCursor currentSystemCursor]` query.
 
 use std::time::{Duration, Instant};
 
@@ -15,11 +16,41 @@ struct CursorFingerprint {
     role: CursorKind,
 }
 
-/// Polls `+[NSCursor currentSystemCursor]` at 45ms intervals on the AppKit main thread.
+/// Skips redundant `currentSystemCursor` IPC calls while the cursor seed is unchanged.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Default)]
+struct SeedGate {
+    last_seed: Option<i32>,
+    has_queried: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl SeedGate {
+    fn should_query(&self, seed: Option<i32>, confirm_unknown: bool) -> bool {
+        if !self.has_queried || confirm_unknown {
+            return true;
+        }
+        match seed {
+            Some(current) => self.last_seed != Some(current),
+            None => true,
+        }
+    }
+
+    fn mark_queried(&mut self, seed: Option<i32>) {
+        self.has_queried = true;
+        self.last_seed = seed;
+    }
+}
+
+/// Checks `CGSCurrentCursorSeed()` on the caller thread and dispatches
+/// `+[NSCursor currentSystemCursor]` queries to a background worker so a
+/// WindowServer IPC timeout never stalls the render loop.
 #[derive(Debug)]
 pub struct MacCursorShapeWatcher {
     #[cfg(target_os = "macos")]
-    templates: Vec<CursorFingerprint>,
+    worker: macos::ShapeWorker,
+    #[cfg(target_os = "macos")]
+    seed_gate: SeedGate,
     #[cfg(any(target_os = "macos", test))]
     pending_unknown: bool,
     role: CursorKind,
@@ -27,26 +58,47 @@ pub struct MacCursorShapeWatcher {
 }
 
 impl MacCursorShapeWatcher {
-    /// Caches standard cursor fingerprints. Call on the AppKit main thread.
+    /// Caches standard cursor fingerprints on the AppKit main thread and starts
+    /// the background shape query worker.
     pub fn start() -> Self {
+        let now = Instant::now();
         Self {
             #[cfg(target_os = "macos")]
-            templates: macos::system_cursor_templates(),
+            worker: macos::ShapeWorker::spawn(macos::system_cursor_templates()),
+            #[cfg(target_os = "macos")]
+            seed_gate: SeedGate::default(),
             #[cfg(any(target_os = "macos", test))]
             pending_unknown: false,
             role: CursorKind::UnknownCustom,
-            last_poll: Instant::now() - Duration::from_millis(45),
+            last_poll: now - Duration::from_millis(45),
         }
     }
 
     pub fn poll(&mut self) {
-        if self.last_poll.elapsed() < Duration::from_millis(45) {
-            return;
-        }
-        self.last_poll = Instant::now();
         #[cfg(target_os = "macos")]
         {
-            self.observe(macos::current_system_role(&self.templates));
+            if let Some((_seed, next)) = self.worker.take_completed() {
+                self.observe(next);
+            }
+            let seed = macos::current_cursor_seed();
+            let interval_elapsed = self.last_poll.elapsed() >= Duration::from_millis(45);
+            let seed_changed =
+                seed.is_some() && self.seed_gate.has_queried && self.seed_gate.last_seed != seed;
+            let confirm_unknown = self.pending_unknown && interval_elapsed;
+            if !seed_changed && !interval_elapsed {
+                return;
+            }
+            if self.seed_gate.should_query(seed, confirm_unknown) {
+                self.last_poll = Instant::now();
+                self.seed_gate.mark_queried(seed);
+                self.worker.request(seed);
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if self.last_poll.elapsed() >= Duration::from_millis(45) {
+                self.last_poll = Instant::now();
+            }
         }
     }
 
@@ -97,8 +149,14 @@ fn match_fingerprint(current: &CursorFingerprint, templates: &[CursorFingerprint
 mod macos {
     use std::ffi::{c_char, c_void};
     use std::mem::transmute;
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::thread;
 
     use super::{match_fingerprint, CursorFingerprint, CursorKind};
+
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+    const RTLD_LAZY: i32 = 1;
+    const RTLD_LOCAL: i32 = 4;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -126,6 +184,133 @@ mod macos {
 
     #[link(name = "AppKit", kind = "framework")]
     extern "C" {}
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    unsafe fn lookup(name: &[u8], handles: &[*mut c_void]) -> *mut c_void {
+        for handle in handles {
+            if !handle.is_null() {
+                let found = unsafe { dlsym(*handle, name.as_ptr() as *const c_char) };
+                if !found.is_null() {
+                    return found;
+                }
+            }
+        }
+        std::ptr::null_mut()
+    }
+
+    pub fn current_cursor_seed() -> Option<i32> {
+        static SEED_FN: OnceLock<usize> = OnceLock::new();
+        let addr = *SEED_FN.get_or_init(|| unsafe {
+            let skylight = dlopen(
+                c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(),
+                RTLD_LAZY | RTLD_LOCAL,
+            );
+            let core_graphics = dlopen(
+                c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics".as_ptr(),
+                RTLD_LAZY | RTLD_LOCAL,
+            );
+            lookup(
+                b"CGSCurrentCursorSeed\0",
+                &[skylight, core_graphics, RTLD_DEFAULT],
+            ) as usize
+        });
+        if addr == 0 {
+            return None;
+        }
+        // SAFETY: CGSCurrentCursorSeed is resolved from CoreGraphics/SkyLight and returns an i32 seed.
+        let seed_fn: extern "C" fn() -> i32 = unsafe { transmute(addr) };
+        Some(seed_fn())
+    }
+
+    #[derive(Debug, Default)]
+    struct WorkerQueue {
+        pending: Option<Option<i32>>,
+        completed: Option<(Option<i32>, CursorKind)>,
+        shutdown: bool,
+    }
+
+    #[derive(Debug)]
+    struct WorkerState {
+        queue: Mutex<WorkerQueue>,
+        cv: Condvar,
+    }
+
+    #[derive(Debug)]
+    pub struct ShapeWorker {
+        state: Arc<WorkerState>,
+    }
+
+    impl ShapeWorker {
+        pub fn spawn(templates: Vec<CursorFingerprint>) -> Self {
+            let state = Arc::new(WorkerState {
+                queue: Mutex::new(WorkerQueue::default()),
+                cv: Condvar::new(),
+            });
+            let worker_state = Arc::clone(&state);
+            let _ = thread::Builder::new()
+                .name("macos-cursor-shape".into())
+                .spawn(move || loop {
+                    let seed = {
+                        let mut guard = match worker_state.queue.lock() {
+                            Ok(guard) => guard,
+                            Err(_) => return,
+                        };
+                        while guard.pending.is_none() && !guard.shutdown {
+                            guard = match worker_state.cv.wait(guard) {
+                                Ok(guard) => guard,
+                                Err(_) => return,
+                            };
+                        }
+                        if guard.shutdown {
+                            return;
+                        }
+                        guard.pending.take()
+                    };
+                    let Some(seed) = seed else {
+                        continue;
+                    };
+                    let role = current_system_role(&templates);
+                    if let Ok(mut guard) = worker_state.queue.lock() {
+                        if guard.shutdown {
+                            return;
+                        }
+                        guard.completed = Some((seed, role));
+                    }
+                });
+            Self { state }
+        }
+
+        pub fn request(&self, seed: Option<i32>) {
+            if let Ok(mut guard) = self.state.queue.lock() {
+                guard.pending = Some(seed);
+                self.state.cv.notify_one();
+            }
+        }
+
+        pub fn take_completed(&self) -> Option<(Option<i32>, CursorKind)> {
+            self.state
+                .queue
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.completed.take())
+        }
+    }
+
+    impl Drop for ShapeWorker {
+        fn drop(&mut self) {
+            // Do not join synchronously: a stuck 5s currentSystemCursor IPC call
+            // must never delay exit or cursor restoration.
+            if let Ok(mut guard) = self.state.queue.lock() {
+                guard.shutdown = true;
+                guard.pending = None;
+                self.state.cv.notify_one();
+            }
+        }
+    }
 
     fn cls(name: &[u8]) -> *mut c_void {
         // SAFETY: Class name is a null-terminated static C string.
@@ -184,7 +369,7 @@ mod macos {
     }
 
     unsafe fn with_autorelease_pool<T>(f: impl FnOnce() -> T) -> T {
-        // SAFETY: The pool is allocated, initialized, and drained on the calling AppKit thread.
+        // SAFETY: The pool is allocated, initialized, and drained on the calling thread.
         let pool_class = cls(b"NSAutoreleasePool\0");
         let pool = unsafe { msg0(pool_class, sel(b"alloc\0")) };
         let pool = unsafe { msg0(pool, sel(b"init\0")) };
@@ -369,7 +554,8 @@ mod macos {
     }
 
     pub fn current_system_role(templates: &[CursorFingerprint]) -> CursorKind {
-        // SAFETY: This function is called from the AppKit main thread.
+        // SAFETY: Called from the dedicated macos-cursor-shape worker thread with
+        // its own autorelease pool so IPC timeouts cannot block rendering.
         unsafe {
             with_autorelease_pool(|| {
                 let Some((class, current_selector)) = cursor_class_method(CURRENT_CURSOR) else {
@@ -382,7 +568,7 @@ mod macos {
                 let finished = std::time::Instant::now();
                 if finished.duration_since(started) > std::time::Duration::from_millis(20) {
                     eprintln!(
-                        "[macos-prototype] shape detail query_ms={:.3} fingerprint_ms={:.3}",
+                        "[macos-prototype] shape detail bg=true query_ms={:.3} fingerprint_ms={:.3}",
                         queried.duration_since(started).as_secs_f64() * 1000.0,
                         finished.duration_since(queried).as_secs_f64() * 1000.0
                     );
@@ -400,11 +586,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn seed_gate_skips_unchanged_seed_unless_confirming_unknown() {
+        let mut gate = SeedGate::default();
+        assert!(gate.should_query(Some(10), false));
+        gate.mark_queried(Some(10));
+        assert!(!gate.should_query(Some(10), false));
+        assert!(gate.should_query(Some(10), true));
+        assert!(gate.should_query(Some(11), false));
+        gate.mark_queried(Some(11));
+        assert!(!gate.should_query(Some(11), false));
+        assert!(gate.should_query(None, false));
+    }
+
+    #[test]
     fn native_handoff_requires_two_fresh_unknown_observations() {
         use CursorKind::{Normal, Text, UnknownCustom};
         let mut watcher = MacCursorShapeWatcher {
             #[cfg(target_os = "macos")]
-            templates: Vec::new(),
+            worker: macos::ShapeWorker::spawn(Vec::new()),
+            #[cfg(target_os = "macos")]
+            seed_gate: SeedGate::default(),
             role: UnknownCustom,
             pending_unknown: false,
             last_poll: Instant::now(),
