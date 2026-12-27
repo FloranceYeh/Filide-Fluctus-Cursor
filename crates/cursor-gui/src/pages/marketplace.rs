@@ -10,7 +10,10 @@ use crate::widgets::{chip_button, page_heading, sub_tab_bar};
 use crate::SettingsApp;
 
 impl SettingsApp {
-    pub(crate) fn apply_installed_marketplace_pack(&mut self, outcome: marketplace::InstalledPackOutcome) {
+    pub(crate) fn apply_installed_marketplace_pack(
+        &mut self,
+        outcome: marketplace::InstalledPackOutcome,
+    ) {
         let dest_str = outcome.path.to_string_lossy().into_owned();
         match outcome.entry.kind {
             marketplace::CommunityPackKind::Cursor => {
@@ -267,15 +270,22 @@ impl SettingsApp {
         }
 
         let total_filtered = filtered.len();
-        let (current_page, total_pages, page_start, page_end) =
-            marketplace::paginate_range(total_filtered, self.marketplace.page, marketplace::MARKET_PAGE_SIZE);
+        let (current_page, total_pages, page_start, page_end) = marketplace::paginate_range(
+            total_filtered,
+            self.marketplace.page,
+            marketplace::MARKET_PAGE_SIZE,
+        );
         self.marketplace.page = current_page;
 
         let active_cursor_paths = self.config.active_cursor_pack_paths();
         let active_motion_paths = self.config.active_motion_pack_paths();
         let theme = self.config.theme;
 
-        for entry in filtered.into_iter().skip(page_start).take(page_end - page_start) {
+        for entry in filtered
+            .into_iter()
+            .skip(page_start)
+            .take(page_end - page_start)
+        {
             let key = entry.unique_key();
             let preview_url = entry.preview_url_for_theme(theme);
             if let Some(url) = preview_url.as_deref() {
@@ -453,10 +463,7 @@ impl SettingsApp {
                             );
                         }
                         if let Some(url) = homepage_url {
-                            if ui
-                                .link(egui::RichText::new("主页 ↗").size(11.0))
-                                .clicked()
-                            {
+                            if ui.link(egui::RichText::new("主页 ↗").size(11.0)).clicked() {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                             }
                         }
@@ -494,12 +501,7 @@ impl SettingsApp {
                     if !items.is_empty() {
                         let box_id = format!("marketplace_motions_{key}");
                         let _ = crate::widgets::dashed_collapsible_chip_box_labeled(
-                            ui,
-                            &box_id,
-                            &items,
-                            None,
-                            "",
-                            tokens,
+                            ui, &box_id, &items, None, "", tokens,
                         );
                     }
                 }
@@ -559,11 +561,7 @@ impl SettingsApp {
 
                 if let Some(err) = self.marketplace.install_error(&key) {
                     ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new(err)
-                            .size(11.5)
-                            .color(tokens.error),
-                    );
+                    ui.label(egui::RichText::new(err).size(11.5).color(tokens.error));
                 }
             });
             ui.add_space(8.0);
@@ -647,15 +645,12 @@ impl SettingsApp {
                             let inner_w = (card_max_w - card_pad * 2.0).max(180.0);
                             let max_img_h =
                                 (card_max_h - card_pad * 2.0 - header_h - gap_h).max(100.0);
-                            let img_size = self
-                                .marketplace
-                                .preview_texture(&url)
-                                .map(|handle| {
-                                    let size = handle.size_vec2();
-                                    let scale = (inner_w / size.x.max(1.0))
-                                        .min(max_img_h / size.y.max(1.0));
-                                    size * scale
-                                });
+                            let img_size = self.marketplace.preview_texture(&url).map(|handle| {
+                                let size = handle.size_vec2();
+                                let scale =
+                                    (inner_w / size.x.max(1.0)).min(max_img_h / size.y.max(1.0));
+                                size * scale
+                            });
                             let content_w = img_size.map(|s| s.x.max(200.0)).unwrap_or(240.0);
                             ui.set_width(content_w);
 
@@ -705,6 +700,4 @@ impl SettingsApp {
             }
         }
     }
-
 }
-

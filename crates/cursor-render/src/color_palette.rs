@@ -35,7 +35,9 @@ pub fn resolve_md3_ui_colors(seed: [u8; 3], theme: ThemeVariant) -> Md3ColorSet 
     }
     LAST.with(|cache| {
         if let Some((old_seed, old_theme, colors)) = cache.get() {
-            if seed == old_seed && theme == old_theme { return colors; }
+            if seed == old_seed && theme == old_theme {
+                return colors;
+            }
         }
         let colors = compute_md3_ui_colors(seed, theme);
         cache.set(Some((seed, theme, colors)));
@@ -106,7 +108,9 @@ pub fn resolve_pack_color(
 }
 
 fn resolve_token(token: PackColorToken, seed: [u8; 3], theme: ThemeVariant) -> [u8; 3] {
-    if let PackColorToken::Fixed { color } = token { return color; }
+    if let PackColorToken::Fixed { color } = token {
+        return color;
+    }
     // Tokens are values, not names: custom packs sharing a name cannot poison the cache.
     // Bound persistent storage even during arbitrary seed/palette editing.
     type Entry = (PackColorToken, [u8; 3], ThemeVariant, [u8; 3]);
@@ -115,12 +119,17 @@ fn resolve_token(token: PackColorToken, seed: [u8; 3], theme: ThemeVariant) -> [
     }
     COLORS.with(|cache| {
         let mut entries = cache.borrow_mut();
-        if let Some(&(_,_,_,rgb)) = entries.iter().find(|(t,s,m,_)| *t == token && *s == seed && *m == theme) {
+        if let Some(&(_, _, _, rgb)) = entries
+            .iter()
+            .find(|(t, s, m, _)| *t == token && *s == seed && *m == theme)
+        {
             return rgb;
         }
         let rgb = compute_token(token, seed, theme);
-        if entries.len() >= 64 { entries.clear(); }
-        entries.push((token,seed,theme,rgb));
+        if entries.len() >= 64 {
+            entries.clear();
+        }
+        entries.push((token, seed, theme, rgb));
         rgb
     })
 }

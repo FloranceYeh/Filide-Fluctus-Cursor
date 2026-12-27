@@ -144,7 +144,11 @@ fn cursor_pack_parses_optional_bitmap_and_frames() {
         }
     }"#;
     let pack = CursorPack::from_json_str(json).expect("valid bitmap pack");
-    let c = pack.cursors.light.get(&CursorKind::Normal).expect("normal cursor");
+    let c = pack
+        .cursors
+        .light
+        .get(&CursorKind::Normal)
+        .expect("normal cursor");
     let bmp = c.bitmap.as_ref().expect("bitmap present");
     assert!(bmp.pixelated);
     assert_eq!(bmp.size, Some([32.0, 32.0]));

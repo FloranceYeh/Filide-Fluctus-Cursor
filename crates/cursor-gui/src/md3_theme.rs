@@ -19,7 +19,6 @@ pub struct Md3Tokens {
     pub error: Color32,
 }
 
-
 /// Semantic pack badge colors matching `assets/ffcpack-file-icon.ico` (emerald)
 /// and `assets/ffmpack-file-icon.ico` (sky blue). Independent of the user's seed color.
 #[derive(Debug, Clone, Copy)]
@@ -35,10 +34,10 @@ impl PackBadgeColors {
     pub fn cursor(theme: ThemeVariant) -> Self {
         match theme {
             ThemeVariant::Light => Self {
-                bg: Color32::from_rgb(209, 250, 229),       // emerald-100
-                fg: Color32::from_rgb(15, 46, 38),          // deep pine ink
-                border: Color32::from_rgb(110, 231, 183),   // emerald-300
-                bg_active: Color32::from_rgb(5, 150, 105),  // emerald-600
+                bg: Color32::from_rgb(209, 250, 229),      // emerald-100
+                fg: Color32::from_rgb(15, 46, 38),         // deep pine ink
+                border: Color32::from_rgb(110, 231, 183),  // emerald-300
+                bg_active: Color32::from_rgb(5, 150, 105), // emerald-600
                 fg_active: Color32::WHITE,
             },
             ThemeVariant::Dark => Self {
@@ -54,10 +53,10 @@ impl PackBadgeColors {
     pub fn motion(theme: ThemeVariant) -> Self {
         match theme {
             ThemeVariant::Light => Self {
-                bg: Color32::from_rgb(224, 242, 254),       // sky-100
-                fg: Color32::from_rgb(12, 45, 72),          // deep slate-blue ink
-                border: Color32::from_rgb(125, 211, 252),   // sky-300
-                bg_active: Color32::from_rgb(2, 132, 199),  // sky-600
+                bg: Color32::from_rgb(224, 242, 254),      // sky-100
+                fg: Color32::from_rgb(12, 45, 72),         // deep slate-blue ink
+                border: Color32::from_rgb(125, 211, 252),  // sky-300
+                bg_active: Color32::from_rgb(2, 132, 199), // sky-600
                 fg_active: Color32::WHITE,
             },
             ThemeVariant::Dark => Self {

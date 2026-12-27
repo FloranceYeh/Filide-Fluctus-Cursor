@@ -46,7 +46,7 @@ impl VisualInertia {
 
         let omega = response_speed.clamp(1.0, 38.0);
         let damping = damping_ratio.clamp(0.28, 1.2);
-        let (steps,h)=crate::spring::spring_substeps(delta,omega);
+        let (steps, h) = crate::spring::spring_substeps(delta, omega);
         for _ in 0..steps {
             let accel =
                 (target - self.amount) * (omega * omega) - self.velocity * (2.0 * damping * omega);

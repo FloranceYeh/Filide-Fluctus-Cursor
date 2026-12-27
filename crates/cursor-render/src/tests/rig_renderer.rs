@@ -264,28 +264,55 @@ fn supersample_2x_renders_premultiplied_normal_and_morph_frames() {
 
 #[test]
 fn frame_cache_preserves_upstream_ssaa_morph_dot_and_trail_pixels() {
-    let mut cached=RigVectorRenderer::new(96,96,ThemeVariant::Light).unwrap();
-    let mut ref_renderer=RigVectorRenderer::new(96,96,ThemeVariant::Light).unwrap();
-    let trail=[cursor_core::TrailPoint{offset:Vec2::new(-8.0,4.0),opacity:0.8,radius:3.0},
-        cursor_core::TrailPoint{offset:Vec2::new(-16.0,3.0),opacity:0.4,radius:3.0}];
-    for aa in [false,true] {
-        cached.set_supersample_2x(aa);ref_renderer.set_supersample_2x(aa);
-        for theme in [ThemeVariant::Light,ThemeVariant::Dark] {
-            cached.set_theme(theme);ref_renderer.set_theme(theme);
+    let mut cached = RigVectorRenderer::new(96, 96, ThemeVariant::Light).unwrap();
+    let mut ref_renderer = RigVectorRenderer::new(96, 96, ThemeVariant::Light).unwrap();
+    let trail = [
+        cursor_core::TrailPoint {
+            offset: Vec2::new(-8.0, 4.0),
+            opacity: 0.8,
+            radius: 3.0,
+        },
+        cursor_core::TrailPoint {
+            offset: Vec2::new(-16.0, 3.0),
+            opacity: 0.4,
+            radius: 3.0,
+        },
+    ];
+    for aa in [false, true] {
+        cached.set_supersample_2x(aa);
+        ref_renderer.set_supersample_2x(aa);
+        for theme in [ThemeVariant::Light, ThemeVariant::Dark] {
+            cached.set_theme(theme);
+            ref_renderer.set_theme(theme);
             for i in 0..30 {
-                let mut t=FrameTransform::default();
-                let kind=match i%5 {
-                    0=>CursorKind::Normal,
-                    1=>{t.morph_from=Some(CursorKind::Normal);t.morph_t=0.35;CursorKind::Text},
-                    2=>{t.time_sec=i as f64*0.17;CursorKind::Wait},
-                    3=>{t.motion_sample.dot_morph=0.5;t.hotspot=Vec2::new(3.,2.);CursorKind::Normal},
-                    _=>{t.trail=&trail;CursorKind::Normal},
+                let mut t = FrameTransform::default();
+                let kind = match i % 5 {
+                    0 => CursorKind::Normal,
+                    1 => {
+                        t.morph_from = Some(CursorKind::Normal);
+                        t.morph_t = 0.35;
+                        CursorKind::Text
+                    }
+                    2 => {
+                        t.time_sec = i as f64 * 0.17;
+                        CursorKind::Wait
+                    }
+                    3 => {
+                        t.motion_sample.dot_morph = 0.5;
+                        t.hotspot = Vec2::new(3., 2.);
+                        CursorKind::Normal
+                    }
+                    _ => {
+                        t.trail = &trail;
+                        CursorKind::Normal
+                    }
                 };
                 ref_renderer.invalidate_render_cache();
-                cached.render_frame(kind,&t).unwrap();ref_renderer.render_frame(kind,&t).unwrap();
-                assert_eq!(cached.frame_pixels(),ref_renderer.frame_pixels());
-                cached.render_frame(kind,&t).unwrap();
-                assert_eq!(cached.frame_pixels(),ref_renderer.frame_pixels());
+                cached.render_frame(kind, &t).unwrap();
+                ref_renderer.render_frame(kind, &t).unwrap();
+                assert_eq!(cached.frame_pixels(), ref_renderer.frame_pixels());
+                cached.render_frame(kind, &t).unwrap();
+                assert_eq!(cached.frame_pixels(), ref_renderer.frame_pixels());
             }
         }
     }
@@ -311,8 +338,12 @@ fn renders_inline_png_bitmap_directly() {
     let pack = CursorPack::from_json_str(&json).unwrap();
     let mut renderer = RigVectorRenderer::new(64, 64, ThemeVariant::Light).unwrap();
     renderer.set_pack(pack);
-    renderer.render_frame(CursorKind::Normal, &FrameTransform::default()).unwrap();
+    renderer
+        .render_frame(CursorKind::Normal, &FrameTransform::default())
+        .unwrap();
     let px = renderer.frame_pixels();
-    let has_red = px.chunks_exact(4).any(|p| p[0] > 200 && p[1] < 20 && p[2] < 20 && p[3] > 200);
+    let has_red = px
+        .chunks_exact(4)
+        .any(|p| p[0] > 200 && p[1] < 20 && p[2] < 20 && p[3] > 200);
     assert!(has_red, "expected rendered red bitmap pixels");
 }

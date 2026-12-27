@@ -123,10 +123,13 @@ impl PointerAnimator {
             let delta_ang = wrap_angle(target_angle - self.heading_angle);
             let (omega_scale, damping) = config.inertia.curve.spring_tuning();
             let omega = (config.inertia.response_speed * omega_scale).clamp(4.0, 32.0);
-            let mut heading=Spring1D { value:0.0, velocity:self.heading_vel };
-            let offset=heading.step(delta_ang,dt,omega,damping);
-            self.heading_vel=heading.velocity;
-            self.heading_angle=wrap_angle(self.heading_angle+offset);
+            let mut heading = Spring1D {
+                value: 0.0,
+                velocity: self.heading_vel,
+            };
+            let offset = heading.step(delta_ang, dt, omega, damping);
+            self.heading_vel = heading.velocity;
+            self.heading_angle = wrap_angle(self.heading_angle + offset);
         } else {
             self.heading_angle = 0.0;
             self.heading_vel = 0.0;

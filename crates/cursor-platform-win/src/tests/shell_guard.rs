@@ -19,11 +19,17 @@ fn detects_inactive_desktop_and_recovers_on_return() {
         unsafe {
             let original = GetThreadDesktop(GetCurrentThreadId()).unwrap();
             let name: Vec<u16> = format!("FfcDesktopTest-{}\0", std::process::id())
-                .encode_utf16().collect();
+                .encode_utf16()
+                .collect();
             let desktop = CreateDesktopW(
-                PCWSTR(name.as_ptr()), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0),
-                DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_WRITEOBJECTS.0, None,
-            ).unwrap();
+                PCWSTR(name.as_ptr()),
+                PCWSTR::null(),
+                None,
+                DESKTOP_CONTROL_FLAGS(0),
+                DESKTOP_CREATEWINDOW.0 | DESKTOP_READOBJECTS.0 | DESKTOP_WRITEOBJECTS.0,
+                None,
+            )
+            .unwrap();
             let switched = SetThreadDesktop(desktop);
             if let Err(err) = switched {
                 CloseDesktop(desktop).unwrap();
@@ -35,7 +41,9 @@ fn detects_inactive_desktop_and_recovers_on_return() {
             assert!(inactive);
             assert!(is_input_desktop());
         }
-    }).join().unwrap();
+    })
+    .join()
+    .unwrap();
 }
 
 #[test]
@@ -228,7 +236,10 @@ fn only_native_move_size_uses_the_drag_owner() {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GUI_INMOVESIZE};
     let owner = HWND(1_usize as *mut _); // identifier only; no OS call or pointer dereference
-    let mut info = GUITHREADINFO { hwndCapture: owner, ..Default::default() };
+    let mut info = GUITHREADINFO {
+        hwndCapture: owner,
+        ..Default::default()
+    };
     assert_eq!(move_size_target(&info), None);
     info.flags = GUI_INMOVESIZE;
     assert_eq!(move_size_target(&info), None);

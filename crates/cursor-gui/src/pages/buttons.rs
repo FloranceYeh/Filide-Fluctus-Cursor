@@ -3,9 +3,9 @@ use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, button_anim_card,
-    dashed_collapsible_chip_box, field_label, group_motions_by_source, page_heading, render_motion_params,
-    render_param_schema_row, slider_label, sub_tab_bar, sub_tab_bar_compact,
+    animation_header, button_anim_card, dashed_collapsible_chip_box, field_label,
+    group_motions_by_source, page_heading, render_motion_params, render_param_schema_row,
+    slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{ButtonAnimTab, ButtonEventSubTab, SettingsApp};
 
@@ -236,8 +236,14 @@ impl SettingsApp {
                         .flat_map(|(_, ms)| ms.iter())
                         .find(|m| m.id == sel_id)
                     {
-                        app.dirty |=
-                            render_motion_params(ui, slot, motion, &mut app.config, &mut app.preview_renderer, tokens);
+                        app.dirty |= render_motion_params(
+                            ui,
+                            slot,
+                            motion,
+                            &mut app.config,
+                            &mut app.preview_renderer,
+                            tokens,
+                        );
                     }
                 }
             });
@@ -259,7 +265,8 @@ impl SettingsApp {
                     &mut self.config.click_feedback.left_strength,
                     self.config.click_feedback.rebound_energy,
                     &mut self.preview_renderer,
-                    self.config.theme,self.config.cursor_seed_color,
+                    self.config.theme,
+                    self.config.cursor_seed_color,
                     tokens,
                 );
             }
@@ -277,7 +284,8 @@ impl SettingsApp {
                     &mut self.config.click_feedback.right_strength,
                     self.config.click_feedback.rebound_energy,
                     &mut self.preview_renderer,
-                    self.config.theme,self.config.cursor_seed_color,
+                    self.config.theme,
+                    self.config.cursor_seed_color,
                     tokens,
                 );
             }
@@ -295,7 +303,8 @@ impl SettingsApp {
                     &mut self.config.click_feedback.middle_strength,
                     self.config.click_feedback.rebound_energy,
                     &mut self.preview_renderer,
-                    self.config.theme,self.config.cursor_seed_color,
+                    self.config.theme,
+                    self.config.cursor_seed_color,
                     tokens,
                 );
             }
@@ -530,8 +539,11 @@ impl SettingsApp {
                                 schema,
                                 val,
                                 enabled,
-                                &mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,
-                                (motion.operator.as_deref()==Some("scroll_spinner")).then_some(&self.config.scroll),
+                                &mut self.preview_renderer,
+                                self.config.theme,
+                                self.config.cursor_seed_color,
+                                (motion.operator.as_deref() == Some("scroll_spinner"))
+                                    .then_some(&self.config.scroll),
                                 tokens,
                             ) {
                                 any_changed = true;
@@ -664,7 +676,10 @@ impl SettingsApp {
                                 schema,
                                 val,
                                 enabled,
-                                &mut self.preview_renderer,self.config.theme,self.config.cursor_seed_color,None,
+                                &mut self.preview_renderer,
+                                self.config.theme,
+                                self.config.cursor_seed_color,
+                                None,
                                 tokens,
                             ) {
                                 any_changed = true;
@@ -695,5 +710,4 @@ impl SettingsApp {
             | (ButtonAnimTab::Right, ButtonEventSubTab::Scroll) => {}
         }
     }
-
 }

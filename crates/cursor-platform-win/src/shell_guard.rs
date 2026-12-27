@@ -33,7 +33,9 @@ pub fn is_input_desktop() -> bool {
                 std::mem::size_of::<BOOL>() as u32,
                 None,
             )
-        }.is_ok() && active.as_bool()
+        }
+        .is_ok()
+            && active.as_bool()
     }
     #[cfg(not(windows))]
     {
@@ -155,7 +157,9 @@ struct ScanCache {
 impl ScanCache {
     fn matches(&self, now: Instant, foreground: isize, cursor: Bounds) -> bool {
         self.foreground == foreground
-            && self.sampled.is_some_and(|at| now.duration_since(at) < SCAN_TTL)
+            && self
+                .sampled
+                .is_some_and(|at| now.duration_since(at) < SCAN_TTL)
             && self
                 .bounds
                 .iter()
@@ -742,7 +746,8 @@ fn move_size_target(
     info: &windows::Win32::UI::WindowsAndMessaging::GUITHREADINFO,
 ) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::UI::WindowsAndMessaging::GUI_INMOVESIZE;
-    (info.flags.contains(GUI_INMOVESIZE) && !info.hwndMoveSize.is_invalid()).then_some(info.hwndMoveSize)
+    (info.flags.contains(GUI_INMOVESIZE) && !info.hwndMoveSize.is_invalid())
+        .then_some(info.hwndMoveSize)
 }
 
 fn normalize_class_set(items: &[String]) -> HashSet<String> {
