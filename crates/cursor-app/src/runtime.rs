@@ -596,6 +596,12 @@ impl AppRuntime {
             "--wait-pid".to_owned(),
             std::process::id().to_string(),
         ];
+        self.overlay.hide();
+        self.extended_hider.set_hidden(false);
+        if self.cursor_lease.is_blank() {
+            let _ = self.restore_visible_cursors_for_fallback();
+        }
+        self.last_mode = None;
         match cursor_platform_win::elevation::relaunch_elevated(&args) {
             Ok(()) => {
                 tracing::info!("relaunched elevated instance; shutting down current process");
@@ -705,29 +711,7 @@ impl AppRuntime {
                 }
                 CursorDisplayMode::StaticFallback => {
                     self.overlay.hide();
-                    if !self.tray.is_paused() {
-                        if let Some(images) = &self.synced_static_cursors {
-                            if let Err(err) = self.cursor_lease.apply_static_cursors(images) {
-                                tracing::error!(
-                                    ?err,
-                                    "failed to apply synced static cursors; restoring native"
-                                );
-                                if let Err(rerr) = self.cursor_lease.restore() {
-                                    tracing::error!(
-                                        ?rerr,
-                                        "failed to restore native cursor; will retry"
-                                    );
-                                    mode_applied = false;
-                                }
-                            }
-                        } else if let Err(err) = self.cursor_lease.restore() {
-                            tracing::error!(?err, "failed to restore native cursor; will retry");
-                            mode_applied = false;
-                        }
-                    } else if let Err(err) = self.cursor_lease.restore() {
-                        tracing::error!(?err, "failed to restore native cursor; will retry");
-                        mode_applied = false;
-                    }
+                    mode_applied = self.restore_visible_cursors_for_fallback();
                 }
                 CursorDisplayMode::YieldToNative => {
                     self.overlay.hide();
@@ -857,6 +841,29 @@ impl AppRuntime {
         Ok(pace)
     }
 
+    fn restore_visible_cursors_for_fallback(&mut self) -> bool {
+        if !self.tray.is_paused() {
+            if let Some(images) = &self.synced_static_cursors {
+                if let Err(err) = self.cursor_lease.apply_static_cursors(images) {
+                    tracing::error!(
+                        ?err,
+                        "failed to apply synced static cursors; restoring native"
+                    );
+                    if let Err(rerr) = self.cursor_lease.restore() {
+                        tracing::error!(?rerr, "failed to restore native cursor; will retry");
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        if let Err(err) = self.cursor_lease.restore() {
+            tracing::error!(?err, "failed to restore native cursor; will retry");
+            return false;
+        }
+        true
+    }
+
     fn suspend_desktop(&mut self) {
         if !self.desktop_suspended {
             tracing::info!("suspending cursor rendering until the input desktop is available");
@@ -864,6 +871,11 @@ impl AppRuntime {
             self.shell_guard.invalidate_z_order();
             self.overlay.hide();
             self.extended_hider.set_hidden(false);
+            if self.cursor_lease.is_blank() && !self.restore_visible_cursors_for_fallback() {
+                tracing::warn!(
+                    "failed to restore visible system cursors while suspending for inactive desktop"
+                );
+            }
             self.pointer.reset();
             self.tracker.reset_input_history();
             self.finder = PointerFinder::new(
