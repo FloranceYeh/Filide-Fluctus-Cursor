@@ -60,7 +60,7 @@ bool ffc_app_init(void) {
     return true;
 }
 
-void *ffc_overlay_create(uint32_t width, uint32_t height) {
+void *ffc_overlay_create(uint32_t width, uint32_t height, bool stopItem) {
     if (!ffc_app_init()) return NULL;
     @autoreleasepool {
         FFCOverlay *overlay = [FFCOverlay new];
@@ -85,14 +85,16 @@ void *ffc_overlay_create(uint32_t width, uint32_t height) {
         overlay.cursorLayer.bounds = CGRectMake(0, 0, width, height);
         overlay.cursorLayer.hidden = YES;
         [overlay.window.contentView.layer addSublayer:overlay.cursorLayer];
-        overlay.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-        if (!overlay.status.button) { [overlay invalidate]; return NULL; }
-        overlay.status.button.title = @"FFC";
-        // A tracking NSMenu would block the main-thread frame pump (and its
-        // timeout) while the system pointer may be hidden. Stop in one click.
-        overlay.status.button.toolTip = @"Stop and restore system cursor";
-        overlay.status.button.target = overlay;
-        overlay.status.button.action = @selector(stop:);
+        if (stopItem) {
+            overlay.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+            if (!overlay.status.button) { [overlay invalidate]; return NULL; }
+            overlay.status.button.title = @"FFC";
+            // A tracking NSMenu would block the main-thread frame pump (and its
+            // timeout) while the system pointer may be hidden. Stop in one click.
+            overlay.status.button.toolTip = @"Stop and restore system cursor";
+            overlay.status.button.target = overlay;
+            overlay.status.button.action = @selector(stop:);
+        }
         __weak FFCOverlay *weakOverlay = overlay;
         overlay.globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskScrollWheel
             handler:^(NSEvent *event) { [weakOverlay recordScroll:event]; }];

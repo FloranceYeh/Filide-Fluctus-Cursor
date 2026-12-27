@@ -228,12 +228,7 @@ impl Drop for Timings {
     }
 }
 
-/// Explicit local prototype. It isolates native cursor hiding in a headless
-/// helper process so WindowServer timeouts cannot stall the overlay loop.
-pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
-    let _signals = Signals::install()?;
-    let config: Config = crate::settings::load_or_default(&config_path)
-        .with_context(|| format!("load config from {}", config_path.display()))?;
+fn load_packs(config: &Config) -> (MotionRegistry, Vec<cursor_core::CursorPack>) {
     let motion_paths = config.active_motion_pack_paths();
     let (motion_registry, warnings) = MotionRegistry::with_pack_paths(&motion_paths);
     let loaded_motion = motion_paths.len() - warnings.len();
@@ -252,7 +247,45 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         "[macos-prototype] external_cursor_packs={} external_motion_packs={loaded_motion}",
         packs.len()
     );
-    let mut presenter = MacCursorPresenter::new(CURSOR_EDGE, CURSOR_EDGE)?;
+    (motion_registry, packs)
+}
+
+fn make_renderer(
+    config: &Config,
+    packs: &[cursor_core::CursorPack],
+    scale: f64,
+) -> Result<RigVectorRenderer> {
+    let edge = (CURSOR_EDGE as f64 * scale).round() as u32;
+    let mut renderer = RigVectorRenderer::new(edge, edge, config.theme)?;
+    renderer.set_seed_color(config.cursor_seed_color);
+    renderer.set_supersample_2x(config.supersample_2x);
+    renderer.set_packs(packs.to_vec());
+    renderer.set_base_scale(config.cursor_size_scale);
+    renderer.set_output_scale(
+        cursor_core::CoordinateScale::new(scale as f32)
+            .ok_or_else(|| anyhow::anyhow!("invalid backing scale {scale}"))?,
+    );
+    eprintln!("[macos-prototype] backing_scale={scale}");
+    Ok(renderer)
+}
+
+fn frame_interval(config: &Config) -> Duration {
+    Duration::from_secs_f64(1.0 / (config.max_fps as f64).clamp(30.0, 240.0))
+}
+
+/// A bounded standalone trial or a menu-owned session (no timeout).
+pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<()> {
+    let _signals = Signals::install()?;
+    let managed = run_seconds.is_none();
+    let mut watcher = crate::settings::ConfigWatcher::new(config_path.clone());
+    let mut config: Config = if managed {
+        // Never fall back to defaults that could hide the native cursor.
+        serde_json::from_slice(&std::fs::read(&config_path)?)?
+    } else {
+        crate::settings::load_or_default(&config_path)?
+    };
+    let (mut motion_registry, mut packs) = load_packs(&config);
+    let mut presenter = MacCursorPresenter::new(CURSOR_EDGE, CURSOR_EDGE, !managed)?;
     let mut input = MacCursorInput::new()?;
     let mut timings = Timings::default();
     let mut hider = if config.hide_native_cursor {
@@ -264,26 +297,14 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         "[macos-prototype] shape=CGSGetGlobalCursorData hide_helper={}",
         hider.is_some()
     );
-    eprintln!("[macos-prototype] running for {run_seconds}s. Press Control-C or click FFC in the menu bar to stop and restore. Global scroll monitor={}", presenter.scroll_available());
-    let frame_time = Duration::from_secs_f64(1.0 / (config.max_fps as f64).clamp(30.0, 240.0));
-    let make_renderer = |scale: f64| -> Result<RigVectorRenderer> {
-        let edge = (CURSOR_EDGE as f64 * scale).round() as u32;
-        let mut renderer = RigVectorRenderer::new(edge, edge, config.theme)?;
-        renderer.set_seed_color(config.cursor_seed_color);
-        renderer.set_supersample_2x(config.supersample_2x);
-        renderer.set_packs(packs.clone());
-        renderer.set_base_scale(config.cursor_size_scale);
-        renderer.set_output_scale(
-            cursor_core::CoordinateScale::new(scale as f32)
-                .ok_or_else(|| anyhow::anyhow!("invalid backing scale {scale}"))?,
-        );
-        eprintln!("[macos-prototype] backing_scale={scale}");
-        Ok(renderer)
-    };
+    if let Some(seconds) = run_seconds {
+        eprintln!("[macos-prototype] running for {seconds}s. Press Control-C or click FFC in the menu bar to stop and restore. Global scroll monitor={}", presenter.scroll_available());
+    }
+    let mut frame_time = frame_interval(&config);
     let initial = input.sample_cursor(0.0)?;
     let mut scale =
         presenter.backing_scale_at((initial.position.x as f64, initial.position.y as f64));
-    let mut renderer = make_renderer(scale)?;
+    let mut renderer = make_renderer(&config, &packs, scale)?;
     let mut frames = 0u64;
     let mut yielded = 0u64;
     let mut role = None;
@@ -297,6 +318,11 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     timings.measure("startup_pump", || presenter.pump_events());
     let start = Instant::now();
     let mut previous = start;
+    const CHECK_INTERVAL: Duration = Duration::from_millis(250);
+    let mut next_check = start + CHECK_INTERVAL;
+    if managed {
+        crate::macos_session::ready()?;
+    }
     loop {
         timings.measure("pump_events", || presenter.pump_events());
         if STOP.load(std::sync::atomic::Ordering::Relaxed) || presenter.stop_requested() {
@@ -309,8 +335,36 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
             continue;
         }
         let timestamp = now.duration_since(start).as_secs_f64();
-        if timestamp >= run_seconds as f64 {
+        if run_seconds.is_some_and(|seconds| timestamp >= seconds as f64)
+            || (managed && crate::macos_session::control_pending()?)
+        {
             break;
+        }
+        if managed && now >= next_check {
+            next_check = now + CHECK_INTERVAL;
+            if let Some(next) = watcher.poll_reload() {
+                if !next.hide_native_cursor {
+                    if let Some(helper) = hider.as_mut() {
+                        timings.set_hidden(helper, false)?;
+                    }
+                } else if hider.is_none() {
+                    hider = Some(HideHelperClient::spawn()?);
+                }
+                // A re-import can replace a pack without changing its path.
+                (motion_registry, packs) = timings.measure("reload", || load_packs(&next));
+                scene.configure(&next, &motion_registry);
+                renderer.set_packs(packs.clone());
+                renderer.set_theme(next.theme);
+                renderer.set_seed_color(next.cursor_seed_color);
+                renderer.set_supersample_2x(next.supersample_2x);
+                renderer.set_base_scale(next.cursor_size_scale);
+                frame_time = frame_interval(&next);
+                eprintln!(
+                    "[macos-runtime] reloaded max_fps={} hide_native_cursor={}",
+                    next.max_fps, next.hide_native_cursor
+                );
+                config = next;
+            }
         }
         let mut sample = timings.measure("sample", || input.sample_cursor(timestamp))?;
         sample.wheel_delta = presenter.take_scroll();
@@ -340,7 +394,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         });
         if next_scale != scale {
             scale = next_scale;
-            renderer = timings.measure("rebuild", || make_renderer(scale))?;
+            renderer = timings.measure("rebuild", || make_renderer(&config, &packs, scale))?;
         }
         let mut late_latch = true;
         timings.measure("render", || {

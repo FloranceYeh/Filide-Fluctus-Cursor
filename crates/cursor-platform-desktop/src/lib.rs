@@ -22,7 +22,7 @@ impl PlatformServices for DesktopServices {
         }
         #[cfg(target_os = "macos")]
         {
-            return BackendDescriptor::native_runtime_planned(BackendId::MacOs);
+            return BackendDescriptor::native_runtime_experimental(BackendId::MacOs);
         }
         #[cfg(target_os = "linux")]
         {
@@ -52,6 +52,7 @@ impl PlatformServices for DesktopServices {
             }
         };
         PlatformCapabilities {
+            cursor_overlay: cfg!(any(windows, target_os = "macos")),
             file_dialogs: cfg!(any(windows, target_os = "macos")),
             ..base
         }
@@ -133,7 +134,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         assert_eq!(
             backend,
-            BackendDescriptor::native_runtime_planned(BackendId::MacOs)
+            BackendDescriptor::native_runtime_experimental(BackendId::MacOs)
         );
         #[cfg(target_os = "linux")]
         assert_eq!(
@@ -150,7 +151,10 @@ mod tests {
     #[test]
     fn unsupported_runtime_is_reported_honestly() {
         let services = native_services();
-        assert_eq!(services.capabilities().cursor_overlay, cfg!(windows));
+        assert_eq!(
+            services.capabilities().cursor_overlay,
+            cfg!(any(windows, target_os = "macos"))
+        );
         assert_eq!(services.capabilities().https, cfg!(windows));
         #[cfg(not(windows))]
         {

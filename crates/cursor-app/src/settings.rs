@@ -2,7 +2,7 @@ use std::fs;
 #[cfg(any(windows, target_os = "macos", test))]
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 use std::time::SystemTime;
 
 use anyhow::Result;
@@ -50,7 +50,7 @@ pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {
     let p = path.as_ref();
     if let Some(parent) = p.parent() {
@@ -64,13 +64,13 @@ pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {
 }
 
 /// Lightweight mtime-based config hot-reload watcher (zero extra dependencies).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 pub struct ConfigWatcher {
     path: PathBuf,
     last_modified: Option<SystemTime>,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 impl ConfigWatcher {
     pub fn new(path: PathBuf) -> Self {
         let last_modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -80,6 +80,7 @@ impl ConfigWatcher {
         }
     }
 
+    #[cfg(any(windows, test))]
     pub fn path(&self) -> &Path {
         &self.path
     }

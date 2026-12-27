@@ -124,7 +124,18 @@ pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
         .join("request-elevate.signal")
 }
 
+/// Optional commands sent by a desktop owner, independent of its event loop.
+#[derive(Debug, Clone, Copy)]
+pub enum SettingsCommand {
+    Focus,
+    ToggleTheme,
+    Close,
+}
+
+pub type SettingsPoll = Box<dyn FnMut() -> Option<SettingsCommand>>;
+
 struct SettingsApp {
+    commands: Option<SettingsPoll>,
     services: Arc<dyn PlatformServices>,
     theme_cache: Option<(ThemeVariant, [u8; 3], egui::Theme, Md3Tokens)>,
     config: Config,
@@ -250,6 +261,7 @@ impl SettingsApp {
             diagnostics.system_dpi,
         );
         Ok(Self {
+            commands: None,
             theme_cache: None,
             config,
             config_path,
@@ -1011,6 +1023,24 @@ impl eframe::App for SettingsApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(poll) = &mut self.commands {
+            match poll() {
+                Some(SettingsCommand::Focus) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                Some(SettingsCommand::ToggleTheme) => {
+                    self.config.theme = match self.config.theme {
+                        ThemeVariant::Light => ThemeVariant::Dark,
+                        ThemeVariant::Dark => ThemeVariant::Light,
+                    };
+                    self.dirty = true;
+                }
+                Some(SettingsCommand::Close) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                None => {}
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        }
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
         let os_theme = ctx.theme();
@@ -1319,6 +1349,15 @@ pub fn run_gui_with_services(
     initial_import: Option<PathBuf>,
     services: Arc<dyn PlatformServices>,
 ) -> eframe::Result<()> {
+    run_gui_with_commands(config_path, initial_import, services, None)
+}
+
+pub fn run_gui_with_commands(
+    config_path: PathBuf,
+    initial_import: Option<PathBuf>,
+    services: Arc<dyn PlatformServices>,
+    commands: Option<SettingsPoll>,
+) -> eframe::Result<()> {
     const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
     let icon = egui::IconData {
         rgba: APP_ICON_RGBA.to_vec(),
@@ -1344,6 +1383,7 @@ pub fn run_gui_with_services(
             apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
             let mut app = SettingsApp::with_services(config_path, services)?;
+            app.commands = commands;
             if let Some(import_path) = initial_import {
                 app.page = NavPage::Appearance;
                 app.request_import_dialog(import_path);

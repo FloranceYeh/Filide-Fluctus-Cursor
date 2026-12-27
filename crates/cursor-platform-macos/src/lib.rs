@@ -1,11 +1,12 @@
 //! Explicitly activated macOS cursor prototype.
 //!
-//! The presenter and cursor lease are only created by the opt-in prototype
-//! command. Normal application startup does not acquire cursor ownership.
+//! A menu-managed overlay and a standalone timed trial share the same presenter.
 
 pub mod cursor_hide;
 mod cursor_shape;
 pub mod overlay;
+#[cfg(target_os = "macos")]
+pub mod status;
 
 use cursor_core::CursorSnapshot;
 use cursor_platform::{CursorFrame, CursorInput, CursorPresenter, ServiceError};
@@ -83,9 +84,9 @@ pub struct MacCursorPresenter {
 }
 
 impl MacCursorPresenter {
-    pub fn new(width: u32, height: u32) -> Result<Self, PlatformError> {
+    pub fn new(width: u32, height: u32, stop_item: bool) -> Result<Self, PlatformError> {
         Ok(Self {
-            window: overlay::MacOverlayWindow::new(width, height)?,
+            window: overlay::MacOverlayWindow::new(width, height, stop_item)?,
         })
     }
 
