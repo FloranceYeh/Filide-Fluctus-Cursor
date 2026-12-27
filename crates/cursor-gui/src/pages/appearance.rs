@@ -17,6 +17,7 @@ use crate::SettingsApp;
 impl SettingsApp {
     pub(crate) fn render_appearance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "主题与拓展", tokens);
+        let capabilities = self.services.capabilities();
 
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "主题与拓展", tokens);
@@ -453,22 +454,24 @@ impl SettingsApp {
             section_caption(ui, "显示与静态回退", tokens);
             if md3_switch_row(
                 ui,
-                "隐藏 Windows 原生光标",
+                "隐藏系统原生光标",
                 "在普通桌面区域仅显示动态覆盖层",
                 &mut self.config.hide_native_cursor,
                 tokens,
             ) {
                 self.dirty = true;
             }
-            ui.add_space(6.0);
-            if md3_switch_row(
-                ui,
-                "系统界面备用模式",
-                "在开始菜单、任务栏与输入法候选框自动切回静态光标",
-                &mut self.config.shell_cursor_fallback,
-                tokens,
-            ) {
-                self.dirty = true;
+            if capabilities.static_cursor_install {
+                ui.add_space(6.0);
+                if md3_switch_row(
+                    ui,
+                    "系统界面备用模式",
+                    "在开始菜单、任务栏与输入法候选框自动切回静态光标",
+                    &mut self.config.shell_cursor_fallback,
+                    tokens,
+                ) {
+                    self.dirty = true;
+                }
             }
             ui.add_space(8.0);
             slider_label(ui, "全局光标大小", tokens);
@@ -483,12 +486,13 @@ impl SettingsApp {
                 self.dirty = true;
                 self.static_sync_prompt_visible = true;
             }
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(6.0);
-            let is_synced = self.last_synced_static == Some(self.current_static_key());
-            let left_w = (ui.available_width() - 186.0).max(140.0);
-            ui.horizontal(|ui| {
+            if capabilities.static_cursor_install {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                let is_synced = self.last_synced_static == Some(self.current_static_key());
+                let left_w = (ui.available_width() - 186.0).max(140.0);
+                ui.horizontal(|ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(left_w, 0.0),
                     egui::Layout::top_down(egui::Align::LEFT),
@@ -541,7 +545,8 @@ impl SettingsApp {
                     };
                     ui.label(egui::RichText::new(status_label).size(11.5).color(status_color));
                 });
-            });
+                    });
+            }
         });
     }
 }

@@ -3,6 +3,8 @@
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_prototype;
+#[cfg(target_os = "macos")]
+mod macos_session;
 #[cfg(windows)]
 mod runtime;
 mod settings;
@@ -26,8 +28,9 @@ fn parse_import_path(args: &[String]) -> Option<PathBuf> {
             return Some(PathBuf::from(trimmed));
         }
     }
-    args.iter().skip(1).find_map(|arg| {
-        if arg.starts_with('-') {
+    args.windows(2).find_map(|pair| {
+        let arg = &pair[1];
+        if pair[0] == "--config" || arg.starts_with('-') {
             return None;
         }
         let path = PathBuf::from(arg);
@@ -50,10 +53,19 @@ fn resolve_config_path(explicit: Option<String>) -> PathBuf {
     })
 }
 
-fn should_open_gui(args: &[String]) -> bool {
-    // Finder launches the app without a mode (older versions may pass a PSN).
-    args.iter().any(|a| a == "--gui")
-        || (cfg!(target_os = "macos") && args.iter().skip(1).all(|a| a.starts_with("-psn_")))
+fn should_open_gui(args: &[String], importing: bool) -> bool {
+    args.iter().any(|a| a == "--gui") || (cfg!(target_os = "macos") && importing)
+}
+
+#[cfg(target_os = "macos")]
+fn menu_launch(args: &[String]) -> bool {
+    let mut options = args.iter().skip(1);
+    while let Some(arg) = options.next() {
+        if !arg.starts_with("-psn_") && (arg != "--config" || options.next().is_none()) {
+            return false;
+        }
+    }
+    true
 }
 
 fn main() -> Result<()> {
@@ -71,11 +83,18 @@ fn main() -> Result<()> {
         return macos_prototype::run_hide_helper();
     }
     #[cfg(target_os = "macos")]
+    if args.get(1).is_some_and(|arg| arg == "--macos-runtime") {
+        let path = parse_arg(&args, "--config")
+            .ok_or_else(|| anyhow::anyhow!("--macos-runtime requires --config"))?;
+        macos_session::accept()?;
+        return macos_prototype::run(path.into(), None);
+    }
+    #[cfg(target_os = "macos")]
     if args.iter().any(|a| a == "--macos-prototype") {
         logging::init();
         let path = resolve_config_path(parse_arg(&args, "--config"));
         let seconds = macos_prototype::parse_seconds(&args)?;
-        return macos_prototype::run(path, seconds);
+        return macos_prototype::run(path, Some(seconds));
     }
     #[cfg(windows)]
     if args.iter().any(|a| a == "--guard") {
@@ -86,11 +105,30 @@ fn main() -> Result<()> {
         return windows::run_dump_fingerprints(&args);
     }
     let import_path = parse_import_path(&args);
-    if should_open_gui(&args) {
+    #[cfg(target_os = "macos")]
+    if args.get(1).is_some_and(|arg| arg == "--macos-settings") {
+        macos_session::accept()?;
+        logging::init();
+        let path = resolve_config_path(parse_arg(&args, "--config"));
+        return cursor_gui::run_gui_with_commands(
+            path,
+            None,
+            services,
+            Some(Box::new(macos_session::settings_command)),
+        )
+        .map_err(|err| anyhow::anyhow!("settings GUI failed: {err}"));
+    }
+    if should_open_gui(&args, import_path.is_some()) {
         logging::init();
         let path = resolve_config_path(parse_arg(&args, "--config"));
         return cursor_gui::run_gui_with_services(path, import_path, services)
             .map_err(|err| anyhow::anyhow!("settings GUI failed: {err}"));
+    }
+    #[cfg(target_os = "macos")]
+    if menu_launch(&args) {
+        logging::init();
+        let path = resolve_config_path(parse_arg(&args, "--config"));
+        return macos_session::run(path);
     }
     #[cfg(windows)]
     {
@@ -99,7 +137,7 @@ fn main() -> Result<()> {
     #[cfg(not(windows))]
     {
         let _ = import_path;
-        anyhow::bail!("System cursor backend is not implemented on {}. Use --gui for shared settings, cursor packs, motion packs and live preview, or --capabilities for supported operations.", std::env::consts::OS)
+        anyhow::bail!("Unsupported startup mode on {}. Use --gui for shared settings, cursor packs, motion packs and live preview, or --capabilities for supported operations.", std::env::consts::OS)
     }
 }
 

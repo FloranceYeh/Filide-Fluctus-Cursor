@@ -8,7 +8,7 @@ mod native {
     extern "C" {
         pub fn ffc_app_init() -> bool;
         pub fn ffc_app_pump();
-        pub fn ffc_overlay_create(width: u32, height: u32) -> *mut c_void;
+        pub fn ffc_overlay_create(width: u32, height: u32, stop_item: bool) -> *mut c_void;
         pub fn ffc_overlay_destroy(handle: *mut c_void);
         pub fn ffc_overlay_present(
             handle: *mut c_void,
@@ -103,17 +103,22 @@ pub struct MacOverlayWindow {
 
 impl MacOverlayWindow {
     /// Creates a window with dimensions in logical screen points.
-    pub fn new(width: u32, height: u32) -> Result<Self, PlatformError> {
+    pub fn new(width: u32, height: u32, stop_item: bool) -> Result<Self, PlatformError> {
+        #[cfg(not(target_os = "macos"))]
+        let _ = stop_item;
         if width == 0 || height == 0 {
             return Err(PlatformError::MacOs("overlay size must be positive".into()));
         }
         #[cfg(target_os = "macos")]
         // SAFETY: The bridge rejects construction outside the AppKit main thread.
         unsafe {
-            let handle = std::ptr::NonNull::new(native::ffc_overlay_create(width, height))
-                .ok_or_else(|| {
-                    PlatformError::MacOs("overlay creation failed (requires main thread)".into())
-                })?;
+            let handle =
+                std::ptr::NonNull::new(native::ffc_overlay_create(width, height, stop_item))
+                    .ok_or_else(|| {
+                        PlatformError::MacOs(
+                            "overlay creation failed (requires main thread)".into(),
+                        )
+                    })?;
             Ok(Self {
                 handle,
                 width_points: width,

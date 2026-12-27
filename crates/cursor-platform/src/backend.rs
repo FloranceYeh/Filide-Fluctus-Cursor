@@ -18,6 +18,7 @@ pub enum BackendId {
 pub enum BackendStage {
     SharedOnly,
     NativeRuntimePlanned,
+    NativeRuntimeExperimental,
     NativeRuntimeAvailable,
 }
 
@@ -39,6 +40,13 @@ impl BackendDescriptor {
         Self {
             id,
             stage: BackendStage::NativeRuntimePlanned,
+        }
+    }
+
+    pub const fn native_runtime_experimental(id: BackendId) -> Self {
+        Self {
+            id,
+            stage: BackendStage::NativeRuntimeExperimental,
         }
     }
 

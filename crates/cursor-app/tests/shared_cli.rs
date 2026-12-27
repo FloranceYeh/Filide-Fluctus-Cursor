@@ -8,7 +8,7 @@ fn app() -> Command {
 }
 
 #[test]
-fn reports_planned_backend_without_claiming_cursor_control() -> std::io::Result<()> {
+fn reports_backend_stage_and_cursor_capability() -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let cases = [("", "MacOs")];
     #[cfg(target_os = "linux")]
@@ -25,8 +25,16 @@ fn reports_planned_backend_without_claiming_cursor_control() -> std::io::Result<
         assert!(output.status.success(), "{output:?}");
         let report = String::from_utf8_lossy(&output.stdout);
         assert!(report.contains(backend), "{report}");
-        assert!(report.contains("NativeRuntimePlanned"), "{report}");
-        assert!(report.contains("cursor_overlay: false"), "{report}");
+        #[cfg(target_os = "macos")]
+        {
+            assert!(report.contains("NativeRuntimeExperimental"), "{report}");
+            assert!(report.contains("cursor_overlay: true"), "{report}");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert!(report.contains("NativeRuntimePlanned"), "{report}");
+            assert!(report.contains("cursor_overlay: false"), "{report}");
+        }
     }
     Ok(())
 }

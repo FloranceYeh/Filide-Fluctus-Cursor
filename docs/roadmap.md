@@ -140,6 +140,8 @@ git diff --cached --exit-code 9f9ea1c -- && git commit -m "revert: roll back the
 
 ## M2 原型回退记录
 
+当前实现已把 macOS 原型接入菜单栏常驻流程：菜单进程管理设置子进程和渲染子进程，设置窗口关闭不会结束渲染，退出路径通过关闭控制管道释放隐藏助手并恢复系统光标。`BackendStage::NativeRuntimeExperimental` 和 `cursor_overlay: true` 表示该能力已接入但仍需真实桌面场景验收，不代表所有 macOS 版本都已稳定支持。
+
 2026-12-27 的 `a6f1672` 在 `de4bcbe` 上加入独立后端、实验入口和依赖锁定。后续的 `test(macos): exercise pack loading, role transitions and cursor release` 加入独立测试窗口、脚本与验收文档。需要整体撤销时先停止原型，确认工作区干净并检查后续依赖，再按从新到旧的顺序分别用 `git revert` 撤销测试与实现。仅停用原型时省略 `--macos-prototype` 即可。
 
 ## 仓库格式与 lint 维护记录

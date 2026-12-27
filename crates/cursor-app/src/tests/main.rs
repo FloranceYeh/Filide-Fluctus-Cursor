@@ -4,6 +4,10 @@ fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
 
+fn opens_settings(args: &[String]) -> bool {
+    should_open_gui(args, parse_import_path(args).is_some())
+}
+
 #[test]
 fn parse_arg_extracts_flag_value_and_handles_missing_cases() {
     let list = args(&["app.exe", "--config", "cfg.json", "--pid", "1234", "--once"]);
@@ -47,11 +51,13 @@ fn resolve_config_path_uses_explicit_value_when_provided() {
 }
 
 #[test]
-fn only_macos_defaults_to_settings_on_desktop_launch() {
+fn settings_requires_an_explicit_launch() {
     for launch in [args(&["app"]), args(&["app", "-psn_0_123"])] {
-        assert_eq!(should_open_gui(&launch), cfg!(target_os = "macos"));
+        assert!(!opens_settings(&launch));
+        #[cfg(target_os = "macos")]
+        assert!(menu_launch(&launch));
     }
-    assert!(should_open_gui(&args(&[
+    assert!(opens_settings(&args(&[
         "app", "--gui", "--config", "cfg.json"
     ])));
     for flag in [
@@ -60,6 +66,27 @@ fn only_macos_defaults_to_settings_on_desktop_launch() {
         "--capabilities",
         "--unknown",
     ] {
-        assert!(!should_open_gui(&args(&["app", flag])));
+        assert!(!opens_settings(&args(&["app", flag])));
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn menu_launch_accepts_config_but_not_other_modes() {
+    assert!(menu_launch(&args(&["app", "--config", "cfg.json"])));
+    for mode in [
+        "--once",
+        "--gui",
+        "--macos-runtime",
+        "--config",
+        "--unknown",
+    ] {
+        assert!(!menu_launch(&args(&["app", mode])));
+    }
+    assert!(opens_settings(&args(&["app", "pack.ffcpack"])));
+    assert!(!opens_settings(&args(&[
+        "app",
+        "--config",
+        "custom.ffcpack"
+    ])));
 }

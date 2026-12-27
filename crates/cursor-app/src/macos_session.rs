@@ -1,0 +1,247 @@
+//! The menu owns independent settings and overlay processes with their own AppKit loops.
+//! A private pipe doubles as the lifetime lease: EOF also covers menu process crashes.
+use std::io::{self, IsTerminal, Read, Write};
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use cursor_core::{Config, ThemeVariant};
+use cursor_gui::SettingsCommand;
+use cursor_platform_macos::status::{CursorState, MenuAction, StatusMenu};
+
+const START: u8 = b'G';
+const READY: u8 = b'R';
+
+fn readable(pipe: &impl AsRawFd) -> io::Result<bool> {
+    let mut fd = libc::pollfd {
+        fd: pipe.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: fd is live for the call, and the array contains exactly one entry.
+    match unsafe { libc::poll(&mut fd, 1, 0) } {
+        -1 => {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                return Ok(false);
+            }
+            Err(err)
+        }
+        // HUP/ERR also mean the peer has gone away.
+        count => Ok(count > 0),
+    }
+}
+
+// Do not use buffered Stdin: a read-ahead would hide queued commands from poll.
+fn read_command() -> io::Result<u8> {
+    let mut byte = 0u8;
+    loop {
+        // SAFETY: the session exclusively reads stdin into one writable byte.
+        match unsafe { libc::read(libc::STDIN_FILENO, (&mut byte as *mut u8).cast(), 1) } {
+            1 => return Ok(byte),
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            _ => {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+        }
+    }
+}
+
+pub fn accept() -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !io::stdin().is_terminal(),
+        "start this process from the menu bar"
+    );
+    anyhow::ensure!(read_command()? == START, "invalid session start command");
+    Ok(())
+}
+
+pub fn ready() -> io::Result<()> {
+    io::stdout().write_all(&[READY])?;
+    io::stdout().flush()
+}
+
+pub fn control_pending() -> io::Result<bool> {
+    readable(&io::stdin())
+}
+
+const FOCUS: u8 = b'F';
+const THEME: u8 = b'T';
+
+pub fn settings_command() -> Option<SettingsCommand> {
+    match control_pending() {
+        Ok(false) => None,
+        Err(_) => Some(SettingsCommand::Close),
+        Ok(true) => Some(match read_command() {
+            Ok(FOCUS) => SettingsCommand::Focus,
+            Ok(THEME) => SettingsCommand::ToggleTheme,
+            _ => SettingsCommand::Close,
+        }),
+    }
+}
+
+struct Session(Child);
+
+impl Session {
+    fn start(path: &Path, mode: &str) -> Result<Self> {
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg(mode)
+            .arg("--config")
+            .arg(path)
+            .stdin(Stdio::piped());
+        if mode == "--macos-runtime" {
+            command.stdout(Stdio::piped());
+        }
+        let mut session = Self(command.spawn()?);
+        session.send(START)?;
+        Ok(session)
+    }
+
+    fn send(&mut self, command: u8) -> Result<()> {
+        self.0
+            .stdin
+            .as_mut()
+            .context("missing control pipe")?
+            .write_all(&[command])?;
+        Ok(())
+    }
+
+    fn is_ready(&mut self) -> Result<bool> {
+        let output = self.0.stdout.as_mut().context("missing runtime pipe")?;
+        if !readable(output)? {
+            return Ok(false);
+        }
+        let mut byte = [0];
+        output.read_exact(&mut byte)?;
+        anyhow::ensure!(byte[0] == READY, "invalid runtime response");
+        Ok(true)
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Release ownership first. If the overlay itself is stuck, terminating
+        // it also closes the separate hide helper's input, restoring the cursor.
+        drop(self.0.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Ok(None) = self.0.try_wait() {
+            if Instant::now() >= deadline {
+                if self.0.kill().is_ok() {
+                    let _ = self.0.wait();
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+struct Resident {
+    path: PathBuf,
+    runtime: Option<Session>,
+    gui: Option<Session>,
+    state: CursorState,
+}
+
+impl Resident {
+    fn refresh(&mut self) -> Result<()> {
+        if let Some(gui) = &mut self.gui {
+            if gui.0.try_wait()?.is_some() {
+                self.gui = None;
+            }
+        }
+        if let Some(runtime) = &mut self.runtime {
+            if let Some(status) = runtime.0.try_wait()? {
+                tracing::warn!(?status, "cursor runtime exited");
+                self.runtime = None;
+                self.state = CursorState::Failed;
+            } else if self.state == CursorState::Starting {
+                match runtime.is_ready() {
+                    Ok(true) => self.state = CursorState::Running,
+                    Ok(false) => (),
+                    Err(error) => {
+                        self.state = CursorState::Failed;
+                        self.runtime = None;
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn handle(&mut self, action: MenuAction) -> Result<()> {
+        match action {
+            MenuAction::Settings => match &mut self.gui {
+                Some(gui) => gui.send(FOCUS)?,
+                None => self.gui = Some(Session::start(&self.path, "--macos-settings")?),
+            },
+            MenuAction::ToggleTheme => {
+                // With settings open it remains the only writer of the config.
+                if let Some(gui) = &mut self.gui {
+                    gui.send(THEME)?;
+                } else {
+                    let mut config: Config = serde_json::from_slice(&std::fs::read(&self.path)?)?;
+                    config.theme = match config.theme {
+                        ThemeVariant::Light => ThemeVariant::Dark,
+                        ThemeVariant::Dark => ThemeVariant::Light,
+                    };
+                    crate::settings::save_config(&self.path, &config)?;
+                }
+            }
+            MenuAction::TogglePause => {
+                if self.runtime.take().is_some() {
+                    self.state = CursorState::Paused;
+                } else {
+                    self.state = CursorState::Failed;
+                    self.runtime = Some(Session::start(&self.path, "--macos-runtime")?);
+                    self.state = CursorState::Starting;
+                }
+            }
+            MenuAction::Quit => {
+                self.runtime = None;
+                self.gui = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn run(path: PathBuf) -> Result<()> {
+    if !path.try_exists()? {
+        crate::settings::save_config(&path, &crate::settings::load_or_default(&path)?)?;
+    }
+    let mut menu = StatusMenu::new()?;
+    let mut resident = Resident {
+        path,
+        runtime: None,
+        gui: None,
+        state: CursorState::Inactive,
+    };
+    loop {
+        let had_runtime = resident.runtime.is_some();
+        let action = menu.next_action(resident.state);
+        if let Err(error) = resident.refresh() {
+            tracing::error!(?error, "could not check menu children");
+        }
+        if let Some(action) = action {
+            // Never turn a pause/cancel click into a restart if the child died
+            // while AppKit was tracking the open menu.
+            if action == MenuAction::TogglePause && had_runtime && resident.runtime.is_none() {
+                continue;
+            }
+            if let Err(error) = resident.handle(action) {
+                tracing::error!(?action, ?error, "menu command failed");
+            }
+            if action == MenuAction::Quit {
+                return Ok(());
+            }
+        }
+    }
+}

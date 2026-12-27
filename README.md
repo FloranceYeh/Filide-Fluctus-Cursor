@@ -2,7 +2,7 @@
 
 ![Filide-Fluctus-Cursor Banner](assets/promo/hero-banner.png)
 
-基于 Rust Cargo Workspace 的动态光标引擎，Windows 提供当前完整的系统光标运行时，macOS 和 Linux 先复用共享功能与预览管线，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**Filide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
+基于 Rust Cargo Workspace 的动态光标引擎，Windows 提供当前完整的系统光标运行时，macOS 已接入实验性的菜单栏常驻运行时，Linux 复用共享功能与预览管线。项目使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**Filide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
 
 > **命名说明**：**Filide** 代表静态视觉风格（如 **Filide Cursor**、**Filide Font**）；*Fluctus*（波动 / 流动）代表这套风格动起来的动态语言。**Filide Fluctus Cursor**（可简称 **Fluctus Cursor**，请勿简称为 **Filide Cursor**）是基于纯 Rust 打造的动态光标引擎，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
 
@@ -136,7 +136,7 @@ Filide-Fluctus-Cursor/
 
 ## 跨平台架构
 
-共享功能与系统底层的边界、macOS/Linux 接入状态和后续里程碑见 [跨平台架构](docs/platform-architecture.md) 与 [多平台路线图](docs/roadmap.md)。[M0 变更与回退记录](docs/roadmap.md#m0-变更与回退记录) 列出了各层提交及回退顺序。macOS 和 Linux 支持共享 GUI、配置、包管理与窗口内预览。macOS 另有可手动启用的[实验性桌面光标后端](docs/macos-rebuild.md)。
+共享功能与系统底层的边界、macOS/Linux 接入状态和后续里程碑见 [跨平台架构](docs/platform-architecture.md) 与 [多平台路线图](docs/roadmap.md)。[M0 变更与回退记录](docs/roadmap.md#m0-变更与回退记录) 列出了各层提交及回退顺序。macOS 和 Linux 支持共享 GUI、配置、包管理与窗口内预览；macOS 还提供可手动启用的[实验性菜单栏运行时](docs/macos-rebuild.md)。
 
 ## 快速构建与测试
 
@@ -163,7 +163,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 
 在 GitHub Actions 中手动运行 [Release](.github/workflows/release.yml)，保留 `publish_release` 未勾选即可只构建并下载两套 ZIP 和 SHA-256 校验文件。推送与 Cargo 版本匹配的 `vX.Y.Z` 标签时，两端均构建成功后才会发布到同一个 GitHub Release。
 
-macOS 下直接运行本机产物或双击 `.app` 默认打开设置和预览，不接管系统光标。发布包的部署目标为 macOS 11.0，目前仅做 ad-hoc 签名，未经 Developer ID 签名和 Apple 公证，下载后可能受 Gatekeeper 限制。
+macOS 下双击 `.app` 或无参数启动会进入菜单栏常驻进程，右键 **FFC** 菜单可以打开设置、启用/暂停动态光标、切换主题和退出并还原系统光标。关闭设置窗口不会停止常驻进程；需要单独打开设置时使用 `--gui`。发布包的部署目标为 macOS 11.0，目前仅做 ad-hoc 签名，未经 Developer ID 签名和 Apple 公证，下载后可能受 Gatekeeper 限制。
 
 ## 数据、日志与备份路径
 
