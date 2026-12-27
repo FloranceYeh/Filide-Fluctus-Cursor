@@ -14,7 +14,7 @@ EXPECTED = ('Normal Text Pointer Crosshair Grab UnknownCustom ColResize RowResiz
 
 
 def trial(config, hide, stop=None):
-    args = [APP, '--macos-prototype', '--config', config, '--seconds', '12' if hide else '2']
+    args = [APP, '--macos-prototype', '--config', config, '--seconds', '12']
     with subprocess.Popen(args, stderr=subprocess.PIPE, text=True) as app:
         try:
             start = []
@@ -27,16 +27,30 @@ def trial(config, hide, stop=None):
                 raise RuntimeError(log)
             if stop:
                 app.send_signal(stop)
-            elif hide:
-                subprocess.run([FIXTURE, '--cycle'], check=True, timeout=15)
-            log += app.communicate(timeout=5 if stop else 15)[1]
+                log += app.communicate(timeout=5)[1]
+            else:
+                # Drain stderr while the fixture runs, even if every frame is slow.
+                with subprocess.Popen([FIXTURE, '--cycle']) as fixture:
+                    log += app.communicate(timeout=15)[1]
+                    if fixture.wait(timeout=3):
+                        raise RuntimeError(log)
         finally:
             if app.poll() is None:
                 app.terminate()
         if app.returncode or 'Balanced hide count.' not in log or (
                 'external_cursor_packs=1 external_motion_packs=1' not in log):
             raise RuntimeError(log)
-        if hide and not stop:
+        if not stop:
+            print(f'hide_native_cursor={hide}')
+            for line in log.splitlines():
+                if 'timing stage=' in line or 'slow stage=' in line:
+                    print(line)
+            counts = dict(re.findall(r'timing stage=(\w+) calls=(\d+)', log))
+            if not {'sample', 'render', 'present', 'pump_events'} <= counts.keys():
+                raise RuntimeError(log)
+            hides = int(counts.get('hide', 0))
+            if hides != int(counts.get('show', 0)) or (hide and hides < 2) or (not hide and hides):
+                raise RuntimeError(log)
             roles = ' '.join(re.findall(r'role=(\w+)', log))
             if EXPECTED not in roles or not re.search(r'native_yield_samples=[1-9]', log):
                 raise RuntimeError(log)
