@@ -99,7 +99,7 @@ impl RigVectorRenderer {
         self.invalidate_render_cache();
     }
 
-    /// Restores the built-in FIlide Cursor `.ffcpack` template.
+    /// Restores the built-in Filide Cursor `.ffcpack` template.
     pub fn reset_default_pack(&mut self) {
         self.extra_packs.clear();
         self.pack_revision = self.pack_revision.wrapping_add(1);

@@ -97,7 +97,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let builtin_selected = self.config.active_cursor_pack_paths().is_empty();
-                if pack_chip_button(ui, true, "FIlide Cursor（内置底包）", PackBadgeColors::cursor(self.config.theme))
+                if pack_chip_button(ui, true, "Filide Cursor（内置底包）", PackBadgeColors::cursor(self.config.theme))
                     .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部光标包")
                     .clicked()
                     && !builtin_selected

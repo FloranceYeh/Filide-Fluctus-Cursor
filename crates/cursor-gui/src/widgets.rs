@@ -382,7 +382,7 @@ pub(crate) fn cursor_kind_selector(
         .iter()
         .find(|(_, kinds)| kinds.contains(current))
         .map(|(name, _)| name.as_str())
-        .unwrap_or("FIlide Cursor");
+        .unwrap_or("Filide Cursor");
     egui::ComboBox::from_id_salt(id_salt)
         .selected_text(egui::RichText::new(cursor_kind_label(*current)).color(tokens.on_surface))
         .width(156.0)

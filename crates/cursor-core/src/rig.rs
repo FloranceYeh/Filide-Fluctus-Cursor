@@ -44,7 +44,7 @@ impl CursorRig {
         }
     }
 
-    /// Returns the default rig matching FIlide Cursor's `32x32` viewBox coordinates.
+    /// Returns the default rig matching Filide Cursor's `32x32` viewBox coordinates.
     pub fn for_kind(kind: CursorKind) -> Self {
         match kind {
             CursorKind::Normal

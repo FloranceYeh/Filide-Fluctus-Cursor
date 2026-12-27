@@ -933,7 +933,7 @@ def scene7_frame(
         pop_t = clamp01((local - 1.85) / 1.15)
         draw_card(img, (118, 185, 1162, 595), 30, (255, 255, 255, 255), (218, 230, 226, 255), 2)
         d = ImageDraw.Draw(img)
-        title_txt = "内置 FIlide Cursor"
+        title_txt = "内置 Filide Cursor"
         d.text((160, 216), title_txt, font=fonts["body_sb"], fill=(28, 42, 38, 255))
         title_w = d.textlength(title_txt, font=fonts["body_sb"])
         d.text((160 + title_w + 18, 221), "30 / 30 光标（17 标准槽位 + 13 扩展）", font=fonts["small"], fill=(116, 134, 130, 255))

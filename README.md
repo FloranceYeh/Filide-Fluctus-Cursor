@@ -2,9 +2,9 @@
 
 ![Filide-Fluctus-Cursor Banner](assets/promo/hero-banner.png)
 
-基于 Rust Cargo Workspace 的动态光标引擎，Windows 提供当前完整的系统光标运行时，macOS 和 Linux 先复用共享功能与预览管线，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**FIlide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
+基于 Rust Cargo Workspace 的动态光标引擎，Windows 提供当前完整的系统光标运行时，macOS 和 Linux 先复用共享功能与预览管线，使用 [Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor) 原版矢量光标（**Filide Cursor**）与 [Filide-Font](https://github.com/FloranceYeh/Filide-Font) 字体（**FilideFontSC**）。
 
-> **命名说明**：**Filide** 代表静态视觉风格（如 **FIlide Cursor**、**Filide Font**）；*Fluctus*（波动 / 流动）代表这套风格动起来的动态语言。**Filide Fluctus Cursor**（可简称 **Fluctus Cursor**，请勿简称为 **FIlide Cursor**）是基于纯 Rust 打造的动态光标引擎，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
+> **命名说明**：**Filide** 代表静态视觉风格（如 **Filide Cursor**、**Filide Font**）；*Fluctus*（波动 / 流动）代表这套风格动起来的动态语言。**Filide Fluctus Cursor**（可简称 **Fluctus Cursor**，请勿简称为 **Filide Cursor**）是基于纯 Rust 打造的动态光标引擎，不注入目标进程，**不开 GUI 时后台常驻内存仅约 5 MB**，光标静止时自动休眠。
 
 ## 效果预览
 
@@ -32,7 +32,7 @@ python3 scripts/generate_promo_assets.py
 
 ## 核心特性
 
-- **统一 `.ffcpack` 矢量光标包、多包叠层与热切换**：内置 **FIlide Cursor**（`assets/packs/filide-cursor.ffcpack`）完整收录 **30 个光标**（17 个 Windows 标准槽位 + 13 个扩展光标，含深浅色主题）；支持启用多个光标包叠加生效（后启用项覆盖前者），预览标签、指纹映射目标下拉框、径向对称（`radial`）与主轴（`rig`）以及种子色支持均按当前叠层动态解析。支持 HKCU 免管理员文件关联（内嵌专属图标 `,1`）、双击弹出确认框导入与**直接拖拽到设置窗口导入**，详见 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md)。
+- **统一 `.ffcpack` 矢量光标包、多包叠层与热切换**：内置 **Filide Cursor**（`assets/packs/filide-cursor.ffcpack`）完整收录 **30 个光标**（17 个 Windows 标准槽位 + 13 个扩展光标，含深浅色主题）；支持启用多个光标包叠加生效（后启用项覆盖前者），预览标签、指纹映射目标下拉框、径向对称（`radial`）与主轴（`rig`）以及种子色支持均按当前叠层动态解析。支持 HKCU 免管理员文件关联（内嵌专属图标 `,1`）、双击弹出确认框导入与**直接拖拽到设置窗口导入**，详见 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md)。
 - **解耦 `.ffmpack` 动效包与多包叠层**：内置 **Fluctus Motion**（`assets/packs/fluctus-motion.ffmpack`），覆盖 `move`、`switch`、`click`、`scroll`、`finder` 五类事件与 7 个预设动效。动效定义与事件绑定彻底解耦，通过独立槽位播放器（`SlotPlayer`）互斥调度，并支持 `ParamSchema` 声明式参数依赖（`enabled_when`）自动渲染独立行控件、每个来源包独立的虚线折叠标签盒。支持 HKCU 免管理员 `.ffmpack` 文件关联（内嵌专属图标 `,2`）、双击导入及拖拽导入，详见 [动效包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md)。
 - **扩展光标轮廓指纹识别与原生隐藏**：集中维护于 `crates/cursor-platform-win/src/cursor_mappings.rs`。采用 **32×32 归一化轮廓 + `luma_mask` 明暗掩码**（1024 bit，支持彩色及 Win32 单色 `(AND, XOR)` 光标）与 `HCURSOR` 句柄缓存，内置 **10 个** Chromium / Windows 常见扩展光标模板（`grab`、`grabbing`、`copy`、`alias`、`col-resize`、`row-resize`、`vertical-text`、`cell`、`zoom-in`、`zoom-out`）。设置界面提供指纹管理、按光标包分组的目标下拉框、32×32 轮廓与内部明暗叠加预览，支持全局热键、倒计时及 15 秒自动采集（自动跳过已知标准系统光标，未指定目标的条目先存为待分配）；命中自定义或扩展光标时按需动态加载系统 `magnification.dll`（`MagShowSystemCursor`）无注入隐藏原生光标，退出或切回标准光标时自动恢复。
 - **`material-colors`（HCT / MD3）动态色板**：用户选择种子色后，由 `material-colors` 统一驱动光标语义色令牌与设置界面（Fluctus Dashboard）的浅/深色 MD3 主题；固定色（如警示红）与 `recolorable: false` 局部保持不变，点击「恢复默认」可重置为当前生效光标包的 `default_seed`。
@@ -81,7 +81,7 @@ Filide Fluctus Cursor 支持通过 `.ffcpack` 光标包和 `.ffmpack` 动效包�
 
 ### 光标来源
 - **项目仓库**：[FloranceYeh/Filide-Cursor](https://github.com/FloranceYeh/Filide-Cursor)
-- **品牌名称**：**FIlide Cursor**
+- **品牌名称**：**Filide Cursor**
 
 ### 字体来源
 - **项目仓库**：[FloranceYeh/Filide-Font](https://github.com/FloranceYeh/Filide-Font)
@@ -101,7 +101,7 @@ Filide-Fluctus-Cursor/
 │   │   ├── FilideFontSC-Regular.ttf
 │   │   └── FilideFontSC-SemiBold.ttf
 │   ├── packs/
-│   │   ├── filide-cursor.ffcpack   # 内置 FIlide Cursor 原生矢量光标包模板
+│   │   ├── filide-cursor.ffcpack   # 内置 Filide Cursor 原生矢量光标包模板
 │   │   └── fluctus-motion.ffmpack  # 内置 Fluctus Motion 默认动效包
 │   └── promo/                      # README 宣传图与动图素材
 │       ├── hero-banner.png

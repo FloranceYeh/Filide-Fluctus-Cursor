@@ -89,7 +89,7 @@ pub(crate) fn apply_packs_to_renderer_gui(
     if !errors.is_empty() {
         format!("部分光标包加载失败：{}", errors.join("；"))
     } else if paths.is_empty() {
-        "当前使用内置 FIlide Cursor 光标包".to_owned()
+        "当前使用内置 Filide Cursor 光标包".to_owned()
     } else {
         format!("已叠加启用 {} 个外部光标包", paths.len())
     }

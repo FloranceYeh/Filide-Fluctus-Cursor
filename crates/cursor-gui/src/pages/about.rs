@@ -137,7 +137,7 @@ pub(crate) fn build_diagnostics_text(
         yield_el = config.yield_on_elevated,
         exclude_cap = config.exclude_from_capture,
         ss2x = config.supersample_2x,
-        cursor_packs = format_pack_list(&cursor_packs, "FIlide Cursor"),
+        cursor_packs = format_pack_list(&cursor_packs, "Filide Cursor"),
         motion_packs = format_pack_list(&motion_packs, "Fluctus Motion"),
     )
 }
@@ -177,8 +177,8 @@ pub(crate) fn build_issue_template(
 （请简要描述你遇到的漏洞或异常现象）
 
 ## 复现步骤
-1. 
-2. 
+1.
+2.
 
 ## 预期行为
 （你期望发生什么）
@@ -356,7 +356,7 @@ impl SettingsApp {
                                 "打开 FloranceYeh GitHub 主页",
                             ),
                             ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
-                            ("FIlide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
+                            ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
                             ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
                         ] {
                             let btn = egui::Button::new(
