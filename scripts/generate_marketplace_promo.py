@@ -299,33 +299,31 @@ def marketplace_scene_frame(
 
     # Header
     draw.text((W // 2, 48), "社区市场 · 一键浏览与安装拓展包", font=fonts["h2"], fill=(18, 30, 27), anchor="mm")
-    draw.text((W // 2, 82), "10 个/页分页浏览 · 异步预览队列 · SHA-256 校验 · 动效包标签直显", font=fonts["small"], fill=(90, 108, 102), anchor="mm")
+    draw.text((W // 2, 82), "分页浏览 · 异步预览 · SHA-256 校验 · 一键安装与更新", font=fonts["small"], fill=(90, 108, 102), anchor="mm")
 
     # Main dashboard container
     wx0, wy0, wx1, wy1 = 76, 114, W - 76, H - 56
     _draw_rounded(draw, (wx0, wy0 + 8, wx1, wy1 + 8), 22, fill=(200, 216, 210, 130))
     _draw_rounded(draw, (wx0, wy0, wx1, wy1), 22, fill=(247, 250, 249, 250), outline=(210, 224, 219, 255), width=1)
 
-    # Top toolbar
-    bar_y = wy0 + 30
+    # Top toolbar: large sub_tab_bar-style segmented pills
+    bar_y = wy0 + 34
+    seg_x0, seg_y0, seg_x1, seg_y1 = wx0 + 24, bar_y - 20, wx0 + 420, bar_y + 20
+    _draw_rounded(draw, (seg_x0, seg_y0, seg_x1, seg_y1), 20, fill=(232, 240, 237, 255))
     pills = [("全部 (10)", True), ("光标包 (8)", False), ("动效包 (2)", False)]
-    px = wx0 + 24
-    for label, active in pills:
-        pw = int(draw.textlength(label, font=fonts["tiny"])) + 26
-        _draw_rounded(
-            draw,
-            (px, bar_y - 14, px + pw, bar_y + 14),
-            14,
-            fill=(46, 169, 140, 255) if active else (235, 242, 239, 255),
-        )
-        draw.text((px + pw // 2, bar_y), label, font=fonts["tiny"], fill=(255, 255, 255) if active else (60, 76, 72), anchor="mm")
-        px += pw + 8
+    seg_w = (seg_x1 - seg_x0 - 8) // len(pills)
+    for idx_p, (label, active) in enumerate(pills):
+        px0 = seg_x0 + 4 + idx_p * seg_w
+        px1 = px0 + seg_w
+        if active:
+            _draw_rounded(draw, (px0, seg_y0 + 4, px1, seg_y1 - 4), 16, fill=(46, 169, 140, 255))
+        draw.text(((px0 + px1) // 2, bar_y), label, font=fonts["small_sb"] if active else fonts["small"], fill=(255, 255, 255) if active else (60, 76, 72), anchor="mm")
 
     # Right toolbar: refresh + pagination indicator
-    _draw_rounded(draw, (wx1 - 108, bar_y - 14, wx1 - 24, bar_y + 14), 14, fill=(235, 242, 239, 255), outline=(212, 224, 220, 255))
-    draw.text((wx1 - 66, bar_y), "刷新", font=fonts["tiny"], fill=(42, 68, 60), anchor="mm")
-    _draw_rounded(draw, (wx1 - 270, bar_y - 14, wx1 - 118, bar_y + 14), 14, fill=(255, 255, 255, 255), outline=(218, 228, 224, 255))
-    draw.text((wx1 - 194, bar_y), "第 1 / 1 页 · 10/页", font=fonts["tiny"], fill=(82, 98, 94), anchor="mm")
+    _draw_rounded(draw, (wx1 - 112, bar_y - 16, wx1 - 24, bar_y + 16), 16, fill=(235, 242, 239, 255), outline=(212, 224, 220, 255))
+    draw.text((wx1 - 68, bar_y), "刷新列表", font=fonts["tiny"], fill=(42, 68, 60), anchor="mm")
+    _draw_rounded(draw, (wx1 - 278, bar_y - 16, wx1 - 122, bar_y + 16), 16, fill=(255, 255, 255, 255), outline=(218, 228, 224, 255))
+    draw.text((wx1 - 200, bar_y), "第 1 / 1 页 · 10/页", font=fonts["tiny"], fill=(82, 98, 94), anchor="mm")
 
     # 3 x 2 card grid
     items = cache["items"]
@@ -333,7 +331,7 @@ def marketplace_scene_frame(
     gx0, gy0 = wx0 + 24, wy0 + 60
     gap_x, gap_y = 18, 16
     cw = (wx1 - wx0 - 48 - gap_x * (cols - 1)) // cols
-    ch = 212
+    ch = 208
 
     card_boxes = []
     for i, item in enumerate(items):
@@ -362,7 +360,7 @@ def marketplace_scene_frame(
     foot_y = H - 28
     draw.text(
         (W // 2, foot_y),
-        "Fluctus Community Packs · 双击或拖拽导入 · 右键筹码可删除 · 兼容位图包（.cur / .ani 转换）",
+        "Fluctus Community Packs · 双击或拖拽导入 · 右键筹码可删除 · 仅警告式版本提示",
         font=fonts["tiny"],
         fill=(96, 114, 108),
         anchor="mm",
