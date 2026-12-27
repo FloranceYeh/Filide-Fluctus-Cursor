@@ -11,83 +11,163 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-windows:
-    name: Build & Release Windows x64
-    runs-on: windows-latest
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
+      - uses: dtolnay/rust-toolchain@stable
       - name: Resolve version and verify tag
         id: meta
-        shell: pwsh
+        shell: bash
         run: |
-          $cargoToml = Get-Content Cargo.toml -Raw
-          if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
-            throw "Could not find workspace version in Cargo.toml"
-          }
-          $cargoVersion = $Matches[1]
-          $tag = "v$cargoVersion"
-          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
-            $tagVersion = "${{ github.ref_name }}".TrimStart('v')
-            if ($tagVersion -ne $cargoVersion) {
-              throw "Tag version ($tagVersion) does not match Cargo.toml version ($cargoVersion)"
-            }
-            $tag = "${{ github.ref_name }}"
-          }
-          "version=$cargoVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Resolved release version: $tag"
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "filide-fluctus-cursor") | .version')
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo version $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            targets: ''
+          - platform: macos-universal
+            os: macos-latest
+            targets: --target x86_64-apple-darwin --target aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCHIVE: Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Set up Universal 2 targets
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          echo 'MACOSX_DEPLOYMENT_TARGET=11.0' >> "$GITHUB_ENV"
 
       - name: Run tests
         run: cargo test --workspace --locked
 
       - name: Build release binary
-        run: cargo build --release -p filide-fluctus-cursor
+        run: cargo build --release --locked -p filide-fluctus-cursor ${{ matrix.targets }}
 
-      - name: Package zip and SHA-256
+      - name: Package Windows zip and SHA-256
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $tag = "${{ steps.meta.outputs.tag }}"
-          $dist = "dist/Filide-Fluctus-Cursor-$tag-windows-x64"
+          $dist = "dist/$env:ARCHIVE"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "target/release/Filide-Fluctus-Cursor.exe" "$dist/Filide-Fluctus-Cursor.exe"
           Copy-Item "assets/default-config.json" "$dist/default-config.json"
           Copy-Item "LICENSE", "README.md" "$dist/"
-          $zip = "dist/Filide-Fluctus-Cursor-$tag-windows-x64.zip"
+          $zip = "$dist.zip"
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $(Split-Path $zip -Leaf)" | Set-Content "$zip.sha256" -Encoding ascii
 
+      - name: Package macOS Universal 2 app, zip and SHA-256
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app='Filide Fluctus Cursor.app'
+          contents="dist/$app/Contents"
+          exe=Filide-Fluctus-Cursor
+          mkdir -p dist
+          mkdir "dist/$app" "$contents" "$contents/MacOS" "$contents/Resources"
+          lipo -create "target/x86_64-apple-darwin/release/$exe" \
+            "target/aarch64-apple-darwin/release/$exe" -output "$contents/MacOS/$exe"
+          cp LICENSE README.md assets/app-icon.icns "$contents/Resources/"
+          cp assets/Info.plist "$contents/Info.plist"
+          plutil -insert CFBundleShortVersionString -string "$VERSION" "$contents/Info.plist"
+          plutil -insert CFBundleVersion -string "$VERSION" "$contents/Info.plist"
+          plutil -insert LSMinimumSystemVersion -string "$MACOSX_DEPLOYMENT_TARGET" "$contents/Info.plist"
+          plutil -lint "$contents/Info.plist"
+          cd dist
+          codesign --force --sign - "$app"
+          ditto -c -k --keepParent "$app" "$ARCHIVE.zip"
+          shasum -a 256 "$ARCHIVE.zip" > "$ARCHIVE.zip.sha256"
+
+      - name: Verify archived macOS bundle and native entry points
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd dist
+          shasum -a 256 -c "$ARCHIVE.zip.sha256"
+          unpacked=$(mktemp -d)
+          trap 'rm -rf "$unpacked"' EXIT
+          ditto -x -k "$ARCHIVE.zip" "$unpacked"
+          cd "$unpacked"
+          app='Filide Fluctus Cursor.app'
+          codesign --verify --strict --all-architectures "$app"
+          plist="$app/Contents/Info.plist"
+          exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
+          test -f "$app/Contents/Resources/$(plutil -extract CFBundleIconFile raw "$plist")"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          test "$(plutil -extract LSMinimumSystemVersion raw "$plist")" = "$MACOSX_DEPLOYMENT_TARGET"
+          lipo "$exe" -verify_arch x86_64 arm64
+          for arch in x86_64 arm64; do
+            minos=$(xcrun vtool -arch "$arch" -show-build "$exe" | awk '$1 == "minos" {print $2}')
+            test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
+          done
+          "$exe" --capabilities | grep 'id: MacOs'
+          printf Q | "$exe" --macos-hide-helper
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Filide-Fluctus-Cursor-windows-x64
+          name: Filide-Fluctus-Cursor-${{ matrix.platform }}
+          if-no-files-found: error
           path: |
-            dist/*.zip
-            dist/*.sha256
+            dist/${{ env.ARCHIVE }}.zip
+            dist/${{ env.ARCHIVE }}.zip.sha256
+
+  publish:
+    needs: [version, build]
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: Filide-Fluctus-Cursor-*
+          merge-multiple: true
+          path: dist
 
       - name: Extract release notes from CHANGELOG.md
         id: notes
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $version = "${{ steps.meta.outputs.version }}"
+          $version = "${{ needs.version.outputs.version }}"
           $escaped = [regex]::Escape($version)
           $changelog = Get-Content CHANGELOG.md -Raw -Encoding utf8
           $pattern = "(?ms)^## \[$escaped\][^\r\n]*\r?\n(.*?)(?=^## \[|\Z)"
           if ($changelog -match $pattern) {
             $notes = $Matches[1].Trim()
-            $currentTag = "${{ steps.meta.outputs.tag }}"
+            $currentTag = "${{ needs.version.outputs.tag }}"
             $prevTag = git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
             $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
             $logins = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -138,30 +218,22 @@ jobs:
               Write-Host "Added $($contributors.Count) contributor(s) from $range"
             }
             Set-Content -Path "dist/release-notes.md" -Value $notes -Encoding utf8
-            "has_notes=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "body_path=dist/release-notes.md" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Write-Host "Extracted release notes for v$version from CHANGELOG.md"
           } else {
-            "has_notes=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Write-Warning "No section found for [$version] in CHANGELOG.md; falling back to auto-generated release notes."
           }
 
-      - name: Publish GitHub Release (from CHANGELOG.md)
-        if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release) && steps.notes.outputs.has_notes == 'true'
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          body_path: dist/release-notes.md
-          generate_release_notes: false
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: ${{ !steps.notes.outputs.body_path }}
+          fail_on_unmatched_files: true
           files: |
-            dist/*.zip
-            dist/*.sha256
-
-      - name: Publish GitHub Release (auto-generated notes)
-        if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_release) && steps.notes.outputs.has_notes != 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
-          files: |
-            dist/*.zip
-            dist/*.sha256
+            dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-windows-x64.zip
+            dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-windows-x64.zip.sha256
+            dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-macos-universal.zip
+            dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-macos-universal.zip.sha256
