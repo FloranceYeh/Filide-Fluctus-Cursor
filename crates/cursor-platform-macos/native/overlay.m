@@ -115,7 +115,9 @@ bool ffc_overlay_present(void *handle, const uint8_t *pixels, uint32_t width, ui
         NSPoint origin = NSMakePoint(x - logicalWidth / 2, mainHeight - y - logicalHeight / 2);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        [overlay.window setFrameOrigin:origin];
+        if (!NSEqualPoints(overlay.window.frame.origin, origin)) {
+            [overlay.window setFrameOrigin:origin];
+        }
         overlay.window.contentView.layer.contents = (__bridge id)image;
         [CATransaction commit];
         CGImageRelease(image);
@@ -135,6 +137,7 @@ void ffc_overlay_visible(void *handle, bool visible) {
 }
 
 void ffc_app_pump(void) {
+    CFTimeInterval start = CACurrentMediaTime(), dispatched, updated, flushed;
     @autoreleasepool {
         for (int i = 0; i < 64; ++i) {
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast
@@ -142,8 +145,17 @@ void ffc_app_pump(void) {
             if (!event) break;
             [NSApp sendEvent:event];
         }
+        dispatched = CACurrentMediaTime();
         [NSApp updateWindows];
+        updated = CACurrentMediaTime();
         [CATransaction flush];
+        flushed = CACurrentMediaTime();
+    }
+    CFTimeInterval end = CACurrentMediaTime();
+    if (end - start > 0.020) {
+        fprintf(stderr, "[macos-prototype] pump detail dispatch_ms=%.3f update_ms=%.3f "
+                "flush_ms=%.3f pool_ms=%.3f\n", (dispatched - start) * 1000,
+                (updated - dispatched) * 1000, (flushed - updated) * 1000, (end - flushed) * 1000);
     }
 }
 

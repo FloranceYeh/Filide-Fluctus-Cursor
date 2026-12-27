@@ -76,6 +76,9 @@
                     inDirections:NSCursorFrameResizeDirectionsAll]];
             }
         }
+        // Give the final arrow the same sampling window as all other roles.
+        // Terminating immediately lets the newly focused app replace it first.
+        [cursors addObject:NSCursor.arrowCursor];
         [self.window disableCursorRects];
         __block NSUInteger index = 0;
         [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer) {
