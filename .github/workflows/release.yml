@@ -77,6 +77,8 @@ jobs:
       - name: Extract release notes from CHANGELOG.md
         id: notes
         if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $version = "${{ steps.meta.outputs.version }}"
@@ -88,7 +90,48 @@ jobs:
             $currentTag = "${{ steps.meta.outputs.tag }}"
             $prevTag = git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
             $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
-            $contributors = @(git log $range --no-merges --format='%aN' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
+            $logins = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            $fallbackNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            try {
+              $headers = @{
+                Accept = "application/vnd.github+json"
+                "User-Agent" = "Filide-Fluctus-Cursor-Release"
+              }
+              if ($env:GH_TOKEN) {
+                $headers.Authorization = "Bearer $env:GH_TOKEN"
+              }
+              $headSha = (git rev-parse HEAD).Trim()
+              if ($prevTag) {
+                $apiUrl = "https://api.github.com/repos/${{ github.repository }}/compare/$prevTag...$headSha"
+                $resp = Invoke-RestMethod -Uri $apiUrl -Headers $headers -Method Get
+                foreach ($c in @($resp.commits)) {
+                  if ($c.parents -and $c.parents.Count -gt 1) { continue }
+                  if ($c.author -and $c.author.login) {
+                    [void]$logins.Add($c.author.login)
+                  }
+                }
+              }
+            } catch {
+              Write-Warning "Failed to resolve GitHub logins via API: $_"
+            }
+            foreach ($line in @(git log $range --no-merges --format='%aN%x09%aE')) {
+              if ([string]::IsNullOrWhiteSpace($line)) { continue }
+              $parts = $line -split "`t", 2
+              $aName = $parts[0].Trim()
+              $aEmail = if ($parts.Count -gt 1) { $parts[1].Trim() } else { "" }
+              if ($aEmail -match '^(?:\d+\+)?([^@\s]+)@users\.noreply\.github\.com$') {
+                [void]$logins.Add($Matches[1])
+              } elseif (-not [string]::IsNullOrWhiteSpace($aName) -and -not $logins.Contains($aName)) {
+                [void]$fallbackNames.Add($aName)
+              }
+            }
+            $contributors = @()
+            $contributors += ($logins | Sort-Object | ForEach-Object { "@$_" })
+            foreach ($n in ($fallbackNames | Sort-Object)) {
+              if (-not $logins.Contains($n)) {
+                $contributors += $n
+              }
+            }
             if ($contributors.Count -gt 0) {
               $contribLines = ($contributors | ForEach-Object { "- $_" }) -join "`n"
               $notes = "$notes`n`n## 贡献者`n`n$contribLines"
