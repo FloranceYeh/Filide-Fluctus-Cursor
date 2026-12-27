@@ -38,12 +38,12 @@ fn import_and_scan_packs_dir_round_trip() {
 
     let (dest, pack) = import_pack_file(&src_file, &packs_dir).expect("import succeeds");
     assert_eq!(dest, packs_dir.join("sample.ffcpack"));
-    assert_eq!(pack.name, "FIlide Cursor");
+    assert_eq!(pack.name, "Filide Cursor");
 
     let list = scan_packs_dir(&packs_dir);
     assert_eq!(list.len(), 1);
     assert!(list[0].error.is_none());
-    assert_eq!(list[0].name, "FIlide Cursor");
+    assert_eq!(list[0].name, "Filide Cursor");
     assert!(list[0].supports_seed);
 
     let _ = fs::remove_dir_all(&base);
@@ -87,11 +87,11 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     assert!(template.contains("exclude_from_capture): false"));
     assert!(template.contains("supersample_2x): true"));
     assert!(!template.contains("主题 (theme)"));
-    assert!(template.contains("FIlide Cursor（内置底包） + filide-cursor.ffcpack"));
+    assert!(template.contains("Filide Cursor（内置底包） + filide-cursor.ffcpack"));
     assert!(template.contains("Fluctus Motion（内置底包） + fluctus-extra.ffmpack"));
     let default_diag =
         build_diagnostics_text(&Config::default(), "Windows 11", Some(false), Some(96));
-    assert!(default_diag.contains("光标包 (.ffcpack): FIlide Cursor（内置底包）"));
+    assert!(default_diag.contains("光标包 (.ffcpack): Filide Cursor（内置底包）"));
     assert!(default_diag.contains("动效包 (.ffmpack): Fluctus Motion（内置底包）"));
     let feat = build_issue_template(
         IssueTemplate::FeatureRequest,

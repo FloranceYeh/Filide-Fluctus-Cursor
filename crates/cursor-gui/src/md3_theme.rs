@@ -1,7 +1,7 @@
 use cursor_core::{MotionCurve, ThemeVariant};
 use eframe::egui::{self, Color32, CornerRadius, Margin, Stroke, Visuals};
 
-/// Material Design 3 (Material You) tonal tokens tailored to FIlide Cursor's
+/// Material Design 3 (Material You) tonal tokens tailored to Filide Cursor's
 /// selected seed color.
 #[derive(Debug, Clone, Copy)]
 pub struct Md3Tokens {

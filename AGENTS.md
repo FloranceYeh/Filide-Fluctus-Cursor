@@ -4,12 +4,12 @@ Guidance for coding agents working in **Filide Fluctus Cursor**.
 
 ## Project Overview
 
-- **Product**: Dynamic cursor engine with shared *Fluctus* motion, packs, rendering and GUI for **FIlide Cursor**. The production desktop runtime is Windows-only. macOS and Linux share the settings/preview foundation and await native cursor backends. See `docs/platform-architecture.md`.
+- **Product**: Dynamic cursor engine with shared *Fluctus* motion, packs, rendering and GUI for **Filide Cursor**. The production desktop runtime is Windows-only. macOS and Linux share the settings/preview foundation and await native cursor backends. See `docs/platform-architecture.md`.
 - **License**: `GPL-3.0-only`
 - **Toolchain**: Rust `stable` (`rust-version = "1.80"`, edition `2021`), components `rustfmt`, `clippy` (see `rust-toolchain.toml`).
 - **Brand casing**:
   - `Filide Fluctus Cursor` / `Fluctus Cursor` — this overlay engine
-  - `FIlide Cursor` — static cursor theme pack (capital `FI`)
+  - `Filide Cursor` — static cursor theme pack (capital `FI`)
   - `Fluctus Community Packs` — community pack repository (`FloranceYeh/Fluctus-Community-Packs`)
 
 ## Workspace Layout

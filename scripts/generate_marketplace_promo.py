@@ -50,7 +50,7 @@ def _load_marketplace_packs() -> list[dict[str, Any]]:
     fallback = [
         {
             "type": "cursor",
-            "name": "FIlide Cursor",
+            "name": "Filide Cursor",
             "version": "1.0.0",
             "author": "FloranceYeh",
             "desc": "原版矢量光标，完整收录 30 个光标",
@@ -401,7 +401,7 @@ def marketplace_scene_frame(
                 ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                 od = ImageDraw.Draw(ov, "RGBA")
                 _draw_rounded(od, (mx0 - 18, my0 - 44, mx0 + mw + 18, my0 + mh + 22), 20, fill=(255, 255, 255, int(252 * alpha)), outline=(210, 224, 219, int(255 * alpha)))
-                od.text((mx0, my0 - 20), "FIlide Cursor · 浅色主题预览灯箱", font=fonts["small_sb"], fill=(22, 34, 30, int(255 * alpha)), anchor="lm")
+                od.text((mx0, my0 - 20), "Filide Cursor · 浅色主题预览灯箱", font=fonts["small_sb"], fill=(22, 34, 30, int(255 * alpha)), anchor="lm")
                 resized = prev.resize((mw, mh), Image.Resampling.LANCZOS)
                 if alpha < 1.0:
                     a = resized.getchannel("A").point(lambda v: int(v * alpha))

@@ -161,7 +161,7 @@ fn install_pack_bytes_verifies_sha256_and_schema() {
 
     let entry = CommunityPackEntry {
         kind: CommunityPackKind::Cursor,
-        name: "FIlide Cursor".to_owned(),
+        name: "Filide Cursor".to_owned(),
         version: "1.0.0".to_owned(),
         author: "FloranceYeh".to_owned(),
         directory: "cursor-packs/test-filide".to_owned(),

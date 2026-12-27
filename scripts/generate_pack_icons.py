@@ -130,7 +130,7 @@ def draw_ffcpack_icon():
     shadow_pts = filide_cursor_pts(534, 622, 345, angle_deg=-4.0)
     d.polygon(shadow_pts, fill=(110, 231, 183, 185))
 
-    # Crisp centered FIlide Cursor silhouette (matches app-icon.png)
+    # Crisp centered Filide Cursor silhouette (matches app-icon.png)
     main_pts = filide_cursor_pts(512, 604, 345, angle_deg=-4.0)
     d.polygon(main_pts, fill=(255, 255, 255, 255))
     smooth_closed_stroke(d, main_pts, (5, 150, 105, 255), width=36)
@@ -162,7 +162,7 @@ def draw_ffmpack_icon():
     d.polygon(ghost1, fill=(125, 211, 252, 175))
     smooth_closed_stroke(d, ghost1, (2, 132, 199, 180), width=24)
 
-    # Lead FIlide Cursor silhouette
+    # Lead Filide Cursor silhouette
     lead_pts = filide_cursor_pts(586, 594, 318, angle_deg=4.0)
     d.polygon(lead_pts, fill=(255, 255, 255, 255))
     smooth_closed_stroke(d, lead_pts, (2, 132, 199, 255), width=34)

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::{CursorKind, CursorRig, ThemeVariant};
 
 /// Native self-contained vector cursor pack format (`*.ffcpack`).
-/// Both the built-in FIlide Cursor template and user-imported packs share this exact schema.
+/// Both the built-in Filide Cursor template and user-imported packs share this exact schema.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CursorPack {
     #[serde(default = "default_schema_version")]

@@ -586,7 +586,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
     # Right showcase glass card (alpha-composited properly)
     card = [726, 62, 1222, 478]
     draw.rounded_rectangle(card, radius=28, fill=(16, 26, 34, 198), outline=(255, 255, 255, 42), width=1)
-    draw.text((758, 86), "内置模板 · FIlide Cursor (.ffcpack)", font=f_small, fill=(148, 198, 182))
+    draw.text((758, 86), "内置模板 · Filide Cursor (.ffcpack)", font=f_small, fill=(148, 198, 182))
 
     # Showcase 3x3 real vector cursors (mix of Light & Dark styling feel)
     showcase = [
