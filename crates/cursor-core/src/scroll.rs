@@ -89,7 +89,7 @@ impl ScrollSpinner {
 
         let (omega_scale, damping) = cfg.curve.spring_tuning();
         let omega = (20.0 * omega_scale).clamp(6.0, 34.0);
-        let (steps,h)=crate::spring::spring_substeps(delta,omega);
+        let (steps, h) = crate::spring::spring_substeps(delta, omega);
         for _ in 0..steps {
             let accel = (self.target_deg - self.angle_deg) * (omega * omega)
                 - self.velocity_deg * (2.0 * damping * omega);

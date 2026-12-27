@@ -1,8 +1,8 @@
 /// Bound the semi-implicit Euler step for slow or irregular frame intervals.
-pub(crate) fn spring_substeps(dt:f32, omega:f32)->(u32,f32) {
-    let max_step=(1.0_f32/120.0).min(0.4/omega);
-    let steps=(dt/max_step).ceil().max(1.0) as u32;
-    (steps,dt/steps as f32)
+pub(crate) fn spring_substeps(dt: f32, omega: f32) -> (u32, f32) {
+    let max_step = (1.0_f32 / 120.0).min(0.4 / omega);
+    let steps = (dt / max_step).ceil().max(1.0) as u32;
+    (steps, dt / steps as f32)
 }
 
 /// Critically- or under-damped 1D spring for click compression and rebound animations.
@@ -43,7 +43,7 @@ impl Spring1D {
         }
         let w = omega.clamp(1.0, 60.0);
         let z = damping.clamp(0.1, 2.0);
-        let (steps,h)=spring_substeps(clamped_dt,w);
+        let (steps, h) = spring_substeps(clamped_dt, w);
         for _ in 0..steps {
             let accel = (target - self.value) * (w * w) - self.velocity * (2.0 * z * w);
             self.velocity += accel * h;

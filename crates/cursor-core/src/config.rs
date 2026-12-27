@@ -614,18 +614,23 @@ impl Config {
 
     /// Manual FPS retains the original cap; automatic mode uses the active monitor.
     pub fn active_frame_period(&self, screen_hz: f64) -> std::time::Duration {
-        let hz = if self.follows_display_refresh() { screen_hz }
-            else { self.max_fps.max(30) as f64 };
+        let hz = if self.follows_display_refresh() {
+            screen_hz
+        } else {
+            self.max_fps.max(30) as f64
+        };
         std::time::Duration::from_secs_f64(1.0 / hz)
     }
 
     /// Keep input sampling and simulation at least 60 Hz even when the reported display
     /// mode or manual cap is slow. Use a whole number of simulation steps per output period.
-    pub fn active_update_period(&self, screen_hz:f64) -> std::time::Duration {
-        let present=self.active_frame_period(screen_hz);
-        let min_update=std::time::Duration::from_secs_f64(1.0/60.0);
-        if present<=min_update { return present; }
-        let subdivisions=(present.as_secs_f64()*60.0-1e-6).ceil().max(1.0);
+    pub fn active_update_period(&self, screen_hz: f64) -> std::time::Duration {
+        let present = self.active_frame_period(screen_hz);
+        let min_update = std::time::Duration::from_secs_f64(1.0 / 60.0);
+        if present <= min_update {
+            return present;
+        }
+        let subdivisions = (present.as_secs_f64() * 60.0 - 1e-6).ceil().max(1.0);
         present.div_f64(subdivisions)
     }
 

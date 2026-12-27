@@ -12,7 +12,12 @@ struct PixelRect {
 #[cfg(windows)]
 impl PixelRect {
     fn full(width: u32, height: u32) -> Self {
-        Self { left: 0, top: 0, right: width, bottom: height }
+        Self {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        }
     }
 
     fn occupied(pixels: &[u8], width: u32) -> Option<Self> {
@@ -22,7 +27,9 @@ impl PixelRect {
             let Some(left) = pixels.position(|p| p[3] != 0) else {
                 continue;
             };
-            let right = pixels.rposition(|p| p[3] != 0).map_or(left + 1, |i| left + i + 2);
+            let right = pixels
+                .rposition(|p| p[3] != 0)
+                .map_or(left + 1, |i| left + i + 2);
             let span = Self {
                 left: left as u32,
                 top: y as u32,
@@ -593,8 +600,12 @@ impl OverlayWindow {
 
     /// Late-latch the cursor's actual screen point after the pixel copy, with a safe sampled fallback.
     pub fn present_cursor_frame(
-        &mut self, width:u32,height:u32,pixels:&[u8],sampled:(i32,i32),
-    )->Result<(),PlatformError>{
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        sampled: (i32, i32),
+    ) -> Result<(), PlatformError> {
         self.present_cursor_canvas(width, height, pixels, sampled, true)
     }
 
@@ -636,7 +647,9 @@ impl OverlayWindow {
         };
 
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
-            return Err(PlatformError::Win32("invalid overlay dimensions".to_owned()));
+            return Err(PlatformError::Win32(
+                "invalid overlay dimensions".to_owned(),
+            ));
         }
         let expected = (width as usize)
             .checked_mul(height as usize)
@@ -777,9 +790,26 @@ impl OverlayWindow {
         Ok(())
     }
 
-    pub fn present_cursor_frame(&mut self,_width:u32,_height:u32,_pixels:&[u8],_sampled:(i32,i32))->Result<(),PlatformError>{Ok(())}
+    pub fn present_cursor_frame(
+        &mut self,
+        _width: u32,
+        _height: u32,
+        _pixels: &[u8],
+        _sampled: (i32, i32),
+    ) -> Result<(), PlatformError> {
+        Ok(())
+    }
 
-    pub fn present_cursor_canvas(&mut self,_width:u32,_height:u32,_pixels:&[u8],_sampled:(i32,i32),_late_latch:bool)->Result<(),PlatformError>{Ok(())}
+    pub fn present_cursor_canvas(
+        &mut self,
+        _width: u32,
+        _height: u32,
+        _pixels: &[u8],
+        _sampled: (i32, i32),
+        _late_latch: bool,
+    ) -> Result<(), PlatformError> {
+        Ok(())
+    }
 
     pub fn present_rgba_premultiplied(
         &mut self,
@@ -820,10 +850,15 @@ pub fn pump_messages() -> bool {
     true
 }
 
-#[cfg(any(windows,test))]
-fn cursor_origin(live:Option<(i32,i32)>,sampled:(i32,i32),width:u32,height:u32)->(i32,i32){
-    let (x,y)=live.unwrap_or(sampled);
-    (x-width as i32/2,y-height as i32/2)
+#[cfg(any(windows, test))]
+fn cursor_origin(
+    live: Option<(i32, i32)>,
+    sampled: (i32, i32),
+    width: u32,
+    height: u32,
+) -> (i32, i32) {
+    let (x, y) = live.unwrap_or(sampled);
+    (x - width as i32 / 2, y - height as i32 / 2)
 }
 
 #[cfg(all(test, windows))]
@@ -836,7 +871,12 @@ mod tests {
         let mut frame = vec![0; surface.byte_len()];
         let center = (192 * 384 + 192) * 4;
         frame[center..center + 4].copy_from_slice(&[10, 20, 30, 40]);
-        let small = PixelRect { left: 192, top: 192, right: 193, bottom: 193 };
+        let small = PixelRect {
+            left: 192,
+            top: 192,
+            right: 193,
+            bottom: 193,
+        };
         assert_eq!(surface.update_rgba(&frame, true), Some(small));
         assert_eq!(surface.update_rgba(&frame, true), None);
 
@@ -859,9 +899,12 @@ mod tests {
     }
 
     #[test]
-    fn presentation_follows_latest_hotspot_including_negative_monitor_coordinates(){
-        assert_eq!(cursor_origin(Some((-120,30)),(800,400),256,192),(-248,-66));
-        assert_eq!(cursor_origin(None,(800,400),256,192),(672,304));
+    fn presentation_follows_latest_hotspot_including_negative_monitor_coordinates() {
+        assert_eq!(
+            cursor_origin(Some((-120, 30)), (800, 400), 256, 192),
+            (-248, -66)
+        );
+        assert_eq!(cursor_origin(None, (800, 400), 256, 192), (672, 304));
     }
 
     #[test]
@@ -1136,14 +1179,17 @@ mod tests {
                     canvas[offset..offset + 4].copy_from_slice(&color);
                 }
             }
-            assert!(overlay.present_cursor_canvas(
-                384, 384, &canvas, (cursor_pt.x, cursor_pt.y), false,
-            ).is_ok());
+            assert!(overlay
+                .present_cursor_canvas(384, 384, &canvas, (cursor_pt.x, cursor_pt.y), false,)
+                .is_ok());
             let _ = pump_messages();
             let _ = unsafe { DwmFlush() };
             thread::sleep(Duration::from_millis(40));
             assert_eq!(overlay.size(), (384, 384));
-            assert_eq!(overlay.last_pos, Some((cursor_pt.x - 192, cursor_pt.y - 192)));
+            assert_eq!(
+                overlay.last_pos,
+                Some((cursor_pt.x - 192, cursor_pt.y - 192))
+            );
             assert_eq!(sample_pixel(cx, cy), 0x00FF_00FF);
             let edge = sample_pixel(cursor_pt.x + 52, cursor_pt.y);
             assert_eq!(edge, if expanded { 0x00FF_00FF } else { 0x00E0_E0E0 });
