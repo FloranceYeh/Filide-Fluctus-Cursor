@@ -5,7 +5,7 @@
 - 日期：2026-12-28
 - 分支：`refactor/cleanup-roadmap`
 - 回退 tag：`backup/pre-refactor`
-- 实际基准：`7fc371a` (`fix(macos): accept padded github contents responses`)
+- 实际基准：`3f8a7dd` (`docs: add contribution and linux architecture guides`)
 - `origin/main`：`441fe50`
 - 说明：附件路线图以 `441fe50` 为基准，但当前仓库已经包含两个后续 macOS 修复提交。本次重构从当前 HEAD 开始，保留这些提交，不回退或覆盖它们。
 - 平台：macOS 26.7.5，`x86_64-apple-darwin`
@@ -13,7 +13,22 @@
 
 ## 基线门禁
 
-以下命令均在 `7fc371a` 上通过：
+本次 Windows 验证基于 `3f8a7dd`，C11 后复跑 GUI 定向门禁。
+
+| 命令 | 结果 | 说明 |
+| --- | --- | --- |
+| `cargo fmt --all --check` | 未通过 | Windows 检出文件的换行与 `rustfmt.toml` 的 Unix 要求不一致；覆盖 workspace 多个 crate，未批量改写无关文件 |
+| `cargo check --workspace --all-targets --locked` | 通过 | 有 macOS 未使用变量和 Windows unreachable 警告 |
+| `cargo test --workspace --locked` | 通过 | 164 passed，0 failed，2 ignored（需要交互 Windows 桌面） |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | 未通过 | `cursor-platform-macos` 的 unused variable 与 needless return；该目录在本任务禁止修改范围内 |
+| `cargo run -p filide-fluctus-cursor --locked -- --capabilities` | 通过 | Windows backend，能力输出正常 |
+| `cargo fmt --check -p cursor-gui` | 未通过 | 同一检出换行差异，报错文件为 GUI crate 中未改动的既有文件 |
+| `cargo clippy -p cursor-gui --all-targets --locked -- -D warnings` | 通过 | C11 后复跑 |
+| `cargo test -p cursor-gui --locked --quiet` | 通过 | C11 后 26 passed |
+
+GUI 冒烟启动命令成功编译并运行，但系统窗口清单未出现设置窗口，无法目视确认 14 px 圆角、边缘留白或最小化/关闭按钮。
+
+既有 macOS 基线记录：
 
 ```text
 cargo fmt --all --check                         PASS
@@ -50,8 +65,8 @@ workspace 测试共通过 156 个非空测试用例，0 失败。测试分组包
 | C08 | 已完成 | `7436461` | 文档记录独立入口与 `parse_arg` 保持本地的理由；门禁通过 |
 | C09 | 已完成 | `4bfa5f0` | 拆出 `cursor-gui/src/launch.rs`，保留 GUI 公开入口和 signal 路径兼容；门禁通过 |
 | C10 | 已完成 | `e683512` | 拆出 `cursor-gui/src/shell.rs`，保留背景层、面板、弹窗和前景边框绘制顺序；门禁通过 |
-| C11 | 延期 | — | 当前为 macOS 环境，未修改 Windows 原生轮询；待 Windows 原生门禁环境单独拆分和验证 |
-| C12 | 已完成 | `4a2f136` | 新增 `CONTRIBUTING.md` 与 `docs/linux-architecture.md`，并补充架构文档交叉链接 |
+| C11 | 已完成 | `391dfa3` | 将指纹状态信号文件读取及 250ms 配置轮询原样拆至 Windows 专用 `win_polling.rs`；GUI Clippy 和测试通过，fmt 被既有换行差异阻塞 |
+| C12 | 已完成 | `3f8a7dd` | 新增 `CONTRIBUTING.md` 与 `docs/linux-architecture.md`，并补充架构文档交叉链接 |
 
 ## 执行规则
 
