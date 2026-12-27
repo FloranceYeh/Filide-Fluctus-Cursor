@@ -1,4 +1,5 @@
 use super::*;
+use crate::md3_theme::install_filide_font;
 
 #[test]
 fn extra_import_activates_and_replaces_the_same_motion_pack() -> Result<(), String> {
