@@ -1367,8 +1367,8 @@ pub fn run_gui_with_commands(
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 560.0])
-            .with_min_inner_size([640.0, 480.0])
+            .with_inner_size([1000.0, 720.0])
+            .with_min_inner_size([900.0, 640.0])
             .with_icon(std::sync::Arc::new(icon))
             .with_decorations(false)
             .with_transparent(true)
