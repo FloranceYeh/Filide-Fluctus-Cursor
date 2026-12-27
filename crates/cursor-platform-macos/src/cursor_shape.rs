@@ -1,5 +1,5 @@
-//! Non-blocking macOS cursor shape detection using `CGSCurrentCursorSeed`
-//! and an off-thread `+[NSCursor currentSystemCursor]` query.
+//! Low-latency macOS cursor shape detection using `CGSCurrentCursorSeed` and
+//! `CGSGetGlobalCursorData`, with a TIFF fallback if CGS cursor data is unavailable.
 
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,7 @@ use cursor_core::CursorKind;
 #[derive(Debug, Clone)]
 struct CursorFingerprint {
     tiff: Vec<u8>,
+    rgba: Vec<u8>,
     width: f64,
     height: f64,
     hot_x: f64,
@@ -16,7 +17,17 @@ struct CursorFingerprint {
     role: CursorKind,
 }
 
-/// Skips redundant `currentSystemCursor` IPC calls while the cursor seed is unchanged.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone)]
+struct RgbaSample {
+    pixels: Vec<u8>,
+    width: usize,
+    height: usize,
+    hot_x: f64,
+    hot_y: f64,
+}
+
+/// Skips redundant cursor queries while `CGSCurrentCursorSeed()` is unchanged.
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Default)]
 struct SeedGate {
@@ -42,13 +53,13 @@ impl SeedGate {
     }
 }
 
-/// Checks `CGSCurrentCursorSeed()` on the caller thread and dispatches
-/// `+[NSCursor currentSystemCursor]` queries to a background worker so a
-/// WindowServer IPC timeout never stalls the render loop.
+/// Detects the active macOS cursor role using `CGSCurrentCursorSeed()` and
+/// `CGSGetGlobalCursorData()`, avoiding AppKit's deprecated `currentSystemCursor`
+/// IPC timeout whenever CGS cursor data is available.
 #[derive(Debug)]
 pub struct MacCursorShapeWatcher {
     #[cfg(target_os = "macos")]
-    worker: macos::ShapeWorker,
+    templates: Vec<CursorFingerprint>,
     #[cfg(target_os = "macos")]
     seed_gate: SeedGate,
     #[cfg(any(target_os = "macos", test))]
@@ -58,28 +69,23 @@ pub struct MacCursorShapeWatcher {
 }
 
 impl MacCursorShapeWatcher {
-    /// Caches standard cursor fingerprints on the AppKit main thread and starts
-    /// the background shape query worker.
+    /// Caches standard cursor fingerprints. Call on the AppKit main thread.
     pub fn start() -> Self {
-        let now = Instant::now();
         Self {
             #[cfg(target_os = "macos")]
-            worker: macos::ShapeWorker::spawn(macos::system_cursor_templates()),
+            templates: macos::system_cursor_templates(),
             #[cfg(target_os = "macos")]
             seed_gate: SeedGate::default(),
             #[cfg(any(target_os = "macos", test))]
             pending_unknown: false,
             role: CursorKind::UnknownCustom,
-            last_poll: now - Duration::from_millis(45),
+            last_poll: Instant::now() - Duration::from_millis(45),
         }
     }
 
     pub fn poll(&mut self) {
         #[cfg(target_os = "macos")]
         {
-            if let Some((_seed, next)) = self.worker.take_completed() {
-                self.observe(next);
-            }
             let seed = macos::current_cursor_seed();
             let interval_elapsed = self.last_poll.elapsed() >= Duration::from_millis(45);
             let seed_changed =
@@ -91,7 +97,7 @@ impl MacCursorShapeWatcher {
             if self.seed_gate.should_query(seed, confirm_unknown) {
                 self.last_poll = Instant::now();
                 self.seed_gate.mark_queried(seed);
-                self.worker.request(seed);
+                self.observe(macos::current_system_role(&self.templates));
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -102,7 +108,7 @@ impl MacCursorShapeWatcher {
         }
     }
 
-    // Only a fresh AppKit observation counts. Frames between polls reuse the
+    // Only a fresh observation counts. Frames between seed changes reuse the
     // stable role. Never take ownership based on an unknown initial sample.
     #[cfg(any(target_os = "macos", test))]
     fn observe(&mut self, next: CursorKind) {
@@ -128,6 +134,70 @@ impl CursorFingerprint {
             && (self.hot_x - hot_x).abs() < 0.01
             && (self.hot_y - hot_y).abs() < 0.01
     }
+
+    fn matches_cgs_geometry(&self, width: f64, height: f64, hot_x: f64, hot_y: f64) -> bool {
+        (self.width - width).abs() < 1.0
+            && (self.height - height).abs() < 1.0
+            && (self.hot_x - hot_x).abs() < 1.0
+            && (self.hot_y - hot_y).abs() < 1.0
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn mean_abs_diff(a: &[u8], b: &[u8], swap_rb: bool) -> f64 {
+    if a.len() != b.len() || a.is_empty() {
+        return f64::INFINITY;
+    }
+    let mut sum = 0u64;
+    let pixels = a.len() / 4;
+    for i in 0..pixels {
+        let base = i * 4;
+        let (r, g, bl, al) = if swap_rb {
+            (a[base + 2], a[base + 1], a[base], a[base + 3])
+        } else {
+            (a[base], a[base + 1], a[base + 2], a[base + 3])
+        };
+        sum += r.abs_diff(b[base]) as u64
+            + g.abs_diff(b[base + 1]) as u64
+            + bl.abs_diff(b[base + 2]) as u64
+            + al.abs_diff(b[base + 3]) as u64;
+    }
+    sum as f64 / a.len() as f64
+}
+
+/// Matches a raw 32-bit CGS cursor bitmap against rendered template bitmaps.
+/// Returns `(matched_role, best_candidate_role, best_mad)` for diagnostics.
+#[cfg(any(target_os = "macos", test))]
+fn match_rgba_sample(
+    sample: &RgbaSample,
+    templates: &[CursorFingerprint],
+) -> (CursorKind, Option<CursorKind>, f64) {
+    const MAX_MAD: f64 = 12.0;
+    let w = sample.width as f64;
+    let h = sample.height as f64;
+    let mut best: Option<(CursorKind, f64)> = None;
+    for template in templates {
+        if !template.matches_cgs_geometry(w, h, sample.hot_x, sample.hot_y) {
+            continue;
+        }
+        if template.rgba.len() != sample.pixels.len() {
+            continue;
+        }
+        let mad_rgba = mean_abs_diff(&sample.pixels, &template.rgba, false);
+        let mad_bgra = mean_abs_diff(&sample.pixels, &template.rgba, true);
+        let mad = mad_rgba.min(mad_bgra);
+        if best.is_none() || best.is_some_and(|(_, prev)| mad < prev) {
+            best = Some((template.role, mad));
+        }
+        if mad < 0.01 {
+            return (template.role, Some(template.role), mad);
+        }
+    }
+    match best {
+        Some((role, mad)) if mad <= MAX_MAD => (role, Some(role), mad),
+        Some((role, mad)) => (CursorKind::UnknownCustom, Some(role), mad),
+        None => (CursorKind::UnknownCustom, None, f64::INFINITY),
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -149,14 +219,16 @@ fn match_fingerprint(current: &CursorFingerprint, templates: &[CursorFingerprint
 mod macos {
     use std::ffi::{c_char, c_void};
     use std::mem::transmute;
-    use std::sync::{Arc, Condvar, Mutex, OnceLock};
-    use std::thread;
+    use std::sync::OnceLock;
+    use std::time::{Duration, Instant};
 
-    use super::{match_fingerprint, CursorFingerprint, CursorKind};
+    use super::{match_fingerprint, match_rgba_sample, CursorFingerprint, CursorKind, RgbaSample};
 
     const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
     const RTLD_LAZY: i32 = 1;
     const RTLD_LOCAL: i32 = 4;
+    const K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST: u32 = 1;
+    const K_CG_BITMAP_BYTE_ORDER_32_BIG: u32 = 4 << 12;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -172,6 +244,13 @@ mod macos {
         height: f64,
     }
 
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct CGRect {
+        origin: NSPoint,
+        size: NSSize,
+    }
+
     #[link(name = "objc", kind = "dylib")]
     extern "C" {
         fn objc_getClass(name: *const c_char) -> *mut c_void;
@@ -182,12 +261,38 @@ mod macos {
         fn class_getInstanceMethod(class: *mut c_void, selector: *mut c_void) -> *mut c_void;
     }
 
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
+        fn CGColorSpaceRelease(space: *mut c_void);
+        fn CGBitmapContextCreate(
+            data: *mut c_void,
+            width: usize,
+            height: usize,
+            bits_per_component: usize,
+            bytes_per_row: usize,
+            space: *mut c_void,
+            bitmap_info: u32,
+        ) -> *mut c_void;
+        fn CGContextDrawImage(context: *mut c_void, rect: CGRect, image: *mut c_void);
+        fn CGContextRelease(context: *mut c_void);
+    }
+
     #[link(name = "AppKit", kind = "framework")]
     extern "C" {}
 
     extern "C" {
         fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
+    #[derive(Clone, Copy)]
+    struct CgsSymbols {
+        main_cid: usize,
+        default_cid: usize,
+        seed: usize,
+        data_size: usize,
+        data: usize,
     }
 
     unsafe fn lookup(name: &[u8], handles: &[*mut c_void]) -> *mut c_void {
@@ -202,9 +307,9 @@ mod macos {
         std::ptr::null_mut()
     }
 
-    pub fn current_cursor_seed() -> Option<i32> {
-        static SEED_FN: OnceLock<usize> = OnceLock::new();
-        let addr = *SEED_FN.get_or_init(|| unsafe {
+    fn cgs_symbols() -> &'static CgsSymbols {
+        static SYMBOLS: OnceLock<CgsSymbols> = OnceLock::new();
+        SYMBOLS.get_or_init(|| unsafe {
             let skylight = dlopen(
                 c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(),
                 RTLD_LAZY | RTLD_LOCAL,
@@ -213,102 +318,129 @@ mod macos {
                 c"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics".as_ptr(),
                 RTLD_LAZY | RTLD_LOCAL,
             );
-            lookup(
-                b"CGSCurrentCursorSeed\0",
-                &[skylight, core_graphics, RTLD_DEFAULT],
-            ) as usize
-        });
+            CgsSymbols {
+                main_cid: lookup(
+                    b"CGSMainConnectionID\0",
+                    &[skylight, core_graphics, RTLD_DEFAULT],
+                ) as usize,
+                default_cid: lookup(
+                    b"_CGSDefaultConnection\0",
+                    &[core_graphics, skylight, RTLD_DEFAULT],
+                ) as usize,
+                seed: lookup(
+                    b"CGSCurrentCursorSeed\0",
+                    &[skylight, core_graphics, RTLD_DEFAULT],
+                ) as usize,
+                data_size: lookup(
+                    b"CGSGetGlobalCursorDataSize\0",
+                    &[skylight, core_graphics, RTLD_DEFAULT],
+                ) as usize,
+                data: lookup(
+                    b"CGSGetGlobalCursorData\0",
+                    &[skylight, core_graphics, RTLD_DEFAULT],
+                ) as usize,
+            }
+        })
+    }
+
+    pub fn current_cursor_seed() -> Option<i32> {
+        let addr = cgs_symbols().seed;
         if addr == 0 {
             return None;
         }
-        // SAFETY: CGSCurrentCursorSeed is resolved from CoreGraphics/SkyLight and returns an i32 seed.
+        // SAFETY: CGSCurrentCursorSeed takes no args and returns an i32 seed.
         let seed_fn: extern "C" fn() -> i32 = unsafe { transmute(addr) };
         Some(seed_fn())
     }
 
-    #[derive(Debug, Default)]
-    struct WorkerQueue {
-        pending: Option<Option<i32>>,
-        completed: Option<(Option<i32>, CursorKind)>,
-        shutdown: bool,
-    }
-
-    #[derive(Debug)]
-    struct WorkerState {
-        queue: Mutex<WorkerQueue>,
-        cv: Condvar,
-    }
-
-    #[derive(Debug)]
-    pub struct ShapeWorker {
-        state: Arc<WorkerState>,
-    }
-
-    impl ShapeWorker {
-        pub fn spawn(templates: Vec<CursorFingerprint>) -> Self {
-            let state = Arc::new(WorkerState {
-                queue: Mutex::new(WorkerQueue::default()),
-                cv: Condvar::new(),
-            });
-            let worker_state = Arc::clone(&state);
-            let _ = thread::Builder::new()
-                .name("macos-cursor-shape".into())
-                .spawn(move || loop {
-                    let seed = {
-                        let mut guard = match worker_state.queue.lock() {
-                            Ok(guard) => guard,
-                            Err(_) => return,
-                        };
-                        while guard.pending.is_none() && !guard.shutdown {
-                            guard = match worker_state.cv.wait(guard) {
-                                Ok(guard) => guard,
-                                Err(_) => return,
-                            };
-                        }
-                        if guard.shutdown {
-                            return;
-                        }
-                        guard.pending.take()
-                    };
-                    let Some(seed) = seed else {
-                        continue;
-                    };
-                    let role = current_system_role(&templates);
-                    if let Ok(mut guard) = worker_state.queue.lock() {
-                        if guard.shutdown {
-                            return;
-                        }
-                        guard.completed = Some((seed, role));
-                    }
-                });
-            Self { state }
+    fn cgs_global_cursor_sample() -> Option<RgbaSample> {
+        let sym = cgs_symbols();
+        let cid_addr = if sym.main_cid != 0 {
+            sym.main_cid
+        } else {
+            sym.default_cid
+        };
+        if cid_addr == 0 || sym.data_size == 0 || sym.data == 0 {
+            return None;
         }
+        // SAFETY: Signatures match SkyLight/CoreGraphics CGSGetGlobalCursorData*.
+        unsafe {
+            let cid_fn: extern "C" fn() -> u32 = transmute(cid_addr);
+            let size_fn: extern "C" fn(u32, *mut i32) -> i32 = transmute(sym.data_size);
+            let data_fn: extern "C" fn(
+                u32,
+                *mut u8,
+                *mut i32,
+                *mut i32,
+                *mut CGRect,
+                *mut NSPoint,
+                *mut i32,
+                *mut i32,
+                *mut i32,
+            ) -> i32 = transmute(sym.data);
 
-        pub fn request(&self, seed: Option<i32>) {
-            if let Ok(mut guard) = self.state.queue.lock() {
-                guard.pending = Some(seed);
-                self.state.cv.notify_one();
+            let cid = cid_fn();
+            if cid == 0 {
+                return None;
             }
-        }
-
-        pub fn take_completed(&self) -> Option<(Option<i32>, CursorKind)> {
-            self.state
-                .queue
-                .lock()
-                .ok()
-                .and_then(|mut guard| guard.completed.take())
-        }
-    }
-
-    impl Drop for ShapeWorker {
-        fn drop(&mut self) {
-            // Do not join synchronously: a stuck 5s currentSystemCursor IPC call
-            // must never delay exit or cursor restoration.
-            if let Ok(mut guard) = self.state.queue.lock() {
-                guard.shutdown = true;
-                guard.pending = None;
-                self.state.cv.notify_one();
+            let mut size = 0i32;
+            if size_fn(cid, &mut size) != 0 || size <= 0 || size > 1_048_576 {
+                return None;
             }
+            let mut raw = vec![0u8; size as usize];
+            let mut out_size = size;
+            let mut row_bytes = 0i32;
+            let mut rect = CGRect::default();
+            let mut hot = NSPoint::default();
+            let mut depth = 0i32;
+            let mut comps = 0i32;
+            let mut bpc = 0i32;
+            if data_fn(
+                cid,
+                raw.as_mut_ptr(),
+                &mut out_size,
+                &mut row_bytes,
+                &mut rect,
+                &mut hot,
+                &mut depth,
+                &mut comps,
+                &mut bpc,
+            ) != 0
+            {
+                return None;
+            }
+            let width = rect.size.width.round() as isize;
+            let height = rect.size.height.round() as isize;
+            let row = row_bytes as isize;
+            if width <= 0 || height <= 0 || depth != 32 || comps != 4 || bpc != 8 {
+                return None;
+            }
+            let width = width as usize;
+            let height = height as usize;
+            let row = row as usize;
+            let tightly_packed_row = width.checked_mul(4)?;
+            let needed = row.checked_mul(height)?;
+            if row < tightly_packed_row || needed > raw.len() {
+                return None;
+            }
+            let pixels = if row == tightly_packed_row {
+                raw.truncate(needed);
+                raw
+            } else {
+                let mut packed = Vec::with_capacity(tightly_packed_row * height);
+                for y in 0..height {
+                    let start = y * row;
+                    packed.extend_from_slice(&raw[start..start + tightly_packed_row]);
+                }
+                packed
+            };
+            Some(RgbaSample {
+                pixels,
+                width,
+                height,
+                hot_x: hot.x,
+                hot_y: hot.y,
+            })
         }
     }
 
@@ -354,6 +486,23 @@ mod macos {
         f(receiver, selector, first, second)
     }
 
+    unsafe fn msg_cg_image(receiver: *mut c_void, rect: *mut CGRect) -> *mut c_void {
+        let f: extern "C" fn(
+            *mut c_void,
+            *mut c_void,
+            *mut CGRect,
+            *mut c_void,
+            *mut c_void,
+        ) -> *mut c_void = unsafe { transmute(objc_msgSend as *const ()) };
+        f(
+            receiver,
+            sel(b"CGImageForProposedRect:context:hints:\0"),
+            rect,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    }
+
     unsafe fn msg_size(receiver: *mut c_void, selector: *mut c_void) -> NSSize {
         // SAFETY: Both x86_64 and arm64 return this pair of doubles in registers.
         let f: extern "C" fn(*mut c_void, *mut c_void) -> NSSize =
@@ -369,7 +518,7 @@ mod macos {
     }
 
     unsafe fn with_autorelease_pool<T>(f: impl FnOnce() -> T) -> T {
-        // SAFETY: The pool is allocated, initialized, and drained on the calling thread.
+        // SAFETY: The pool is allocated, initialized, and drained on the calling AppKit thread.
         let pool_class = cls(b"NSAutoreleasePool\0");
         let pool = unsafe { msg0(pool_class, sel(b"alloc\0")) };
         let pool = unsafe { msg0(pool, sel(b"init\0")) };
@@ -380,6 +529,50 @@ mod macos {
             drain(pool, sel(b"drain\0"));
         }
         result
+    }
+
+    unsafe fn render_ns_image_rgba(image: *mut c_void, size: NSSize) -> Option<Vec<u8>> {
+        let width = size.width.round() as isize;
+        let height = size.height.round() as isize;
+        if width <= 0 || height <= 0 || width > 256 || height > 256 {
+            return None;
+        }
+        let width = width as usize;
+        let height = height as usize;
+        let mut rect = CGRect {
+            origin: NSPoint { x: 0.0, y: 0.0 },
+            size,
+        };
+        let cg_image = unsafe { msg_cg_image(image, &mut rect) };
+        if cg_image.is_null() {
+            return None;
+        }
+        let row_bytes = width * 4;
+        let mut buf = vec![0u8; row_bytes * height];
+        let space = unsafe { CGColorSpaceCreateDeviceRGB() };
+        if space.is_null() {
+            return None;
+        }
+        let ctx = unsafe {
+            CGBitmapContextCreate(
+                buf.as_mut_ptr() as *mut c_void,
+                width,
+                height,
+                8,
+                row_bytes,
+                space,
+                K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST | K_CG_BITMAP_BYTE_ORDER_32_BIG,
+            )
+        };
+        unsafe { CGColorSpaceRelease(space) };
+        if ctx.is_null() {
+            return None;
+        }
+        unsafe {
+            CGContextDrawImage(ctx, rect, cg_image);
+            CGContextRelease(ctx);
+        }
+        Some(buf)
     }
 
     unsafe fn cursor_fingerprint(
@@ -420,8 +613,14 @@ mod macos {
             return None;
         }
         let tiff = unsafe { std::slice::from_raw_parts(data, len) }.to_vec();
+        let rgba = if candidates.is_none() {
+            unsafe { render_ns_image_rgba(image, size) }.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         Some(CursorFingerprint {
             tiff,
+            rgba,
             width: size.width,
             height: size.height,
             hot_x: hot.x,
@@ -523,7 +722,6 @@ mod macos {
     #[test]
     fn appkit_selectors_resolve_without_sending_ui_messages() {
         assert!(cursor_class_method(CURRENT_CURSOR).is_some());
-        // New cursor selectors are optional on macOS versions before 15.
         assert!(cursor_class_method(b"arrowCursor\0").is_some());
         let image = cls(b"NSImage\0");
         assert!(!image.is_null());
@@ -554,21 +752,38 @@ mod macos {
     }
 
     pub fn current_system_role(templates: &[CursorFingerprint]) -> CursorKind {
-        // SAFETY: Called from the dedicated macos-cursor-shape worker thread with
-        // its own autorelease pool so IPC timeouts cannot block rendering.
+        let started = Instant::now();
+        if let Some(sample) = cgs_global_cursor_sample() {
+            let (role, best_role, best_mad) = match_rgba_sample(&sample, templates);
+            let elapsed = started.elapsed();
+            if elapsed > Duration::from_millis(20) {
+                eprintln!(
+                    "[macos-prototype] shape detail cgs=true query_ms={:.3}",
+                    elapsed.as_secs_f64() * 1000.0
+                );
+            }
+            if role == CursorKind::UnknownCustom {
+                eprintln!(
+                    "[macos-prototype] cgs unmatched rect={}x{} hot={:.1},{:.1} best={best_role:?} mad={best_mad:.2}",
+                    sample.width, sample.height, sample.hot_x, sample.hot_y
+                );
+            }
+            return role;
+        }
+        // Fallback when CGSGetGlobalCursorData is unavailable.
+        // SAFETY: This function is called from the AppKit main thread.
         unsafe {
             with_autorelease_pool(|| {
                 let Some((class, current_selector)) = cursor_class_method(CURRENT_CURSOR) else {
                     return CursorKind::UnknownCustom;
                 };
-                let started = std::time::Instant::now();
                 let cursor = msg0(class, current_selector);
-                let queried = std::time::Instant::now();
+                let queried = Instant::now();
                 let current = cursor_fingerprint(cursor, CursorKind::Normal, Some(templates));
-                let finished = std::time::Instant::now();
-                if finished.duration_since(started) > std::time::Duration::from_millis(20) {
+                let finished = Instant::now();
+                if finished.duration_since(started) > Duration::from_millis(20) {
                     eprintln!(
-                        "[macos-prototype] shape detail bg=true query_ms={:.3} fingerprint_ms={:.3}",
+                        "[macos-prototype] shape detail cgs=false query_ms={:.3} fingerprint_ms={:.3}",
                         queried.duration_since(started).as_secs_f64() * 1000.0,
                         finished.duration_since(queried).as_secs_f64() * 1000.0
                     );
@@ -603,7 +818,7 @@ mod tests {
         use CursorKind::{Normal, Text, UnknownCustom};
         let mut watcher = MacCursorShapeWatcher {
             #[cfg(target_os = "macos")]
-            worker: macos::ShapeWorker::spawn(Vec::new()),
+            templates: Vec::new(),
             #[cfg(target_os = "macos")]
             seed_gate: SeedGate::default(),
             role: UnknownCustom,
@@ -627,6 +842,7 @@ mod tests {
 
     fn fingerprint(
         tiff: &[u8],
+        rgba: &[u8],
         width: f64,
         height: f64,
         hot_x: f64,
@@ -635,6 +851,7 @@ mod tests {
     ) -> CursorFingerprint {
         CursorFingerprint {
             tiff: tiff.to_vec(),
+            rgba: rgba.to_vec(),
             width,
             height,
             hot_x,
@@ -644,9 +861,54 @@ mod tests {
     }
 
     #[test]
+    fn rgba_sample_matches_exact_and_bgra_order() {
+        let tpl = fingerprint(
+            b"",
+            &[10, 20, 30, 255],
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            CursorKind::Pointer,
+        );
+        let exact = RgbaSample {
+            pixels: vec![10, 20, 30, 255],
+            width: 1,
+            height: 1,
+            hot_x: 0.0,
+            hot_y: 0.0,
+        };
+        let bgra = RgbaSample {
+            pixels: vec![30, 20, 10, 255],
+            width: 1,
+            height: 1,
+            hot_x: 0.0,
+            hot_y: 0.0,
+        };
+        assert_eq!(
+            match_rgba_sample(&exact, std::slice::from_ref(&tpl)).0,
+            CursorKind::Pointer
+        );
+        assert_eq!(match_rgba_sample(&bgra, &[tpl]).0, CursorKind::Pointer);
+    }
+
+    #[test]
+    fn rgba_sample_rejects_custom_color_with_same_geometry() {
+        let tpl = fingerprint(b"", &[0, 0, 0, 255], 1.0, 1.0, 0.0, 0.0, CursorKind::Normal);
+        let red = RgbaSample {
+            pixels: vec![255, 0, 0, 255],
+            width: 1,
+            height: 1,
+            hot_x: 0.0,
+            hot_y: 0.0,
+        };
+        assert_eq!(match_rgba_sample(&red, &[tpl]).0, CursorKind::UnknownCustom);
+    }
+
+    #[test]
     fn exact_tiff_match_takes_precedence_over_geometry() {
-        let arrow = fingerprint(b"arrow", 16.0, 16.0, 0.0, 0.0, CursorKind::Normal);
-        let hand = fingerprint(b"hand", 16.0, 16.0, 0.0, 0.0, CursorKind::Pointer);
+        let arrow = fingerprint(b"arrow", &[], 16.0, 16.0, 0.0, 0.0, CursorKind::Normal);
+        let hand = fingerprint(b"hand", &[], 16.0, 16.0, 0.0, 0.0, CursorKind::Pointer);
 
         assert_eq!(
             match_fingerprint(&hand, &[arrow, hand.clone()]),
@@ -656,8 +918,24 @@ mod tests {
 
     #[test]
     fn matching_geometry_does_not_override_a_different_image() {
-        let hand = fingerprint(b"hand-template", 20.0, 20.0, 8.0, 2.0, CursorKind::Pointer);
-        let current = fingerprint(b"system-hand", 20.0, 20.0, 8.0, 2.0, CursorKind::Normal);
+        let hand = fingerprint(
+            b"hand-template",
+            &[],
+            20.0,
+            20.0,
+            8.0,
+            2.0,
+            CursorKind::Pointer,
+        );
+        let current = fingerprint(
+            b"system-hand",
+            &[],
+            20.0,
+            20.0,
+            8.0,
+            2.0,
+            CursorKind::Normal,
+        );
 
         assert_eq!(
             match_fingerprint(&current, &[hand]),
@@ -667,7 +945,7 @@ mod tests {
 
     #[test]
     fn different_hotspot_yields_to_native() {
-        let arrow = fingerprint(b"arrow", 16.0, 16.0, 0.0, 0.0, CursorKind::Normal);
+        let arrow = fingerprint(b"arrow", &[], 16.0, 16.0, 0.0, 0.0, CursorKind::Normal);
         let other = CursorFingerprint {
             hot_x: 6.0,
             ..arrow.clone()
@@ -680,7 +958,7 @@ mod tests {
 
     #[test]
     fn unmatched_custom_cursors_yield_to_native() {
-        let custom = fingerprint(b"custom", 30.0, 10.0, 15.0, 5.0, CursorKind::Normal);
+        let custom = fingerprint(b"custom", &[], 30.0, 10.0, 15.0, 5.0, CursorKind::Normal);
 
         assert_eq!(match_fingerprint(&custom, &[]), CursorKind::UnknownCustom);
     }
