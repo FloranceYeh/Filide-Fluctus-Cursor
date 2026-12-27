@@ -4,7 +4,7 @@
 //! downloaded packs with pure-Rust SHA-256 + schema validation, and installs
 //! them atomically into the local `packs/` directory.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -27,6 +27,18 @@ pub const SUBMIT_ISSUE_URL: &str =
 const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PACK_BYTES: usize = 5 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
+pub const MARKET_PAGE_SIZE: usize = 10;
+const MAX_CONCURRENT_PREVIEWS: usize = 3;
+
+/// Returns `(clamped_page, total_pages, start_idx, end_idx)` for 0-indexed paging.
+pub fn paginate_range(total: usize, page: usize, page_size: usize) -> (usize, usize, usize, usize) {
+    let size = page_size.max(1);
+    let total_pages = total.div_ceil(size).max(1);
+    let clamped = page.min(total_pages - 1);
+    let start = (clamped * size).min(total);
+    let end = (start + size).min(total);
+    (clamped, total_pages, start, end)
+}
 const PREVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -206,8 +218,11 @@ pub struct MarketplaceState {
     last_error: Option<String>,
     pub filter: MarketFilter,
     pub search: String,
+    pub page: usize,
     pub lightbox_preview: Option<(String, String)>,
     previews: HashMap<String, PreviewEntry>,
+    preview_queue: VecDeque<String>,
+    active_preview_downloads: usize,
     installing: HashSet<String>,
     install_errors: HashMap<String, String>,
     tx: Sender<MarketMessage>,
@@ -237,8 +252,11 @@ impl Default for MarketplaceState {
             last_error: None,
             filter: MarketFilter::All,
             search: String::new(),
+            page: 0,
             lightbox_preview: None,
             previews: HashMap::new(),
+            preview_queue: VecDeque::new(),
+            active_preview_downloads: 0,
             installing: HashSet::new(),
             install_errors: HashMap::new(),
             tx,
@@ -290,6 +308,7 @@ impl MarketplaceState {
         self.started_initial_load = true;
         self.loading_index = true;
         self.last_error = None;
+        self.previews.retain(|_, v| !matches!(v, PreviewEntry::Failed));
         let cache_dir = default_cache_dir();
         if self.index.is_none() {
             if let Some(cached) = read_cached_index(&cache_dir) {
@@ -320,40 +339,58 @@ impl MarketplaceState {
         let owned_url = url.to_owned();
         self.previews
             .insert(owned_url.clone(), PreviewEntry::Loading);
-        let cache_dir = default_cache_dir();
-        let tx = self.tx.clone();
-        let repaint_ctx = ctx.clone();
-        thread::spawn(move || {
-            let result = read_cached_preview(&cache_dir, &owned_url, PREVIEW_CACHE_MAX_AGE)
-                .and_then(|bytes| tiny_skia::Pixmap::decode_png(&bytes).ok())
-                .map(|pixmap| {
-                    (
-                        pixmap.width() as usize,
-                        pixmap.height() as usize,
-                        pixmap.data().to_vec(),
-                    )
-                })
-                .map(Ok)
-                .unwrap_or_else(|| {
-                    http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
-                        .map_err(|e| format!("预览图下载失败：{e}"))
-                        .and_then(|bytes| {
-                            let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
-                                .map_err(|e| format!("预览图解码失败：{e}"))?;
-                            let _ = write_cached_preview(&cache_dir, &owned_url, &bytes);
-                            Ok((
-                                pixmap.width() as usize,
-                                pixmap.height() as usize,
-                                pixmap.data().to_vec(),
-                            ))
-                        })
+        self.preview_queue.push_back(owned_url);
+        self.pump_preview_queue(ctx);
+    }
+
+    pub fn retry_preview(&mut self, url: &str, ctx: &egui::Context) {
+        if matches!(self.previews.get(url), Some(PreviewEntry::Failed)) {
+            self.previews.remove(url);
+        }
+        self.request_preview(url, ctx);
+    }
+
+    fn pump_preview_queue(&mut self, ctx: &egui::Context) {
+        while self.active_preview_downloads < MAX_CONCURRENT_PREVIEWS {
+            let Some(owned_url) = self.preview_queue.pop_front() else {
+                break;
+            };
+            self.active_preview_downloads += 1;
+            let cache_dir = default_cache_dir();
+            let tx = self.tx.clone();
+            let repaint_ctx = ctx.clone();
+            thread::spawn(move || {
+                let result = read_cached_preview(&cache_dir, &owned_url, PREVIEW_CACHE_MAX_AGE)
+                    .and_then(|bytes| tiny_skia::Pixmap::decode_png(&bytes).ok())
+                    .map(|pixmap| {
+                        (
+                            pixmap.width() as usize,
+                            pixmap.height() as usize,
+                            pixmap.data().to_vec(),
+                        )
+                    })
+                    .map(Ok)
+                    .unwrap_or_else(|| {
+                        http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
+                            .map_err(|e| format!("预览图下载失败：{e}"))
+                            .and_then(|bytes| {
+                                let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
+                                    .map_err(|e| format!("预览图解码失败：{e}"))?;
+                                let _ = write_cached_preview(&cache_dir, &owned_url, &bytes);
+                                Ok((
+                                    pixmap.width() as usize,
+                                    pixmap.height() as usize,
+                                    pixmap.data().to_vec(),
+                                ))
+                            })
+                    });
+                let _ = tx.send(MarketMessage::PreviewLoaded {
+                    url: owned_url,
+                    result,
                 });
-            let _ = tx.send(MarketMessage::PreviewLoaded {
-                url: owned_url,
-                result,
+                repaint_ctx.request_repaint();
             });
-            repaint_ctx.request_repaint();
-        });
+        }
     }
 
     pub fn request_install(
@@ -402,7 +439,10 @@ impl MarketplaceState {
                         }
                     }
                 }
-                MarketMessage::PreviewLoaded { url, result } => match result {
+                MarketMessage::PreviewLoaded { url, result } => {
+                    self.active_preview_downloads =
+                        self.active_preview_downloads.saturating_sub(1);
+                    match result {
                     Ok((w, h, rgba)) => {
                         let image = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
                         let handle = ctx.load_texture(
@@ -412,10 +452,12 @@ impl MarketplaceState {
                         );
                         self.previews.insert(url, PreviewEntry::Ready(handle));
                     }
-                    Err(_) => {
-                        self.previews.insert(url, PreviewEntry::Failed);
+                        Err(_) => {
+                            self.previews.insert(url, PreviewEntry::Failed);
+                        }
                     }
-                },
+                    self.pump_preview_queue(ctx);
+                }
                 MarketMessage::PackInstalled { key, entry, result } => {
                     self.installing.remove(&key);
                     match result {

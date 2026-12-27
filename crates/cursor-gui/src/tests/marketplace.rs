@@ -317,3 +317,14 @@ fn min_version_warning_is_non_blocking_and_accurate() {
         serde_json::from_str(r#"{"name":"Test","min_ffc_version":"2.0.0"}"#).unwrap();
     assert_eq!(motion_pack.min_ffc_version.as_deref(), Some("2.0.0"));
 }
+
+#[test]
+fn paginate_range_handles_empty_partial_and_clamp() {
+    assert_eq!(paginate_range(0, 0, 10), (0, 1, 0, 0));
+    assert_eq!(paginate_range(0, 3, 10), (0, 1, 0, 0));
+    assert_eq!(paginate_range(10, 0, 10), (0, 1, 0, 10));
+    assert_eq!(paginate_range(23, 0, 10), (0, 3, 0, 10));
+    assert_eq!(paginate_range(23, 1, 10), (1, 3, 10, 20));
+    assert_eq!(paginate_range(23, 2, 10), (2, 3, 20, 23));
+    assert_eq!(paginate_range(23, 9, 10), (2, 3, 20, 23));
+}
