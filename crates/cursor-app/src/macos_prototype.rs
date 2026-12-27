@@ -66,6 +66,65 @@ pub fn parse_seconds(args: &[String]) -> Result<u64> {
     }
 }
 
+#[derive(Default)]
+struct Stage {
+    calls: u64,
+    slow: u64,
+    max: Duration,
+}
+
+impl Stage {
+    fn measure<T>(&mut self, name: &str, work: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let result = work();
+        self.record(name, start.elapsed());
+        result
+    }
+
+    fn record(&mut self, name: &str, elapsed: Duration) {
+        self.calls += 1;
+        self.max = self.max.max(elapsed);
+        if elapsed > Duration::from_millis(20) {
+            self.slow += 1;
+            eprintln!(
+                "[macos-prototype] slow stage={name} elapsed_ms={:.3}",
+                elapsed.as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
+#[derive(Default)]
+struct Timings(std::collections::BTreeMap<&'static str, Stage>);
+
+impl Timings {
+    fn measure<T>(&mut self, name: &'static str, work: impl FnOnce() -> T) -> T {
+        self.0.entry(name).or_default().measure(name, work)
+    }
+
+    fn set_hidden(&mut self, hider: &mut SystemCursorHider, hide: bool) -> Result<()> {
+        if hider.is_hidden() != hide {
+            self.measure(if hide { "hide" } else { "show" }, || {
+                hider.set_hidden(hide)
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Timings {
+    fn drop(&mut self) {
+        for (name, stage) in &self.0 {
+            eprintln!(
+                "[macos-prototype] timing stage={name} calls={} slow={} max_ms={:.3}",
+                stage.calls,
+                stage.slow,
+                stage.max.as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
 /// Explicit local prototype. It owns the system cursor only while this loop runs.
 pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     let _signals = Signals::install()?;
@@ -91,6 +150,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     );
     let mut presenter = MacCursorPresenter::new(CURSOR_EDGE, CURSOR_EDGE)?;
     let mut input = MacCursorInput::new()?;
+    let mut timings = Timings::default();
     let mut hider = SystemCursorHider::new();
     eprintln!("[macos-prototype] experimental background hiding uses private SkyLight API. Shape detection uses deprecated currentSystemCursor.");
     eprintln!("[macos-prototype] running for {run_seconds}s. Press Control-C or click FFC in the menu bar to stop and restore. Global scroll monitor={}", presenter.scroll_available());
@@ -118,7 +178,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     let start = Instant::now();
     let mut previous = start;
     loop {
-        presenter.pump_events();
+        timings.measure("pump_events", || presenter.pump_events());
         if STOP.load(std::sync::atomic::Ordering::Relaxed) || presenter.stop_requested() {
             break;
         }
@@ -132,7 +192,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         if timestamp >= run_seconds as f64 {
             break;
         }
-        let mut sample = input.sample_cursor(timestamp)?;
+        let mut sample = timings.measure("sample", || input.sample_cursor(timestamp))?;
         sample.wheel_delta = presenter.take_scroll();
         scroll_total += sample.wheel_delta as i64;
         button_samples +=
@@ -144,38 +204,42 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         }
         if sample.kind == cursor_core::CursorKind::UnknownCustom {
             yielded += 1;
-            hider.set_hidden(false)?;
-            presenter.set_visible(false);
-            presenter.pump_events();
+            timings.set_hidden(&mut hider, false)?;
+            timings.measure("overlay_hide", || presenter.set_visible(false));
+            timings.measure("pump_events", || presenter.pump_events());
             previous = now;
             continue;
         }
-        let next_scale = presenter.pointer_scale();
+        let next_scale = timings.measure("scale", || presenter.pointer_scale());
         if next_scale != scale {
             scale = next_scale;
             renderer = make_renderer(scale)?;
         }
-        let frame = scene.step(
-            &sample,
-            elapsed.as_secs_f32().clamp(0.001, 0.05),
-            &config,
-            &motion_registry,
-            &renderer,
-        );
-        renderer.render_frame(frame.kind, &frame.transform)?;
+        timings.measure("render", || {
+            let frame = scene.step(
+                &sample,
+                elapsed.as_secs_f32().clamp(0.001, 0.05),
+                &config,
+                &motion_registry,
+                &renderer,
+            );
+            renderer.render_frame(frame.kind, &frame.transform)
+        })?;
         let (width, height) = renderer.frame_size();
-        presenter.present_cursor(CursorFrame {
-            width,
-            height,
-            pixels: renderer.frame_pixels(),
-            position: (
-                sample.position.x.round() as i32,
-                sample.position.y.round() as i32,
-            ),
-            late_latch: true,
+        timings.measure("present", || {
+            presenter.present_cursor(CursorFrame {
+                width,
+                height,
+                pixels: renderer.frame_pixels(),
+                position: (
+                    sample.position.x.round() as i32,
+                    sample.position.y.round() as i32,
+                ),
+                late_latch: true,
+            })
         })?;
         // Acquire the hide count only after the replacement frame was uploaded.
-        hider.set_hidden(config.hide_native_cursor)?;
+        timings.set_hidden(&mut hider, config.hide_native_cursor)?;
         if frames == 0 {
             eprintln!(
                 "[macos-prototype] first frame presented, hide_count_held={}",
@@ -185,8 +249,9 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         frames += 1;
         previous = now;
     }
-    hider.set_hidden(false)?;
-    presenter.set_visible(false);
+    timings.set_hidden(&mut hider, false)?;
+    timings.measure("overlay_hide", || presenter.set_visible(false));
+    drop(timings);
     eprintln!("[macos-prototype] stopped. Balanced hide count. frames={frames} native_yield_samples={yielded} button_samples={button_samples} scroll_total={scroll_total} roles={roles:?}");
     Ok(())
 }
@@ -194,6 +259,16 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slow_stage_threshold_is_strict_and_max_is_retained() {
+        let mut stage = Stage::default();
+        for ms in [20, 1001, 21, 1] {
+            stage.record("sample", Duration::from_millis(ms));
+        }
+        assert_eq!((stage.calls, stage.slow), (4, 2));
+        assert_eq!(stage.max, Duration::from_millis(1001));
+    }
+
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|s| s.to_string()).collect()
     }
