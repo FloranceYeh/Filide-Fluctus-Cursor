@@ -60,6 +60,23 @@ didCompleteWithError:(NSError *)error {
     if (error && !self.error) self.error = error;
     dispatch_semaphore_signal(self.done);
 }
+
+- (void)URLSession:(NSURLSession *)session
+              task:(NSURLSessionTask *)task
+willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+        newRequest:(NSURLRequest *)request
+ completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
+    NSURL *url = request.URL;
+    if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"]) {
+        self.error = [NSError errorWithDomain:@"FilideFluctusCursor.HTTP"
+                                          code:497
+                                      userInfo:@{NSLocalizedDescriptionKey:
+                                                     @"HTTPS redirect target is not https://"}];
+        completionHandler(nil);
+        return;
+    }
+    completionHandler(request);
+}
 @end
 
 static char *ffc_error_copy(NSString *message) {
@@ -93,7 +110,14 @@ uint8_t *ffc_http_get_bytes(const char *url_utf8, size_t max_bytes,
         NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration
                                                                delegate:delegate
                                                           delegateQueue:nil];
-        NSURLSessionDataTask *task = [session dataTaskWithURL:url];
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+                                                                 cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                             timeoutInterval:15.0];
+        request.HTTPMethod = @"GET";
+        [request setValue:@"FilideFluctusCursor/1.6" forHTTPHeaderField:@"User-Agent"];
+        [request setValue:@"application/json, application/octet-stream;q=0.9, */*;q=0.1"
+         forHTTPHeaderField:@"Accept"];
+        NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
         [task resume];
         long wait = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20LL * NSEC_PER_SEC));
         if (wait != 0) {
@@ -105,7 +129,11 @@ uint8_t *ffc_http_get_bytes(const char *url_utf8, size_t max_bytes,
         [session invalidateAndCancel];
 
         if (delegate.error) {
-            if (out_error) *out_error = ffc_error_copy(delegate.error.localizedDescription);
+            NSString *message = [NSString stringWithFormat:@"%@ (domain=%@ code=%ld)",
+                                 delegate.error.localizedDescription ?: @"HTTPS request failed",
+                                 delegate.error.domain ?: @"unknown",
+                                 (long)delegate.error.code];
+            if (out_error) *out_error = ffc_error_copy(message);
             return NULL;
         }
         if (delegate.data.length > max_bytes) {

@@ -7,6 +7,8 @@ mod native {
     use std::ffi::c_void;
     extern "C" {
         pub fn ffc_app_init() -> bool;
+        pub fn ffc_set_gui_activation_policy_regular() -> bool;
+        pub fn ffc_configure_gui_window_chrome(radius: f64) -> bool;
         pub fn ffc_app_pump();
         pub fn ffc_overlay_create(width: u32, height: u32, stop_item: bool) -> *mut c_void;
         pub fn ffc_overlay_destroy(handle: *mut c_void);
@@ -54,6 +56,35 @@ pub fn initialize_app() -> Result<(), PlatformError> {
     }
     Err(PlatformError::MacOs(
         "AppKit requires the main thread on macOS".into(),
+    ))
+}
+
+/// Makes a settings process appear in the Dock even when the packaged parent
+/// application is a menu bar agent (`LSUIElement=true`).
+pub fn set_gui_activation_policy_regular() -> Result<(), PlatformError> {
+    #[cfg(target_os = "macos")]
+    // SAFETY: The bridge checks NSThread before using AppKit.
+    unsafe {
+        if native::ffc_set_gui_activation_policy_regular() {
+            return Ok(());
+        }
+    }
+    Err(PlatformError::MacOs(
+        "AppKit requires the main thread on macOS".into(),
+    ))
+}
+
+/// Clips the transparent settings window to the same rounded shell drawn by egui.
+pub fn configure_gui_window_chrome(radius: f64) -> Result<(), PlatformError> {
+    #[cfg(target_os = "macos")]
+    // SAFETY: The bridge checks NSThread before touching AppKit objects.
+    unsafe {
+        if native::ffc_configure_gui_window_chrome(radius) {
+            return Ok(());
+        }
+    }
+    Err(PlatformError::MacOs(
+        "could not configure the macOS settings window".into(),
     ))
 }
 

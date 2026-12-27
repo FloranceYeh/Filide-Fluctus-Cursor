@@ -11,6 +11,38 @@ pub fn native_services() -> Arc<dyn PlatformServices> {
     Arc::new(DesktopServices)
 }
 
+/// Prepares a GUI child process before eframe creates its first viewport.
+/// macOS menu bar agents use `LSUIElement=true`; settings windows need the
+/// regular activation policy so they have a visible Dock entry.
+pub fn prepare_gui_process() -> Result<(), ServiceError> {
+    #[cfg(target_os = "macos")]
+    {
+        cursor_platform_macos::overlay::set_gui_activation_policy_regular().map_err(|error| {
+            ServiceError::Failed {
+                operation: "activate settings GUI",
+                message: error.to_string(),
+            }
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(())
+}
+
+/// Applies native window chrome that cannot be expressed by the shared GUI.
+pub fn configure_gui_window_chrome() -> Result<(), ServiceError> {
+    #[cfg(target_os = "macos")]
+    {
+        cursor_platform_macos::overlay::configure_gui_window_chrome(14.0).map_err(|error| {
+            ServiceError::Failed {
+                operation: "configure settings window",
+                message: error.to_string(),
+            }
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(())
+}
+
 #[derive(Debug)]
 pub struct DesktopServices;
 

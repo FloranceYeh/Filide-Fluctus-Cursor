@@ -1383,6 +1383,8 @@ pub fn run_gui_with_commands(
             apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
             let mut app = SettingsApp::with_services(config_path, services)?;
+            cursor_platform_desktop::configure_gui_window_chrome()
+                .map_err(|err| anyhow::anyhow!("could not configure settings window: {err}"))?;
             app.commands = commands;
             if let Some(import_path) = initial_import {
                 app.page = NavPage::Appearance;

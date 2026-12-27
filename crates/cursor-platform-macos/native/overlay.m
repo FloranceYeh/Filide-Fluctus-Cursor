@@ -60,6 +60,41 @@ bool ffc_app_init(void) {
     return true;
 }
 
+bool ffc_set_gui_activation_policy_regular(void) {
+    if (!NSThread.isMainThread) return false;
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        BOOL changed = [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp activateIgnoringOtherApps:YES];
+        return changed || NSApp.activationPolicy == NSApplicationActivationPolicyRegular;
+    }
+}
+
+bool ffc_configure_gui_window_chrome(double radius) {
+    if (!NSThread.isMainThread) return false;
+    @autoreleasepool {
+        NSWindow *window = NSApp.keyWindow;
+        if (!window) {
+            for (NSWindow *candidate in NSApp.windows) {
+                if ([candidate.title isEqualToString:@"Filide Fluctus Cursor"]) {
+                    window = candidate;
+                    break;
+                }
+            }
+        }
+        if (!window || !window.contentView) return false;
+        window.opaque = NO;
+        window.backgroundColor = NSColor.clearColor;
+        window.contentView.wantsLayer = YES;
+        CALayer *layer = window.contentView.layer;
+        if (!layer) return false;
+        layer.cornerRadius = MAX(0.0, radius);
+        layer.masksToBounds = YES;
+        if (@available(macOS 10.13, *)) layer.cornerCurve = kCACornerCurveContinuous;
+        return true;
+    }
+}
+
 void *ffc_overlay_create(uint32_t width, uint32_t height, bool stopItem) {
     if (!ffc_app_init()) return NULL;
     @autoreleasepool {
