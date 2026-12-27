@@ -30,8 +30,8 @@ python3 scripts/generate_promo_assets.py
 
 ## 核心特性
 
-- **统一 `.ffcpack` 矢量光标包、多包叠层与热切换**：内置 **FIlide Cursor**（`assets/packs/filide-cursor.ffcpack`）完整收录 **30 个光标**（17 个 Windows 标准槽位 + 13 个扩展光标，含深浅色主题）；支持启用多个光标包叠加生效（后启用项覆盖前者），预览标签、指纹映射目标下拉框、径向对称（`radial`）与主轴（`rig`）以及种子色支持均按当前叠层动态解析。支持 HKCU 免管理员文件关联（内嵌专属图标 `,1`）、双击弹出确认框导入与**直接拖拽到设置窗口导入**，详见 [光标包开发与使用指南](docs/cursor-pack-guide.md)。
-- **解耦 `.ffmpack` 动效包与多包叠层**：内置 **Fluctus Motion**（`assets/packs/fluctus-motion.ffmpack`），覆盖 `move`、`switch`、`click`、`scroll`、`finder` 五类事件与 7 个预设动效。动效定义与事件绑定彻底解耦，通过独立槽位播放器（`SlotPlayer`）互斥调度，并支持 `ParamSchema` 声明式参数依赖（`enabled_when`）自动渲染独立行控件、每个来源包独立的虚线折叠标签盒。支持 HKCU 免管理员 `.ffmpack` 文件关联（内嵌专属图标 `,2`）、双击导入及拖拽导入，详见 [动效包开发与使用指南](docs/motion-pack-guide.md)。
+- **统一 `.ffcpack` 矢量光标包、多包叠层与热切换**：内置 **FIlide Cursor**（`assets/packs/filide-cursor.ffcpack`）完整收录 **30 个光标**（17 个 Windows 标准槽位 + 13 个扩展光标，含深浅色主题）；支持启用多个光标包叠加生效（后启用项覆盖前者），预览标签、指纹映射目标下拉框、径向对称（`radial`）与主轴（`rig`）以及种子色支持均按当前叠层动态解析。支持 HKCU 免管理员文件关联（内嵌专属图标 `,1`）、双击弹出确认框导入与**直接拖拽到设置窗口导入**，详见 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md)。
+- **解耦 `.ffmpack` 动效包与多包叠层**：内置 **Fluctus Motion**（`assets/packs/fluctus-motion.ffmpack`），覆盖 `move`、`switch`、`click`、`scroll`、`finder` 五类事件与 7 个预设动效。动效定义与事件绑定彻底解耦，通过独立槽位播放器（`SlotPlayer`）互斥调度，并支持 `ParamSchema` 声明式参数依赖（`enabled_when`）自动渲染独立行控件、每个来源包独立的虚线折叠标签盒。支持 HKCU 免管理员 `.ffmpack` 文件关联（内嵌专属图标 `,2`）、双击导入及拖拽导入，详见 [动效包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md)。
 - **扩展光标轮廓指纹识别与原生隐藏**：集中维护于 `crates/cursor-platform-win/src/cursor_mappings.rs`。采用 **32×32 归一化轮廓 + `luma_mask` 明暗掩码**（1024 bit，支持彩色及 Win32 单色 `(AND, XOR)` 光标）与 `HCURSOR` 句柄缓存，内置 **10 个** Chromium / Windows 常见扩展光标模板（`grab`、`grabbing`、`copy`、`alias`、`col-resize`、`row-resize`、`vertical-text`、`cell`、`zoom-in`、`zoom-out`）。设置界面提供指纹管理、按光标包分组的目标下拉框、32×32 轮廓与内部明暗叠加预览，支持全局热键、倒计时及 15 秒自动采集（自动跳过已知标准系统光标，未指定目标的条目先存为待分配）；命中自定义或扩展光标时按需动态加载系统 `magnification.dll`（`MagShowSystemCursor`）无注入隐藏原生光标，退出或切回标准光标时自动恢复。
 - **`material-colors`（HCT / MD3）动态色板**：用户选择种子色后，由 `material-colors` 统一驱动光标语义色令牌与设置界面（Fluctus Dashboard）的浅/深色 MD3 主题；固定色（如警示红）与 `recolorable: false` 局部保持不变，点击「恢复默认」可重置为当前生效光标包的 `default_seed`。
 - **Per-Monitor DPI V2 与清晰渲染**：进程启动即启用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` 并嵌入 `assets/app.manifest`，悬浮层按当前指针所在显示器的 DPI 以物理像素 1:1 缩放渲染；GUI 预览框使用 `320×320`（`2×` 超采样）输出到 `160×160` 区域。
@@ -64,7 +64,7 @@ Filide Fluctus Cursor 支持通过 `.ffcpack` 光标包和 `.ffmpack` 动效包�
 - **人工入库**：维护者确认包内容、预览图和分发协议后添加 `approved` 标签，包会自动写入社区仓库并更新索引。
 - **PR 备用入口**：需要批量维护或直接使用 Git 的开发者，可以按社区仓库说明提交 PR。
 
-社区仓库中的包可以在设置界面的「主题与拓展」中导入，也可以通过文件关联或拖拽导入。包格式和字段说明见 [光标包开发与使用指南](docs/cursor-pack-guide.md) 与 [动效包开发与使用指南](docs/motion-pack-guide.md)。
+社区仓库中的包可以在设置界面的「主题与拓展」中导入，也可以通过文件关联或拖拽导入。包格式和字段说明见 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md) 与 [动效包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md)。
 
 ## 常用操作与快捷键
 
@@ -120,10 +120,7 @@ Filide-Fluctus-Cursor/
 │   ├── cursor-gui/           # eframe / egui MD3 设置界面（多包叠层热切换、ParamSchema 自动渲染、完整内嵌 FilideFontSC）
 │   ├── cursor-guard/         # 独立崩溃恢复守护进程
 │   └── cursor-app/           # 统一入口（主循环、托盘线程、--gui / --guard / --import 分发、build.rs 多图标嵌入）
-└── docs/
     ├── architecture.md
-    ├── cursor-pack-guide.md  # .ffcpack 光标包格式规范与制作指南
-    ├── motion-pack-guide.md  # .ffmpack 动效包格式规范与制作指南
     └── recovery-protocol.md
 ```
 
