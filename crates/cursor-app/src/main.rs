@@ -222,6 +222,8 @@ fn main() -> Result<()> {
         LaunchMode::Gui { config, import } => {
             logging::init();
             let path = resolve_config_path(config);
+            cursor_platform_desktop::prepare_gui_process()
+                .map_err(|err| anyhow::anyhow!("could not activate settings GUI: {err}"))?;
             cursor_gui::run_gui_with_services(path, import, services)
                 .map_err(|err| anyhow::anyhow!("settings GUI failed: {err}"))
         }
