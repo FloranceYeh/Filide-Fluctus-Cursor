@@ -46,7 +46,27 @@ cursor-render     cursor-platform
 
 `SceneAnimator::step` 共用移动、拖尾、按钮、滚轮、查找放大和切换动画。`RigVectorRenderer` 使用相同包与变换生成像素。`PresentationGate` 允许保持动画与输入更新频率，同时降低画面提交频率。原生消息循环和线程亲和性由后端保留。
 
-`CursorFrame` 包含预乘 RGBA8、图像像素尺寸、桌面位置和延迟采样许可，提交前检查尺寸与字节数。桌面位置使用配套输入后端的坐标空间。Windows 沿用物理屏幕像素。使用逻辑点的后端必须在显示边界处理缩放、热点和动效灵敏度，避免将两种单位直接混用。跨显示器、负坐标、缩放与热点需要原生集成测试。
+### 坐标与缩放基准
+
+输入、动效和图像输出分别保留明确的单位。
+
+| 边界 | macOS | Windows | 后续 Linux 后端 |
+| --- | --- | --- | --- |
+| 原生桌面位置与窗口定位 | pt，可含负数和小数 | DPI-aware 物理 px | 由桌面协议定义 |
+| 每个逻辑单位对应的原生输入单位 | 1 | 所在显示器 DPI / 96 | 由后端提供 |
+| 动效位置、速度、拖尾偏移 | 逻辑单位及逻辑单位/秒 | 逻辑单位及逻辑单位/秒 | 复用相同基准 |
+| 每个逻辑单位对应的输出像素 | 指针采样点所属屏幕的 backing scale | 所在显示器 DPI / 96 | 由后端提供，可支持小数倍率 |
+| 图像缓冲区 | 物理像素 | 物理像素 | 物理像素 |
+
+一个逻辑单位在 macOS 对应一个屏幕 pt，在 Windows 对应一个 96 DPI DIP。这是共享动效的数值基准，不承诺不同显示器上的物理毫米大小一致。[Apple 高分辨率指南](https://developer.apple.com/library/archive/documentation/GraphicsAnimation/Conceptual/HighResolutionOSX/Explained/Explained.html)说明屏幕 pt 与物理英寸没有固定关系。[Microsoft DPI 指南](https://learn.microsoft.com/en-us/windows/win32/learnwin32/dpi-and-device-independent-pixels)定义 Windows DIP 与 DPI 的换算。这里不进行印刷 pt 的 72/96 换算。
+
+`MotionCoordinates` 从原生采样生成独立的连续逻辑位置，供 `SceneAnimator` 使用。每次把相邻原生位置之差除以当前原生输入倍率，累计到逻辑位置，同时归一化速度。首次采样建立原点。显示器倍率改变而指针静止时，逻辑位置保持不变。桌面暂停恢复时可以丢弃原生位置历史并保留逻辑锚点。原生采样继续用于窗口定位、显示器选择及系统避让。
+
+`RigVectorRenderer::set_base_scale` 只表示用户选择的光标大小，`set_output_scale` 表示每逻辑单位的图像像素数。包内几何、拖拽形变和切换中心继续使用 viewBox 单位。几何最终乘以用户大小和输出倍率，屏幕相对热点与拖尾偏移只乘输出倍率。拖尾半径跟随用户大小。SSAA 作为独立的内部采样倍率，在降采样后保持相同的输出尺寸。
+
+`CursorFrame` 包含预乘 RGBA8、物理像素尺寸、浮点原生桌面位置和延迟采样许可，提交前检查尺寸、字节数及位置有限性。macOS 保留小数 pt，Windows 在调用整数原生窗口接口前取整。有拖尾时使用采样锚点，避免整条路径随延迟采样位移。macOS 延迟采样跨越 backing scale 边界时，沿用本帧采样位置，下一帧更新输出密度。
+
+已有配置和包中的 `px`、`px/s` 标签及 `_px` 字段名继续兼容。动效速度阈值按逻辑单位/秒解释，包内长度按未缩放的几何单位解释。Windows 在高 DPI 下的速度触发与 100% 缩放对齐。Linux 尚无原生运行时，需要后端分别声明输入倍率和输出倍率。跨显示器真实桌面轨迹、负坐标、缩放与热点仍需要原生集成测试。
 
 实时动画持续使用统一算法。静态图像注册与预先生成的帧动画无法单独证明原生后端已支持输入驱动的实时形变。
 

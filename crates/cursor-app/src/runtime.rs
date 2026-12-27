@@ -185,6 +185,7 @@ pub struct AppRuntime {
     output_period: Duration,
     presentation_gate: PresentationGate,
     scene: SceneAnimator,
+    motion_coordinates: cursor_core::MotionCoordinates,
     renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
     dpi_scale: f32,
@@ -222,7 +223,11 @@ impl AppRuntime {
         renderer.set_seed_color(config.cursor_seed_color);
         renderer.set_supersample_2x(config.supersample_2x);
         let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
-        renderer.set_base_scale(dpi_scale * config.cursor_size_scale);
+        renderer.set_base_scale(config.cursor_size_scale);
+        renderer.set_output_scale(
+            cursor_core::CoordinateScale::new(dpi_scale)
+                .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
+        );
         tracing::info!(theme = ?config.theme, "initialized exact code-generated RigVectorRenderer");
 
         let backup_path = default_backup_path();
@@ -261,6 +266,7 @@ impl AppRuntime {
             output_period: Duration::from_secs_f64(1.0 / 60.0),
             presentation_gate: Default::default(),
             scene,
+            motion_coordinates: Default::default(),
             renderer,
             motion_registry,
             dpi_scale,
@@ -304,8 +310,7 @@ impl AppRuntime {
         self.renderer.set_theme(next.theme);
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
-        self.renderer
-            .set_base_scale(self.dpi_scale * next.cursor_size_scale);
+        self.renderer.set_base_scale(next.cursor_size_scale);
         self.shell_guard
             .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
         let sync_requested = next.static_sync_revision != self.applied_static_revision;
@@ -580,6 +585,7 @@ impl AppRuntime {
 
         if self.desktop_suspended {
             self.tracker.reset_input_history();
+            self.motion_coordinates.reset_input_history();
         }
         let snap = self.tracker.sample_cursor(now_sec)?;
         let monitor_dpi = cursor_platform_win::dpi::dpi_for_point(
@@ -589,11 +595,18 @@ impl AppRuntime {
         let new_dpi_scale = (monitor_dpi as f32 / 96.0).clamp(1.0, 4.0);
         if (new_dpi_scale - self.dpi_scale).abs() > 1e-3 {
             self.dpi_scale = new_dpi_scale;
-            self.renderer
-                .set_base_scale(self.dpi_scale * self.config.cursor_size_scale);
+            self.renderer.set_output_scale(
+                cursor_core::CoordinateScale::new(self.dpi_scale)
+                    .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
+            );
             self.shell_guard
                 .set_cursor_scale(self.dpi_scale * self.config.cursor_size_scale);
         }
+        let motion = self.motion_coordinates.normalize(
+            &snap,
+            cursor_core::CoordinateScale::new(self.dpi_scale)
+                .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
+        );
         let inspection = self.shell_guard.inspect_detailed_at(
             !self.tray.is_paused(),
             snap.position.x as i32,
@@ -679,7 +692,7 @@ impl AppRuntime {
         }
 
         let scene_frame = self.scene.step(
-            &snap,
+            &motion,
             dt,
             &self.config,
             &self.motion_registry,
@@ -715,7 +728,7 @@ impl AppRuntime {
             self.renderer
                 .render_frame(scene_frame.kind, &scene_frame.transform)?;
             let (w, h) = self.renderer.frame_size();
-            let sampled = (snap.position.x as i32, snap.position.y as i32);
+            let sampled = (snap.position.x as f64, snap.position.y as f64);
             self.overlay.present_cursor(CursorFrame {
                 width: w,
                 height: h,
@@ -765,6 +778,7 @@ impl AppRuntime {
             }
             self.scene.reset_pointer();
             self.tracker.reset_input_history();
+            self.motion_coordinates.reset_input_history();
             self.scene.reset_finder(&self.config);
             self.last_mode = None;
             self.presentation_gate = PresentationGate::default();

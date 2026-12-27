@@ -3,6 +3,7 @@
 //! OS-agnostic simulation, policy, and configuration types for Filide-Fluctus-Cursor.
 
 pub mod config;
+pub mod coordinates;
 pub mod finder;
 pub mod inertia;
 pub mod motion_pack;
@@ -23,6 +24,7 @@ pub use config::{
     InertiaConfig, MotionCurve, MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionCenterMode,
     TransitionConfig, TransitionStyle,
 };
+pub use coordinates::{CoordinateScale, MotionCoordinates};
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{

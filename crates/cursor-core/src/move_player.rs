@@ -7,7 +7,7 @@ use crate::{
     MotionSample, MoveDriver, ParamValue,
 };
 
-/// A point on the path behind the hotspot, in screen pixels, newest first.
+/// A point behind the hotspot in logical animation units, newest first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrailPoint {
     pub offset: Vec2,

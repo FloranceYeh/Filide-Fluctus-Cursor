@@ -93,8 +93,8 @@ impl MacCursorPresenter {
         self.window.pump_events();
     }
 
-    pub fn pointer_scale(&self) -> f64 {
-        self.window.pointer_scale()
+    pub fn backing_scale_at(&self, position: (f64, f64)) -> f64 {
+        self.window.backing_scale_at(position)
     }
     pub fn take_scroll(&mut self) -> i32 {
         self.window.take_scroll()
