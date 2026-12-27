@@ -11,8 +11,34 @@ use cursor_core::{Config, ThemeVariant};
 use cursor_gui::SettingsCommand;
 use cursor_platform_macos::status::{CursorState, MenuAction, StatusMenu};
 
-const START: u8 = b'G';
-const READY: u8 = b'R';
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionCommand {
+    Start,
+    Ready,
+    Focus,
+    ToggleTheme,
+}
+
+impl SessionCommand {
+    fn to_byte(self) -> u8 {
+        match self {
+            Self::Start => b'G',
+            Self::Ready => b'R',
+            Self::Focus => b'F',
+            Self::ToggleTheme => b'T',
+        }
+    }
+
+    fn from_byte(byte: u8) -> Option<Self> {
+        match byte {
+            b'G' => Some(Self::Start),
+            b'R' => Some(Self::Ready),
+            b'F' => Some(Self::Focus),
+            b'T' => Some(Self::ToggleTheme),
+            _ => None,
+        }
+    }
+}
 
 fn readable(pipe: &impl AsRawFd) -> io::Result<bool> {
     let mut fd = libc::pollfd {
@@ -35,12 +61,16 @@ fn readable(pipe: &impl AsRawFd) -> io::Result<bool> {
 }
 
 // Do not use buffered Stdin: a read-ahead would hide queued commands from poll.
-fn read_command() -> io::Result<u8> {
+fn read_command() -> io::Result<SessionCommand> {
     let mut byte = 0u8;
     loop {
         // SAFETY: the session exclusively reads stdin into one writable byte.
         match unsafe { libc::read(libc::STDIN_FILENO, (&mut byte as *mut u8).cast(), 1) } {
-            1 => return Ok(byte),
+            1 => {
+                return SessionCommand::from_byte(byte).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid session command")
+                });
+            }
             0 => return Err(io::ErrorKind::UnexpectedEof.into()),
             _ => {
                 let error = io::Error::last_os_error();
@@ -57,12 +87,15 @@ pub fn accept() -> anyhow::Result<()> {
         !io::stdin().is_terminal(),
         "start this process from the menu bar"
     );
-    anyhow::ensure!(read_command()? == START, "invalid session start command");
+    anyhow::ensure!(
+        read_command()? == SessionCommand::Start,
+        "invalid session start command"
+    );
     Ok(())
 }
 
 pub fn ready() -> io::Result<()> {
-    io::stdout().write_all(&[READY])?;
+    io::stdout().write_all(&[SessionCommand::Ready.to_byte()])?;
     io::stdout().flush()
 }
 
@@ -70,16 +103,13 @@ pub fn control_pending() -> io::Result<bool> {
     readable(&io::stdin())
 }
 
-const FOCUS: u8 = b'F';
-const THEME: u8 = b'T';
-
 pub fn settings_command() -> Option<SettingsCommand> {
     match control_pending() {
         Ok(false) => None,
         Err(_) => Some(SettingsCommand::Close),
         Ok(true) => Some(match read_command() {
-            Ok(FOCUS) => SettingsCommand::Focus,
-            Ok(THEME) => SettingsCommand::ToggleTheme,
+            Ok(SessionCommand::Focus) => SettingsCommand::Focus,
+            Ok(SessionCommand::ToggleTheme) => SettingsCommand::ToggleTheme,
             _ => SettingsCommand::Close,
         }),
     }
@@ -99,16 +129,16 @@ impl Session {
             command.stdout(Stdio::piped());
         }
         let mut session = Self(command.spawn()?);
-        session.send(START)?;
+        session.send(SessionCommand::Start)?;
         Ok(session)
     }
 
-    fn send(&mut self, command: u8) -> Result<()> {
+    fn send(&mut self, command: SessionCommand) -> Result<()> {
         self.0
             .stdin
             .as_mut()
             .context("missing control pipe")?
-            .write_all(&[command])?;
+            .write_all(&[command.to_byte()])?;
         Ok(())
     }
 
@@ -119,7 +149,10 @@ impl Session {
         }
         let mut byte = [0];
         output.read_exact(&mut byte)?;
-        anyhow::ensure!(byte[0] == READY, "invalid runtime response");
+        anyhow::ensure!(
+            SessionCommand::from_byte(byte[0]) == Some(SessionCommand::Ready),
+            "invalid runtime response"
+        );
         Ok(true)
     }
 }
@@ -179,13 +212,13 @@ impl Resident {
     fn handle(&mut self, action: MenuAction) -> Result<()> {
         match action {
             MenuAction::Settings => match &mut self.gui {
-                Some(gui) => gui.send(FOCUS)?,
+                Some(gui) => gui.send(SessionCommand::Focus)?,
                 None => self.gui = Some(Session::start(&self.path, "--macos-settings")?),
             },
             MenuAction::ToggleTheme => {
                 // With settings open it remains the only writer of the config.
                 if let Some(gui) = &mut self.gui {
-                    gui.send(THEME)?;
+                    gui.send(SessionCommand::ToggleTheme)?;
                 } else {
                     let mut config: Config = serde_json::from_slice(&std::fs::read(&self.path)?)?;
                     config.theme = match config.theme {
@@ -243,5 +276,23 @@ pub fn run(path: PathBuf) -> Result<()> {
                 return Ok(());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionCommand;
+
+    #[test]
+    fn session_commands_round_trip_the_legacy_bytes() {
+        for command in [
+            SessionCommand::Start,
+            SessionCommand::Ready,
+            SessionCommand::Focus,
+            SessionCommand::ToggleTheme,
+        ] {
+            assert_eq!(SessionCommand::from_byte(command.to_byte()), Some(command));
+        }
+        assert_eq!(SessionCommand::from_byte(0), None);
     }
 }
