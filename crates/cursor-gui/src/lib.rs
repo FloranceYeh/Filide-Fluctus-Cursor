@@ -11,6 +11,8 @@ mod preview;
 mod seed_color_picker;
 mod shell;
 mod widgets;
+#[cfg(windows)]
+mod win_polling;
 
 pub use launch::{
     capture_status_signal_path, elevate_request_signal_path, pending_import_signal_path, run_gui,
@@ -1036,33 +1038,7 @@ impl eframe::App for SettingsApp {
         #[cfg(windows)]
         self.poll_hotkey_recording(ctx);
         #[cfg(windows)]
-        if self.last_fp_poll.elapsed().as_millis() >= 250 {
-            self.last_fp_poll = Instant::now();
-            let status_signal = capture_status_signal_path(&self.config_path);
-            let mut got_status_signal = false;
-            if status_signal.exists() {
-                if let Ok(msg) = fs::read_to_string(&status_signal) {
-                    let trimmed = msg.trim();
-                    if !trimmed.is_empty() {
-                        self.status_text = trimmed.to_owned();
-                        got_status_signal = true;
-                    }
-                }
-                let _ = fs::remove_file(&status_signal);
-            }
-            if got_status_signal || self.page == NavPage::Fingerprints {
-                let latest = FingerprintConfigFile::load(&self.fp_path);
-                if latest != self.fp_config && !self.fp_dirty {
-                    if !got_status_signal && latest.custom.len() > self.fp_config.custom.len() {
-                        self.status_text = format!(
-                            "已加载 {} 条新抓拍指纹，请在待处理列表中设置映射",
-                            latest.custom.len() - self.fp_config.custom.len()
-                        );
-                    }
-                    self.fp_config = latest;
-                }
-            }
-        }
+        win_polling::poll_capture_status(self);
         if self.page == NavPage::Fingerprints {
             ctx.request_repaint_after(std::time::Duration::from_millis(400));
         }
