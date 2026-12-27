@@ -5,13 +5,13 @@ mod logging;
 mod macos_prototype;
 #[cfg(target_os = "macos")]
 mod macos_session;
-#[cfg(windows)]
-mod runtime;
 mod settings;
 #[cfg(windows)]
-mod tray;
-#[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_runtime;
+#[cfg(windows)]
+mod windows_tray;
 
 use std::path::PathBuf;
 

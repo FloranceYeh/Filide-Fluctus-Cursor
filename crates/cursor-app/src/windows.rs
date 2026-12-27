@@ -108,7 +108,7 @@ pub fn run(args: &[String], import_path: Option<PathBuf>) -> Result<()> {
     };
 
     // Recover any leftover cursor backup from a previous unclean shutdown.
-    let backup_path = runtime::default_backup_path();
+    let backup_path = windows_runtime::default_backup_path();
     if backup_path.exists() {
         tracing::warn!(
             backup = %backup_path.display(),
@@ -126,7 +126,7 @@ pub fn run(args: &[String], import_path: Option<PathBuf>) -> Result<()> {
         "starting Filide-Fluctus-Cursor"
     );
 
-    let mut rt = runtime::AppRuntime::new(config, config_path)?;
+    let mut rt = windows_runtime::AppRuntime::new(config, config_path)?;
     if let Some(path) = import_path {
         rt.handle_import_request(&path);
     }

@@ -35,7 +35,7 @@ cursor-render     cursor-platform
 | `cursor-platform-win` | Win32 输入、呈现、系统光标、DPI、shell、WinINet 和服务适配 | 保留 Windows 原生策略 |
 | `cursor-platform-macos` | CoreGraphics 采样、AppKit 透明窗口、系统模板与隐藏计数 | 由 `cursor-app` 在 macOS 目标直接引用，接入菜单常驻实验运行时 |
 | `cursor-gui` | 共用页面、预览、包管理、市场及设置状态 | 通用操作通过注入服务，Windows 页面单独编译 |
-| `cursor-app` | 命令行分发、配置与启动组合 | `windows.rs`、`runtime.rs`、`tray.rs` 仅用于 Windows |
+| `cursor-app` | 命令行分发、配置与启动组合 | `windows.rs`、`windows_runtime.rs`、`windows_tray.rs` 仅用于 Windows |
 | `cursor-guard` | Windows 异常恢复辅助进程 | 其他平台明确返回失败 |
 
 渲染 crate 在集成测试中以开发依赖使用平台契约，生产依赖保持独立。

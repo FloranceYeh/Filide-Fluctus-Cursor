@@ -23,7 +23,9 @@ use cursor_platform_win::PlatformError;
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer, SceneAnimator};
 
 use crate::settings::{save_config, ConfigWatcher};
-use crate::tray::{spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent};
+use crate::windows_tray::{
+    spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent,
+};
 
 const OVERLAY_SIZE: u32 = 384;
 
