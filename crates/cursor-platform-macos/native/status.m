@@ -17,11 +17,6 @@
     return entry;
 }
 - (void)selectCommand:(NSMenuItem *)sender { self.command = (int)sender.tag; }
-- (void)showMenu:(NSStatusBarButton *)button {
-    [button highlight:YES];
-    [_menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, button.isFlipped ? NSMaxY(button.bounds) : NSMinY(button.bounds)) inView:button];
-    [button highlight:NO];
-}
 @end
 
 void *ffc_status_create(void) {
@@ -32,15 +27,16 @@ void *ffc_status_create(void) {
         if (!button) return NULL;
         button.title = @"FFC";
         button.toolTip = @"Filide Fluctus Cursor";
-        button.target = status;
-        button.action = @selector(showMenu:);
-        [button sendActionOn:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown];
         status.menu = [NSMenu new];
         [status add:@"打开设置…" command:1];
         status.toggle = [status add:@"启用动态光标" command:2];
         [status add:@"切换明暗主题" command:3];
         [status.menu addItem:NSMenuItem.separatorItem];
         [status add:@"退出并还原光标" command:4];
+        // Let AppKit own status-item menu tracking. This makes one click
+        // select an item and avoids a second event round-trip through the
+        // custom popup action.
+        status.item.menu = status.menu;
         return (__bridge_retained void *)status;
     }
 }

@@ -11,6 +11,9 @@ cursor-platform.workspace = true
 [target.'cfg(windows)'.dependencies]
 cursor-platform-win.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+cursor-platform-macos.workspace = true
+
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rfd.workspace = true
 
