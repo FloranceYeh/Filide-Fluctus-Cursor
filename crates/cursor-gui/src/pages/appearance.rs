@@ -138,7 +138,13 @@ impl SettingsApp {
                             "固定配色"
                         };
                         let resp = btn.on_hover_text(format!(
-                            "{seed_tag}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}"
+                            "{seed_tag}{}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
+                            crate::marketplace::min_version_warning(
+                                entry.min_ffc_version.as_deref(),
+                                env!("CARGO_PKG_VERSION"),
+                            )
+                            .map(|w| format!("\n⚠ {w}"))
+                            .unwrap_or_default()
                         ));
                         resp.context_menu(|ui| {
                             if ui.button("删除此光标包").clicked() {
@@ -244,11 +250,24 @@ impl SettingsApp {
                                         &self.config.active_motion_pack_paths(),
                                     );
                                     self.motion_registry = reg;
-                                    self.status_text = format!(
-                                        "已导入并启用动效包：{}（{} 个动效）",
-                                        pack.name,
-                                        pack.motions.len()
-                                    );
+                                    self.status_text = if let Some(warn) =
+                                        crate::marketplace::min_version_warning(
+                                            pack.min_ffc_version.as_deref(),
+                                            env!("CARGO_PKG_VERSION"),
+                                        )
+                                    {
+                                        format!(
+                                            "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
+                                            pack.name,
+                                            pack.motions.len()
+                                        )
+                                    } else {
+                                        format!(
+                                            "已导入并启用动效包：{}（{} 个动效）",
+                                            pack.name,
+                                            pack.motions.len()
+                                        )
+                                    };
                                     self.dirty = true;
                                 }
                                 Err(err) => {
@@ -309,8 +328,14 @@ impl SettingsApp {
                         });
                     } else {
                         let resp = btn.on_hover_text(format!(
-                            "{} 个动效\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
-                            entry.motion_count
+                            "{} 个动效{}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
+                            entry.motion_count,
+                            crate::marketplace::min_version_warning(
+                                entry.min_ffc_version.as_deref(),
+                                env!("CARGO_PKG_VERSION"),
+                            )
+                            .map(|w| format!("\n⚠ {w}"))
+                            .unwrap_or_default()
                         ));
                         resp.context_menu(|ui| {
                             if ui.button("删除此动效包").clicked() {

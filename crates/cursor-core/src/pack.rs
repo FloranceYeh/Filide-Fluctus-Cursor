@@ -17,6 +17,8 @@ pub struct CursorPack {
     pub version: String,
     #[serde(default)]
     pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_ffc_version: Option<String>,
     #[serde(default = "default_canvas_size")]
     pub canvas_size: f32,
     #[serde(default)]

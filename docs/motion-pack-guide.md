@@ -25,7 +25,7 @@
    - 由用户配置（`motion_bindings` 与 `motion_param_overrides`）或动效包 `presets` 决定哪个事件槽位使用哪条 `motion`、播放时长 `duration_ms` 以及参数覆盖映射 `params`。
    - 缺失的 `key` 自动回退到 `ParamSchema.default`，未知或过期 `key` 自动忽略。
 3. **`MotionPack`（顶层文档）**
-   - 包含 `format_version`、`name`、可选 `version`（默认 `"1.0.0"`）、可选 `author`、`motions` 与可选 `presets`。
+   - 包含 `format_version`、`name`、可选 `version`（默认 `"1.0.0"`）、可选 `author`、可选 `min_ffc_version`（本地导入低于该版本时仅警告不拦截）、`motions` 与可选 `presets`。
 
 ## 3. 内置事件大类（`MotionEventKind`）
 

@@ -576,6 +576,8 @@ pub struct MotionPack {
     pub version: String,
     #[serde(default)]
     pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_ffc_version: Option<String>,
     #[serde(default)]
     pub motions: Vec<MotionDef>,
     #[serde(default)]
