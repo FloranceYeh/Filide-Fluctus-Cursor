@@ -1,7 +1,9 @@
 #[cfg(target_os = "windows")]
 pub(crate) fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-    const DWMWCP_ROUND: i32 = 2;
+    // Disable Windows 11 automatic native rounding on frameless windows so the
+    // app-drawn 14 px rounded frame is the sole source of window corners.
+    const DWMWCP_DONOTROUND: i32 = 1;
 
     #[link(name = "user32")]
     extern "system" {
@@ -23,7 +25,7 @@ pub(crate) fn apply_native_window_rounding(_cc: &eframe::CreationContext<'_>) {
     unsafe {
         let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
         if hwnd != 0 {
-            let pref = DWMWCP_ROUND;
+            let pref = DWMWCP_DONOTROUND;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE,
