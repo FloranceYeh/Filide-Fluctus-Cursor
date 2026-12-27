@@ -328,3 +328,78 @@ fn paginate_range_handles_empty_partial_and_clamp() {
     assert_eq!(paginate_range(23, 2, 10), (2, 3, 20, 23));
     assert_eq!(paginate_range(23, 9, 10), (2, 3, 20, 23));
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn injected_services_drive_index_preview_and_verified_install_workers() {
+    use crate::test_services::TestServices;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc-injected-market-{stamp}"));
+    let bytes = include_bytes!("../../../../assets/packs/fluctus-extra.ffmpack");
+    let preview_url = "https://example.test/preview.png";
+    let download_url = "https://example.test/shared.ffmpack";
+    let index = serde_json::json!({
+        "schema_version": 1,
+        "packs": [{
+            "type": "motion", "name": "Injected pack", "version": "1.0.0",
+            "file": "motion-packs/test/shared.ffmpack", "size_bytes": bytes.len(),
+            "sha256": sha256_hex(bytes), "download_url": download_url
+        }]
+    })
+    .to_string()
+    .into_bytes();
+    let mut mock = TestServices::new(dir.clone());
+    mock.responses
+        .insert(DEFAULT_INDEX_URL.into(), index.clone());
+    mock.responses.insert(download_url.into(), bytes.to_vec());
+    mock.responses.insert(
+        preview_url.into(),
+        tiny_skia::Pixmap::new(2, 2)
+            .expect("pixmap")
+            .encode_png()
+            .expect("PNG"),
+    );
+    let services = Arc::new(mock);
+    let mut market = MarketplaceState::new(services.clone());
+    let ctx = egui::Context::default();
+    market.request_refresh(&ctx);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while market.is_loading_index() {
+        market.poll(&ctx);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "index worker timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let entry = market.index().expect("injected index").packs[0].clone();
+    assert_eq!(
+        fs::read(dir.join("cache/index.json")).expect("cache"),
+        index
+    );
+    market.request_preview(preview_url, &ctx);
+    market.request_install(entry.clone(), dir.join("packs"), &ctx);
+    let mut installed = Vec::new();
+    while market.is_installing(&entry.unique_key()) || market.preview_texture(preview_url).is_none()
+    {
+        installed.extend(market.poll(&ctx));
+        assert!(!market.preview_failed(preview_url));
+        assert!(
+            std::time::Instant::now() < deadline,
+            "pack or preview worker timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(installed.len(), 1);
+    assert_eq!(fs::read(&installed[0].path).expect("installed pack"), bytes);
+    assert!(preview_cache_path(&dir.join("cache"), preview_url).exists());
+    let calls = services.requests.lock().expect("requests");
+    assert!(calls.contains(&(DEFAULT_INDEX_URL.into(), MAX_INDEX_BYTES)));
+    assert!(calls.contains(&(download_url.into(), MAX_PACK_BYTES)));
+    assert!(calls.contains(&(preview_url.into(), MAX_PREVIEW_BYTES)));
+    assert_eq!(calls.len(), 3);
+    fs::remove_dir_all(dir).expect("cleanup");
+}

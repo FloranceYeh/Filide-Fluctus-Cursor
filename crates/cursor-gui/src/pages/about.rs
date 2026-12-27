@@ -9,14 +9,20 @@ use crate::{IssueTemplate, SettingsApp};
 
 pub(crate) const GITHUB_HOME_URL: &str = "https://github.com/FloranceYeh";
 pub(crate) const REPO_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor";
-pub(crate) const RELEASES_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases";
-pub(crate) const ISSUES_NEW_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new";
+pub(crate) const RELEASES_URL: &str =
+    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases";
+pub(crate) const ISSUES_NEW_URL: &str =
+    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new";
 pub(crate) const FILIDE_CURSOR_URL: &str = "https://github.com/FloranceYeh/Filide-Cursor";
 pub(crate) const FILIDE_FONT_URL: &str = "https://github.com/FloranceYeh/Filide-Font";
 pub(crate) const MAX_ISSUE_URL_LEN: usize = 6000;
 
 /// Vector geometry for the rounded trapezoid cursor silhouette (matches `scripts/generate_pack_icons.py`).
-pub(crate) fn rounded_polygon_points(points: &[(f32, f32)], radii: &[f32], steps: usize) -> Vec<egui::Pos2> {
+pub(crate) fn rounded_polygon_points(
+    points: &[(f32, f32)],
+    radii: &[f32],
+    steps: usize,
+) -> Vec<egui::Pos2> {
     let mut out = Vec::with_capacity(points.len() * (steps + 1));
     let n = points.len();
     for i in 0..n {
@@ -94,15 +100,22 @@ pub(crate) fn format_pack_list(paths: &[String], builtin_name: &str) -> String {
     }
 }
 
-pub(crate) fn build_diagnostics_text(config: &Config, os_version: &str, elevated: bool, dpi: u32) -> String {
-    let dpi_pct = ((dpi as f32 / 96.0) * 100.0).round() as u32;
+pub(crate) fn build_diagnostics_text(
+    config: &Config,
+    os_version: &str,
+    elevated: Option<bool>,
+    dpi: Option<u32>,
+) -> String {
+    let dpi_text = dpi
+        .map(|dpi| format!("{dpi} ({}%)", ((dpi as f32 / 96.0) * 100.0).round() as u32))
+        .unwrap_or_else(|| "不适用".into());
     let cursor_packs = config.active_cursor_pack_paths();
     let motion_packs = config.active_motion_pack_paths();
     format!(
         "- 版本: v{version}
 - 系统版本: {os_version} ({arch})
 - 管理员权限: {elevated}
-- 系统 DPI: {dpi} ({dpi_pct}%)
+- 系统 DPI: {dpi_text}
 - 帧率上限 (max_fps): {max_fps}
 - 全屏让位 (yield_on_fullscreen): {yield_fs}
 - 提权窗口让位 (yield_on_elevated): {yield_el}
@@ -113,9 +126,12 @@ pub(crate) fn build_diagnostics_text(config: &Config, os_version: &str, elevated
         version = env!("CARGO_PKG_VERSION"),
         os_version = os_version,
         arch = std::env::consts::ARCH,
-        elevated = if elevated { "是" } else { "否" },
-        dpi = dpi,
-        dpi_pct = dpi_pct,
+        elevated = match elevated {
+            Some(true) => "是",
+            Some(false) => "否",
+            None => "不适用",
+        },
+        dpi_text = dpi_text,
         max_fps = config.max_fps,
         yield_fs = config.yield_on_fullscreen,
         yield_el = config.yield_on_elevated,
@@ -151,8 +167,8 @@ pub(crate) fn build_issue_template(
     template: IssueTemplate,
     config: &Config,
     os_version: &str,
-    elevated: bool,
-    dpi: u32,
+    elevated: Option<bool>,
+    dpi: Option<u32>,
 ) -> String {
     let diag = build_diagnostics_text(config, os_version, elevated, dpi);
     match template {
@@ -221,7 +237,6 @@ pub(crate) fn open_directory(dir: &Path) -> Result<(), String> {
     let status = std::process::Command::new("xdg-open").arg(dir).spawn();
     status.map(|_| ()).map_err(|e| e.to_string())
 }
-
 
 impl SettingsApp {
     pub(crate) fn render_playground(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
@@ -335,7 +350,11 @@ impl SettingsApp {
                         ui.add_space(8.0);
 
                         for (label, url, hint) in [
-                            ("GitHub 主页 ↗", GITHUB_HOME_URL, "打开 FloranceYeh GitHub 主页"),
+                            (
+                                "GitHub 主页 ↗",
+                                GITHUB_HOME_URL,
+                                "打开 FloranceYeh GitHub 主页",
+                            ),
                             ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
                             ("FIlide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
                             ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
@@ -397,8 +416,7 @@ impl SettingsApp {
                                     self.issue_feedback = Some("已打开配置目录".to_owned());
                                 }
                                 Err(err) => {
-                                    self.issue_feedback =
-                                        Some(format!("无法打开配置目录: {err}"));
+                                    self.issue_feedback = Some(format!("无法打开配置目录: {err}"));
                                 }
                             }
                         }
@@ -420,12 +438,11 @@ impl SettingsApp {
                             .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
                             .clicked()
                         {
-                            let os_ver = cursor_platform_win::elevation::os_version_string();
-                            let elevated =
-                                cursor_platform_win::elevation::is_current_process_elevated();
-                            let dpi = cursor_platform_win::dpi::system_dpi();
-                            let diag =
-                                build_diagnostics_text(&self.config, &os_ver, elevated, dpi);
+                            let diagnostics = self.services.diagnostics();
+                            let os_ver = diagnostics.os_version;
+                            let elevated = diagnostics.elevated;
+                            let dpi = diagnostics.system_dpi;
+                            let diag = build_diagnostics_text(&self.config, &os_ver, elevated, dpi);
                             ui.ctx().copy_text(diag);
                             self.issue_feedback = Some("已复制诊断信息到剪贴板".to_owned());
                         }
@@ -482,11 +499,12 @@ impl SettingsApp {
                                 tokens,
                             );
                             if self.issue_template != prev_template {
-                                let os_ver = cursor_platform_win::elevation::os_version_string();
-                                let elevated =
-                                    cursor_platform_win::elevation::is_current_process_elevated();
-                                let dpi = cursor_platform_win::dpi::system_dpi();
-                                self.issue_title = default_issue_title(self.issue_template).to_owned();
+                                let diagnostics = self.services.diagnostics();
+                                let os_ver = diagnostics.os_version;
+                                let elevated = diagnostics.elevated;
+                                let dpi = diagnostics.system_dpi;
+                                self.issue_title =
+                                    default_issue_title(self.issue_template).to_owned();
                                 self.issue_draft = build_issue_template(
                                     self.issue_template,
                                     &self.config,
@@ -526,7 +544,10 @@ impl SettingsApp {
                                     ui.add(
                                         egui::TextEdit::multiline(&mut self.issue_draft)
                                             .desired_width(editor_w)
-                                            .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(100.0)))
+                                            .min_size(egui::vec2(
+                                                editor_w,
+                                                (editor_h - 6.0).max(100.0),
+                                            ))
                                             .font(egui::FontId::proportional(12.0))
                                             .margin(Margin {
                                                 left: 10,
@@ -564,7 +585,9 @@ impl SettingsApp {
                                         if ui
                                             .add(submit_btn)
                                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .on_hover_text("将上方内容编码后打开 GitHub 新建 Issue 页面")
+                                            .on_hover_text(
+                                                "将上方内容编码后打开 GitHub 新建 Issue 页面",
+                                            )
                                             .clicked()
                                         {
                                             let url = build_issue_url(
@@ -605,11 +628,10 @@ impl SettingsApp {
                                             .on_hover_text("用当前模板与最新环境信息重置文本框")
                                             .clicked()
                                         {
-                                            let os_ver =
-                                                cursor_platform_win::elevation::os_version_string();
-                                            let elevated =
-                                                cursor_platform_win::elevation::is_current_process_elevated();
-                                            let dpi = cursor_platform_win::dpi::system_dpi();
+                                            let diagnostics = self.services.diagnostics();
+                                            let os_ver = diagnostics.os_version;
+                                            let elevated = diagnostics.elevated;
+                                            let dpi = diagnostics.system_dpi;
                                             self.issue_title =
                                                 default_issue_title(self.issue_template).to_owned();
                                             self.issue_draft = build_issue_template(

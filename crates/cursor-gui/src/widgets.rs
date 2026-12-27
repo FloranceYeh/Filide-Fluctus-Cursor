@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionRegistry, MotionStyle,
     ThemeVariant,
@@ -8,6 +6,7 @@ use cursor_render::RigVectorRenderer;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, semibold_family, Md3Tokens};
+#[cfg(windows)]
 use crate::HotkeySlot;
 
 pub(crate) fn page_heading(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
@@ -206,6 +205,7 @@ pub(crate) fn curve_label(curve: MotionCurve) -> &'static str {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(windows)]
 pub(crate) fn hotkey_row(
     ui: &mut egui::Ui,
     title: &str,
@@ -270,6 +270,7 @@ pub(crate) fn hotkey_row(
     });
 }
 
+#[cfg(windows)]
 pub(crate) fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key) -> Option<String> {
     let key_name = match key {
         egui::Key::A => "A",
@@ -368,52 +369,7 @@ pub(crate) fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key)
     Some(parts.join("+"))
 }
 
-pub(crate) fn paint_fingerprint_preview(
-    ui: &mut egui::Ui,
-    silhouette: &[u64; cursor_platform_win::fingerprint::SILHOUETTE_WORDS],
-    luma_mask: &[u64; cursor_platform_win::fingerprint::SILHOUETTE_WORDS],
-    size: f32,
-    tokens: Md3Tokens,
-) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(8), tokens.surface_container);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(8),
-        Stroke::new(1.0_f32, tokens.outline_variant),
-        egui::StrokeKind::Inside,
-    );
-    let dim = cursor_platform_win::fingerprint::FINGERPRINT_DIM;
-    let pad = 4.0;
-    let inner = (size - pad * 2.0).max(1.0);
-    let cell = inner / dim as f32;
-    let has_luma = luma_mask.iter().any(|&w| w != 0);
-    let mut mesh = egui::Mesh::default();
-    for gy in 0..dim {
-        for gx in 0..dim {
-            let bit = gy * dim + gx;
-            if (silhouette[bit / 64] & (1u64 << (bit % 64))) != 0 {
-                let is_dark = (luma_mask[bit / 64] & (1u64 << (bit % 64))) != 0;
-                let color = if has_luma && !is_dark {
-                    tokens.primary.linear_multiply(0.32)
-                } else {
-                    tokens.primary
-                };
-                let p0 = egui::pos2(
-                    rect.left() + pad + gx as f32 * cell,
-                    rect.top() + pad + gy as f32 * cell,
-                );
-                let px = egui::Rect::from_min_size(p0, egui::vec2(cell, cell));
-                mesh.add_colored_rect(px, color);
-            }
-        }
-    }
-    if !mesh.is_empty() {
-        painter.add(egui::Shape::Mesh(Arc::new(mesh)));
-    }
-}
-
+#[cfg(windows)]
 pub(crate) fn cursor_kind_selector(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -467,7 +423,6 @@ pub(crate) fn cursor_kind_selector(
         .on_hover_text(format!("来源：{current_source}"));
     changed
 }
-
 
 pub(crate) fn curve_field(
     ui: &mut egui::Ui,
@@ -533,10 +488,10 @@ pub(crate) fn button_anim_card(
     action: &mut ButtonAction,
     curve: &mut MotionCurve,
     strength: &mut f32,
-    _rebound:f32,
-    _renderer:&mut RigVectorRenderer,
-    _theme:ThemeVariant,
-    _seed:[u8;3],
+    _rebound: f32,
+    _renderer: &mut RigVectorRenderer,
+    _theme: ThemeVariant,
+    _seed: [u8; 3],
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
@@ -606,7 +561,6 @@ pub(crate) fn button_anim_card(
     changed
 }
 
-
 pub(crate) fn group_motions_by_source<'a>(
     registry: &'a MotionRegistry,
     event: MotionEventKind,
@@ -664,12 +618,14 @@ pub(crate) fn render_motion_params(
             .or_insert_with(|| param.default_value());
         changed |= render_param_schema_row(
             ui,
-            &format!("{slot}_{}_{}", motion.id,param.key),
+            &format!("{slot}_{}_{}", motion.id, param.key),
             param,
             entry,
             enabled,
-            renderer,config.theme,config.cursor_seed_color,
-            (motion.operator.as_deref()==Some("scroll_spinner")).then_some(&config.scroll),
+            renderer,
+            config.theme,
+            config.cursor_seed_color,
+            (motion.operator.as_deref() == Some("scroll_spinner")).then_some(&config.scroll),
             tokens,
         );
     }
@@ -687,10 +643,10 @@ pub(crate) fn render_param_schema_row(
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
-    _renderer:&mut RigVectorRenderer,
-    _theme:ThemeVariant,
-    _seed:[u8;3],
-    _scroll:Option<&cursor_core::ScrollAnimConfig>,
+    _renderer: &mut RigVectorRenderer,
+    _theme: ThemeVariant,
+    _seed: [u8; 3],
+    _scroll: Option<&cursor_core::ScrollAnimConfig>,
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
@@ -784,7 +740,11 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
         .unwrap_or(false);
 
     let outer_margin = 10.0_f32;
-    let bottom_label_space = if corner_label.is_empty() { 0.0_f32 } else { 16.0_f32 };
+    let bottom_label_space = if corner_label.is_empty() {
+        0.0_f32
+    } else {
+        16.0_f32
+    };
     let available_w = (ui.available_width() - outer_margin * 2.0).max(80.0);
     let item_gap = ui.spacing().item_spacing.x;
     let chip_font = egui::FontId::proportional(12.5);
@@ -954,8 +914,6 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
 
     clicked_item
 }
-
-
 
 pub(crate) fn pack_chip_button(
     ui: &mut egui::Ui,

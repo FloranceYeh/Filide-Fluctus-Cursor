@@ -813,11 +813,12 @@ version = "1.6.1"
 dependencies = [
  "anyhow",
  "cursor-core",
+ "cursor-platform",
+ "cursor-platform-desktop",
  "cursor-platform-win",
  "cursor-render",
  "eframe",
  "glam",
- "rfd",
  "serde",
  "serde_json",
  "tiny-skia",

@@ -12,9 +12,10 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use cursor_core::{CursorPack, MotionPack, ThemeVariant};
-use cursor_platform_win::http::http_get_bytes;
+use cursor_platform::PlatformServices;
 use eframe::egui;
 use serde::Deserialize;
+use std::sync::Arc;
 
 pub const DEFAULT_INDEX_URL: &str =
     "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/index.json";
@@ -212,6 +213,7 @@ enum MarketMessage {
 }
 
 pub struct MarketplaceState {
+    services: Arc<dyn PlatformServices>,
     started_initial_load: bool,
     loading_index: bool,
     index: Option<CommunityIndex>,
@@ -244,8 +246,15 @@ impl std::fmt::Debug for MarketplaceState {
 
 impl Default for MarketplaceState {
     fn default() -> Self {
+        Self::new(cursor_platform_desktop::native_services())
+    }
+}
+
+impl MarketplaceState {
+    pub fn new(services: Arc<dyn PlatformServices>) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
+            services,
             started_initial_load: false,
             loading_index: false,
             index: None,
@@ -308,8 +317,9 @@ impl MarketplaceState {
         self.started_initial_load = true;
         self.loading_index = true;
         self.last_error = None;
-        self.previews.retain(|_, v| !matches!(v, PreviewEntry::Failed));
-        let cache_dir = default_cache_dir();
+        self.previews
+            .retain(|_, v| !matches!(v, PreviewEntry::Failed));
+        let cache_dir = self.services.paths().cache_dir;
         if self.index.is_none() {
             if let Some(cached) = read_cached_index(&cache_dir) {
                 self.index = Some(cached);
@@ -317,8 +327,10 @@ impl MarketplaceState {
         }
         let tx = self.tx.clone();
         let repaint_ctx = ctx.clone();
+        let services = Arc::clone(&self.services);
         thread::spawn(move || {
-            let result = http_get_bytes(DEFAULT_INDEX_URL, MAX_INDEX_BYTES)
+            let result = services
+                .http_get_bytes(DEFAULT_INDEX_URL, MAX_INDEX_BYTES)
                 .map_err(|e| format!("网络请求失败：{e}"))
                 .and_then(|bytes| {
                     let parsed = serde_json::from_slice::<CommunityIndex>(&bytes)
@@ -356,9 +368,10 @@ impl MarketplaceState {
                 break;
             };
             self.active_preview_downloads += 1;
-            let cache_dir = default_cache_dir();
+            let cache_dir = self.services.paths().cache_dir;
             let tx = self.tx.clone();
             let repaint_ctx = ctx.clone();
+            let services = Arc::clone(&self.services);
             thread::spawn(move || {
                 let result = read_cached_preview(&cache_dir, &owned_url, PREVIEW_CACHE_MAX_AGE)
                     .and_then(|bytes| tiny_skia::Pixmap::decode_png(&bytes).ok())
@@ -371,7 +384,8 @@ impl MarketplaceState {
                     })
                     .map(Ok)
                     .unwrap_or_else(|| {
-                        http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
+                        services
+                            .http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
                             .map_err(|e| format!("预览图下载失败：{e}"))
                             .and_then(|bytes| {
                                 let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
@@ -406,11 +420,14 @@ impl MarketplaceState {
         self.install_errors.remove(&key);
         let tx = self.tx.clone();
         let repaint_ctx = ctx.clone();
+        let services = Arc::clone(&self.services);
         thread::spawn(move || {
             let result = entry
                 .resolved_download_url()
                 .and_then(|url| {
-                    http_get_bytes(&url, MAX_PACK_BYTES).map_err(|e| format!("下载失败：{e}"))
+                    services
+                        .http_get_bytes(&url, MAX_PACK_BYTES)
+                        .map_err(|e| format!("下载失败：{e}"))
                 })
                 .and_then(|bytes| install_pack_bytes(&entry, &bytes, &packs_dir));
             let _ = tx.send(MarketMessage::PackInstalled {
@@ -440,18 +457,17 @@ impl MarketplaceState {
                     }
                 }
                 MarketMessage::PreviewLoaded { url, result } => {
-                    self.active_preview_downloads =
-                        self.active_preview_downloads.saturating_sub(1);
+                    self.active_preview_downloads = self.active_preview_downloads.saturating_sub(1);
                     match result {
-                    Ok((w, h, rgba)) => {
-                        let image = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
-                        let handle = ctx.load_texture(
-                            format!("market_preview:{url}"),
-                            image,
-                            egui::TextureOptions::LINEAR,
-                        );
-                        self.previews.insert(url, PreviewEntry::Ready(handle));
-                    }
+                        Ok((w, h, rgba)) => {
+                            let image = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
+                            let handle = ctx.load_texture(
+                                format!("market_preview:{url}"),
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            self.previews.insert(url, PreviewEntry::Ready(handle));
+                        }
                         Err(_) => {
                             self.previews.insert(url, PreviewEntry::Failed);
                         }
@@ -477,13 +493,6 @@ impl MarketplaceState {
         }
         installed
     }
-}
-
-pub fn default_cache_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("FilideFluctusCursor").join("cache")
 }
 
 fn cached_index_path(cache_dir: &Path) -> PathBuf {

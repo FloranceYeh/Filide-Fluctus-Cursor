@@ -37,33 +37,6 @@ pub(crate) struct PendingPackImport {
 
 pub(crate) type StaticCursorKey = (ThemeVariant, [u8; 3], u32, Vec<String>);
 
-
-#[cfg(windows)]
-pub(crate) fn pick_json_open_dialog() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("JSON 指纹规则", &["json"])
-        .pick_file()
-}
-
-#[cfg(not(windows))]
-pub(crate) fn pick_json_open_dialog() -> Option<PathBuf> {
-    None
-}
-
-#[cfg(windows)]
-pub(crate) fn pick_json_save_dialog() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_file_name("custom-fingerprints.json")
-        .add_filter("JSON 指纹规则", &["json"])
-        .save_file()
-}
-
-#[cfg(not(windows))]
-pub(crate) fn pick_json_save_dialog() -> Option<PathBuf> {
-    None
-}
-
-
 pub(crate) fn load_config(path: &PathBuf) -> Result<Config> {
     let raw = fs::read_to_string(path)?;
     Ok(serde_json::from_str(&raw)?)
@@ -80,7 +53,6 @@ pub(crate) fn save_config(path: &PathBuf, config: &Config) -> Result<()> {
     Ok(())
 }
 
-
 pub(crate) fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionRegistry, String) {
     let (registry, errors) = MotionRegistry::with_pack_paths(paths);
     let msg = if !errors.is_empty() {
@@ -93,7 +65,10 @@ pub(crate) fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionReg
     (registry, msg)
 }
 
-pub(crate) fn apply_packs_to_renderer_gui(renderer: &mut RigVectorRenderer, paths: &[String]) -> String {
+pub(crate) fn apply_packs_to_renderer_gui(
+    renderer: &mut RigVectorRenderer,
+    paths: &[String],
+) -> String {
     let mut loaded = Vec::new();
     let mut errors = Vec::new();
     for raw in paths {
@@ -234,42 +209,6 @@ pub(crate) fn import_pack_file(
     Ok((dest, pack))
 }
 
-pub(crate) fn open_folder(dir: &Path) {
-    let _ = fs::create_dir_all(dir);
-    #[cfg(windows)]
-    let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(dir).spawn();
-}
-
-#[cfg(windows)]
-pub(crate) fn pick_ffcpack_dialog() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("Fluctus Cursor Pack", &["ffcpack"])
-        .set_title("选择 .ffcpack 光标包")
-        .pick_file()
-}
-
-#[cfg(not(windows))]
-pub(crate) fn pick_ffcpack_dialog() -> Option<PathBuf> {
-    None
-}
-
-#[cfg(windows)]
-pub(crate) fn pick_ffmpack_dialog() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("Fluctus Motion Pack", &["ffmpack"])
-        .set_title("选择 .ffmpack 动效包")
-        .pick_file()
-}
-
-#[cfg(not(windows))]
-pub(crate) fn pick_ffmpack_dialog() -> Option<PathBuf> {
-    None
-}
-
 pub(crate) fn enable_motion_pack(config: &mut Config, path: String) {
     let mut paths = config.active_motion_pack_paths();
     paths.retain(|p| p != &path);
@@ -294,4 +233,3 @@ pub(crate) fn import_motion_pack_file(
     }
     Ok((dest, pack))
 }
-
