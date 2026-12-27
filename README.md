@@ -20,6 +20,8 @@
 
 ![拖拽 .ffmpack 动效包一键导入热切换](assets/promo/ffmpack-import-demo.gif)
 
+![社区市场：分页浏览、异步预览与一键安装](assets/promo/marketplace-demo.png)
+
 ![32×32 指纹映射演示](assets/promo/fingerprint-mapping-demo.gif)
 
 以上素材均由项目内置脚本直接从 `assets/packs/filide-cursor.ffcpack` 与 `FilideFontSC` 实时渲染生成，重新生成命令：
@@ -65,6 +67,7 @@ Filide Fluctus Cursor 支持通过 `.ffcpack` 光标包和 `.ffmpack` 动效包�
 - **PR 备用入口**：需要批量维护或直接使用 Git 的开发者，可以按社区仓库说明提交 PR。
 
 社区仓库中的包可以在设置界面的「主题与拓展」中导入，也可以通过文件关联或拖拽导入。包格式和字段说明见 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md) 与 [动效包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md)。
+更多社区开发资源详见 [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) 仓库。
 
 ## 常用操作与快捷键
 
@@ -108,10 +111,12 @@ Filide-Fluctus-Cursor/
 │       ├── seed-cycle-demo.gif
 │       ├── ffcpack-import-demo.gif
 │       ├── ffmpack-import-demo.gif
+│       ├── marketplace-demo.png
 │       └── fingerprint-mapping-demo.gif
 ├── scripts/
 │   ├── generate_promo_assets.py    # README 宣传图 / 动图生成脚本
 │   ├── generate_pack_import_gifs.py # .ffcpack / .ffmpack 导入演示 GIF 生成脚本
+│   ├── generate_marketplace_promo.py  # 社区市场宣传图与视频场景脚本
 │   └── generate_promo_video.py      # 宣传视频生成脚本
 ├── crates/
 │   ├── cursor-core/          # 纯算法、配置、.ffcpack / .ffmpack 模型、SlotPlayer、CursorPose / CursorRig 与状态机（#![forbid(unsafe_code)]）

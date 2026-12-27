@@ -31,7 +31,7 @@ import generate_promo_assets as gpa  # noqa: E402
 
 W, H = 1280, 720
 FPS = 30
-DURATION = 57.0
+DURATION = 63.0
 TOTAL_FRAMES = int(round(DURATION * FPS))
 SAMPLE_RATE = 44100
 
@@ -41,9 +41,9 @@ INTERMEDIATE_DIR = Path(
 OUTPUT_DIR = Path(
     "/working_dir/c_2a7398aef04f643a/artifacts/file_generation/ttl=63d/output"
 )
-OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v6.mp4"
-OUT_WAV = INTERMEDIATE_DIR / "promo_v6_audio.wav"
-OUT_CONTACT = INTERMEDIATE_DIR / "promo_v6_contact_sheet.png"
+OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v7.mp4"
+OUT_WAV = INTERMEDIATE_DIR / "promo_v7_audio.wav"
+OUT_CONTACT = INTERMEDIATE_DIR / "promo_v7_contact_sheet.png"
 
 AURORA_SEED = (46, 169, 140)
 SEED_SWATCHES = [
@@ -1001,7 +1001,7 @@ def scene8_frame(
     fonts: dict[str, Any],
     fps_map: dict[str, tuple[list[int], list[int]]],
 ) -> Image.Image:
-    local = t - 45.0
+    local = t - 51.0
     img = make_soft_bg(tokens, "light", (0.28, 0.48), 0.14)
     draw_header(img, tokens["accent"], "不止是动画 · 指纹映射", "映射所有应用、网页、非 Windows 标准注册光标", fonts)
 
@@ -1052,7 +1052,7 @@ def scene8_frame(
 # ---- Scene 9: Tilted-Axis Planetary Ring Orbit + Outro (45.0 - 51.5s) ----
 
 def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fonts: dict[str, Any]) -> Image.Image:
-    local = t - 50.5
+    local = t - 56.5
     img = make_soft_bg(tokens, "light", (0.5, 0.45), 0.16)
 
     if local < 3.4:
@@ -1249,10 +1249,15 @@ def synthesize_audio(out_wav: Path) -> None:
         add_tone(35.85 + i * 0.055, 0.22, 660.0 + i * 75.0, amp=0.055, pan=-0.35 + i * 0.1, decay=12.0, harmonic=0.2)
     for i in range(5):
         add_tick(39.5 + i * 1.1 + 0.72, f=820.0 + i * 65.0, amp=0.095, pan=0.1)
+    # Marketplace scene (45.0 - 51.0s): install click, success chime, lightbox open
+    add_tone(45.0 + 2.25, 0.08, 560.0, 260.0, amp=0.12, pan=0.0, decay=32.0, harmonic=0.2)
+    for i, f in enumerate([523.25, 659.25, 783.99]):
+        add_tone(45.0 + 3.45 + i * 0.06, 0.35, f, amp=0.075, decay=7.5, harmonic=0.18)
+    add_tone(45.0 + 4.55, 0.28, 420.0, 720.0, amp=0.07, decay=9.0, harmonic=0.14)
     for i in range(4):
-        add_tick(45.18 + i * 0.12, f=620.0 + i * 80.0, amp=0.08, pan=-0.2 + 0.13 * i)
+        add_tick(51.18 + i * 0.12, f=620.0 + i * 80.0, amp=0.08, pan=-0.2 + 0.13 * i)
     for f, dly in [(523.25, 0.0), (659.25, 0.06), (783.99, 0.12), (1046.5, 0.18), (1318.5, 0.26)]:
-        add_tone(48.4 + dly, 2.2, f, amp=0.085, decay=2.2, harmonic=0.18)
+        add_tone(54.4 + dly, 2.2, f, amp=0.085, decay=2.2, harmonic=0.18)
 
     fade = np.minimum(1.0, np.minimum(t / 0.08, (DURATION - t) / 0.55))
     stereo = np.stack([left * fade, right * fade], axis=1)
@@ -1278,6 +1283,7 @@ def render_frame(
     pack_icon: Image.Image,
     motion_icon: Image.Image,
     ffm_scene_fn: Any,
+    market_scene_fn: Any,
 ) -> Image.Image:
     if t < 8.5:
         return scene1_frame(t, pack, base_tokens, fonts)
@@ -1295,7 +1301,9 @@ def render_frame(
         return scene7_frame(t, pack, base_tokens, fonts, pack_icon)
     if t < 45.0:
         return ffm_scene_fn(t - 39.5, pack, motion_pack, base_tokens, fonts, motion_icon)
-    if t < 50.5:
+    if t < 51.0:
+        return market_scene_fn(t - 45.0, pack, base_tokens, fonts)
+    if t < 56.5:
         return scene8_frame(t, pack, base_tokens, fonts, fps_map)
     return scene9_frame(t, pack, base_tokens, fonts)
 
@@ -1306,6 +1314,7 @@ def main() -> None:
 
     import json
     import generate_pack_import_gifs as gpi
+    import generate_marketplace_promo as gmp
 
     pack = gpa.load_pack()
     motion_pack = json.loads((ROOT / "assets/packs/fluctus-motion.ffmpack").read_text(encoding="utf-8"))
@@ -1330,7 +1339,7 @@ def main() -> None:
     synthesize_audio(OUT_WAV)
 
     # Sample the exact updated moments!
-    sample_times = [5.1, 7.2, 9.4, 21.6, 26.2, 32.0, 37.5, 43.0, 52.8]
+    sample_times = [5.1, 7.2, 9.4, 21.6, 26.2, 32.0, 37.5, 47.8, 58.8]
     sample_set = {int(round(st * FPS)): idx for idx, st in enumerate(sample_times)}
     sheet = Image.new("RGB", (W, H), (255, 255, 255))
     tw, th = W // 3, H // 3
@@ -1352,7 +1361,7 @@ def main() -> None:
 
     for fi in range(TOTAL_FRAMES):
         t = fi / FPS
-        rgb = render_frame(t, pack, motion_pack, base_tokens, fonts, fps_map, pack_icon, motion_icon, gpi.ffm_scene_frame).convert("RGB")
+        rgb = render_frame(t, pack, motion_pack, base_tokens, fonts, fps_map, pack_icon, motion_icon, gpi.ffm_scene_frame, gmp.marketplace_scene_frame).convert("RGB")
         proc.stdin.write(rgb.tobytes())
         if fi in sample_set:
             sidx = sample_set[fi]
