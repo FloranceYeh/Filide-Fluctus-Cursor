@@ -43,7 +43,7 @@ def trial(config, hide, stop=None):
         if not stop:
             print(f'hide_native_cursor={hide}')
             for line in log.splitlines():
-                if 'timing stage=' in line or 'slow stage=' in line:
+                if 'timing stage=' in line or 'slow stage=' in line or ' detail ' in line:
                     print(line)
             counts = dict(re.findall(r'timing stage=(\w+) calls=(\d+)', log))
             if not {'sample', 'render', 'present', 'pump_events'} <= counts.keys():

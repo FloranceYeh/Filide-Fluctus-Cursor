@@ -175,6 +175,8 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
     let mut scroll_total = 0i64;
 
     let mut scene = SceneAnimator::new(&config, &motion_registry);
+    // Account for first-time AppKit event dispatch separately from animation.
+    timings.measure("startup_pump", || presenter.pump_events());
     let start = Instant::now();
     let mut previous = start;
     loop {
@@ -197,23 +199,25 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: u64) -> Result<()> {
         scroll_total += sample.wheel_delta as i64;
         button_samples +=
             u64::from(sample.buttons.left || sample.buttons.middle || sample.buttons.right);
-        if role != Some(sample.kind) {
+        let changed = role != Some(sample.kind);
+        if changed {
             eprintln!("[macos-prototype] role={:?}", sample.kind);
             role = Some(sample.kind);
             roles.insert(format!("{:?}", sample.kind));
         }
         if sample.kind == cursor_core::CursorKind::UnknownCustom {
             yielded += 1;
-            timings.set_hidden(&mut hider, false)?;
-            timings.measure("overlay_hide", || presenter.set_visible(false));
-            timings.measure("pump_events", || presenter.pump_events());
+            if changed {
+                timings.set_hidden(&mut hider, false)?;
+                timings.measure("overlay_hide", || presenter.set_visible(false));
+            }
             previous = now;
             continue;
         }
         let next_scale = timings.measure("scale", || presenter.pointer_scale());
         if next_scale != scale {
             scale = next_scale;
-            renderer = make_renderer(scale)?;
+            renderer = timings.measure("rebuild", || make_renderer(scale))?;
         }
         timings.measure("render", || {
             let frame = scene.step(

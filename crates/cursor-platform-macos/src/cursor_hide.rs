@@ -10,7 +10,10 @@ trait CursorBackend {
 }
 
 #[derive(Debug, Default)]
-struct Native;
+struct Native {
+    #[cfg(target_os = "macos")]
+    configured: Option<[u32; 2]>,
+}
 
 #[cfg(not(target_os = "macos"))]
 impl CursorBackend for Native {
@@ -181,7 +184,7 @@ mod macos {
         std::ptr::null_mut()
     }
 
-    fn enable_background_cursor_control() -> Result<()> {
+    fn enable_background_cursor_control(configured: &mut Option<[u32; 2]>) -> Result<()> {
         let symbols = private_symbols();
         if symbols.set_property == 0 {
             return Err(PlatformError::MacOs(
@@ -191,6 +194,19 @@ mod macos {
         // SAFETY: Only call non-null symbols resolved from the system frameworks.
         // The default and main connection accessors can alias or be absent independently.
         unsafe {
+            // Reuse successful setup across native handoffs, but reconfigure a
+            // new WindowServer connection. Never cache an unavailable connection.
+            let ids = [symbols.default_connection, symbols.main_connection].map(|address| {
+                if address == 0 {
+                    return 0;
+                }
+                let connection: extern "C" fn() -> u32 = std::mem::transmute(address);
+                connection()
+            });
+            if *configured == Some(ids) {
+                return Ok(());
+            }
+            *configured = None;
             let set_property: extern "C" fn(u32, u32, *const c_void, *const c_void) -> i32 =
                 std::mem::transmute(symbols.set_property);
             let key = CFStringCreateWithCString(
@@ -205,15 +221,13 @@ mod macos {
             }
             let mut previous = 0;
             let mut enabled = false;
-            for address in [symbols.default_connection, symbols.main_connection] {
-                if address == 0 {
-                    continue;
-                }
-                let connection: extern "C" fn() -> u32 = std::mem::transmute(address);
-                let id = connection();
+            let mut failed = false;
+            for id in ids {
                 if id != 0 && id != previous {
                     previous = id;
-                    enabled |= set_property(id, id, key, kCFBooleanTrue) == 0;
+                    let success = set_property(id, id, key, kCFBooleanTrue) == 0;
+                    enabled |= success;
+                    failed |= !success;
                 }
             }
             CFRelease(key);
@@ -222,18 +236,22 @@ mod macos {
                     "background cursor control unavailable".into(),
                 ));
             }
+            if !failed {
+                *configured = Some(ids);
+            }
         }
         Ok(())
     }
 
     impl CursorBackend for Native {
         fn hide(&mut self) -> Result<()> {
-            enable_background_cursor_control()?;
+            enable_background_cursor_control(&mut self.configured)?;
             // CGDirectDisplay.h: display is ignored. This is one global count, not
             // one per screen. Don't stack an additional NSCursor.hide on top.
             // SAFETY: CGMainDisplayID supplies a valid display argument.
             let code = unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
             if code != 0 {
+                self.configured = None;
                 return Err(PlatformError::MacOs(format!(
                     "CGDisplayHideCursor failed ({code})"
                 )));

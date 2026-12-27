@@ -43,6 +43,7 @@ impl CursorInput for MacCursorInput {
     type Error = PlatformError;
 
     fn sample_cursor(&mut self, now_sec: f64) -> Result<CursorSnapshot, Self::Error> {
+        let started = Instant::now();
         let (x, y) = overlay::current_mouse_location().ok_or_else(|| {
             PlatformError::MacOs("CoreGraphics could not sample the pointer position".into())
         })?;
@@ -53,7 +54,17 @@ impl CursorInput for MacCursorInput {
         });
         self.last = Some(((x, y), now));
         self.shape.poll();
+        let shaped = Instant::now();
         let buttons = overlay::mouse_buttons();
+        let finished = Instant::now();
+        if finished.duration_since(started) > std::time::Duration::from_millis(20) {
+            eprintln!(
+                "[macos-prototype] sample detail position_ms={:.3} shape_ms={:.3} buttons_ms={:.3}",
+                now.duration_since(started).as_secs_f64() * 1000.0,
+                shaped.duration_since(now).as_secs_f64() * 1000.0,
+                finished.duration_since(shaped).as_secs_f64() * 1000.0,
+            );
+        }
         Ok(CursorSnapshot {
             position: glam::Vec2::new(x as f32, y as f32),
             velocity: glam::Vec2::new(velocity.0 as f32, velocity.1 as f32),
