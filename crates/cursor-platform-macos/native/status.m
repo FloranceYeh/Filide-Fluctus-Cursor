@@ -31,26 +31,26 @@ NSImage *ffc_status_template_image(void) {
 
         // The asymmetrical rounded cursor outline mirrors assets/app-icon.png.
         NSBezierPath *pointer = [NSBezierPath bezierPath];
-        [pointer moveToPoint:NSMakePoint(4.8, 2.4)];
-        [pointer curveToPoint:NSMakePoint(5.9, 2.7)
-                controlPoint1:NSMakePoint(5.2, 2.3)
-                controlPoint2:NSMakePoint(5.5, 2.4)];
-        [pointer lineToPoint:NSMakePoint(13.7, 7.8)];
-        [pointer curveToPoint:NSMakePoint(14.7, 9.7)
-                controlPoint1:NSMakePoint(14.4, 8.4)
-                controlPoint2:NSMakePoint(14.8, 8.9)];
-        [pointer lineToPoint:NSMakePoint(12.4, 14.7)];
-        [pointer curveToPoint:NSMakePoint(10.5, 15.8)
-                controlPoint1:NSMakePoint(12.0, 15.5)
-                controlPoint2:NSMakePoint(11.4, 16.0)];
-        [pointer lineToPoint:NSMakePoint(6.4, 15.2)];
-        [pointer curveToPoint:NSMakePoint(4.1, 13.2)
-                controlPoint1:NSMakePoint(5.0, 15.0)
-                controlPoint2:NSMakePoint(4.1, 14.3)];
-        [pointer lineToPoint:NSMakePoint(4.1, 4.4)];
-        [pointer curveToPoint:NSMakePoint(4.8, 2.4)
-                controlPoint1:NSMakePoint(4.1, 3.3)
-                controlPoint2:NSMakePoint(4.3, 2.7)];
+        [pointer moveToPoint:NSMakePoint(4.8, 15.6)];
+        [pointer curveToPoint:NSMakePoint(5.9, 15.3)
+                controlPoint1:NSMakePoint(5.2, 15.7)
+                controlPoint2:NSMakePoint(5.5, 15.6)];
+        [pointer lineToPoint:NSMakePoint(13.7, 10.2)];
+        [pointer curveToPoint:NSMakePoint(14.7, 8.3)
+                controlPoint1:NSMakePoint(14.4, 9.6)
+                controlPoint2:NSMakePoint(14.8, 9.1)];
+        [pointer lineToPoint:NSMakePoint(12.4, 3.3)];
+        [pointer curveToPoint:NSMakePoint(10.5, 2.2)
+                controlPoint1:NSMakePoint(12.0, 2.5)
+                controlPoint2:NSMakePoint(11.4, 2.0)];
+        [pointer lineToPoint:NSMakePoint(6.4, 2.8)];
+        [pointer curveToPoint:NSMakePoint(4.1, 4.8)
+                controlPoint1:NSMakePoint(5.0, 3.0)
+                controlPoint2:NSMakePoint(4.1, 3.7)];
+        [pointer lineToPoint:NSMakePoint(4.1, 13.6)];
+        [pointer curveToPoint:NSMakePoint(4.8, 15.6)
+                controlPoint1:NSMakePoint(4.1, 14.7)
+                controlPoint2:NSMakePoint(4.3, 15.3)];
         pointer.lineJoinStyle = NSLineJoinStyleRound;
         pointer.lineCapStyle = NSLineCapStyleRound;
         pointer.lineWidth = 1.4;

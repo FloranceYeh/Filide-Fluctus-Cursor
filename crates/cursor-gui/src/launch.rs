@@ -73,11 +73,14 @@ pub fn run_gui_with_commands(
     services: Arc<dyn PlatformServices>,
     commands: Option<SettingsPoll>,
 ) -> eframe::Result<()> {
+    #[cfg(target_os = "macos")]
+    const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-macos.rgba");
+    #[cfg(not(target_os = "macos"))]
     const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-32.rgba");
     let icon = egui::IconData {
         rgba: APP_ICON_RGBA.to_vec(),
-        width: 32,
-        height: 32,
+        width: if cfg!(target_os = "macos") { 128 } else { 32 },
+        height: if cfg!(target_os = "macos") { 128 } else { 32 },
     };
 
     let mut viewport = egui::ViewportBuilder::default()
