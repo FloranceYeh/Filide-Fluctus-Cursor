@@ -758,6 +758,24 @@ pub(crate) fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
     source_label: &str,
     tokens: Md3Tokens,
 ) -> Option<T> {
+    dashed_collapsible_chip_box_labeled(
+        ui,
+        id_salt,
+        items,
+        selected,
+        &format!("来源：{source_label}"),
+        tokens,
+    )
+}
+
+pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    items: &[(T, &str)],
+    selected: Option<T>,
+    corner_label: &str,
+    tokens: Md3Tokens,
+) -> Option<T> {
     let mut clicked_item = None;
     let expand_id = egui::Id::new(id_salt).with("expanded");
     let mut expanded = ui
@@ -766,7 +784,7 @@ pub(crate) fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
         .unwrap_or(false);
 
     let outer_margin = 10.0_f32;
-    let bottom_label_space = 16.0_f32;
+    let bottom_label_space = if corner_label.is_empty() { 0.0_f32 } else { 16.0_f32 };
     let available_w = (ui.available_width() - outer_margin * 2.0).max(80.0);
     let item_gap = ui.spacing().item_spacing.x;
     let chip_font = egui::FontId::proportional(12.5);
@@ -920,18 +938,19 @@ pub(crate) fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
     let painter = ui.painter();
     painter.add(egui::Shape::dashed_line(&pts, stroke, 5.0_f32, 4.0_f32));
 
-    // Draw source pack label tucked into the bottom-right corner of the dashed frame.
-    let badge_text = format!("来源：{source_label}");
-    let galley = painter.layout_no_wrap(
-        badge_text,
-        egui::FontId::proportional(10.5),
-        tokens.on_surface_variant,
-    );
-    let badge_pos = egui::pos2(
-        rect.right() - outer_margin - galley.size().x,
-        rect.bottom() - galley.size().y - 4.0,
-    );
-    painter.galley(badge_pos, galley, tokens.on_surface_variant);
+    // Draw corner label tucked into the bottom-right corner when non-empty.
+    if !corner_label.is_empty() {
+        let galley = painter.layout_no_wrap(
+            corner_label.to_owned(),
+            egui::FontId::proportional(10.5),
+            tokens.on_surface_variant,
+        );
+        let badge_pos = egui::pos2(
+            rect.right() - outer_margin - galley.size().x,
+            rect.bottom() - galley.size().y - 4.0,
+        );
+        painter.galley(badge_pos, galley, tokens.on_surface_variant);
+    }
 
     clicked_item
 }
