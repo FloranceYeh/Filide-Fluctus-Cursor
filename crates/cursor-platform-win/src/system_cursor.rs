@@ -305,6 +305,7 @@ fn reload_system_cursors() -> Result<(), PlatformError> {
 fn capture_registry_cursors(
 ) -> Result<(Vec<(String, Option<String>)>, Vec<(String, u32)>), PlatformError> {
     use windows::core::w;
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
     };
@@ -321,7 +322,12 @@ fn capture_registry_cursors(
         )
     };
     if status.is_err() {
-        return Ok((Vec::new(), Vec::new()));
+        if status == ERROR_FILE_NOT_FOUND {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        return Err(PlatformError::Win32(format!(
+            "RegOpenKeyExW(Control Panel\\Cursors) failed: {status:?}"
+        )));
     }
 
     let total_names = crate::cursor_mappings::STANDARD_CURSOR_SLOTS.len()
@@ -346,12 +352,9 @@ fn capture_registry_cursors(
                 entries.push((name.to_owned(), None));
             }
             Err(err) => {
-                // Skip entries we failed to read so restore will never delete them.
-                tracing::warn!(
-                    name,
-                    ?err,
-                    "skipping unreadable cursor registry value during backup"
-                );
+                // SAFETY: The opened cursor registry key is closed before propagating the error.
+                let _ = unsafe { RegCloseKey(hkey) };
+                return Err(err);
             }
         }
     }
