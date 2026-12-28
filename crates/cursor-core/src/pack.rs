@@ -416,6 +416,32 @@ impl PackCursor {
     }
 }
 
+/// Which part of a `PackShape` opts into per-pixel background inversion
+/// on supported backends (currently Windows).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvertTarget {
+    #[default]
+    None,
+    Fill,
+    Stroke,
+    Both,
+}
+
+impl InvertTarget {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+
+    pub fn inverts_fill(self) -> bool {
+        matches!(self, Self::Fill | Self::Both)
+    }
+
+    pub fn inverts_stroke(self) -> bool {
+        matches!(self, Self::Stroke | Self::Both)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackShape {
     pub cmds: Vec<PackCmd>,
@@ -431,6 +457,8 @@ pub struct PackShape {
     pub recolorable: bool,
     #[serde(default)]
     pub dash: Option<PackDash>,
+    #[serde(default, skip_serializing_if = "InvertTarget::is_none")]
+    pub invert: InvertTarget,
 }
 
 /// Optional inline PNG bitmap entry for static `.cur` or frame-based `.ani` compatibility.

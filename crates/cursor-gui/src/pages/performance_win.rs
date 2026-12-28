@@ -211,6 +211,16 @@ impl SettingsApp {
                 self.dirty = true;
             }
             ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
+                "路径级光标反色",
+                "对光标包中标注了 invert 的路径（如文本 I 型、十字准星）按背景像素实时反色",
+                &mut self.config.invert_cursor_paths,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+            ui.add_space(4.0);
             let mut hide_tray = self.config.hide_tray_icon;
             if md3_switch_row(
                 ui,

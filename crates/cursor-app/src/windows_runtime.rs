@@ -8,7 +8,7 @@ use cursor_core::{
     resolve_display_mode, Config, CursorDisplayMode, CursorKind, FramePacer, MotionRegistry,
     PaceMode, PresentationGate, ThemeVariant,
 };
-use cursor_platform::{CursorFrame, CursorInput, CursorPresenter};
+use cursor_platform::CursorInput;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
 use cursor_platform_win::fingerprint_store::{
     custom_fingerprints_path, CustomFingerprintEntry, FingerprintConfigFile, FingerprintFileWatcher,
@@ -807,14 +807,23 @@ impl AppRuntime {
             self.renderer
                 .render_frame(scene_frame.kind, &scene_frame.transform)?;
             let (w, h) = self.renderer.frame_size();
-            let sampled = (snap.position.x as f64, snap.position.y as f64);
-            self.overlay.present_cursor(CursorFrame {
-                width: w,
-                height: h,
-                pixels: self.renderer.frame_pixels(),
-                position: sampled,
+            let sampled = (
+                snap.position.x.round() as i32,
+                snap.position.y.round() as i32,
+            );
+            let invert_mask = self
+                .config
+                .invert_cursor_paths
+                .then(|| self.renderer.invert_mask())
+                .flatten();
+            self.overlay.present_cursor_canvas_with_invert(
+                w,
+                h,
+                self.renderer.frame_pixels(),
+                invert_mask,
+                sampled,
                 late_latch,
-            })?;
+            )?;
         }
 
         Ok(pace)

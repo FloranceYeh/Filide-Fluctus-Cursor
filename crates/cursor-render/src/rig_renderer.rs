@@ -44,6 +44,9 @@ pub struct RigVectorRenderer {
     extra_packs: Vec<CursorPack>,
     pack_revision: u64,
     bitmap_cache: HashMap<(CursorKind, usize), Option<Pixmap>>,
+    invert_mask_pixmap: Option<Pixmap>,
+    invert_mask: Vec<u8>,
+    has_invert_mask: bool,
 }
 
 impl RigVectorRenderer {
@@ -68,6 +71,9 @@ impl RigVectorRenderer {
             extra_packs: Vec::new(),
             pack_revision: 0,
             bitmap_cache: HashMap::new(),
+            invert_mask_pixmap: None,
+            invert_mask: Vec::new(),
+            has_invert_mask: false,
         })
     }
 
@@ -281,6 +287,13 @@ impl RigVectorRenderer {
         self.pixmap.data()
     }
 
+    /// Premultiplied RGBA (`width * height * 4`) mask for shapes annotated with
+    /// `InvertTarget::{Fill, Stroke, Both}`. RGB holds the exact color contribution to
+    /// remove from `frame_pixels()`, and A holds the coverage replaced by inverted background.
+    pub fn invert_mask(&self) -> Option<&[u8]> {
+        self.has_invert_mask.then_some(self.invert_mask.as_slice())
+    }
+
     fn rotate_around(pt: Vec2, pivot: Vec2, angle_rad: f32) -> Vec2 {
         let rel = pt - pivot;
         let (sin_a, cos_a) = angle_rad.sin_cos();
@@ -431,6 +444,7 @@ impl RigVectorRenderer {
     fn draw_cursor_shapes(
         &self,
         pixmap: &mut Pixmap,
+        mut invert_mask: Option<&mut Pixmap>,
         _kind: CursorKind,
         cursor: &PackCursor,
         palette: &PackPalette,
@@ -497,6 +511,16 @@ impl RigVectorRenderer {
                 paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
                 paint.anti_alias = true;
                 pixmap.fill_path(&path, &paint, FillRule::Winding, xf, None);
+                if let Some(mask) = invert_mask.as_deref_mut() {
+                    if shape.invert.inverts_fill() {
+                        paint.blend_mode = tiny_skia::BlendMode::SourceOver;
+                        paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
+                    } else {
+                        paint.blend_mode = tiny_skia::BlendMode::Clear;
+                        paint.set_color(Color::from_rgba8(0, 0, 0, alpha_u8));
+                    }
+                    mask.fill_path(&path, &paint, FillRule::Winding, xf, None);
+                }
             }
 
             if let Some(color_ref) = &shape.stroke {
@@ -520,6 +544,16 @@ impl RigVectorRenderer {
                         ..Default::default()
                     };
                     pixmap.stroke_path(&path, &paint, &stroke, xf, None);
+                    if let Some(mask) = invert_mask.as_deref_mut() {
+                        if shape.invert.inverts_stroke() {
+                            paint.blend_mode = tiny_skia::BlendMode::SourceOver;
+                            paint.set_color(Color::from_rgba8(r, g, b, alpha_u8));
+                        } else {
+                            paint.blend_mode = tiny_skia::BlendMode::Clear;
+                            paint.set_color(Color::from_rgba8(0, 0, 0, alpha_u8));
+                        }
+                        mask.stroke_path(&path, &paint, &stroke, xf, None);
+                    }
                 }
             }
         }
@@ -574,6 +608,7 @@ impl RigVectorRenderer {
         if from_alpha > 0.01 {
             self.draw_cursor_shapes(
                 pixmap,
+                None,
                 from_kind,
                 from,
                 from_palette,
@@ -724,6 +759,7 @@ impl RigVectorRenderer {
         if to_alpha > 0.01 {
             self.draw_cursor_shapes(
                 pixmap,
+                None,
                 to_kind,
                 to,
                 to_palette,
@@ -1140,6 +1176,7 @@ impl CursorRenderer for RigVectorRenderer {
             return Ok(());
         }
         self.last_pose = None;
+        self.has_invert_mask = false;
         self.pixmap.fill(Color::TRANSPARENT);
 
         let Some((resolved_cursor, _resolved_palette)) = self
@@ -1213,6 +1250,7 @@ impl CursorRenderer for RigVectorRenderer {
             )
         };
 
+        let mut cached_invert_mask = self.invert_mask_pixmap.take();
         // Borrow resolved geometry after taking the drawing target; no per-frame pack clones.
         let Some((cursor, palette)) = self
             .lookup_pack_cursor(kind)
@@ -1224,6 +1262,7 @@ impl CursorRenderer for RigVectorRenderer {
             } else {
                 self.pixmap = target;
             }
+            self.invert_mask_pixmap = cached_invert_mask;
             return Err(RenderError::Backend(
                 "resolved cursor unavailable".to_owned(),
             ));
@@ -1299,8 +1338,28 @@ impl CursorRenderer for RigVectorRenderer {
             let xf = Transform::from_translate(-hx, -hy)
                 .post_scale(scale, scale)
                 .post_translate(center.x, center.y);
+            let wants_invert = cursor.shapes.iter().any(|s| !s.invert.is_none());
+            let mut mask_pix = if wants_invert {
+                let tw = target.width();
+                let th = target.height();
+                let needs_alloc = cached_invert_mask
+                    .as_ref()
+                    .map_or(true, |m| m.width() != tw || m.height() != th);
+                if needs_alloc {
+                    cached_invert_mask = Pixmap::new(tw, th);
+                }
+                if let Some(mut m) = cached_invert_mask.take() {
+                    m.fill(Color::TRANSPARENT);
+                    Some(m)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             self.draw_cursor_shapes(
                 &mut target,
+                mask_pix.as_mut(),
                 kind,
                 cursor,
                 palette,
@@ -1311,8 +1370,63 @@ impl CursorRenderer for RigVectorRenderer {
                 1.0,
                 &mut dirty_bounds,
             );
+            if let Some(m) = mask_pix {
+                let (dw, dh) = if use_ssaa {
+                    (self.pixmap.width(), self.pixmap.height())
+                } else {
+                    (target.width(), target.height())
+                };
+                let out_len = (dw as usize) * (dh as usize) * 4;
+                if self.invert_mask.len() != out_len {
+                    self.invert_mask.resize(out_len, 0);
+                } else {
+                    self.invert_mask.fill(0);
+                }
+                if use_ssaa {
+                    if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
+                        let x0 = (min_x * 0.5).floor().max(0.0) as u32;
+                        let y0 = (min_y * 0.5).floor().max(0.0) as u32;
+                        let x1 = ((max_x * 0.5).ceil().max(0.0) as u32).min(dw);
+                        let y1 = ((max_y * 0.5).ceil().max(0.0) as u32).min(dh);
+                        let sw = m.width() as usize;
+                        let src = m.data();
+                        let mut any_nonzero = false;
+                        for y in y0..y1 {
+                            let sy = (y as usize) * 2;
+                            for x in x0..x1 {
+                                let sx = (x as usize) * 2;
+                                let o00 = (sy * sw + sx) * 4;
+                                let o10 = o00 + 4;
+                                let o01 = ((sy + 1) * sw + sx) * 4;
+                                let o11 = o01 + 4;
+                                let dst_off = ((y as usize) * (dw as usize) + (x as usize)) * 4;
+                                for c in 0..4 {
+                                    let sum = u16::from(src[o00 + c])
+                                        + u16::from(src[o10 + c])
+                                        + u16::from(src[o01 + c])
+                                        + u16::from(src[o11 + c]);
+                                    let avg = ((sum + 2) / 4) as u8;
+                                    self.invert_mask[dst_off + c] = avg;
+                                    if c == 3 {
+                                        any_nonzero |= avg > 0;
+                                    }
+                                }
+                            }
+                        }
+                        self.has_invert_mask = any_nonzero;
+                    }
+                } else {
+                    let src = m.data();
+                    if src.len() == out_len {
+                        self.invert_mask.copy_from_slice(src);
+                        self.has_invert_mask = src.chunks_exact(4).any(|px| px[3] > 0);
+                    }
+                }
+                cached_invert_mask = Some(m);
+            }
         }
 
+        self.invert_mask_pixmap = cached_invert_mask;
         if use_ssaa {
             if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
                 let dw = self.pixmap.width();

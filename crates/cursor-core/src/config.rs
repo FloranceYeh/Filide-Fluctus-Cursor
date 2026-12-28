@@ -556,6 +556,10 @@ pub struct Config {
     /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
     #[serde(default)]
     pub exclude_from_capture: bool,
+    /// Enable per-shape background pixel inversion for `.ffcpack` paths tagged with `invert`
+    /// on supported backends (currently Windows).
+    #[serde(default)]
+    pub invert_cursor_paths: bool,
     /// Persisted custom settings window logical size `[width, height]` (`None` uses default `1000×720`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gui_window_size: Option<[f32; 2]>,
@@ -611,6 +615,7 @@ impl Default for Config {
             associate_ffcpack: true,
             associate_ffmpack: true,
             exclude_from_capture: false,
+            invert_cursor_paths: false,
             gui_window_size: None,
             auto_check_updates: true,
             ignored_update_version: None,
