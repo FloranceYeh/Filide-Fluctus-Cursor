@@ -103,21 +103,25 @@ uint8_t *ffc_http_get_bytes(const char *url_utf8, size_t max_bytes,
 
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         FFCURLDelegate *delegate = [[FFCURLDelegate alloc] initWithMaxBytes:max_bytes semaphore:done];
+        NSTimeInterval resourceTimeout = (max_bytes > 4U * 1024U * 1024U) ? 180.0 : 20.0;
         NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        configuration.timeoutIntervalForRequest = 15.0;
-        configuration.timeoutIntervalForResource = 20.0;
+        configuration.timeoutIntervalForRequest = 20.0;
+        configuration.timeoutIntervalForResource = resourceTimeout;
         configuration.HTTPAdditionalHeaders = @{ @"User-Agent": @"FilideFluctusCursor/1.6" };
         NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration
                                                                delegate:delegate
                                                           delegateQueue:nil];
         NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
                                                                  cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                                             timeoutInterval:15.0];
+                                                             timeoutInterval:20.0];
         request.HTTPMethod = @"GET";
         [request setValue:@"FilideFluctusCursor/1.6" forHTTPHeaderField:@"User-Agent"];
-        if ([url.host.lowercaseString isEqualToString:@"api.github.com"] &&
-            [url.path containsString:@"/contents/"]) {
-            [request setValue:@"application/vnd.github.raw+json" forHTTPHeaderField:@"Accept"];
+        if ([url.host.lowercaseString isEqualToString:@"api.github.com"]) {
+            if ([url.path containsString:@"/contents/"]) {
+                [request setValue:@"application/vnd.github.raw+json" forHTTPHeaderField:@"Accept"];
+            } else {
+                [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+            }
             [request setValue:@"2022-11-28" forHTTPHeaderField:@"X-GitHub-Api-Version"];
         } else {
             [request setValue:@"application/json, application/octet-stream;q=0.9, */*;q=0.1"
@@ -125,7 +129,8 @@ uint8_t *ffc_http_get_bytes(const char *url_utf8, size_t max_bytes,
         }
         NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
         [task resume];
-        long wait = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20LL * NSEC_PER_SEC));
+        int64_t waitSeconds = (int64_t)resourceTimeout + 2;
+        long wait = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, waitSeconds * NSEC_PER_SEC));
         BOOL timedOut = (wait != 0);
         if (timedOut) {
             [task cancel];

@@ -39,6 +39,7 @@ pub struct PlatformCapabilities {
     pub elevation: bool,
     pub file_dialogs: bool,
     pub https: bool,
+    pub in_app_update: bool,
 }
 
 /// Only non-identifying system facts belong here. No paths or account names.

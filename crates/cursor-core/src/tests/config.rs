@@ -9,6 +9,8 @@ fn older_config_defaults_startup_to_disabled() {
             exclude_from_capture: false,
             associate_ffcpack: true,
             associate_ffmpack: true,
+            auto_check_updates: true,
+            ignored_update_version: None,
             cursor_size_scale: 1.0,
             ..
         })

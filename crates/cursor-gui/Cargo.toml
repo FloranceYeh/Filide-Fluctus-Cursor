@@ -7,11 +7,13 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+crc32fast.workspace = true
 cursor-core.workspace = true
 cursor-platform.workspace = true
 cursor-platform-desktop.workspace = true
 cursor-render.workspace = true
 eframe.workspace = true
+flate2.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -136,19 +136,66 @@ fn about_page_renders_without_panic() {
     let ctx = egui::Context::default();
     install_filide_font(&ctx);
     let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
-    for (w, h) in [(760.0, 560.0), (1000.0, 720.0), (1280.0, 860.0)] {
-        let raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(w, h),
-            )),
-            ..Default::default()
-        };
-        let _ = ctx.run(raw, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                app.render_playground(ui, tokens);
+    let states = vec![
+        updater::UpdateStatus::Idle,
+        updater::UpdateStatus::Checking { manual: true },
+        updater::UpdateStatus::UpToDate {
+            checked_version: "1.6.1".to_owned(),
+        },
+        updater::UpdateStatus::Available {
+            release: updater::ReleaseInfo {
+                tag: "v1.7.0".to_owned(),
+                name: "v1.7.0".to_owned(),
+                published_at: Some("2026-12-28".to_owned()),
+                notes: (0..20)
+                    .map(|i| format!("- 更新条目 #{i}: 优化光标渲染与更新体验"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                html_url:
+                    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.7.0"
+                        .to_owned(),
+                asset: Some(updater::ReleaseAsset {
+                    name: "Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip".to_owned(),
+                    download_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip".to_owned(),
+                    size_bytes: 8 * 1024 * 1024,
+                    sha256: Some("a".repeat(64)),
+                    sha256_url: None,
+                }),
+            },
+            manual: true,
+        },
+        updater::UpdateStatus::Installing {
+            tag: "v1.7.0".to_owned(),
+            stage: "正在下载发布包并校验 SHA-256…".to_owned(),
+        },
+        updater::UpdateStatus::ReadyManual {
+            tag: "v1.7.0".to_owned(),
+            message: "需要管理员权限，请打开更新目录手动替换。".to_owned(),
+            folder: std::env::temp_dir(),
+            html_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.7.0"
+                .to_owned(),
+        },
+        updater::UpdateStatus::Error {
+            message: "检查更新失败：网络超时".to_owned(),
+            retryable: true,
+        },
+    ];
+    for state in states {
+        app.updater.status = state;
+        for (w, h) in [(760.0, 560.0), (1000.0, 720.0), (1280.0, 860.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w, h),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    app.render_playground(ui, tokens);
+                });
             });
-        });
+        }
     }
 }
 

@@ -33,6 +33,14 @@ pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
         .join("request-elevate.signal")
 }
 
+pub fn update_quit_signal_path(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("update-quit.signal")
+}
+
 /// Optional commands sent by a desktop owner, independent of its event loop.
 #[derive(Debug, Clone, Copy)]
 pub enum SettingsCommand {
@@ -73,6 +81,16 @@ pub fn run_gui_with_commands(
     initial_import: Option<PathBuf>,
     services: Arc<dyn PlatformServices>,
     commands: Option<SettingsPoll>,
+) -> eframe::Result<()> {
+    run_gui_with_options(config_path, initial_import, services, commands, None)
+}
+
+pub fn run_gui_with_options(
+    config_path: PathBuf,
+    initial_import: Option<PathBuf>,
+    services: Arc<dyn PlatformServices>,
+    commands: Option<SettingsPoll>,
+    daemon_pid: Option<u32>,
 ) -> eframe::Result<()> {
     #[cfg(target_os = "macos")]
     const APP_ICON_RGBA: &[u8] = include_bytes!("../../../assets/app-icon-macos.rgba");
@@ -120,7 +138,7 @@ pub fn run_gui_with_commands(
         Box::new(move |cc| {
             apply_native_window_rounding(cc);
             install_filide_font(&cc.egui_ctx);
-            let mut app = SettingsApp::with_services(config_path, services)?;
+            let mut app = SettingsApp::with_services_and_daemon(config_path, services, daemon_pid)?;
             cursor_platform_desktop::configure_gui_window_chrome()
                 .map_err(|err| anyhow::anyhow!("could not configure settings window: {err}"))?;
             app.commands = commands;
