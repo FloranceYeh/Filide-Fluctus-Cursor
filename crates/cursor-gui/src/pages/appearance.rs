@@ -598,7 +598,7 @@ fn format_pack_capabilities(caps: cursor_core::PackCapabilities) -> String {
         parts.push("支持种子色");
     }
     if caps.supports_path_invert {
-        parts.push("支持路径反色");
+        parts.push("支持反色");
     }
     if parts.is_empty() {
         "固定配色".to_owned()

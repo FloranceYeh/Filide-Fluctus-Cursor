@@ -97,6 +97,14 @@ pub struct CommunityPackEntry {
     #[serde(default)]
     pub item_count: Option<usize>,
     #[serde(default)]
+    pub light_count: Option<usize>,
+    #[serde(default)]
+    pub dark_count: Option<usize>,
+    #[serde(default)]
+    pub supports_seed: Option<bool>,
+    #[serde(default)]
+    pub supports_path_invert: Option<bool>,
+    #[serde(default)]
     pub motion_count: Option<usize>,
     #[serde(default)]
     pub preset_count: Option<usize>,
