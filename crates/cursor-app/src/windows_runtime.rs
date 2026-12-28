@@ -568,11 +568,11 @@ impl AppRuntime {
     }
 
     fn poll_update_quit_signal(&mut self) -> bool {
-        let signal = cursor_gui::update_quit_signal_path(self.config_watcher.path());
-        if !signal.exists() {
+        let signal =
+            cursor_gui::update_quit_signal_path(self.config_watcher.path(), std::process::id());
+        if !signal.exists() || std::fs::remove_file(&signal).is_err() {
             return false;
         }
-        let _ = std::fs::remove_file(&signal);
         tracing::info!("graceful quit requested by in-app updater");
         self.terminate_gui_children();
         self.overlay.hide();

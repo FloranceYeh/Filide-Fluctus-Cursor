@@ -39,14 +39,24 @@ pub fn wait_for_process_exit_timeout(
     pid: u32,
     timeout: std::time::Duration,
 ) -> Result<bool, PlatformError> {
-    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::Foundation::{
+        CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
     use windows::Win32::System::Threading::{
         OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
     };
 
     // SAFETY: Requesting minimal `PROCESS_SYNCHRONIZE` access to wait for process termination.
-    let Ok(handle) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }) else {
-        return Ok(true);
+    let handle = match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        Ok(handle) => handle,
+        Err(err) if pid != 0 && err.code() == ERROR_INVALID_PARAMETER.to_hresult() => {
+            return Ok(true)
+        }
+        Err(err) => {
+            return Err(PlatformError::Win32(format!(
+                "OpenProcess({pid}) failed: {err}"
+            )))
+        }
     };
     let timeout_ms = timeout.as_millis().min(u32::MAX as u128 - 1) as u32;
     // SAFETY: `handle` is valid and has SYNCHRONIZE permission.

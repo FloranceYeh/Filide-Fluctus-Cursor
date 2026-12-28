@@ -1258,11 +1258,15 @@ impl eframe::App for SettingsApp {
             if self.dirty {
                 self.save_quiet();
             }
-            let signal = update_quit_signal_path(&self.config_path);
-            if let Some(parent) = signal.parent() {
-                let _ = fs::create_dir_all(parent);
+            if let Err(err) = self.updater.request_daemon_exit() {
+                let message = format!("无法通知主程序退出，更新已中止：{err}");
+                self.set_status(message.clone());
+                self.updater.status = updater::UpdateStatus::Error {
+                    message,
+                    retryable: true,
+                };
+                return;
             }
-            let _ = fs::write(&signal, b"update");
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }

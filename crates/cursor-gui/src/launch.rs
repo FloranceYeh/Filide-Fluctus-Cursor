@@ -33,12 +33,12 @@ pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
         .join("request-elevate.signal")
 }
 
-pub fn update_quit_signal_path(config_path: &Path) -> PathBuf {
+pub fn update_quit_signal_path(config_path: &Path, daemon_pid: u32) -> PathBuf {
     config_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
-        .join("update-quit.signal")
+        .join(format!("update-quit-{daemon_pid}.signal"))
 }
 
 /// Optional commands sent by a desktop owner, independent of its event loop.
