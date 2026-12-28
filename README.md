@@ -49,7 +49,7 @@ python3 scripts/generate_promo_assets.py
 - **连续状态流光**：在 `Wait` 与 `Progress` 光标上按精确路径周长驱动恒定弧长、匀速连续无缝循环的 `dash`（`stroke-dasharray`）扫掠动效（内层高光细丝领跑前端，零停顿跳变）。
 - **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前光标包、主题色与大小将渲染结果写入静态回退光标（启用后启动时自动同步）；暂停或退出仍自动还原系统原光标。
 - **单可执行文件架构与托盘联动**：
-  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--guard`、`--import`、`--wait-pid` 与 `--dump-fingerprints` 分发设置界面、崩溃恢复守护进程、导入请求、UAC 提权等待及指纹采集模式。
+  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--debug`、`--guard`、`--import`、`--wait-pid` 与 `--dump-fingerprints` 分发设置界面、调试标识、崩溃恢复守护进程、导入请求、UAC 提权等待及指纹采集模式；调试模式在 GUI 中显示当前 Git SHA。
   - 托盘运行在独立线程，右键菜单不阻塞覆盖层渲染；托盘退出时会同步关闭已打开的设置 GUI 窗口并自动还原系统光标。
   - Windows 构建通过 `crates/cursor-app/build.rs`（`winresource`）自动嵌入多尺寸应用图标（`,0`）、`.ffcpack` 专属文件图标（`,1`）、`.ffmpack` 专属文件图标（`,2`）与清单文件。
 - **Material Design 3 设置界面（Fluctus Dashboard）**：
@@ -76,6 +76,10 @@ Filide Fluctus Cursor 支持通过 `.ffcpack` 光标包和 `.ffmpack` 动效包�
 - **开机自启**：可在设置中的「辅助与性能」页面或托盘菜单中切换
 - **文件关联**：默认开启，可在「辅助与性能」页面分别切换 `.ffcpack` 与 `.ffmpack` 文件关联（关闭后会清理对应 HKCU 注册表项且后续启动不再自动写回）
 - **调试辅助**：设置中可开启红色热点准星（`show_hotspot`），方便核对光标热点对齐情况
+
+## 开发调试
+
+运行程序时添加 `--debug`，GUI 会显示当前 Git SHA，便于确认正在运行的构建版本。开发时可使用源码监听与热重启脚本：macOS / Linux 运行 `scripts/dev.sh`，Windows PowerShell 运行 `pwsh -File scripts/dev.ps1`；需要直接打开设置窗口时追加 `--gui`。完整用法见 [贡献指南](CONTRIBUTING.md#调试模式与自动重启)。
 
 ## 素材与设计来源
 
@@ -141,27 +145,32 @@ Filide-Fluctus-Cursor/
 ## 快速构建与测试
 
 ### 系统要求
-- **完整运行环境**：Windows 10 / 11（64 位）；原生圆角窗口特性需要 Windows 11。
-- **工具链**：Rust（`rust-toolchain.toml` 指定版本，含 Cargo）。在 macOS 上还需安装 Xcode 或 Xcode Command Line Tools。
+- **Rust 工具链**：Rust stable，最低版本为 1.80；仓库通过 `rust-toolchain.toml` 启用 `rustfmt` 和 `clippy`。
+- **桌面构建**：Windows、macOS 与 Linux 都可构建工作区和共享设置 GUI。macOS 原生构建需要 Xcode 或 Xcode Command Line Tools；Windows 系统光标运行时需在 Windows 上验证。Linux 目前提供共享 GUI 与预览，不提供原生光标接管运行时。
 
 ```shell
-# Windows 和 macOS 使用同一命令构建本机主程序
-cargo build --release --locked -p filide-fluctus-cursor
+# 在当前操作系统构建主程序
+cargo build --locked -p filide-fluctus-cursor
 
-# 运行整个工作区测试
+# 完整工作区检查
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo check --workspace --all-targets --locked
 cargo test --workspace --locked
 
-# 格式与静态检查
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
+# 构建优化后的主程序
+cargo build --release --locked -p filide-fluctus-cursor
+
+# 仅打开设置 GUI
+cargo run --locked -p filide-fluctus-cursor -- --gui
+
+# 调试模式会在 GUI 版本标签中显示当前 Git SHA
+cargo run --locked -p filide-fluctus-cursor -- --gui --debug
 ```
 
-| 平台 | 本地 Cargo 产物 | Release 压缩包内容 |
-| --- | --- | --- |
-| Windows x64 | `target/release/Filide-Fluctus-Cursor.exe` | `.exe`、默认配置、许可证与说明 |
-| macOS | `target/release/Filide-Fluctus-Cursor` | `Filide Fluctus Cursor.app`（Universal 2，Intel 和 Apple Silicon） |
+开发时可以使用源码监听与热重启脚本：macOS / Linux 运行 `scripts/dev.sh`，Windows PowerShell 运行 `pwsh -File scripts/dev.ps1`；脚本会在成功构建后启动或重启调试程序。完整说明见 [贡献指南](CONTRIBUTING.md#调试模式与自动重启)。
 
-在 GitHub Actions 中手动运行 [Release](.github/workflows/release.yml)，保留 `publish_release` 未勾选即可只构建并下载两套 ZIP 和 SHA-256 校验文件。推送与 Cargo 版本匹配的 `vX.Y.Z` 标签时，两端均构建成功后才会发布到同一个 GitHub Release。
+GitHub Actions 的 [Release 工作流](.github/workflows/release.yml)构建 Windows x64 和 macOS Universal 2 产物，并生成 ZIP 与 SHA-256 校验文件。手动运行工作流并关闭 `publish_release` 可仅构建产物；推送匹配 Cargo 版本的 `vX.Y.Z` 标签会发布 GitHub Release。Linux 可构建共享 GUI，但目前没有对应的发布压缩包或原生光标运行时。
 
 macOS 下双击 `.app` 或无参数启动会进入菜单栏常驻进程，右键 **FFC** 菜单可以打开设置、启用/暂停动态光标、切换主题和退出并还原系统光标。关闭设置窗口不会停止常驻进程；需要单独打开设置时使用 `--gui`。发布包的部署目标为 macOS 11.0，目前仅做 ad-hoc 签名，未经 Developer ID 签名和 Apple 公证，下载后可能受 Gatekeeper 限制。
 

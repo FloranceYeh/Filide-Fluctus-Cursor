@@ -58,6 +58,17 @@ fn parse_arg(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
 
+fn filter_debug_flag(args: &[String]) -> (bool, Vec<String>) {
+    let requested = args.iter().any(|arg| arg == "--debug")
+        || std::env::var("FFC_DEBUG_MODE").is_ok_and(|value| value == "1");
+    let filtered = args
+        .iter()
+        .filter(|arg| arg.as_str() != "--debug")
+        .cloned()
+        .collect();
+    (requested, filtered)
+}
+
 fn parse_import_path(args: &[String]) -> Option<PathBuf> {
     if let Some(raw) = parse_arg(args, "--import") {
         let trimmed = raw.trim();
@@ -181,7 +192,12 @@ fn parse_launch_mode(args: &[String]) -> Result<LaunchMode> {
 fn main() -> Result<()> {
     #[cfg(windows)]
     cursor_platform_win::dpi::enable_per_monitor_dpi_awareness();
-    let args: Vec<String> = std::env::args().collect();
+    let raw_args: Vec<String> = std::env::args().collect();
+    let (debug, args) = filter_debug_flag(&raw_args);
+    cursor_gui::set_debug_mode(debug);
+    if debug {
+        std::env::set_var("FFC_DEBUG_MODE", "1");
+    }
     let services = cursor_platform_desktop::native_services();
     match parse_launch_mode(&args)? {
         LaunchMode::Capabilities => {
