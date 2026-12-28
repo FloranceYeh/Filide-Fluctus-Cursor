@@ -261,6 +261,12 @@ fn main() -> Result<()> {
             import,
             daemon_pid,
         } => {
+            #[cfg(windows)]
+            if cursor_platform_win::elevation::is_current_process_low_integrity() {
+                let exe = std::env::current_exe().unwrap_or_default();
+                cursor_platform_win::elevation::show_low_integrity_warning(&exe);
+                return Ok(());
+            }
             logging::init();
             updater_apply::cleanup_stale_update_artifacts();
             let path = resolve_config_path(config);
