@@ -61,3 +61,82 @@ fn drag_image_raise_lifts_immediately_and_bounds_retries() {
     assert!(!raise.should_raise(1.70, Some(10)));
     assert!(raise.should_raise(2.70, Some(10)));
 }
+
+#[test]
+fn capture_affinity_retries_after_first_failure_and_recovers() {
+    let mut sync = CaptureAffinitySync::new(false);
+    let mut attempts = 0usize;
+
+    let first = sync.sync(0.0, true, true, |_| {
+        attempts += 1;
+        Err::<(), &str>("transient error")
+    });
+    assert!(matches!(first, Some(Err(_))));
+    assert!(!sync.applied());
+    assert!(sync.should_warn(0.0));
+    assert!(!sync.should_warn(1.0));
+
+    // Inside initial 250ms backoff window -> no retry yet.
+    assert!(sync
+        .sync(0.10, true, false, |_| Ok::<(), &str>(()))
+        .is_none());
+    assert_eq!(attempts, 1);
+
+    // After backoff expires -> retries and recovers automatically.
+    let recovered = sync.sync(0.26, true, false, |_| {
+        attempts += 1;
+        Ok::<(), &str>(())
+    });
+    assert!(matches!(recovered, Some(Ok(()))));
+    assert!(sync.applied());
+    assert_eq!(attempts, 2);
+
+    // Once applied matches desired, subsequent frames do zero syscalls.
+    assert!(sync
+        .sync(1.0, true, false, |_| {
+            attempts += 1;
+            Ok::<(), &str>(())
+        })
+        .is_none());
+    assert_eq!(attempts, 2);
+}
+
+#[test]
+fn capture_affinity_backs_off_on_persistent_failure_and_handles_target_reversal() {
+    let mut sync = CaptureAffinitySync::new(false);
+    let mut attempts = 0usize;
+    let mut warnings = 0usize;
+
+    // Simulate 600 frames (10s at 60fps) of persistent failure.
+    for frame in 0..600 {
+        let t = frame as f64 / 60.0;
+        if let Some(Err(())) = sync.sync(t, true, false, |_| {
+            attempts += 1;
+            Err::<(), ()>(())
+        }) {
+            if sync.should_warn(t) {
+                warnings += 1;
+            }
+        }
+    }
+    // Exponential backoff (0, 0.25, 0.75, 1.75, 3.75, 7.75) keeps attempts bounded and logs rate-limited.
+    assert!(attempts <= 7, "expected bounded retries, got {attempts}");
+    assert_eq!(warnings, 1);
+    assert!(!sync.applied());
+
+    // Target reverses back to `false` (already matches actual applied state) -> clears pending immediately.
+    assert!(sync
+        .sync(10.01, false, false, |_| {
+            attempts += 1;
+            Ok::<(), ()>(())
+        })
+        .is_none());
+
+    // Target switches to `true` again -> immediately attempts without waiting for stale backoff.
+    let retry_now = sync.sync(10.02, true, false, |_| {
+        attempts += 1;
+        Ok::<(), ()>(())
+    });
+    assert!(matches!(retry_now, Some(Ok(()))));
+    assert!(sync.applied());
+}

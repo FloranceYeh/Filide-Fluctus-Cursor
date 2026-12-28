@@ -253,6 +253,10 @@ struct SettingsApp {
     hide_tray_alert_open: bool,
     marketplace: marketplace::MarketplaceState,
     updater: updater::UpdaterState,
+    last_saved_config: Config,
+    last_config_sig: Option<ConfigFileSignature>,
+    last_config_poll: Instant,
+    config_save_retry_after: Option<Instant>,
     last_import_poll: Instant,
     #[cfg(windows)]
     last_fp_poll: Instant,
@@ -304,6 +308,8 @@ impl SettingsApp {
         daemon_pid: Option<u32>,
     ) -> Result<Self, RenderError> {
         let config = load_config(&config_path).unwrap_or_default();
+        let last_saved_config = config.clone();
+        let last_config_sig = config_file_signature(&config_path);
         #[cfg(windows)]
         let fp_path = custom_fingerprints_path(&config_path);
         #[cfg(windows)]
@@ -419,6 +425,10 @@ impl SettingsApp {
             hide_tray_alert_open: false,
             marketplace: marketplace::MarketplaceState::new(Arc::clone(&services)),
             services,
+            last_saved_config,
+            last_config_sig,
+            last_config_poll: Instant::now(),
+            config_save_retry_after: None,
             last_import_poll: Instant::now(),
             #[cfg(windows)]
             last_fp_poll: Instant::now(),
@@ -460,12 +470,67 @@ impl SettingsApp {
             let primary_down = ctx.input(|i| i.pointer.primary_down());
             if !primary_down && since.elapsed() >= std::time::Duration::from_millis(400) {
                 self.pending_window_size = None;
-                if self.config.gui_window_size != Some(target) {
-                    self.config.gui_window_size = Some(target);
-                    self.save_quiet();
+                if self.config.gui_window_size != Some(target) && !self.save_window_size(target) {
+                    // Re-arm with the standard debounce delay so transient lock/read errors retry cleanly.
+                    self.pending_window_size = Some((target, Instant::now()));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(400));
                 }
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+        }
+    }
+
+    pub(crate) fn poll_external_config_reload(&mut self) {
+        if self.dirty || self.last_config_poll.elapsed() < std::time::Duration::from_millis(500) {
+            return;
+        }
+        self.last_config_poll = Instant::now();
+        let sig = config_file_signature(&self.config_path);
+        if sig.is_none() || sig == self.last_config_sig {
+            return;
+        }
+        let Ok(disk_cfg) = load_config(&self.config_path) else {
+            return;
+        };
+        self.last_config_sig = sig;
+        self.apply_synced_external_config(disk_cfg);
+    }
+
+    fn apply_synced_external_config(&mut self, disk_cfg: Config) {
+        let theme_changed = self.config.theme != disk_cfg.theme;
+        let seed_changed = self.config.cursor_seed_color != disk_cfg.cursor_seed_color;
+        self.config = disk_cfg.clone();
+        self.last_saved_config = disk_cfg;
+        if theme_changed {
+            self.preview_renderer.set_theme(self.config.theme);
+        }
+        if seed_changed {
+            self.preview_renderer
+                .set_seed_color(self.config.cursor_seed_color);
+        }
+    }
+
+    pub(crate) fn save_window_size(&mut self, target: [f32; 2]) -> bool {
+        let fallback = self.config.clone();
+        match update_config(&self.config_path, |disk| {
+            let mut on_disk = disk.unwrap_or(fallback);
+            on_disk.gui_window_size = Some(target);
+            on_disk
+        }) {
+            Ok(saved) => {
+                self.last_config_sig = config_file_signature(&self.config_path);
+                if self.dirty {
+                    self.config.gui_window_size = Some(target);
+                    self.last_saved_config.gui_window_size = Some(target);
+                } else {
+                    self.apply_synced_external_config(saved);
+                }
+                true
+            }
+            Err(err) => {
+                self.set_status(format!("保存窗口尺寸失败，稍后重试: {err}"));
+                false
             }
         }
     }
@@ -1023,26 +1088,43 @@ impl SettingsApp {
         }
     }
 
+    fn persist_merged_config(&mut self) -> Result<()> {
+        let base = self.last_saved_config.clone();
+        let local = self.config.clone();
+        let merged = update_config(&self.config_path, |disk| match disk {
+            Some(ext) => merge_external_config(&base, &local, &ext),
+            None => local,
+        })?;
+        self.dirty = false;
+        self.config_save_retry_after = None;
+        self.last_config_sig = config_file_signature(&self.config_path);
+        self.apply_synced_external_config(merged);
+        Ok(())
+    }
+
     fn save(&mut self) {
-        self.preview_pointer
-            .movement
-            .configure(&self.config, &self.motion_registry);
-        match save_config(&self.config_path, &self.config) {
+        match self.persist_merged_config() {
             Ok(()) => {
-                self.dirty = false;
+                self.preview_pointer
+                    .movement
+                    .configure(&self.config, &self.motion_registry);
                 if !self.status_updated_this_frame {
                     self.status_text = "已自动保存并热重载".to_owned();
                 }
             }
             Err(err) => {
-                self.set_status(format!("保存失败: {err}"));
+                self.config_save_retry_after =
+                    Some(Instant::now() + std::time::Duration::from_millis(800));
+                self.set_status(format!("保存失败，稍后重试: {err}"));
             }
         }
     }
 
     fn save_quiet(&mut self) {
-        if let Err(err) = save_config(&self.config_path, &self.config) {
-            self.set_status(format!("保存窗口尺寸失败: {err}"));
+        if let Err(err) = self.persist_merged_config() {
+            self.config_save_retry_after =
+                Some(Instant::now() + std::time::Duration::from_millis(800));
+            self.set_status(format!("保存设置失败，稍后重试: {err}"));
         }
     }
 
@@ -1359,6 +1441,7 @@ impl eframe::App for SettingsApp {
                 tokens
             }
         };
+        self.poll_external_config_reload();
         self.poll_pending_import(ctx);
         for outcome in self.marketplace.poll(ctx) {
             self.apply_installed_marketplace_pack(outcome);
@@ -1409,7 +1492,14 @@ impl eframe::App for SettingsApp {
         shell::draw(self, ctx, tokens);
 
         if self.dirty {
-            self.save();
+            let ready = self
+                .config_save_retry_after
+                .map_or(true, |deadline| Instant::now() >= deadline);
+            if ready {
+                self.save();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(800));
+            }
         }
         #[cfg(windows)]
         if self.fp_dirty

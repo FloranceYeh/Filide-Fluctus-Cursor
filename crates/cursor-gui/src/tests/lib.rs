@@ -86,6 +86,7 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     assert!(template.contains("管理员权限: 是"));
     assert!(template.contains("系统 DPI: 144 (150%)"));
     assert!(template.contains("exclude_from_capture): false"));
+    assert!(template.contains("remote_control_compat): allow-capture"));
     assert!(template.contains("supersample_2x): true"));
     assert!(!template.contains("主题 (theme)"));
     assert!(template.contains("Filide Cursor（内置底包） + filide-cursor.ffcpack"));
@@ -250,7 +251,7 @@ fn shared_settings_pages_render_with_an_injected_backend() {
         )),
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
+    let _ = ctx.run(raw.clone(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             app.render_appearance(ui, tokens);
             app.render_motion(ui, tokens);
@@ -258,4 +259,88 @@ fn shared_settings_pages_render_with_an_injected_backend() {
             app.render_performance(ui, tokens);
         });
     });
+    for mode in [
+        cursor_core::RemoteControlCompat::AllowCapture,
+        cursor_core::RemoteControlCompat::StaticCursor,
+        cursor_core::RemoteControlCompat::Off,
+    ] {
+        app.config.hide_native_cursor = true;
+        app.config.exclude_from_capture = true;
+        app.config.remote_control_compat = Some(mode);
+        let _ = ctx.run(raw.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    app.render_performance(ui, tokens);
+                });
+            });
+        });
+    }
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_resize_and_save_preserve_external_tray_config_changes() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-tray-merge-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let initial = Config {
+        exclude_from_capture: true,
+        max_fps: 144,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &initial).expect("write initial config");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI");
+    assert!(app.config.exclude_from_capture);
+
+    // Simulate tray toggling capture exclusion to false while GUI stays open.
+    let tray_updated = Config {
+        exclude_from_capture: false,
+        ..initial
+    };
+    save_config(&cfg_path, &tray_updated).expect("write tray update");
+
+    // 1. Resizing GUI window must only update `gui_window_size` and preserve tray's toggle.
+    assert!(app.save_window_size([1120.0, 760.0]));
+    let after_resize = load_config(&cfg_path).expect("reload after resize");
+    assert!(!after_resize.exclude_from_capture);
+    assert_eq!(after_resize.gui_window_size, Some([1120.0, 760.0]));
+    assert!(!app.config.exclude_from_capture);
+
+    // 2. Simulate another external tray toggle while GUI concurrently edits a different field.
+    let tray_toggled_again = Config {
+        exclude_from_capture: true,
+        launch_on_startup: true,
+        ..after_resize
+    };
+    save_config(&cfg_path, &tray_toggled_again).expect("write second tray update");
+
+    app.config.max_fps = 120;
+    app.dirty = true;
+    app.save();
+
+    let after_merge = load_config(&cfg_path).expect("reload after gui save");
+    assert_eq!(after_merge.max_fps, 120);
+    assert!(after_merge.exclude_from_capture);
+    assert!(after_merge.launch_on_startup);
+    assert!(app.config.exclude_from_capture);
+    assert!(app.config.launch_on_startup);
+
+    // 3. When disk config is corrupted JSON, GUI save fails cleanly and keeps `dirty = true`.
+    fs::write(&cfg_path, "{broken json").expect("write corrupted json");
+    app.config.max_fps = 90;
+    app.dirty = true;
+    app.save();
+    assert!(app.dirty);
+    assert!(app.config_save_retry_after.is_some());
+    assert_eq!(
+        fs::read_to_string(&cfg_path).expect("read corrupted"),
+        "{broken json"
+    );
+
+    let _ = fs::remove_dir_all(&root);
 }

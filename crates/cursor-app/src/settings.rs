@@ -32,35 +32,36 @@ pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     let p = path.as_ref();
     if !p.exists() {
         tracing::warn!(config = %p.display(), "configuration file not found; using embedded defaults");
-        return Ok(serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?);
+        let mut cfg: Config = serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?;
+        cfg.migrate_legacy_defaults();
+        return Ok(cfg);
     }
-    let raw = match fs::read_to_string(p) {
-        Ok(raw) => raw,
-        Err(err) => {
-            tracing::warn!(?err, config = %p.display(), "failed to read configuration; using embedded defaults");
-            return Ok(serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?);
-        }
-    };
-    match serde_json::from_str(&raw) {
+    match cursor_platform::load_config(p) {
         Ok(config) => Ok(config),
         Err(err) => {
-            tracing::warn!(?err, config = %p.display(), "invalid configuration; using embedded defaults");
-            Ok(serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?)
+            tracing::warn!(?err, config = %p.display(), "failed to load configuration; using embedded defaults");
+            let mut cfg: Config = serde_json::from_str(EMBEDDED_DEFAULT_CONFIG)?;
+            cfg.migrate_legacy_defaults();
+            Ok(cfg)
         }
     }
 }
 
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(target_os = "macos", test))]
 pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {
-    let p = path.as_ref();
-    if let Some(parent) = p.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    let json = serde_json::to_string_pretty(config)?;
-    fs::write(p, json)?;
+    cursor_platform::save_config_atomic(path.as_ref(), config)?;
     Ok(())
+}
+
+#[cfg(windows)]
+pub fn update_config<F>(path: impl AsRef<Path>, mutate: F) -> Result<Config>
+where
+    F: FnOnce(Option<Config>) -> Config,
+{
+    Ok(cursor_platform::update_config_atomic(
+        path.as_ref(),
+        mutate,
+    )?)
 }
 
 /// Lightweight mtime-based config hot-reload watcher (zero extra dependencies).
@@ -91,8 +92,7 @@ impl ConfigWatcher {
         if Some(modified) == self.last_modified {
             return None;
         }
-        let raw = fs::read_to_string(&self.path).ok()?;
-        let cfg = serde_json::from_str::<Config>(&raw).ok()?;
+        let cfg = cursor_platform::load_config(&self.path).ok()?;
         self.last_modified = Some(modified);
         Some(cfg)
     }

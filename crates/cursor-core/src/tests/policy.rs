@@ -39,3 +39,13 @@ fn hidden_cursor_hides_overlay_and_pause_keeps_fallback_priority() {
         CursorDisplayMode::StaticFallback
     );
 }
+
+#[test]
+fn remote_static_fallback_yields_to_static_cursor() {
+    let ctx = VisibilityContext {
+        animation_enabled: true,
+        remote_static_fallback: true,
+        ..Default::default()
+    };
+    assert_eq!(resolve_display_mode(ctx), CursorDisplayMode::StaticFallback);
+}

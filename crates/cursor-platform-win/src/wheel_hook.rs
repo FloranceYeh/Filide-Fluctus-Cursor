@@ -1,6 +1,6 @@
 //! Keep the synchronous low-level hook independent of rendering and frame pacing.
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 
@@ -9,23 +9,126 @@ use windows::Win32::System::Threading::{CreateEventW, SetEvent, INFINITE};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, MsgWaitForMultipleObjectsEx, PeekMessageW, SetWindowsHookExW,
     UnhookWindowsHookEx, MSG, MSLLHOOKSTRUCT, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
-    WH_MOUSE_LL, WM_MOUSEWHEEL, WM_QUIT,
+    WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT,
+    WM_RBUTTONDOWN,
 };
+
+use crate::remote::{is_any_injected_flags, is_remote_injected_flags, PointerActivityDelta};
+
+#[derive(Debug, Default)]
+struct HookCounters {
+    wheel_delta: AtomicI32,
+    track_remote: AtomicBool,
+    watch_physical: AtomicBool,
+    injected_move_events: AtomicU32,
+    injected_px: AtomicU32,
+    injected_click_events: AtomicU32,
+    physical_events: AtomicU32,
+    physical_px: AtomicU32,
+}
 
 thread_local! {
     // Only the hook installer receives its callbacks. No lock and no allocation in the callback.
-    static WHEEL: RefCell<Option<Arc<AtomicI32>>> = const { RefCell::new(None) };
+    static COUNTERS: RefCell<Option<Arc<HookCounters>>> = const { RefCell::new(None) };
+    static LAST_PT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+    static TRACKING_ACTIVE: Cell<bool> = const { Cell::new(false) };
 }
 
 unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && wparam.0 as u32 == WM_MOUSEWHEEL {
-        // SAFETY: for HC_ACTION, Windows supplies an MSLLHOOKSTRUCT for this callback.
-        let data = unsafe { (*(lparam.0 as *const MSLLHOOKSTRUCT)).mouseData };
-        WHEEL.with(|slot| {
-            if let Some(accumulator) = slot.borrow().as_ref() {
-                accumulator.fetch_add(wheel_delta(data), Ordering::Relaxed);
-            }
-        });
+    if code >= 0 {
+        let msg = wparam.0 as u32;
+        if matches!(
+            msg,
+            WM_MOUSEWHEEL | WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN
+        ) {
+            // SAFETY: for HC_ACTION, Windows supplies an MSLLHOOKSTRUCT for this callback.
+            let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+            COUNTERS.with(|slot| {
+                let borrow = slot.borrow();
+                let Some(counters) = borrow.as_ref() else {
+                    return;
+                };
+                match msg {
+                    WM_MOUSEWHEEL => {
+                        counters
+                            .wheel_delta
+                            .fetch_add(wheel_delta(info.mouseData), Ordering::Relaxed);
+                    }
+                    WM_MOUSEMOVE => {
+                        if !counters.track_remote.load(Ordering::Relaxed) {
+                            TRACKING_ACTIVE.with(|active| {
+                                if active.get() {
+                                    active.set(false);
+                                    LAST_PT.with(|cell| cell.set(None));
+                                }
+                            });
+                            return;
+                        }
+                        let is_remote = is_remote_injected_flags(info.flags, info.dwExtraInfo);
+                        let is_physical = !is_any_injected_flags(info.flags);
+                        if !is_remote
+                            && !(is_physical && counters.watch_physical.load(Ordering::Relaxed))
+                        {
+                            if is_physical {
+                                // Hot path for local physical mice: zero atomic writes and no
+                                // TLS writes once tracking has settled back to inactive.
+                                TRACKING_ACTIVE.with(|active| {
+                                    if active.get() {
+                                        active.set(false);
+                                        LAST_PT.with(|cell| cell.set(None));
+                                    }
+                                });
+                            }
+                            return;
+                        }
+                        let cur = (info.pt.x, info.pt.y);
+                        let dist = TRACKING_ACTIVE.with(|active| {
+                            if !active.get() {
+                                active.set(true);
+                                LAST_PT.with(|cell| cell.set(Some(cur)));
+                                return 0;
+                            }
+                            LAST_PT.with(|cell| {
+                                let prev = cell.replace(Some(cur));
+                                prev.map_or(0, |(px, py)| {
+                                    cur.0
+                                        .saturating_sub(px)
+                                        .unsigned_abs()
+                                        .saturating_add(cur.1.saturating_sub(py).unsigned_abs())
+                                        .min(10_000)
+                                })
+                            })
+                        });
+                        if dist > 0 {
+                            if is_remote {
+                                counters
+                                    .injected_move_events
+                                    .fetch_add(1, Ordering::Relaxed);
+                                counters.injected_px.fetch_add(dist, Ordering::Relaxed);
+                            } else if is_physical {
+                                counters.physical_events.fetch_add(1, Ordering::Relaxed);
+                                counters.physical_px.fetch_add(dist, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                    WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+                        if !counters.track_remote.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        if is_remote_injected_flags(info.flags, info.dwExtraInfo) {
+                            counters
+                                .injected_click_events
+                                .fetch_add(1, Ordering::Relaxed);
+                        } else if !is_any_injected_flags(info.flags)
+                            && counters.watch_physical.load(Ordering::Relaxed)
+                        {
+                            counters.physical_events.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    _ => {}
+                }
+            });
+        }
     }
     // Never suppress input, including motion and non-client dragging.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -42,7 +145,7 @@ pub(super) struct WheelHook {
     // after the worker has exited. Nothing outside this type receives the handle.
     stop: usize,
     thread: Option<JoinHandle<()>>,
-    delta: Arc<AtomicI32>,
+    counters: Arc<HookCounters>,
     #[cfg(test)]
     thread_id: u32,
 }
@@ -52,12 +155,14 @@ impl WheelHook {
         // SAFETY: unnamed manual-reset event with default security and initially nonsignaled.
         let stop = unsafe { CreateEventW(None, true, false, None) }.ok()?.0 as usize;
         let (ready, started) = mpsc::sync_channel::<Result<u32, ()>>(1);
-        let delta = Arc::new(AtomicI32::new(0));
-        let counter = Arc::clone(&delta);
+        let counters = Arc::new(HookCounters::default());
+        let worker_counters = Arc::clone(&counters);
         let thread = thread::Builder::new()
             .name("cursor-wheel".into())
             .spawn(move || {
-                WHEEL.with(|slot| slot.replace(Some(counter)));
+                LAST_PT.with(|cell| cell.set(None));
+                TRACKING_ACTIVE.with(|active| active.set(false));
+                COUNTERS.with(|slot| slot.replace(Some(worker_counters)));
                 // SAFETY: non-injected low-level hook whose callback lives for the entire program.
                 let Ok(hook) = (unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(callback), None, 0) })
                 else {
@@ -118,7 +223,7 @@ impl WheelHook {
                 return Some(Self {
                     stop,
                     thread: Some(thread),
-                    delta,
+                    counters,
                     #[cfg(test)]
                     thread_id: _id,
                 });
@@ -130,7 +235,41 @@ impl WheelHook {
     }
 
     pub(super) fn take_delta(&self) -> i32 {
-        self.delta.swap(0, Ordering::Relaxed)
+        self.counters.wheel_delta.swap(0, Ordering::Relaxed)
+    }
+
+    pub(super) fn set_track_remote(&self, enabled: bool) {
+        if self.counters.track_remote.load(Ordering::Relaxed) != enabled {
+            self.counters.track_remote.store(enabled, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn set_watch_physical(&self, watch: bool) {
+        if self.counters.watch_physical.load(Ordering::Relaxed) != watch {
+            self.counters.watch_physical.store(watch, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn take_pointer_activity(&self) -> PointerActivityDelta {
+        if !self.counters.watch_physical.load(Ordering::Relaxed)
+            && self.counters.injected_move_events.load(Ordering::Relaxed) == 0
+            && self.counters.injected_click_events.load(Ordering::Relaxed) == 0
+        {
+            return PointerActivityDelta::default();
+        }
+        PointerActivityDelta {
+            injected_move_events: self
+                .counters
+                .injected_move_events
+                .swap(0, Ordering::Relaxed),
+            injected_px: self.counters.injected_px.swap(0, Ordering::Relaxed),
+            injected_click_events: self
+                .counters
+                .injected_click_events
+                .swap(0, Ordering::Relaxed),
+            physical_events: self.counters.physical_events.swap(0, Ordering::Relaxed),
+            physical_px: self.counters.physical_px.swap(0, Ordering::Relaxed),
+        }
     }
 }
 

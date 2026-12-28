@@ -7,6 +7,7 @@
   "static_sync_revision": 0,
   "hide_native_cursor": true,
   "exclude_from_capture": false,
+  "remote_control_compat": "allow-capture",
   "shell_cursor_fallback": true,
   "yield_on_fullscreen": true,
   "yield_on_elevated": true,

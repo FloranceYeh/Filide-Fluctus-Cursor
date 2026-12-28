@@ -14,6 +14,7 @@ pub mod ipc;
 pub mod overlay_win;
 pub mod process_watch;
 pub mod refresh;
+pub mod remote;
 #[cfg(windows)]
 pub mod services;
 pub mod shell_guard;

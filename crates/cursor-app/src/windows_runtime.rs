@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use cursor_core::{
     resolve_display_mode, Config, CursorDisplayMode, CursorKind, FramePacer, MotionRegistry,
-    PaceMode, PresentationGate, ThemeVariant,
+    PaceMode, PresentationGate, RemoteControlCompat, ThemeVariant,
 };
 use cursor_platform::CursorInput;
 use cursor_platform_win::fingerprint::capture_hcursor_fingerprint;
@@ -15,6 +15,9 @@ use cursor_platform_win::fingerprint_store::{
 };
 use cursor_platform_win::ipc::{focus_window_by_title, ImportPipeServer};
 use cursor_platform_win::overlay_win::{pump_messages, OverlayWindow};
+use cursor_platform_win::remote::{
+    is_remote_desktop_session, RemoteInputDetector, RemoteSessionSource,
+};
 use cursor_platform_win::shell_guard::{is_input_desktop, ShellGuard};
 use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorHider, SystemCursorLease};
 use cursor_platform_win::timer::HighResTimerGuard;
@@ -22,7 +25,7 @@ use cursor_platform_win::tracker::CursorTracker;
 use cursor_platform_win::PlatformError;
 use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer, SceneAnimator};
 
-use crate::settings::{save_config, ConfigWatcher};
+use crate::settings::{update_config, ConfigWatcher};
 use crate::windows_tray::{
     spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent,
 };
@@ -162,6 +165,88 @@ impl DragImageRaise {
     }
 }
 
+/// Coordinates `SetWindowDisplayAffinity` updates using the actual applied state,
+/// exponential backoff retry on failure, immediate retry on target reversal, and
+/// rate-limited warning logs.
+#[derive(Debug)]
+struct CaptureAffinitySync {
+    applied: bool,
+    pending_target: Option<bool>,
+    next_retry_at: f64,
+    backoff_sec: f64,
+    last_warn_at: Option<f64>,
+}
+
+impl CaptureAffinitySync {
+    const INITIAL_BACKOFF_SEC: f64 = 0.25;
+    const MAX_BACKOFF_SEC: f64 = 10.0;
+    const WARN_INTERVAL_SEC: f64 = 10.0;
+
+    fn new(initial_applied: bool) -> Self {
+        Self {
+            applied: initial_applied,
+            pending_target: None,
+            next_retry_at: 0.0,
+            backoff_sec: Self::INITIAL_BACKOFF_SEC,
+            last_warn_at: None,
+        }
+    }
+
+    fn sync<E, F>(
+        &mut self,
+        now_sec: f64,
+        desired: bool,
+        force: bool,
+        mut apply: F,
+    ) -> Option<Result<(), E>>
+    where
+        F: FnMut(bool) -> Result<(), E>,
+    {
+        if self.applied == desired {
+            self.pending_target = None;
+            self.backoff_sec = Self::INITIAL_BACKOFF_SEC;
+            return None;
+        }
+        let target_changed = self.pending_target != Some(desired);
+        if !force && !target_changed && now_sec < self.next_retry_at {
+            return None;
+        }
+        if force || target_changed {
+            self.backoff_sec = Self::INITIAL_BACKOFF_SEC;
+        }
+        match apply(desired) {
+            Ok(()) => {
+                self.applied = desired;
+                self.pending_target = None;
+                self.backoff_sec = Self::INITIAL_BACKOFF_SEC;
+                self.last_warn_at = None;
+                Some(Ok(()))
+            }
+            Err(err) => {
+                self.pending_target = Some(desired);
+                self.next_retry_at = now_sec + self.backoff_sec;
+                self.backoff_sec = (self.backoff_sec * 2.0).min(Self::MAX_BACKOFF_SEC);
+                Some(Err(err))
+            }
+        }
+    }
+
+    fn should_warn(&mut self, now_sec: f64) -> bool {
+        let emit = self
+            .last_warn_at
+            .map_or(true, |last| now_sec - last >= Self::WARN_INTERVAL_SEC);
+        if emit {
+            self.last_warn_at = Some(now_sec);
+        }
+        emit
+    }
+
+    #[cfg(test)]
+    fn applied(&self) -> bool {
+        self.applied
+    }
+}
+
 pub struct AppRuntime {
     config: Config,
     config_watcher: ConfigWatcher,
@@ -193,6 +278,11 @@ pub struct AppRuntime {
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
     cursor_pack_sigs: Vec<PackFileSignature>,
     motion_pack_sigs: Vec<PackFileSignature>,
+    remote_input: RemoteInputDetector,
+    rdp_session_active: bool,
+    last_remote_source: RemoteSessionSource,
+    capture_affinity: CaptureAffinitySync,
+    last_now_sec: f64,
     desktop_suspended: bool,
     desktop_cursors_restored: bool,
 }
@@ -217,13 +307,29 @@ impl AppRuntime {
         sync_file_association(config.associate_ffcpack);
         sync_motion_file_association(config.associate_ffmpack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
+        let rdp_session_active = is_remote_desktop_session();
+        let compat_mode = config.resolved_remote_control_compat();
+        let initial_remote_source = if compat_mode != RemoteControlCompat::Off && rdp_session_active
+        {
+            RemoteSessionSource::RdpConfirmed
+        } else {
+            RemoteSessionSource::None
+        };
+        let initial_exclude = config.exclude_from_capture
+            && !(initial_remote_source.is_active()
+                && compat_mode == RemoteControlCompat::AllowCapture);
         let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
-        if let Err(err) = overlay.set_exclude_from_capture(config.exclude_from_capture) {
-            tracing::warn!(
-                ?err,
-                exclude = config.exclude_from_capture,
-                "failed to set initial overlay display affinity"
-            );
+        let mut capture_affinity = CaptureAffinitySync::new(overlay.is_excluded_from_capture());
+        if let Some(Err(err)) = capture_affinity.sync(0.0, initial_exclude, true, |exclude| {
+            overlay.set_exclude_from_capture(exclude)
+        }) {
+            if capture_affinity.should_warn(0.0) {
+                tracing::warn!(
+                    ?err,
+                    exclude = initial_exclude,
+                    "failed to set initial overlay display affinity; will retry with backoff"
+                );
+            }
         }
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
         let cursor_paths = config.active_cursor_pack_paths();
@@ -249,6 +355,7 @@ impl AppRuntime {
         let cursor_lease = SystemCursorLease::new(backup_path, session_id);
         let tray = TrayController::new(
             config.launch_on_startup,
+            config.exclude_from_capture,
             !config.hide_tray_icon,
             config.hotkeys.clone(),
         );
@@ -258,6 +365,7 @@ impl AppRuntime {
         let fp_cfg = FingerprintConfigFile::load(&fp_path);
         let mut tracker = CursorTracker::new();
         tracker.set_fingerprint_registry(fp_cfg.build_registry());
+        tracker.set_track_remote_pointer(compat_mode != RemoteControlCompat::Off);
         let fingerprint_watcher = FingerprintFileWatcher::new(fp_path);
 
         let mut shell_guard = ShellGuard::new();
@@ -299,6 +407,11 @@ impl AppRuntime {
             synced_static_cursors: None,
             cursor_pack_sigs,
             motion_pack_sigs,
+            remote_input: RemoteInputDetector::default(),
+            rdp_session_active,
+            last_remote_source: initial_remote_source,
+            capture_affinity,
+            last_now_sec: 0.0,
             desktop_suspended: false,
             desktop_cursors_restored: true,
         };
@@ -311,6 +424,45 @@ impl AppRuntime {
             }
         }
         Ok(runtime)
+    }
+
+    fn remote_session_source(&self) -> RemoteSessionSource {
+        if self.config.resolved_remote_control_compat() == RemoteControlCompat::Off {
+            return RemoteSessionSource::None;
+        }
+        if self.rdp_session_active {
+            RemoteSessionSource::RdpConfirmed
+        } else if self.remote_input.is_active() {
+            RemoteSessionSource::InjectedHeuristic
+        } else {
+            RemoteSessionSource::None
+        }
+    }
+
+    fn effective_exclude_from_capture(&self) -> bool {
+        let compat = self.config.resolved_remote_control_compat();
+        self.config.exclude_from_capture
+            && !(self.remote_session_source().is_active()
+                && compat == RemoteControlCompat::AllowCapture)
+    }
+
+    fn sync_overlay_capture_affinity(&mut self, now_sec: f64, force: bool) {
+        let desired = self.effective_exclude_from_capture();
+        let overlay = &mut self.overlay;
+        if let Some(Err(err)) = self
+            .capture_affinity
+            .sync(now_sec, desired, force, |exclude| {
+                overlay.set_exclude_from_capture(exclude)
+            })
+        {
+            if self.capture_affinity.should_warn(now_sec) {
+                tracing::warn!(
+                    ?err,
+                    exclude = desired,
+                    "failed to update overlay display affinity; will retry with backoff"
+                );
+            }
+        }
     }
 
     fn apply_config(&mut self, next: Config) -> Result<()> {
@@ -340,28 +492,28 @@ impl AppRuntime {
             .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
         let was_fallback = self.config.shell_cursor_fallback;
         let startup_changed = self.config.launch_on_startup != next.launch_on_startup;
+        let exclude_capture_changed = self.config.exclude_from_capture != next.exclude_from_capture;
         let hide_tray_changed = self.config.hide_tray_icon != next.hide_tray_icon;
         let ffc_assoc_changed = self.config.associate_ffcpack != next.associate_ffcpack;
         let ffm_assoc_changed = self.config.associate_ffmpack != next.associate_ffmpack;
         let hotkeys_changed = self.config.hotkeys != next.hotkeys;
         let sync_requested = next.shell_cursor_fallback
             && (!was_fallback || next.static_sync_revision != self.applied_static_revision);
-        if self.config.exclude_from_capture != next.exclude_from_capture {
-            if let Err(err) = self
-                .overlay
-                .set_exclude_from_capture(next.exclude_from_capture)
-            {
-                tracing::warn!(
-                    ?err,
-                    exclude = next.exclude_from_capture,
-                    "failed to update overlay display affinity"
-                );
-            }
-        }
         if self.config.hide_native_cursor != next.hide_native_cursor {
             self.last_mode = None;
         }
         self.config = next;
+        let track_remote = self.config.resolved_remote_control_compat() != RemoteControlCompat::Off;
+        self.tracker.set_track_remote_pointer(track_remote);
+        if !track_remote {
+            self.remote_input.reset();
+            self.tracker.set_watch_physical_pointer(false);
+        }
+        self.sync_overlay_capture_affinity(self.last_now_sec, exclude_capture_changed);
+        if exclude_capture_changed {
+            self.tray
+                .set_exclude_from_capture(self.config.exclude_from_capture);
+        }
         if !self.config.shell_cursor_fallback {
             self.synced_static_cursors = None;
             self.applied_static_revision = self.config.static_sync_revision;
@@ -503,33 +655,42 @@ impl AppRuntime {
                     let _ = std::fs::write(&signal, status_msg);
                 }
                 TrayEvent::ToggleExcludeFromCapture => {
-                    let mut next = self.config.clone();
-                    next.exclude_from_capture = !next.exclude_from_capture;
-                    tracing::info!(
-                        exclude_from_capture = next.exclude_from_capture,
-                        "toggled screenshot/capture cursor exclusion"
-                    );
-                    if let Err(err) = save_config(self.config_watcher.path(), &next) {
-                        tracing::error!(?err, "failed to save exclude_from_capture setting");
-                        if let Err(aff_err) = self
-                            .overlay
-                            .set_exclude_from_capture(next.exclude_from_capture)
-                        {
-                            tracing::warn!(?aff_err, "failed to apply overlay display affinity");
+                    let fallback = self.config.clone();
+                    match update_config(self.config_watcher.path(), |disk| {
+                        let mut next = disk.unwrap_or(fallback);
+                        next.exclude_from_capture = !next.exclude_from_capture;
+                        next
+                    }) {
+                        Ok(updated) => {
+                            tracing::info!(
+                                exclude_from_capture = updated.exclude_from_capture,
+                                "toggled screenshot/capture cursor exclusion"
+                            );
+                            self.apply_config(updated)?;
                         }
-                        self.config.exclude_from_capture = next.exclude_from_capture;
-                    } else {
-                        self.apply_config(next)?;
+                        Err(err) => {
+                            tracing::error!(?err, "failed to save exclude_from_capture setting");
+                            self.config.exclude_from_capture = !self.config.exclude_from_capture;
+                            self.sync_overlay_capture_affinity(self.last_now_sec, true);
+                            self.tray
+                                .set_exclude_from_capture(self.config.exclude_from_capture);
+                        }
                     }
                 }
                 TrayEvent::ToggleAutostart => {
-                    let mut next = self.config.clone();
-                    next.launch_on_startup = !next.launch_on_startup;
-                    if let Err(err) = save_config(self.config_watcher.path(), &next) {
-                        tracing::error!(?err, "failed to save startup setting");
-                        self.tray.set_autostart(self.config.launch_on_startup);
-                    } else {
-                        self.apply_config(next)?;
+                    let fallback = self.config.clone();
+                    match update_config(self.config_watcher.path(), |disk| {
+                        let mut next = disk.unwrap_or(fallback);
+                        next.launch_on_startup = !next.launch_on_startup;
+                        next
+                    }) {
+                        Ok(updated) => {
+                            self.apply_config(updated)?;
+                        }
+                        Err(err) => {
+                            tracing::error!(?err, "failed to save startup setting");
+                            self.tray.set_autostart(self.config.launch_on_startup);
+                        }
                     }
                 }
                 TrayEvent::ToggleElevation => {
@@ -538,13 +699,22 @@ impl AppRuntime {
                     }
                 }
                 TrayEvent::ToggleTheme => {
-                    let mut next = self.config.clone();
-                    next.theme = match next.theme {
-                        ThemeVariant::Light => ThemeVariant::Dark,
-                        ThemeVariant::Dark => ThemeVariant::Light,
-                    };
-                    let _ = save_config(self.config_watcher.path(), &next);
-                    self.apply_config(next)?;
+                    let fallback = self.config.clone();
+                    match update_config(self.config_watcher.path(), |disk| {
+                        let mut next = disk.unwrap_or(fallback);
+                        next.theme = match next.theme {
+                            ThemeVariant::Light => ThemeVariant::Dark,
+                            ThemeVariant::Dark => ThemeVariant::Light,
+                        };
+                        next
+                    }) {
+                        Ok(updated) => {
+                            self.apply_config(updated)?;
+                        }
+                        Err(err) => {
+                            tracing::error!(?err, "failed to save theme setting");
+                        }
+                    }
                 }
                 TrayEvent::OpenSettings => {
                     self.prune_gui_children();
@@ -629,12 +799,14 @@ impl AppRuntime {
     }
 
     pub fn step(&mut self, now_sec: f64, dt: f32) -> Result<PaceMode> {
+        self.last_now_sec = now_sec;
         if !is_input_desktop() {
             self.suspend_desktop();
             return Ok(PaceMode::Paused);
         }
         if now_sec - self.last_config_poll_sec >= 0.5 {
             self.last_config_poll_sec = now_sec;
+            self.rdp_session_active = is_remote_desktop_session();
             if let Some(updated) = self.config_watcher.poll_reload() {
                 self.apply_config(updated)?;
             }
@@ -652,10 +824,31 @@ impl AppRuntime {
         if self.desktop_suspended {
             self.tracker.reset_input_history();
             self.motion_coordinates.reset_input_history();
+            self.rdp_session_active = is_remote_desktop_session();
             self.desktop_suspended = false;
             self.desktop_cursors_restored = true;
         }
         let snap = self.tracker.sample_cursor(now_sec)?;
+        let compat_mode = self.config.resolved_remote_control_compat();
+        if compat_mode != RemoteControlCompat::Off {
+            let activity = self.tracker.take_pointer_activity();
+            self.remote_input.update(now_sec, activity);
+            self.tracker
+                .set_watch_physical_pointer(self.remote_input.needs_physical_tracking());
+        } else {
+            self.remote_input.reset();
+            self.tracker.set_watch_physical_pointer(false);
+        }
+        let remote_source = self.remote_session_source();
+        if remote_source != self.last_remote_source {
+            self.last_remote_source = remote_source;
+            tracing::info!(
+                source = remote_source.as_str(),
+                mode = compat_mode.as_str(),
+                "remote control compatibility state changed"
+            );
+        }
+        self.sync_overlay_capture_affinity(now_sec, false);
         let monitor_dpi = cursor_platform_win::dpi::dpi_for_point(
             snap.position.x.round() as i32,
             snap.position.y.round() as i32,
@@ -684,6 +877,8 @@ impl AppRuntime {
         let mut ctx = inspection.visibility;
         ctx.fullscreen_app &= self.config.yield_on_fullscreen;
         ctx.elevated_window &= self.config.yield_on_elevated;
+        ctx.remote_static_fallback =
+            remote_source.is_active() && compat_mode == RemoteControlCompat::StaticCursor;
         ctx.cursor_hidden = !snap.visible;
         ctx.cursor_kind = snap.kind;
         let mode = resolve_display_mode(ctx);
@@ -872,6 +1067,8 @@ impl AppRuntime {
             self.scene.reset_pointer();
             self.tracker.reset_input_history();
             self.motion_coordinates.reset_input_history();
+            self.remote_input.reset();
+            self.last_remote_source = RemoteSessionSource::None;
             self.scene.reset_finder(&self.config);
             self.last_mode = None;
             self.presentation_gate = PresentationGate::default();

@@ -3,8 +3,13 @@
 #![forbid(unsafe_code)]
 
 mod backend;
+pub mod config_store;
 mod paths;
 pub use backend::{BackendDescriptor, BackendId, BackendStage};
+pub use config_store::{
+    config_file_signature, load_config, merge_external_config, save_config_atomic,
+    update_config_atomic, ConfigFileSignature, ConfigStoreError,
+};
 pub use paths::{AppPaths, HostOs};
 
 use cursor_core::{CursorKind, CursorSnapshot};
