@@ -553,9 +553,11 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "设置窗口尺寸", tokens);
             ui.label(
-                egui::RichText::new("可拖拽窗口边缘与角落调整大小，双击顶部区域最大化，关闭后自动记忆尺寸。")
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
+                egui::RichText::new(
+                    "可拖拽窗口边缘与角落调整大小，双击顶部区域最大化，关闭后自动记忆尺寸。",
+                )
+                .size(11.5)
+                .color(tokens.on_surface_variant),
             );
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
