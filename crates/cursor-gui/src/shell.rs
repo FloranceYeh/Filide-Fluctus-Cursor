@@ -320,6 +320,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         });
 
     app.render_import_confirm_modal(ctx, tokens);
+    app.render_hide_tray_alert_modal(ctx, tokens);
 
     app.detect_static_cursor_appearance_change();
 

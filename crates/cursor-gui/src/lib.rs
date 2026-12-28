@@ -156,6 +156,7 @@ enum MacCaptureMode {
 #[cfg(any(windows, target_os = "macos"))]
 enum HotkeySlot {
     TogglePause,
+    OpenGui,
     #[cfg(windows)]
     CaptureFingerprint,
     #[cfg(windows)]
@@ -249,6 +250,7 @@ struct SettingsApp {
     last_synced_static: Option<StaticCursorKey>,
     last_seen_static: StaticCursorKey,
     pending_import: Option<PendingPackImport>,
+    hide_tray_alert_open: bool,
     marketplace: marketplace::MarketplaceState,
     updater: updater::UpdaterState,
     last_import_poll: Instant,
@@ -414,6 +416,7 @@ impl SettingsApp {
             last_synced_static: initial_synced_static,
             last_seen_static: initial_static_key,
             pending_import: None,
+            hide_tray_alert_open: false,
             marketplace: marketplace::MarketplaceState::new(Arc::clone(&services)),
             services,
             last_import_poll: Instant::now(),
@@ -875,6 +878,126 @@ impl SettingsApp {
                                         if pending.error.is_none() {
                                             self.status_text = "已取消导入光标包".to_owned();
                                         }
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+    }
+
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    fn render_hide_tray_alert_modal(&mut self, ctx: &egui::Context, tokens: Md3Tokens) {
+        if !self.hide_tray_alert_open {
+            return;
+        }
+
+        egui::Area::new(egui::Id::new("hide_tray_alert_backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let screen = ctx.screen_rect();
+                ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(
+                    screen,
+                    CornerRadius::ZERO,
+                    egui::Color32::from_black_alpha(110),
+                );
+            });
+
+        egui::Area::new(egui::Id::new("hide_tray_alert_modal"))
+            .order(egui::Order::Tooltip)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                let modal_w = (ctx.screen_rect().width() - 48.0).clamp(280.0, 420.0);
+                egui::Frame::new()
+                    .fill(tokens.surface_container_low)
+                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                    .corner_radius(CornerRadius::same(20))
+                    .inner_margin(Margin::same(22))
+                    .show(ui, |ui| {
+                        ui.set_width(modal_w);
+                        let open_gui = self.config.hotkeys.open_gui.trim().to_owned();
+                        let has_hotkey = !open_gui.is_empty();
+                        let title = if has_hotkey {
+                            "确认隐藏托盘图标？"
+                        } else {
+                            "建议先设置打开设置快捷键"
+                        };
+                        ui.label(
+                            egui::RichText::new(title)
+                                .family(semibold_family())
+                                .size(17.0)
+                                .color(tokens.on_surface),
+                        );
+                        ui.add_space(10.0);
+                        let body = if has_hotkey {
+                            format!(
+                                "隐藏系统托盘 / 菜单栏图标后，动态光标仍会在后台运行。建议牢记当前「打开设置界面」快捷键 {open_gui}，或启动时传入 --gui 参数重新打开设置。"
+                            )
+                        } else {
+                            "你尚未设置「打开设置界面 (GUI)」全局快捷键。隐藏系统托盘 / 菜单栏图标后，建议先设置一个快捷键以便随时一键打开设置界面（也可通过传入 --gui 参数启动）。"
+                                .to_owned()
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(body)
+                                    .size(13.0)
+                                    .color(tokens.on_surface_variant),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(18.0);
+                        ui.horizontal(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let confirm_label = if has_hotkey {
+                                        "确认隐藏"
+                                    } else {
+                                        "仍要隐藏"
+                                    };
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new(confirm_label)
+                                                    .family(semibold_family())
+                                                    .size(13.0)
+                                                    .color(tokens.on_primary),
+                                            )
+                                            .fill(tokens.primary)
+                                            .corner_radius(CornerRadius::same(16))
+                                            .min_size(egui::vec2(88.0, 34.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.config.hide_tray_icon = true;
+                                        self.dirty = true;
+                                        self.hide_tray_alert_open = false;
+                                        self.status_text = if has_hotkey {
+                                            format!(
+                                                "已隐藏托盘图标，可按 {open_gui} 一键打开设置"
+                                            )
+                                        } else {
+                                            "已隐藏托盘图标，建议在上方设置「打开设置界面」快捷键"
+                                                .to_owned()
+                                        };
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("取消")
+                                                    .size(13.0)
+                                                    .color(tokens.on_surface),
+                                            )
+                                            .fill(tokens.surface_container_high)
+                                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                                            .corner_radius(CornerRadius::same(16))
+                                            .min_size(egui::vec2(76.0, 34.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.hide_tray_alert_open = false;
                                     }
                                 },
                             );

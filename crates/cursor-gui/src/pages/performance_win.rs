@@ -210,11 +210,39 @@ impl SettingsApp {
             ) {
                 self.dirty = true;
             }
+            ui.add_space(4.0);
+            let mut hide_tray = self.config.hide_tray_icon;
+            if md3_switch_row(
+                ui,
+                "隐藏系统托盘图标",
+                "隐藏右下角托盘图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
+                &mut hide_tray,
+                tokens,
+            ) {
+                if hide_tray && !self.config.hide_tray_icon {
+                    self.hide_tray_alert_open = true;
+                } else {
+                    self.config.hide_tray_icon = hide_tray;
+                    self.dirty = true;
+                }
+            }
         });
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "全局快捷键", tokens);
+            hotkey_row(
+                ui,
+                "打开设置界面 (GUI)",
+                "一键打开或唤起设置窗口（隐藏托盘图标时建议设置）",
+                HotkeySlot::OpenGui,
+                &mut self.config.hotkeys.open_gui,
+                "",
+                &mut self.recording_hotkey,
+                &mut self.dirty,
+                tokens,
+            );
+            ui.add_space(8.0);
             hotkey_row(
                 ui,
                 "暂停 / 恢复动画",
@@ -250,13 +278,17 @@ impl SettingsApp {
                 &mut self.dirty,
                 tokens,
             );
-            let pause_trim = self.config.hotkeys.toggle_pause.trim();
-            let cap_trim = self.config.hotkeys.capture_fingerprint.trim();
-            let excl_trim = self.config.hotkeys.toggle_exclude_from_capture.trim();
-            let has_conflict = (!pause_trim.is_empty()
-                && (pause_trim.eq_ignore_ascii_case(cap_trim)
-                    || pause_trim.eq_ignore_ascii_case(excl_trim)))
-                || (!cap_trim.is_empty() && cap_trim.eq_ignore_ascii_case(excl_trim));
+            let all_hotkeys = [
+                self.config.hotkeys.open_gui.trim(),
+                self.config.hotkeys.toggle_pause.trim(),
+                self.config.hotkeys.capture_fingerprint.trim(),
+                self.config.hotkeys.toggle_exclude_from_capture.trim(),
+            ];
+            let has_conflict = (0..all_hotkeys.len()).any(|i| {
+                !all_hotkeys[i].is_empty()
+                    && ((i + 1)..all_hotkeys.len())
+                        .any(|j| all_hotkeys[i].eq_ignore_ascii_case(all_hotkeys[j]))
+            });
             if has_conflict {
                 ui.add_space(6.0);
                 ui.label(

@@ -247,7 +247,11 @@ impl AppRuntime {
         let session_id = format!("pid-{}", std::process::id());
         spawn_recovery_guard(&backup_path, &session_id);
         let cursor_lease = SystemCursorLease::new(backup_path, session_id);
-        let tray = TrayController::new(config.launch_on_startup, config.hotkeys.clone());
+        let tray = TrayController::new(
+            config.launch_on_startup,
+            !config.hide_tray_icon,
+            config.hotkeys.clone(),
+        );
         let _ = pump_messages();
 
         let fp_path = custom_fingerprints_path(&config_path);
@@ -336,6 +340,7 @@ impl AppRuntime {
             .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
         let was_fallback = self.config.shell_cursor_fallback;
         let startup_changed = self.config.launch_on_startup != next.launch_on_startup;
+        let hide_tray_changed = self.config.hide_tray_icon != next.hide_tray_icon;
         let ffc_assoc_changed = self.config.associate_ffcpack != next.associate_ffcpack;
         let ffm_assoc_changed = self.config.associate_ffmpack != next.associate_ffmpack;
         let hotkeys_changed = self.config.hotkeys != next.hotkeys;
@@ -374,6 +379,9 @@ impl AppRuntime {
         if startup_changed {
             self.tray.set_autostart(self.config.launch_on_startup);
             sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
+        }
+        if hide_tray_changed {
+            self.tray.set_visible(!self.config.hide_tray_icon);
         }
         if hotkeys_changed {
             self.tray.set_hotkeys(self.config.hotkeys.clone());

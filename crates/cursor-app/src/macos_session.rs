@@ -189,6 +189,7 @@ struct Resident {
     gui: Option<Session>,
     state: CursorState,
     hotkeys: cursor_core::HotkeyConfig,
+    hide_tray_icon: bool,
 }
 
 impl Resident {
@@ -270,17 +271,21 @@ pub fn run(path: PathBuf) -> Result<()> {
     }
     let mut menu = StatusMenu::new()?;
     let config = crate::settings::load_or_default(&path)?;
-    if let Err(error) =
-        menu.set_hotkeys(&config.hotkeys.toggle_pause, &config.hotkeys.capture_cursor)
-    {
+    if let Err(error) = menu.set_hotkeys(
+        &config.hotkeys.toggle_pause,
+        &config.hotkeys.capture_cursor,
+        &config.hotkeys.open_gui,
+    ) {
         tracing::warn!(?error, "could not register macOS global shortcuts");
     }
+    menu.set_visible(!config.hide_tray_icon);
     let mut resident = Resident {
         path,
         runtime: None,
         gui: None,
         state: CursorState::Inactive,
         hotkeys: config.hotkeys,
+        hide_tray_icon: config.hide_tray_icon,
     };
     match Session::start(&resident.path, "--macos-runtime") {
         Ok(runtime) => {
@@ -305,14 +310,21 @@ pub fn run(path: PathBuf) -> Result<()> {
         }
         if let Ok(config) = crate::settings::load_or_default(&resident.path) {
             if config.hotkeys != resident.hotkeys {
-                match menu.set_hotkeys(&config.hotkeys.toggle_pause, &config.hotkeys.capture_cursor)
-                {
+                match menu.set_hotkeys(
+                    &config.hotkeys.toggle_pause,
+                    &config.hotkeys.capture_cursor,
+                    &config.hotkeys.open_gui,
+                ) {
                     Ok(()) => resident.hotkeys = config.hotkeys,
                     Err(error) => {
                         tracing::warn!(?error, "could not register macOS global shortcuts");
                         resident.hotkeys = config.hotkeys;
                     }
                 }
+            }
+            if config.hide_tray_icon != resident.hide_tray_icon {
+                resident.hide_tray_icon = config.hide_tray_icon;
+                menu.set_visible(!resident.hide_tray_icon);
             }
         }
         if let Err(error) = resident.refresh() {

@@ -36,6 +36,17 @@ impl SettingsApp {
             let mut conflicts_with = Vec::new();
             match slot {
                 HotkeySlot::TogglePause => {
+                    conflicts_with.push(self.config.hotkeys.open_gui.as_str());
+                    #[cfg(windows)]
+                    conflicts_with.extend([
+                        self.config.hotkeys.capture_fingerprint.as_str(),
+                        self.config.hotkeys.toggle_exclude_from_capture.as_str(),
+                    ]);
+                    #[cfg(target_os = "macos")]
+                    conflicts_with.push(self.config.hotkeys.capture_cursor.as_str());
+                }
+                HotkeySlot::OpenGui => {
+                    conflicts_with.push(self.config.hotkeys.toggle_pause.as_str());
                     #[cfg(windows)]
                     conflicts_with.extend([
                         self.config.hotkeys.capture_fingerprint.as_str(),
@@ -47,17 +58,20 @@ impl SettingsApp {
                 #[cfg(windows)]
                 HotkeySlot::CaptureFingerprint => conflicts_with.extend([
                     self.config.hotkeys.toggle_pause.as_str(),
+                    self.config.hotkeys.open_gui.as_str(),
                     self.config.hotkeys.toggle_exclude_from_capture.as_str(),
                 ]),
                 #[cfg(windows)]
                 HotkeySlot::ToggleExcludeFromCapture => conflicts_with.extend([
                     self.config.hotkeys.toggle_pause.as_str(),
+                    self.config.hotkeys.open_gui.as_str(),
                     self.config.hotkeys.capture_fingerprint.as_str(),
                 ]),
                 #[cfg(target_os = "macos")]
-                HotkeySlot::CaptureCursor => {
-                    conflicts_with.push(self.config.hotkeys.toggle_pause.as_str())
-                }
+                HotkeySlot::CaptureCursor => conflicts_with.extend([
+                    self.config.hotkeys.toggle_pause.as_str(),
+                    self.config.hotkeys.open_gui.as_str(),
+                ]),
             }
             if conflicts_with
                 .iter()
@@ -69,6 +83,7 @@ impl SettingsApp {
             }
             match slot {
                 HotkeySlot::TogglePause => self.config.hotkeys.toggle_pause = spec.clone(),
+                HotkeySlot::OpenGui => self.config.hotkeys.open_gui = spec.clone(),
                 #[cfg(windows)]
                 HotkeySlot::CaptureFingerprint => {
                     self.config.hotkeys.capture_fingerprint = spec.clone()
