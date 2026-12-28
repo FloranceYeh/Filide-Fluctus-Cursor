@@ -202,8 +202,7 @@ struct SettingsApp {
     #[cfg(windows)]
     fp_save_retry_after: Option<Instant>,
     status_updated_this_frame: bool,
-    custom_window_w: f32,
-    custom_window_h: f32,
+    min_window_size_scale_factor: Option<f32>,
     last_known_window_size: [f32; 2],
     pending_window_size: Option<([f32; 2], Instant)>,
     start_time: Instant,
@@ -354,8 +353,7 @@ impl SettingsApp {
             #[cfg(windows)]
             fp_save_retry_after: None,
             status_updated_this_frame: false,
-            custom_window_w: resolved_win_size[0],
-            custom_window_h: resolved_win_size[1],
+            min_window_size_scale_factor: None,
             last_known_window_size: resolved_win_size,
             pending_window_size: None,
             start_time: Instant::now(),
@@ -382,8 +380,6 @@ impl SettingsApp {
             || (clamped[1] - self.last_known_window_size[1]).abs() >= 2.0
         {
             self.last_known_window_size = clamped;
-            self.custom_window_w = clamped[0];
-            self.custom_window_h = clamped[1];
             self.pending_window_size = Some((clamped, Instant::now()));
         }
         if let Some((target, since)) = self.pending_window_size {
