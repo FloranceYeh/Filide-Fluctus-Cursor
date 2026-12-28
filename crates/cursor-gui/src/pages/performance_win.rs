@@ -2,7 +2,7 @@ use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
-use crate::widgets::{hotkey_row, section_caption};
+use crate::widgets::{chip_button, hotkey_row, section_caption};
 use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 
 impl SettingsApp {
@@ -37,7 +37,7 @@ impl SettingsApp {
                     || !self.config.disabled_protected_shell_classes.is_empty();
                 if has_overrides {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("恢复默认").clicked() {
+                        if chip_button(ui, false, "恢复默认", tokens).clicked() {
                             self.config.extra_protected_shell_classes.clear();
                             self.config.disabled_protected_shell_classes.clear();
                             self.dirty = true;
