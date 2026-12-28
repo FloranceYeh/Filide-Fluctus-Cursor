@@ -912,7 +912,7 @@ mod macos {
             hot_x: f64::from(sample.hot_x),
             hot_y: f64::from(sample.hot_y),
         };
-        let (role, _, _) = match_rgba_sample(&raw, &templates);
+        let (role, _, _) = match_rgba_sample(&raw, templates);
         (role != CursorKind::UnknownCustom).then_some(role)
     }
 }

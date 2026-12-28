@@ -1,10 +1,15 @@
 use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
-use crate::widgets::{format_recorded_hotkey, page_heading, section_caption, slider_label};
-use crate::{HotkeySlot, SettingsApp};
+#[cfg(any(windows, target_os = "macos"))]
+use crate::widgets::format_recorded_hotkey;
+use crate::widgets::{page_heading, section_caption, slider_label};
+#[cfg(any(windows, target_os = "macos"))]
+use crate::HotkeySlot;
+use crate::SettingsApp;
 
 impl SettingsApp {
+    #[cfg(any(windows, target_os = "macos"))]
     pub(crate) fn poll_hotkey_recording(&mut self, ctx: &egui::Context) {
         let Some(slot) = self.recording_hotkey else {
             return;

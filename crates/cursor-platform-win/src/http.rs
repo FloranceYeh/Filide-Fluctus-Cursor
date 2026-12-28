@@ -8,6 +8,7 @@
 
 use crate::PlatformError;
 
+#[cfg(any(windows, test))]
 const COMMUNITY_RAW_PREFIX: &str =
     "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/";
 
@@ -45,6 +46,7 @@ fn validate_request(url: &str, max_bytes: usize) -> Result<(), PlatformError> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
 fn validated_community_path(url: &str) -> Option<&str> {
     let path = url.strip_prefix(COMMUNITY_RAW_PREFIX)?;
     if path.is_empty() || path.starts_with('/') || path.ends_with('/') {
@@ -68,6 +70,7 @@ fn validated_community_path(url: &str) -> Option<&str> {
     Some(path)
 }
 
+#[cfg(any(windows, test))]
 /// Maps a validated `Fluctus-Community-Packs` raw URL to the jsDelivr CDN mirror,
 /// avoiding GitHub REST API unauthenticated rate limits on shared proxy IPs.
 pub(crate) fn jsdelivr_fallback_url(url: &str) -> Option<String> {
@@ -77,6 +80,7 @@ pub(crate) fn jsdelivr_fallback_url(url: &str) -> Option<String> {
     ))
 }
 
+#[cfg(any(windows, test))]
 /// Maps a validated `Fluctus-Community-Packs` raw URL to the GitHub Contents API
 /// endpoint, returning `None` for non-community URLs or suspicious paths.
 pub(crate) fn github_contents_api_fallback_url(url: &str) -> Option<String> {

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::PlatformError;
 
 pub const IMPORT_PIPE_NAME: &str = r"\\.\pipe\FilideFluctusCursor.Import";
+#[cfg(windows)]
 const MAX_IMPORT_PATH_BYTES: usize = 8192;
 
 /// Background listener for forwarding `.ffcpack` / `.ffmpack` import paths from secondary
