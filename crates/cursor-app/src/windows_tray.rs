@@ -23,6 +23,7 @@ enum TrayCommand {
     SetPaused(bool),
     SetAutostart(bool),
     SetElevated(bool),
+    SetVisible(bool),
     SetHotkeys(HotkeyConfig),
     Shutdown,
 }
@@ -40,7 +41,7 @@ pub struct TrayController {
 
 impl Default for TrayController {
     fn default() -> Self {
-        Self::new(false, HotkeyConfig::default())
+        Self::new(false, true, HotkeyConfig::default())
     }
 }
 
@@ -60,7 +61,11 @@ fn pause_menu_label(paused: bool, hotkey: &str) -> String {
 
 impl TrayController {
     #[cfg(windows)]
-    pub fn new(autostart_enabled: bool, initial_hotkeys: HotkeyConfig) -> Self {
+    pub fn new(
+        autostart_enabled: bool,
+        initial_visible: bool,
+        initial_hotkeys: HotkeyConfig,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
         let (command_tx, command_rx) = mpsc::channel();
         let thread = thread::Builder::new()
@@ -120,9 +125,10 @@ impl TrayController {
                 if let Some(ic) = icon {
                     builder = builder.with_icon(ic);
                 }
-                let _tray = match builder.build() {
+                let tray_icon = match builder.build() {
                     Ok(t) => {
-                        tracing::info!("system tray icon created on dedicated thread");
+                        let _ = t.set_visible(initial_visible);
+                        tracing::info!(visible = initial_visible, "system tray icon created on dedicated thread");
                         Some(t)
                     }
                     Err(err) => {
@@ -144,9 +150,11 @@ impl TrayController {
                 let pause_id_slot = Arc::new(AtomicU32::new(0));
                 let capture_id_slot = Arc::new(AtomicU32::new(0));
                 let exclude_capture_id_slot = Arc::new(AtomicU32::new(0));
+                let open_gui_id_slot = Arc::new(AtomicU32::new(0));
                 let mut registered_pause: Option<HotKey> = None;
                 let mut registered_capture: Option<HotKey> = None;
                 let mut registered_exclude_capture: Option<HotKey> = None;
+                let mut registered_open_gui: Option<HotKey> = None;
                 let mut current_pause_label = initial_hotkeys.toggle_pause.clone();
                 let mut current_paused = false;
 
@@ -154,7 +162,8 @@ impl TrayController {
                                      cfg: &HotkeyConfig,
                                      reg_pause: &mut Option<HotKey>,
                                      reg_capture: &mut Option<HotKey>,
-                                     reg_exclude_capture: &mut Option<HotKey>| {
+                                     reg_exclude_capture: &mut Option<HotKey>,
+                                     reg_open_gui: &mut Option<HotKey>| {
                     let Some(manager) = manager else {
                         return;
                     };
@@ -167,9 +176,13 @@ impl TrayController {
                     if let Some(old) = reg_exclude_capture.take() {
                         let _ = manager.unregister(old);
                     }
+                    if let Some(old) = reg_open_gui.take() {
+                        let _ = manager.unregister(old);
+                    }
                     pause_id_slot.store(0, Ordering::Release);
                     capture_id_slot.store(0, Ordering::Release);
                     exclude_capture_id_slot.store(0, Ordering::Release);
+                    open_gui_id_slot.store(0, Ordering::Release);
 
                     if let Some(hk) = parse_global_hotkey(&cfg.toggle_pause) {
                         match manager.register(hk) {
@@ -225,6 +238,29 @@ impl TrayController {
                             tracing::warn!(hotkey = %cfg.toggle_exclude_from_capture, "could not parse exclude-from-capture hotkey");
                         }
                     }
+                    if !cfg.open_gui.trim().is_empty() {
+                        if let Some(hk) = parse_global_hotkey(&cfg.open_gui) {
+                            if reg_pause.map(|p| p.id()) == Some(hk.id())
+                                || reg_capture.map(|p| p.id()) == Some(hk.id())
+                                || reg_exclude_capture.map(|p| p.id()) == Some(hk.id())
+                            {
+                                tracing::warn!(hotkey = %cfg.open_gui, "open-gui hotkey conflicts with another hotkey");
+                            } else {
+                                match manager.register(hk) {
+                                    Ok(()) => {
+                                        open_gui_id_slot.store(hk.id(), Ordering::Release);
+                                        *reg_open_gui = Some(hk);
+                                        tracing::info!(hotkey = %cfg.open_gui, "registered global open-gui hotkey");
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(?err, hotkey = %cfg.open_gui, "failed to register open-gui hotkey");
+                                    }
+                                }
+                            }
+                        } else {
+                            tracing::warn!(hotkey = %cfg.open_gui, "could not parse open-gui hotkey");
+                        }
+                    }
                 };
 
                 apply_hotkeys(
@@ -233,6 +269,7 @@ impl TrayController {
                     &mut registered_pause,
                     &mut registered_capture,
                     &mut registered_exclude_capture,
+                    &mut registered_open_gui,
                 );
 
                 {
@@ -240,6 +277,7 @@ impl TrayController {
                     let p_slot = Arc::clone(&pause_id_slot);
                     let c_slot = Arc::clone(&capture_id_slot);
                     let e_slot = Arc::clone(&exclude_capture_id_slot);
+                    let g_slot = Arc::clone(&open_gui_id_slot);
                     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
                         if event.state != HotKeyState::Pressed {
                             return;
@@ -247,12 +285,15 @@ impl TrayController {
                         let pid = p_slot.load(Ordering::Acquire);
                         let cid = c_slot.load(Ordering::Acquire);
                         let eid = e_slot.load(Ordering::Acquire);
+                        let gid = g_slot.load(Ordering::Acquire);
                         if pid != 0 && event.id == pid {
                             let _ = hotkey_tx.send(TrayEvent::TogglePause);
                         } else if cid != 0 && event.id == cid {
                             let _ = hotkey_tx.send(TrayEvent::CaptureFingerprint);
                         } else if eid != 0 && event.id == eid {
                             let _ = hotkey_tx.send(TrayEvent::ToggleExcludeFromCapture);
+                        } else if gid != 0 && event.id == gid {
+                            let _ = hotkey_tx.send(TrayEvent::OpenSettings);
                         }
                     }));
                 }
@@ -277,6 +318,11 @@ impl TrayController {
                             TrayCommand::SetElevated(enabled) => {
                                 toggle_elevation.set_checked(enabled);
                             }
+                            TrayCommand::SetVisible(visible) => {
+                                if let Some(ic) = tray_icon.as_ref() {
+                                    let _ = ic.set_visible(visible);
+                                }
+                            }
                             TrayCommand::SetHotkeys(cfg) => {
                                 current_pause_label = cfg.toggle_pause.clone();
                                 toggle_pause.set_text(pause_menu_label(
@@ -289,6 +335,7 @@ impl TrayController {
                                     &mut registered_pause,
                                     &mut registered_capture,
                                     &mut registered_exclude_capture,
+                                    &mut registered_open_gui,
                                 );
                             }
                             TrayCommand::Shutdown => {
@@ -334,7 +381,11 @@ impl TrayController {
     }
 
     #[cfg(not(windows))]
-    pub fn new(_autostart_enabled: bool, _initial_hotkeys: HotkeyConfig) -> Self {
+    pub fn new(
+        _autostart_enabled: bool,
+        _initial_visible: bool,
+        _initial_hotkeys: HotkeyConfig,
+    ) -> Self {
         let (_tx, rx) = mpsc::channel();
         Self {
             paused: false,
@@ -373,6 +424,14 @@ impl TrayController {
         if let Some(command_tx) = &self.command_tx {
             if let Err(err) = command_tx.send(TrayCommand::SetElevated(enabled)) {
                 tracing::warn!(?err, "failed to update tray elevation check state");
+            }
+        }
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        if let Some(command_tx) = &self.command_tx {
+            if let Err(err) = command_tx.send(TrayCommand::SetVisible(visible)) {
+                tracing::warn!(?err, "failed to update tray icon visibility");
             }
         }
     }

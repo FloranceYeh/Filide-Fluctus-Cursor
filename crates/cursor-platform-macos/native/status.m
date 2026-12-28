@@ -6,11 +6,13 @@
 @interface FFCStatus : NSObject
 @property NSStatusItem *item;
 @property NSMenu *menu;
+@property NSMenuItem *openSettings;
 @property NSMenuItem *toggle;
 @property int command;
 @property EventHandlerRef hotkeyHandler;
 @property EventHotKeyRef toggleHotkey;
 @property EventHotKeyRef captureHotkey;
+@property EventHotKeyRef openGuiHotkey;
 @end
 
 static OSStatus ffc_hotkey_event(EventHandlerCallRef next, EventRef event, void *context) {
@@ -21,6 +23,7 @@ static OSStatus ffc_hotkey_event(EventHandlerCallRef next, EventRef event, void 
                           sizeof(hotkey), NULL, &hotkey) != noErr) return eventNotHandledErr;
     if (hotkey.id == 1) status.command = 11;
     else if (hotkey.id == 2) status.command = 12;
+    else if (hotkey.id == 3) status.command = 13;
     return noErr;
 }
 
@@ -165,7 +168,7 @@ void *ffc_status_create(void) {
         button.title = @"";
         button.toolTip = @"Filide Fluctus Cursor";
         status.menu = [NSMenu new];
-        [status add:@"打开设置…" command:1];
+        status.openSettings = [status add:@"打开设置…" command:1];
         status.toggle = [status add:@"启用动态光标" command:2];
         [status add:@"切换明暗主题" command:3];
         [status.menu addItem:NSMenuItem.separatorItem];
@@ -178,21 +181,34 @@ void *ffc_status_create(void) {
     }
 }
 
-int ffc_status_set_hotkeys(void *handle, const char *toggle, const char *capture) {
+int ffc_status_set_hotkeys(void *handle, const char *toggle, const char *capture, const char *openGui) {
     FFCStatus *status = (__bridge FFCStatus *)handle;
     ffc_unregister(status.toggleHotkey);
     ffc_unregister(status.captureHotkey);
+    ffc_unregister(status.openGuiHotkey);
     status.toggleHotkey = NULL;
     status.captureHotkey = NULL;
+    status.openGuiHotkey = NULL;
     NSString *t = toggle ? [NSString stringWithUTF8String:toggle] : @"";
     NSString *c = capture ? [NSString stringWithUTF8String:capture] : @"";
-    EventHotKeyRef toggleRef = NULL, captureRef = NULL;
+    NSString *g = openGui ? [NSString stringWithUTF8String:openGui] : @"";
+    EventHotKeyRef toggleRef = NULL, captureRef = NULL, openGuiRef = NULL;
     BOOL ok = ffc_register_hotkey(t, 1, &toggleRef);
     ok = ffc_register_hotkey(c, 2, &captureRef) && ok;
+    ok = ffc_register_hotkey(g, 3, &openGuiRef) && ok;
     status.toggleHotkey = toggleRef;
     status.captureHotkey = captureRef;
+    status.openGuiHotkey = openGuiRef;
     ffc_update_menu_shortcut(status.toggle, t);
+    ffc_update_menu_shortcut(status.openSettings, g);
     return ok ? 1 : 0;
+}
+
+void ffc_status_set_visible(void *handle, int visible) {
+    @autoreleasepool {
+        FFCStatus *status = (__bridge FFCStatus *)handle;
+        status.item.visible = (visible != 0);
+    }
 }
 
 int ffc_status_next(void *handle, int state) {
@@ -220,6 +236,7 @@ void ffc_status_destroy(void *handle) {
         FFCStatus *status = (__bridge_transfer FFCStatus *)handle;
         ffc_unregister(status.toggleHotkey);
         ffc_unregister(status.captureHotkey);
+        ffc_unregister(status.openGuiHotkey);
         if (status.hotkeyHandler) RemoveEventHandler(status.hotkeyHandler);
         [NSStatusBar.systemStatusBar removeStatusItem:status.item];
     }

@@ -489,6 +489,8 @@ pub struct HotkeyConfig {
     pub capture_cursor: String,
     /// Toggle `WDA_EXCLUDEFROMCAPTURE` (hide dynamic overlay from screenshots/screen capture).
     pub toggle_exclude_from_capture: String,
+    /// Open or focus the settings GUI window (empty string disables the binding).
+    pub open_gui: String,
 }
 
 impl Default for HotkeyConfig {
@@ -498,6 +500,7 @@ impl Default for HotkeyConfig {
             capture_fingerprint: String::new(),
             capture_cursor: "Ctrl+Alt+C".to_owned(),
             toggle_exclude_from_capture: String::new(),
+            open_gui: String::new(),
         }
     }
 }
@@ -542,6 +545,9 @@ pub struct Config {
     pub yield_on_fullscreen: bool,
     pub yield_on_elevated: bool,
     pub launch_on_startup: bool,
+    /// Hide the system tray / menu-bar icon while keeping the background runtime running.
+    #[serde(default)]
+    pub hide_tray_icon: bool,
     #[serde(default = "default_true")]
     pub associate_ffcpack: bool,
     #[serde(default = "default_true")]
@@ -601,6 +607,7 @@ impl Default for Config {
             yield_on_fullscreen: true,
             yield_on_elevated: true,
             launch_on_startup: false,
+            hide_tray_icon: false,
             associate_ffcpack: true,
             associate_ffmpack: true,
             exclude_from_capture: false,
