@@ -279,6 +279,8 @@ pub struct OverlayWindow {
     #[cfg(windows)]
     invert_buf: Vec<u8>,
     #[cfg(windows)]
+    invert_threshold: u8,
+    #[cfg(windows)]
     needs_full_present: bool,
 }
 
@@ -467,6 +469,7 @@ impl OverlayWindow {
             backing,
             invert_scratch: None,
             invert_buf: Vec::new(),
+            invert_threshold: u8::MAX,
             needs_full_present: true,
         })
     }
@@ -628,10 +631,15 @@ impl OverlayWindow {
         self.present_cursor_canvas_with_invert(width, height, pixels, None, sampled, late_latch)
     }
 
-    /// Submit a cursor canvas with an optional single-channel (`width * height`) inversion mask.
+    /// Set the maximum path/background luma difference for inversion.
+    pub fn set_invert_threshold(&mut self, threshold: u8) {
+        self.invert_threshold = threshold;
+    }
+
+    /// Submit a cursor canvas with an optional premultiplied RGBA inversion mask.
     /// When provided on Windows, the screen region under the cursor is locally captured via
     /// `BitBlt` (omitting `CAPTUREBLT` when `exclude_from_capture` is off to avoid self-capture)
-    /// and pixels covered by the mask are replaced with their high-contrast inverse.
+    /// and masked contributions within the threshold are replaced with a high-contrast inverse.
     pub fn present_cursor_canvas_with_invert(
         &mut self,
         width: u32,
@@ -773,10 +781,16 @@ impl OverlayWindow {
             else {
                 return false;
             };
-            let inv_rgb = compute_high_contrast_inverse(mean_rgb.0, mean_rgb.1, mean_rgb.2);
-            apply_uniform_invert_to_rgba(rgba, mask, width, rect, inv_rgb);
+            let sample = InvertSample::new(mean_rgb.0, mean_rgb.1, mean_rgb.2);
+            apply_invert_mask_to_rgba(rgba, mask, width, rect, self.invert_threshold, |_, _| {
+                Some(sample)
+            });
         } else {
-            apply_invert_mask_to_rgba(rgba, mask, width, rect, bg_bgra, scratch.width);
+            apply_invert_mask_to_rgba(rgba, mask, width, rect, self.invert_threshold, |x, y| {
+                let offset = (y * scratch.width as usize + x) * 4;
+                let bg = bg_bgra.get(offset..offset + 4)?;
+                Some(InvertSample::new(bg[2], bg[1], bg[0]))
+            });
         }
         true
     }
@@ -878,19 +892,29 @@ impl OverlayWindow {
     }
 }
 
-/// Computes the inverted color for a background RGB sample, pushing mid-gray backgrounds
-/// (`luma` in `105..=150`) to pure white or pure black for legible contrast.
 #[cfg(windows)]
-fn compute_high_contrast_inverse(bg_r: u8, bg_g: u8, bg_b: u8) -> (u8, u8, u8) {
-    let luma = (77u32 * u32::from(bg_r) + 150u32 * u32::from(bg_g) + 29u32 * u32::from(bg_b)) >> 8;
-    if (105..=150).contains(&luma) {
-        if luma < 128 {
-            (255u8, 255u8, 255u8)
-        } else {
-            (0u8, 0u8, 0u8)
-        }
-    } else {
-        (255 - bg_r, 255 - bg_g, 255 - bg_b)
+fn weighted_rgb(r: u8, g: u8, b: u8) -> u32 {
+    77 * u32::from(r) + 150 * u32::from(g) + 29 * u32::from(b)
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct InvertSample {
+    luma: u8,
+    inverse: (u8, u8, u8),
+}
+
+#[cfg(windows)]
+impl InvertSample {
+    fn new(r: u8, g: u8, b: u8) -> Self {
+        let luma = (weighted_rgb(r, g, b) >> 8) as u8;
+        // Keep mid-gray backgrounds legible even when their inverse is also gray.
+        let inverse = match luma {
+            105..=127 => (255, 255, 255),
+            128..=150 => (0, 0, 0),
+            _ => (255 - r, 255 - g, 255 - b),
+        };
+        Self { luma, inverse }
     }
 }
 
@@ -938,57 +962,17 @@ fn sample_transparent_ring_rgb(
     ))
 }
 
-/// Replaces masked premultiplied cursor pixels with a single uniform inverse color.
-#[cfg(windows)]
-fn apply_uniform_invert_to_rgba(
-    rgba: &mut [u8],
-    invert_mask: &[u8],
-    frame_width: u32,
-    rect: PixelRect,
-    inv_rgb: (u8, u8, u8),
-) {
-    let fw = frame_width as usize;
-    let (inv_r, inv_g, inv_b) = inv_rgb;
-    for y in rect.top..rect.bottom {
-        for x in rect.left..rect.right {
-            let px_off = ((y as usize) * fw + (x as usize)) * 4;
-            if px_off + 3 >= invert_mask.len() || px_off + 3 >= rgba.len() {
-                continue;
-            }
-            let mask_a_u8 = invert_mask[px_off + 3];
-            if mask_a_u8 == 0 {
-                continue;
-            }
-            let ma = f32::from(mask_a_u8) / 255.0;
-            let mr = f32::from(invert_mask[px_off]);
-            let mg = f32::from(invert_mask[px_off + 1]);
-            let mb = f32::from(invert_mask[px_off + 2]);
-            let out_r = f32::from(rgba[px_off]) - mr + f32::from(inv_r) * ma;
-            let out_g = f32::from(rgba[px_off + 1]) - mg + f32::from(inv_g) * ma;
-            let out_b = f32::from(rgba[px_off + 2]) - mb + f32::from(inv_b) * ma;
-            let max_rgb = f32::from(rgba[px_off + 3]);
-            rgba[px_off] = out_r.round().clamp(0.0, max_rgb) as u8;
-            rgba[px_off + 1] = out_g.round().clamp(0.0, max_rgb) as u8;
-            rgba[px_off + 2] = out_b.round().clamp(0.0, max_rgb) as u8;
-        }
-    }
-}
-
-/// Composites inverted background pixels (from a top-down 32bpp BGRA capture buffer) onto a
-/// premultiplied RGBA cursor frame wherever `invert_mask` is non-zero.
-/// Mid-gray backgrounds (`luma` in `105..=150`) are pushed to pure white or pure black for contrast.
+/// Use the same trigger and compositing rules for a ring average and per-pixel samples.
 #[cfg(windows)]
 fn apply_invert_mask_to_rgba(
     rgba: &mut [u8],
     invert_mask: &[u8],
     frame_width: u32,
     rect: PixelRect,
-    bg_bgra: &[u8],
-    bg_stride_px: u32,
-) -> usize {
-    let mut changed_px = 0usize;
+    threshold: u8,
+    sample_at: impl Fn(usize, usize) -> Option<InvertSample>,
+) {
     let fw = frame_width as usize;
-    let bs = bg_stride_px as usize;
     for y in rect.top..rect.bottom {
         let local_y = (y - rect.top) as usize;
         for x in rect.left..rect.right {
@@ -1002,14 +986,19 @@ fn apply_invert_mask_to_rgba(
                 continue;
             }
             let local_x = (x - rect.left) as usize;
-            let bg_off = (local_y * bs + local_x) * 4;
-            if bg_off + 3 >= bg_bgra.len() {
+            let Some(sample) = sample_at(local_x, local_y) else {
                 continue;
+            };
+            if threshold != u8::MAX {
+                // Recover path luma from the premultiplied mask, excluding any overlaid stroke.
+                let rgb = &invert_mask[px_off..px_off + 3];
+                let weighted = weighted_rgb(rgb[0], rgb[1], rgb[2]);
+                let path_luma = (weighted * 255 / u32::from(mask_a_u8)) >> 8;
+                if path_luma.abs_diff(u32::from(sample.luma)) > u32::from(threshold) {
+                    continue;
+                }
             }
-            let bg_b = bg_bgra[bg_off];
-            let bg_g = bg_bgra[bg_off + 1];
-            let bg_r = bg_bgra[bg_off + 2];
-            let (inv_r, inv_g, inv_b) = compute_high_contrast_inverse(bg_r, bg_g, bg_b);
+            let (inv_r, inv_g, inv_b) = sample.inverse;
             // Exact premultiplied replacement removes the old fill contribution cleanly even
             // on anti-aliased inner seams between the fill and an overlying non-inverted stroke:
             //   out = rgba - mask_rgb + mask_a * inv
@@ -1024,10 +1013,8 @@ fn apply_invert_mask_to_rgba(
             rgba[px_off] = out_r.round().clamp(0.0, max_rgb) as u8;
             rgba[px_off + 1] = out_g.round().clamp(0.0, max_rgb) as u8;
             rgba[px_off + 2] = out_b.round().clamp(0.0, max_rgb) as u8;
-            changed_px += 1;
         }
     }
-    changed_px
 }
 
 #[cfg(windows)]
@@ -1177,6 +1164,50 @@ fn cursor_origin(
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_invert_threshold_is_inclusive_for_each_background_pixel() {
+        let mask = [100, 100, 100, 255].repeat(4);
+        let mut frame = mask.clone();
+        let backgrounds = [59, 60, 140, 141];
+        apply_invert_mask_to_rgba(&mut frame, &mask, 4, PixelRect::full(4, 1), 40, |x, _| {
+            let v = backgrounds[x];
+            Some(InvertSample::new(v, v, v))
+        });
+        assert_eq!(&frame[..4], &mask[..4]);
+        assert_eq!(&frame[4..8], &[195, 195, 195, 255]);
+        assert_eq!(&frame[8..12], &[0, 0, 0, 255]);
+        assert_eq!(&frame[12..], &mask[12..]);
+    }
+
+    #[test]
+    fn uniform_invert_uses_path_color_before_coverage_and_preserves_strokes() {
+        // Half-covered white under a red stroke, opaque gray, then an unmarked pixel.
+        let mask = [128, 128, 128, 128, 128, 128, 128, 255, 0, 0, 0, 0];
+        let original = [255, 128, 128, 255, 128, 128, 128, 255, 10, 20, 30, 255];
+        let mut frame = original;
+        let white = InvertSample::new(255, 255, 255);
+        apply_invert_mask_to_rgba(&mut frame, &mask, 3, PixelRect::full(3, 1), 0, |_, _| {
+            Some(white)
+        });
+        assert_eq!(&frame[..4], &[127, 0, 0, 255]);
+        assert_eq!(&frame[4..], &original[4..]);
+    }
+
+    #[test]
+    fn max_invert_threshold_keeps_legacy_colors() {
+        let mask = [0, 0, 0, 255].repeat(3);
+        let mut frame = mask.clone();
+        let samples = [(255, 255, 255), (127, 127, 127), (10, 20, 30)];
+        apply_invert_mask_to_rgba(&mut frame, &mask, 3, PixelRect::full(3, 1), 255, |x, _| {
+            let (r, g, b) = samples[x];
+            Some(InvertSample::new(r, g, b))
+        });
+        assert_eq!(
+            frame,
+            [0, 0, 0, 255, 255, 255, 255, 255, 245, 235, 225, 255]
+        );
+    }
 
     #[test]
     fn animation_clears_vacated_pixels_without_moving_the_hotspot() -> Result<(), PlatformError> {

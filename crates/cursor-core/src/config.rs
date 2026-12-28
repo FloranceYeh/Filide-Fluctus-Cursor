@@ -560,6 +560,8 @@ pub struct Config {
     /// on supported backends (currently Windows).
     #[serde(default)]
     pub invert_cursor_paths: bool,
+    /// Maximum path/background luma difference that triggers inversion (255 = always).
+    pub invert_cursor_threshold: u8,
     /// Persisted custom settings window logical size `[width, height]` (`None` uses default `1000×720`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gui_window_size: Option<[f32; 2]>,
@@ -616,6 +618,7 @@ impl Default for Config {
             associate_ffmpack: true,
             exclude_from_capture: false,
             invert_cursor_paths: false,
+            invert_cursor_threshold: u8::MAX,
             gui_window_size: None,
             auto_check_updates: true,
             ignored_update_version: None,

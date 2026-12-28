@@ -371,6 +371,26 @@ impl SettingsApp {
                     ) {
                         self.dirty = true;
                     }
+                    if self.config.invert_cursor_paths {
+                        ui.add_space(4.0);
+                        crate::widgets::slider_label(ui, "反色触发阈值（亮度差）", tokens);
+                        if ui
+                            .add(egui::Slider::new(
+                                &mut self.config.invert_cursor_threshold,
+                                0..=255,
+                            ))
+                            .changed()
+                        {
+                            self.dirty = true;
+                        }
+                        ui.label(
+                            egui::RichText::new(
+                                "路径原色与背景的亮度差不超过阈值时反色。255 表示始终反色。",
+                            )
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
+                        );
+                    }
                 });
             }
         });

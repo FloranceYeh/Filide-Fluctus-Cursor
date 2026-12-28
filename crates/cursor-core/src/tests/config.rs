@@ -1,6 +1,19 @@
 use super::Config;
 
 #[test]
+fn path_invert_threshold_preserves_old_configs_and_round_trips() -> serde_json::Result<()> {
+    let mut cfg: Config = serde_json::from_str(r#"{"invert_cursor_paths":true}"#)?;
+    assert!(cfg.invert_cursor_paths);
+    assert_eq!(cfg.invert_cursor_threshold, 255);
+    for threshold in [0, 40, 255] {
+        cfg.invert_cursor_threshold = threshold;
+        let restored: Config = serde_json::from_str(&serde_json::to_string(&cfg)?)?;
+        assert_eq!(restored.invert_cursor_threshold, threshold);
+    }
+    Ok(())
+}
+
+#[test]
 fn older_config_defaults_startup_to_disabled() {
     assert!(matches!(
         serde_json::from_str::<Config>(r#"{"schema_version":2}"#),

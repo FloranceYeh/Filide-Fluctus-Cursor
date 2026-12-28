@@ -240,6 +240,7 @@ fn shared_settings_pages_render_with_an_injected_backend() {
     let mut app =
         SettingsApp::with_services(root.join("config.json"), Arc::new(TestServices::new(root)))
             .expect("injected GUI");
+    app.config.invert_cursor_paths = true;
     let ctx = egui::Context::default();
     install_filide_font(&ctx);
     let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);

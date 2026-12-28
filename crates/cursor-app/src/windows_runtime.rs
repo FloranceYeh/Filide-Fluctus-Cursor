@@ -218,6 +218,7 @@ impl AppRuntime {
         sync_motion_file_association(config.associate_ffmpack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        overlay.set_invert_threshold(config.invert_cursor_threshold);
         if let Err(err) = overlay.set_exclude_from_capture(config.exclude_from_capture) {
             tracing::warn!(
                 ?err,
@@ -346,6 +347,8 @@ impl AppRuntime {
         let hotkeys_changed = self.config.hotkeys != next.hotkeys;
         let sync_requested = next.shell_cursor_fallback
             && (!was_fallback || next.static_sync_revision != self.applied_static_revision);
+        self.overlay
+            .set_invert_threshold(next.invert_cursor_threshold);
         if self.config.exclude_from_capture != next.exclude_from_capture {
             if let Err(err) = self
                 .overlay
