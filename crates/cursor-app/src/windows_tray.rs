@@ -75,7 +75,7 @@ impl TrayController {
                 use global_hotkey::hotkey::HotKey;
                 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
                 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-                use tray_icon::{Icon, TrayIconBuilder};
+                use tray_icon::{Icon, MouseButton, TrayIconBuilder, TrayIconEvent};
 
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);
@@ -121,6 +121,8 @@ impl TrayController {
 
                 let mut builder = TrayIconBuilder::new()
                     .with_menu(Box::new(menu))
+                    // Opening the menu on the first press would consume the double click.
+                    .with_menu_on_left_click(false)
                     .with_tooltip("Filide Fluctus Cursor");
                 if let Some(ic) = icon {
                     builder = builder.with_icon(ic);
@@ -340,6 +342,13 @@ impl TrayController {
                             }
                             TrayCommand::Shutdown => {
                                 return;
+                            }
+                        }
+                    }
+                    while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+                        if let TrayIconEvent::DoubleClick { id, button: MouseButton::Left, .. } = event {
+                            if tray_icon.as_ref().is_some_and(|icon| icon.id() == &id) {
+                                let _ = tx.send(TrayEvent::OpenSettings);
                             }
                         }
                     }

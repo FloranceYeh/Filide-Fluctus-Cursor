@@ -555,6 +555,8 @@ impl AppRuntime {
                         if let Some(child) = spawn_settings_gui(self.config_watcher.path()) {
                             self.gui_children.push(child);
                         }
+                    } else {
+                        focus_window_by_title("Filide Fluctus Cursor");
                     }
                 }
                 TrayEvent::Quit => {
