@@ -152,3 +152,156 @@ fn solid_zoom_plus_and_minus_have_distinct_luma_masks_and_hashes() {
     assert_ne!(fp_plus.luma_mask, fp_minus.luma_mask);
     assert_ne!(fp_plus.exact_hash, fp_minus.exact_hash);
 }
+
+#[test]
+fn ole_drag_templates_have_unique_hashes_and_distinguish_copy_from_link() {
+    use std::collections::HashSet;
+
+    let builtins = crate::cursor_mappings::BUILTIN_FINGERPRINTS;
+    let mut hashes = HashSet::new();
+    for def in builtins {
+        assert!(
+            hashes.insert(def.fingerprint.exact_hash),
+            "duplicate exact_hash for {}",
+            def.label
+        );
+    }
+
+    let expected = [
+        ("win-ole-drag-none", CursorKind::NotAllowed),
+        ("win-ole-drag-move", CursorKind::Grabbing),
+        ("win-ole-drag-copy", CursorKind::Copy),
+        ("win-ole-drag-link", CursorKind::Alias),
+        ("win-ole-drag-scroll-move", CursorKind::Grabbing),
+        ("win-ole-drag-scroll-copy", CursorKind::Copy),
+        ("win-ole-drag-scroll-link", CursorKind::Alias),
+    ];
+    for (label, kind) in expected {
+        let found = builtins.iter().find(|d| d.label == label);
+        assert_eq!(
+            found.map(|d| d.kind),
+            Some(kind),
+            "missing or mismatched OLE template {label}"
+        );
+    }
+
+    let find = |label: &str| {
+        builtins
+            .iter()
+            .find(|d| d.label == label)
+            .map(|d| d.fingerprint)
+    };
+    if let (Some(copy), Some(link)) = (find("win-ole-drag-copy"), find("win-ole-drag-link")) {
+        assert!(copy.similarity(&copy) > copy.similarity(&link));
+    }
+    if let (Some(zin), Some(zout)) = (find("win-chromium-zoom-in"), find("win-chromium-zoom-out")) {
+        assert!(zin.similarity(&zin) > zin.similarity(&zout));
+    }
+}
+
+#[test]
+fn luma_similarity_tolerates_one_cell_cross_dpi_outline_shift() {
+    fn render_outlined_box(size: usize, with_cross: bool) -> Option<CursorFingerprint> {
+        let mut alpha = vec![0u8; size * size];
+        let mut bgra = vec![0u8; size * size * 4];
+        let pad = size / 8;
+        let hi = size - pad;
+        let border = (size / 32).max(1);
+        for y in pad..hi {
+            for x in pad..hi {
+                let i = y * size + x;
+                alpha[i] = 255;
+                let on_edge =
+                    x < pad + border || x >= hi - border || y < pad + border || y >= hi - border;
+                let on_cross = with_cross
+                    && ((x as isize - (size / 2) as isize).abs() <= border as isize
+                        || (y as isize - (size / 2) as isize).abs() <= border as isize);
+                let px = if on_edge || on_cross {
+                    [20, 20, 20, 255]
+                } else {
+                    [245, 245, 245, 255]
+                };
+                bgra[i * 4..i * 4 + 4].copy_from_slice(&px);
+            }
+        }
+        CursorFingerprint::from_bgra_grid(size, size, Some(&bgra), &alpha, (0, 0))
+    }
+
+    let (Some(base), Some(scaled), Some(crossed)) = (
+        render_outlined_box(32, false),
+        render_outlined_box(48, false),
+        render_outlined_box(48, true),
+    ) else {
+        panic!("synthetic cursor grids should produce fingerprints");
+    };
+    let scaled_score = base.similarity(&scaled);
+    let crossed_score = base.similarity(&crossed);
+    assert!(
+        scaled_score >= DEFAULT_MIN_SIMILARITY,
+        "expected scaled outline similarity >= {DEFAULT_MIN_SIMILARITY}, got {scaled_score}"
+    );
+    assert!(
+        scaled_score > crossed_score,
+        "expected scaled ({scaled_score}) > crossed ({crossed_score})"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn live_ole32_drag_cursors_match_builtin_templates_at_common_dpis() {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::FreeLibrary;
+    use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_AS_DATAFILE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyCursor, LoadImageW, HCURSOR, IMAGE_CURSOR, IMAGE_FLAGS,
+    };
+
+    // SAFETY: Loads system `ole32.dll` read-only as a datafile for resource inspection.
+    let Ok(module) = (unsafe { LoadLibraryExW(w!("ole32.dll"), None, LOAD_LIBRARY_AS_DATAFILE) })
+    else {
+        panic!("failed to load ole32.dll as datafile");
+    };
+    let reg = FingerprintRegistry::with_builtin_templates();
+    let cases = [
+        (1usize, CursorKind::NotAllowed),
+        (2, CursorKind::Grabbing),
+        (3, CursorKind::Copy),
+        (4, CursorKind::Alias),
+        (5, CursorKind::Grabbing),
+        (6, CursorKind::Copy),
+        (7, CursorKind::Alias),
+    ];
+
+    for (id, expected) in cases {
+        for size in [32i32, 40, 48, 64] {
+            // SAFETY: Loads cursor resource `id` from `ole32.dll` and destroys it after capture.
+            let Ok(handle) = (unsafe {
+                LoadImageW(
+                    module,
+                    PCWSTR(id as *const u16),
+                    IMAGE_CURSOR,
+                    size,
+                    size,
+                    IMAGE_FLAGS(0),
+                )
+            }) else {
+                panic!("LoadImageW failed for ole32.dll #{id} at {size}px");
+            };
+            let fp = capture_hcursor_fingerprint(handle.0 as isize);
+            // SAFETY: Handle was returned by non-shared `LoadImageW`.
+            let _ = unsafe { DestroyCursor(HCURSOR(handle.0)) };
+            let Some(fp) = fp else {
+                panic!("capture_hcursor_fingerprint returned None for ole32.dll #{id} at {size}px");
+            };
+            let matched = reg.match_fingerprint(&fp);
+            assert_eq!(
+                matched.map(|(k, _)| k),
+                Some(expected),
+                "ole32.dll #{id} at {size}px matched {matched:?}, expected {expected:?}"
+            );
+        }
+    }
+
+    // SAFETY: Balances the `LoadLibraryExW` call above.
+    let _ = unsafe { FreeLibrary(module) };
+}

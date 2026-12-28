@@ -46,3 +46,18 @@ fn desktop_frame_failures_are_retried() {
         "invalid cursor geometry"
     )));
 }
+
+#[test]
+fn drag_image_raise_lifts_immediately_and_bounds_retries() {
+    let mut raise = DragImageRaise::default();
+    assert!(!raise.should_raise(0.0, None));
+    assert!(raise.should_raise(0.05, Some(10)));
+    assert!(!raise.should_raise(0.20, Some(10)));
+    assert!(raise.should_raise(0.56, Some(10)));
+    assert!(!raise.should_raise(1.20, Some(10)));
+    // Leaving drag image resets attempt count once cooldown expires.
+    assert!(!raise.should_raise(1.25, None));
+    assert!(raise.should_raise(1.60, Some(20)));
+    assert!(!raise.should_raise(1.70, Some(10)));
+    assert!(raise.should_raise(2.70, Some(10)));
+}

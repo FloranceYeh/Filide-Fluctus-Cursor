@@ -138,6 +138,9 @@ pub struct ShellInspection {
     pub visibility: VisibilityContext,
     /// Opaque identity for debouncing same-band occlusion. Never use as a live handle.
     pub topmost_blocker: Option<isize>,
+    /// Opaque identity for a click-through `SysDragImage` thumbnail stacked above the overlay
+    /// in the same Z-band so the runtime can raise the cursor above it without degrading.
+    pub drag_image_above: Option<isize>,
     #[cfg(windows)]
     explorer_host: Option<windows::Win32::Foundation::HWND>,
 }
@@ -148,6 +151,7 @@ struct AboveOverlayScan {
     protected_shell: bool,
     elevated_window: bool,
     same_band_blocker: Option<isize>,
+    drag_image_above: Option<isize>,
 }
 
 #[cfg(windows)]
@@ -159,6 +163,11 @@ impl AboveOverlayScan {
                 None
             } else {
                 self.same_band_blocker
+            },
+            drag_image_above: if visibility.protected_shell || visibility.elevated_window {
+                None
+            } else {
+                self.drag_image_above
             },
             explorer_host: None,
         }
@@ -593,6 +602,15 @@ impl ShellGuard {
             if self.is_protected_class(&cls) {
                 above.protected_shell = true;
                 break;
+            }
+
+            // Keep the cursor overlay above the translucent Shell drag thumbnail (`SysDragImage`)
+            // when it shares our Z-order band, without ever treating it as a fallback blocker.
+            if cls == "SysDragImage" {
+                if !self.higher_band(next, now) {
+                    above.drag_image_above.get_or_insert(next.0 as isize);
+                }
+                continue;
             }
 
             // Skip click-through layered HUD overlays (e.g. AMD/NVIDIA/RTSS/handwriting canvas)
