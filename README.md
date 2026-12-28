@@ -49,7 +49,7 @@ python3 scripts/generate_promo_assets.py
 - **连续状态流光**：在 `Wait` 与 `Progress` 光标上按精确路径周长驱动恒定弧长、匀速连续无缝循环的 `dash`（`stroke-dasharray`）扫掠动效（内层高光细丝领跑前端，零停顿跳变）。
 - **单次同步静态回退光标**：设置界面提供「同步静态光标」按钮与 `● 已同步 / ● 未同步` 状态徽章，可按当前光标包、主题色与大小将渲染结果写入静态回退光标（启用后启动时自动同步）；暂停或退出仍自动还原系统原光标。
 - **单可执行文件架构与托盘联动**：
-  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--guard`、`--import`、`--wait-pid` 与 `--dump-fingerprints` 分发设置界面、崩溃恢复守护进程、导入请求、UAC 提权等待及指纹采集模式。
+  - 统一打包为 `Filide-Fluctus-Cursor.exe`，内部通过 `--gui`、`--debug`、`--guard`、`--import`、`--wait-pid` 与 `--dump-fingerprints` 分发设置界面、调试标识、崩溃恢复守护进程、导入请求、UAC 提权等待及指纹采集模式；调试模式在 GUI 中显示当前 Git SHA。
   - 托盘运行在独立线程，右键菜单不阻塞覆盖层渲染；托盘退出时会同步关闭已打开的设置 GUI 窗口并自动还原系统光标。
   - Windows 构建通过 `crates/cursor-app/build.rs`（`winresource`）自动嵌入多尺寸应用图标（`,0`）、`.ffcpack` 专属文件图标（`,1`）、`.ffmpack` 专属文件图标（`,2`）与清单文件。
 - **Material Design 3 设置界面（Fluctus Dashboard）**：
@@ -76,6 +76,10 @@ Filide Fluctus Cursor 支持通过 `.ffcpack` 光标包和 `.ffmpack` 动效包�
 - **开机自启**：可在设置中的「辅助与性能」页面或托盘菜单中切换
 - **文件关联**：默认开启，可在「辅助与性能」页面分别切换 `.ffcpack` 与 `.ffmpack` 文件关联（关闭后会清理对应 HKCU 注册表项且后续启动不再自动写回）
 - **调试辅助**：设置中可开启红色热点准星（`show_hotspot`），方便核对光标热点对齐情况
+
+## 开发调试
+
+运行程序时添加 `--debug`，GUI 会显示当前 Git SHA，便于确认正在运行的构建版本。开发时可使用源码监听与热重启脚本：macOS / Linux 运行 `scripts/dev.sh`，Windows PowerShell 运行 `pwsh -File scripts/dev.ps1`；需要直接打开设置窗口时追加 `--gui`。完整用法见 [贡献指南](CONTRIBUTING.md#调试模式与自动重启)。
 
 ## 素材与设计来源
 
