@@ -6,6 +6,11 @@ use std::{
 };
 
 use cursor_core::VisibilityContext;
+#[cfg(windows)]
+use cursor_core::{CursorKind, CursorSnapshot};
+
+#[cfg(windows)]
+mod explorer_edits;
 
 /// Whether this thread belongs to the desktop currently receiving input. UAC,
 /// the lock screen and session switches temporarily make our desktop inactive.
@@ -133,6 +138,8 @@ pub struct ShellInspection {
     pub visibility: VisibilityContext,
     /// Opaque identity for debouncing same-band occlusion. Never use as a live handle.
     pub topmost_blocker: Option<isize>,
+    #[cfg(windows)]
+    explorer_host: Option<windows::Win32::Foundation::HWND>,
 }
 
 #[cfg(windows)]
@@ -153,6 +160,7 @@ impl AboveOverlayScan {
             } else {
                 self.same_band_blocker
             },
+            explorer_host: None,
         }
     }
 }
@@ -211,6 +219,8 @@ pub struct ShellGuard {
     #[cfg(windows)]
     scan: RefCell<ScanCache>,
     #[cfg(windows)]
+    explorer_edits: explorer_edits::EditCache,
+    #[cfg(windows)]
     last_integrity: Cell<Option<(u32, Instant, bool)>>,
     cursor_margin_px: i32,
     extra_classes: HashSet<String>,
@@ -238,6 +248,8 @@ impl ShellGuard {
             last_band: Cell::default(),
             #[cfg(windows)]
             scan: RefCell::default(),
+            #[cfg(windows)]
+            explorer_edits: explorer_edits::EditCache::default(),
             #[cfg(windows)]
             last_integrity: Cell::default(),
             cursor_margin_px: cursor_margin_for_scale(1.0),
@@ -368,7 +380,7 @@ impl ShellGuard {
                         protected_shell: true,
                         ..Default::default()
                     },
-                    topmost_blocker: None,
+                    ..Default::default()
                 };
             }
         }
@@ -418,13 +430,31 @@ impl ShellGuard {
                 && !self.is_class_disabled(root_class)
                 && self.higher_band(target, now));
 
-        above.inspection(VisibilityContext {
+        let mut inspection = above.inspection(VisibilityContext {
             animation_enabled,
             protected_shell,
             elevated_window: above.elevated_window || self.higher_integrity(target, now),
             fullscreen_app: is_fullscreen_window(target, pt, root_class),
             ..Default::default()
-        })
+        });
+        if root_class == "CabinetWClass"
+            && class_name == "Microsoft.UI.Content.DesktopChildSiteBridge"
+        {
+            inspection.explorer_host = Some(hwnd);
+        }
+        inspection
+    }
+
+    /// Correct the cursor passed to the animated overlay after resolving visibility.
+    #[cfg(windows)]
+    pub fn overlay_cursor_kind(
+        &mut self,
+        inspection: &ShellInspection,
+        snap: &CursorSnapshot,
+        custom: bool,
+    ) -> CursorKind {
+        self.explorer_edits
+            .resolve(inspection.explorer_host, snap, custom)
     }
 
     #[cfg(windows)]
@@ -602,7 +632,7 @@ impl ShellGuard {
     ) -> ShellInspection {
         ShellInspection {
             visibility: self.inspect_under_pointer(animation_enabled),
-            topmost_blocker: None,
+            ..Default::default()
         }
     }
 

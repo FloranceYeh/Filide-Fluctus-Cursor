@@ -552,7 +552,7 @@ impl AppRuntime {
             self.shell_guard
                 .set_cursor_scale(self.dpi_scale * self.config.cursor_size_scale);
         }
-        let motion = self.motion_coordinates.normalize(
+        let mut motion = self.motion_coordinates.normalize(
             &snap,
             cursor_core::CoordinateScale::new(self.dpi_scale)
                 .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
@@ -578,6 +578,13 @@ impl AppRuntime {
         } else {
             mode
         };
+        if mode == CursorDisplayMode::DynamicOverlay {
+            motion.kind = self.shell_guard.overlay_cursor_kind(
+                &inspection,
+                &snap,
+                self.tracker.last_source_is_custom(),
+            );
+        }
         let hide_extended = mode == CursorDisplayMode::DynamicOverlay
             && self.config.hide_native_cursor
             && (snap.kind.is_extended() || self.tracker.last_source_is_custom());
@@ -605,7 +612,7 @@ impl AppRuntime {
                         return Ok(self.pacer.mode());
                     }
                     // The target may have changed while hidden. Start with its current pose.
-                    self.scene.reset_transition(snap.kind);
+                    self.scene.reset_transition(motion.kind);
                     self.overlay.show();
                 }
                 CursorDisplayMode::StaticFallback => {
