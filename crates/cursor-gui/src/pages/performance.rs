@@ -94,9 +94,6 @@ impl SettingsApp {
         if !capabilities.cursor_overlay {
             ui.label("系统光标后端尚未实现。当前支持光标包、动效包、配置编辑和窗口内实时预览，运行参数会保留供后端接入。");
             ui.add_space(10.0);
-        } else if macos_runtime {
-            ui.label("macOS 通过菜单栏 FFC 启用动态光标；关闭设置窗口不会停止常驻运行。");
-            ui.add_space(10.0);
         }
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "性能与避让", tokens);
