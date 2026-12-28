@@ -129,21 +129,36 @@ impl Drop for InternetHandle {
     }
 }
 
+#[cfg(any(windows, test))]
+fn total_timeout_for_limit(max_bytes: usize) -> std::time::Duration {
+    if max_bytes > 4 * 1024 * 1024 {
+        std::time::Duration::from_secs(180)
+    } else {
+        std::time::Duration::from_secs(25)
+    }
+}
+
 #[cfg(windows)]
 fn wininet_get_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, PlatformError> {
     use std::time::Duration;
 
+    const GITHUB_API_HEADERS: &str =
+        "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
     const GITHUB_RAW_HEADERS: &str =
         "Accept: application/vnd.github.raw+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
 
-    let mut last_err = match wininet_fetch_once(url, None, max_bytes) {
+    let default_headers = url
+        .starts_with("https://api.github.com/")
+        .then_some(GITHUB_API_HEADERS);
+
+    let mut last_err = match wininet_fetch_once(url, default_headers, max_bytes) {
         Ok(bytes) => return Ok(bytes),
         Err(err) => err,
     };
 
     if last_err.is_retryable() {
         std::thread::sleep(Duration::from_millis(300));
-        match wininet_fetch_once(url, None, max_bytes) {
+        match wininet_fetch_once(url, default_headers, max_bytes) {
             Ok(bytes) => return Ok(bytes),
             Err(err) => last_err = err,
         }
@@ -186,8 +201,8 @@ fn wininet_fetch_once(
 ) -> Result<Vec<u8>, FetchError> {
     use std::ffi::c_void;
     use std::mem::size_of;
-    use std::time::{Duration, Instant};
-    use windows::core::{w, PCWSTR};
+    use std::time::Instant;
+    use windows::core::PCWSTR;
     use windows::Win32::Networking::WinInet::{
         HttpQueryInfoW, InternetOpenUrlW, InternetOpenW, InternetQueryOptionW, InternetReadFile,
         InternetSetOptionW, HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE,
@@ -196,15 +211,18 @@ fn wininet_fetch_once(
         INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT, INTERNET_OPTION_URL,
     };
 
-    const TIMEOUT_MS: u32 = 15_000;
-    const TOTAL_TIMEOUT: Duration = Duration::from_secs(25);
+    const TIMEOUT_MS: u32 = 20_000;
     const CHUNK_SIZE: usize = 16 * 1024;
-    let deadline = Instant::now() + TOTAL_TIMEOUT;
+    let deadline = Instant::now() + total_timeout_for_limit(max_bytes);
+    let user_agent: Vec<u16> = concat!("FilideFluctusCursor/", env!("CARGO_PKG_VERSION"))
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
 
-    // SAFETY: Static null-terminated wide user-agent string with default proxy config.
+    // SAFETY: Null-terminated wide user-agent string with default proxy config.
     let session_raw = unsafe {
         InternetOpenW(
-            w!("FilideFluctusCursor/1.6"),
+            PCWSTR(user_agent.as_ptr()),
             INTERNET_OPEN_TYPE_PRECONFIG.0,
             PCWSTR::null(),
             PCWSTR::null(),
@@ -355,6 +373,24 @@ fn wininet_fetch_once(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scales_total_timeout_for_large_downloads() {
+        use std::time::Duration;
+        assert_eq!(total_timeout_for_limit(512 * 1024), Duration::from_secs(25));
+        assert_eq!(
+            total_timeout_for_limit(4 * 1024 * 1024),
+            Duration::from_secs(25)
+        );
+        assert_eq!(
+            total_timeout_for_limit(4 * 1024 * 1024 + 1),
+            Duration::from_secs(180)
+        );
+        assert_eq!(
+            total_timeout_for_limit(64 * 1024 * 1024),
+            Duration::from_secs(180)
+        );
+    }
 
     #[test]
     fn rejects_non_https_nul_and_zero_limit() {

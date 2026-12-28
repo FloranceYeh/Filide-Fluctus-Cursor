@@ -15,14 +15,17 @@ mod pages;
 mod preview;
 mod seed_color_picker;
 mod shell;
+mod updater;
 mod widgets;
 #[cfg(windows)]
 mod win_polling;
+#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos", test))]
+mod zip_extract;
 
 pub use launch::{
     capture_status_signal_path, elevate_request_signal_path, pending_import_signal_path, run_gui,
-    run_gui_with_commands, run_gui_with_import, run_gui_with_services, SettingsCommand,
-    SettingsPoll,
+    run_gui_with_commands, run_gui_with_import, run_gui_with_options, run_gui_with_services,
+    update_quit_signal_path, SettingsCommand, SettingsPoll,
 };
 
 use pack_io::*;
@@ -247,6 +250,7 @@ struct SettingsApp {
     last_seen_static: StaticCursorKey,
     pending_import: Option<PendingPackImport>,
     marketplace: marketplace::MarketplaceState,
+    updater: updater::UpdaterState,
     last_import_poll: Instant,
     #[cfg(windows)]
     last_fp_poll: Instant,
@@ -284,9 +288,18 @@ impl SettingsApp {
         Self::with_services(config_path, cursor_platform_desktop::native_services())
     }
 
+    #[cfg(test)]
     fn with_services(
         config_path: PathBuf,
         services: Arc<dyn PlatformServices>,
+    ) -> Result<Self, RenderError> {
+        Self::with_services_and_daemon(config_path, services, None)
+    }
+
+    fn with_services_and_daemon(
+        config_path: PathBuf,
+        services: Arc<dyn PlatformServices>,
+        daemon_pid: Option<u32>,
     ) -> Result<Self, RenderError> {
         let config = load_config(&config_path).unwrap_or_default();
         #[cfg(windows)]
@@ -345,6 +358,11 @@ impl SettingsApp {
             commands: None,
             theme_cache: None,
             config,
+            updater: updater::UpdaterState::new(
+                Arc::clone(&services),
+                config_path.clone(),
+                daemon_pid,
+            ),
             config_path,
             packs_dir,
             installed_packs,
@@ -954,7 +972,16 @@ impl SettingsApp {
                         .stroke(Stroke::NONE)
                         .corner_radius(CornerRadius::same(18))
                         .min_size(egui::vec2(148.0, 38.0));
-                if ui.add(btn).clicked() {
+                let resp = ui.add(btn);
+                if page == NavPage::Playground
+                    && self
+                        .updater
+                        .has_unignored_update(self.config.ignored_update_version.as_deref())
+                {
+                    let dot_center = egui::pos2(resp.rect.right() - 16.0, resp.rect.center().y);
+                    ui.painter().circle_filled(dot_center, 3.8, tokens.primary);
+                }
+                if resp.clicked() {
                     self.page = page;
                 }
             }
@@ -1212,6 +1239,32 @@ impl eframe::App for SettingsApp {
         self.poll_pending_import(ctx);
         for outcome in self.marketplace.poll(ctx) {
             self.apply_installed_marketplace_pack(outcome);
+        }
+        if !self.updater.auto_check_triggered
+            && self.config.auto_check_updates
+            && self.services.capabilities().https
+        {
+            self.updater.auto_check_triggered = true;
+            self.updater.start_check(false, ctx);
+        }
+        let mut restart_for_update = false;
+        for event in self.updater.poll(ctx) {
+            match event {
+                updater::UpdateEvent::StatusMessage(msg) => self.set_status(msg),
+                updater::UpdateEvent::RestartForUpdate => restart_for_update = true,
+            }
+        }
+        if restart_for_update {
+            if self.dirty {
+                self.save_quiet();
+            }
+            let signal = update_quit_signal_path(&self.config_path);
+            if let Some(parent) = signal.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(&signal, b"update");
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
         }
         self.handle_file_drop(ctx, tokens);
         #[cfg(windows)]

@@ -3,7 +3,8 @@ use std::path::Path;
 use cursor_core::Config;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
-use crate::md3_theme::{md3_card, semibold_family, Md3Tokens};
+use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
+use crate::updater::{format_bytes_human, UpdateStatus};
 use crate::widgets::{
     outlined_action_button, page_heading, primary_action_button, sub_tab_bar_compact,
 };
@@ -304,6 +305,8 @@ impl SettingsApp {
             });
         });
 
+        ui.add_space(10.0);
+        self.render_update_card(ui, tokens);
         ui.add_space(10.0);
 
         let avail_w = ui.available_width().max(260.0);
@@ -628,5 +631,375 @@ impl SettingsApp {
             ui.add_space(10.0);
             render_issue_card(self, ui, avail_w, remaining_h.max(300.0));
         }
+    }
+
+    fn render_update_card(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
+        let caps = self.services.capabilities();
+        let busy = self.updater.is_busy();
+        let status_snapshot = self.updater.status.clone();
+        let ignored_version = self.config.ignored_update_version.clone();
+
+        md3_card(ui, tokens, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("应用更新")
+                        .size(14.0)
+                        .family(semibold_family())
+                        .color(tokens.on_surface),
+                );
+                ui.add_space(6.0);
+
+                let (badge_text, badge_bg, badge_fg) = match &status_snapshot {
+                    UpdateStatus::Idle => (
+                        format!("当前 v{}", env!("CARGO_PKG_VERSION")),
+                        tokens.surface_container_high,
+                        tokens.on_surface_variant,
+                    ),
+                    UpdateStatus::Checking { .. } => (
+                        "检查中…".to_owned(),
+                        tokens.surface_container_high,
+                        tokens.on_surface,
+                    ),
+                    UpdateStatus::UpToDate { .. } => (
+                        "已是最新版本".to_owned(),
+                        tokens.primary_container,
+                        tokens.on_primary_container,
+                    ),
+                    UpdateStatus::Available { release, manual } => {
+                        if !manual && ignored_version.as_deref() == Some(release.tag.as_str()) {
+                            (
+                                format!("已忽略 {}", release.tag),
+                                tokens.surface_container_high,
+                                tokens.on_surface_variant,
+                            )
+                        } else {
+                            (
+                                format!("发现新版本 {}", release.tag),
+                                tokens.primary_container,
+                                tokens.on_primary_container,
+                            )
+                        }
+                    }
+                    UpdateStatus::Installing { .. } => (
+                        "准备更新中…".to_owned(),
+                        tokens.primary_container,
+                        tokens.on_primary_container,
+                    ),
+                    UpdateStatus::ReadyManual { tag, .. } => (
+                        format!("{tag} 待手动替换"),
+                        tokens.surface_container_high,
+                        tokens.on_surface,
+                    ),
+                    UpdateStatus::Error { .. } => (
+                        "检查或更新失败".to_owned(),
+                        tokens.surface_container_high,
+                        tokens.error,
+                    ),
+                };
+
+                egui::Frame::NONE
+                    .fill(badge_bg)
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(8, 2))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(badge_text)
+                                .size(11.0)
+                                .family(semibold_family())
+                                .color(badge_fg),
+                        );
+                    });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let check_label = if matches!(status_snapshot, UpdateStatus::Checking { .. }) {
+                        "正在检查…"
+                    } else {
+                        "检查更新"
+                    };
+                    if outlined_action_button(
+                        ui,
+                        check_label,
+                        egui::vec2(88.0, 30.0),
+                        15,
+                        tokens,
+                        caps.https && !busy,
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("从 GitHub Releases 检查最新稳定版本")
+                    .clicked()
+                    {
+                        self.updater.start_check(true, ui.ctx());
+                    }
+                });
+            });
+
+            ui.add_space(6.0);
+            if md3_switch_row(
+                ui,
+                "打开设置时自动检查更新",
+                "仅向 GitHub Releases 查询最新稳定版本，不上传任何本地信息",
+                &mut self.config.auto_check_updates,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+
+            if !caps.https {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(
+                        "当前平台未启用 HTTPS 网络能力，请前往 Releases 手动检查。",
+                    )
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                );
+                return;
+            }
+
+            match status_snapshot {
+                UpdateStatus::Available { release, manual } => {
+                    let is_ignored =
+                        !manual && ignored_version.as_deref() == Some(release.tag.as_str());
+                    if is_ignored {
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "已忽略新版本 {}（点击「检查更新」可重新查看）",
+                                release.tag
+                            ))
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
+                        );
+                    } else {
+                        ui.add_space(8.0);
+                        let inner_w = (ui.available_width() - 24.0).max(200.0);
+                        egui::Frame::NONE
+                            .fill(tokens.surface_container_low)
+                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                            .corner_radius(CornerRadius::same(12))
+                            .inner_margin(Margin::same(12))
+                            .show(ui, |ui| {
+                                ui.set_width(inner_w);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(&release.name)
+                                            .size(13.0)
+                                            .family(semibold_family())
+                                            .color(tokens.on_surface),
+                                    );
+                                    if let Some(date) = release.published_at.as_deref() {
+                                        ui.label(
+                                            egui::RichText::new(format!("· {date}"))
+                                                .size(11.5)
+                                                .color(tokens.on_surface_variant),
+                                        );
+                                    }
+                                    if let Some(size) = release
+                                        .asset
+                                        .as_ref()
+                                        .map(|a| a.size_bytes)
+                                        .filter(|&s| s > 0)
+                                    {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "· {}",
+                                                format_bytes_human(size)
+                                            ))
+                                            .size(11.5)
+                                            .color(tokens.on_surface_variant),
+                                        );
+                                    }
+                                });
+
+                                if !release.notes.trim().is_empty() {
+                                    ui.add_space(6.0);
+                                    let notes_w = (inner_w - 8.0).max(160.0);
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("update_release_notes")
+                                        .max_height(130.0)
+                                        .auto_shrink([false, true])
+                                        .show(ui, |ui| {
+                                            ui.set_max_width(notes_w);
+                                            ui.label(
+                                                egui::RichText::new(&release.notes)
+                                                    .size(11.5)
+                                                    .color(tokens.on_surface_variant),
+                                            );
+                                        });
+                                }
+
+                                ui.add_space(8.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if caps.in_app_update && release.asset.is_some() {
+                                        if primary_action_button(
+                                            ui,
+                                            "下载并更新",
+                                            egui::vec2(104.0, 32.0),
+                                            16,
+                                            tokens,
+                                            true,
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(
+                                            "下载官方 GitHub 发布包并执行 SHA-256 校验与自动替换重启",
+                                        )
+                                        .clicked()
+                                        {
+                                            if self.config.ignored_update_version.as_deref()
+                                                == Some(release.tag.as_str())
+                                            {
+                                                self.config.ignored_update_version = None;
+                                                self.dirty = true;
+                                            }
+                                            self.updater.start_install(release.clone(), ui.ctx());
+                                        }
+                                    } else if primary_action_button(
+                                        ui,
+                                        "前往 Releases 下载 ↗",
+                                        egui::vec2(0.0, 32.0),
+                                        16,
+                                        tokens,
+                                        true,
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                    {
+                                        ui.ctx()
+                                            .open_url(egui::OpenUrl::new_tab(&release.html_url));
+                                    }
+
+                                    if outlined_action_button(
+                                        ui,
+                                        "查看更新日志 ↗",
+                                        egui::vec2(0.0, 32.0),
+                                        16,
+                                        tokens,
+                                        true,
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                    {
+                                        ui.ctx()
+                                            .open_url(egui::OpenUrl::new_tab(&release.html_url));
+                                    }
+
+                                    if outlined_action_button(
+                                        ui,
+                                        "忽略此版本",
+                                        egui::vec2(0.0, 32.0),
+                                        16,
+                                        tokens,
+                                        true,
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                    {
+                                        self.config.ignored_update_version =
+                                            Some(release.tag.clone());
+                                        self.updater.status = UpdateStatus::Available {
+                                            release: release.clone(),
+                                            manual: false,
+                                        };
+                                        self.dirty = true;
+                                        self.set_status(format!("已忽略版本 {}", release.tag));
+                                    }
+                                });
+                            });
+                    }
+                }
+                UpdateStatus::Installing { tag, stage } => {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(
+                            egui::RichText::new(format!("{tag} · {stage}"))
+                                .size(12.0)
+                                .color(tokens.on_surface),
+                        );
+                    });
+                }
+                UpdateStatus::ReadyManual {
+                    message,
+                    folder,
+                    html_url,
+                    ..
+                } => {
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(message)
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
+                    );
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if primary_action_button(
+                            ui,
+                            "打开更新目录",
+                            egui::vec2(0.0, 32.0),
+                            16,
+                            tokens,
+                            true,
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                        {
+                            if let Err(err) = self.services.open_folder(&folder) {
+                                self.set_status(format!("打开更新目录失败：{err}"));
+                            }
+                        }
+                        if outlined_action_button(
+                            ui,
+                            "前往 Releases ↗",
+                            egui::vec2(0.0, 32.0),
+                            16,
+                            tokens,
+                            true,
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                        {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(&html_url));
+                        }
+                    });
+                }
+                UpdateStatus::Error { message, retryable } => {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(message).size(12.0).color(tokens.error));
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if retryable
+                            && outlined_action_button(
+                                ui,
+                                "重试",
+                                egui::vec2(72.0, 30.0),
+                                15,
+                                tokens,
+                                !busy,
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            self.updater.start_check(true, ui.ctx());
+                        }
+                        if outlined_action_button(
+                            ui,
+                            "前往 Releases ↗",
+                            egui::vec2(0.0, 30.0),
+                            15,
+                            tokens,
+                            true,
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                        {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES_URL));
+                        }
+                    });
+                }
+                UpdateStatus::Idle
+                | UpdateStatus::Checking { .. }
+                | UpdateStatus::UpToDate { .. } => {}
+            }
+        });
     }
 }

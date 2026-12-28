@@ -413,7 +413,11 @@ pub fn spawn_settings_gui_with_import(
 ) -> Option<std::process::Child> {
     let exe = std::env::current_exe().ok()?;
     let mut cmd = Command::new(exe);
-    cmd.arg("--gui").arg("--config").arg(config_path);
+    cmd.arg("--gui")
+        .arg("--config")
+        .arg(config_path)
+        .arg("--daemon-pid")
+        .arg(std::process::id().to_string());
     if let Some(pack_path) = import_path {
         cmd.arg("--import").arg(pack_path);
     }
