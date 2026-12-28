@@ -104,7 +104,7 @@ cargo build --release --locked -p filide-fluctus-cursor
 
 [Release 工作流](.github/workflows/release.yml) 为 Windows x64 和 macOS Universal 2（Intel 与 Apple Silicon）生成 ZIP 和 SHA-256 校验文件。手动运行时取消勾选 `publish_release` 可仅构建产物。推送与 Cargo 版本匹配的 `vX.Y.Z` 标签会触发发布。Linux 目前需从源码构建。
 
-macOS 发布包中的 `Filide Fluctus Cursor.app` 以 macOS 11.0 为最低部署目标，使用 ad-hoc 签名，未经 Apple 公证。首次打开可能受到 Gatekeeper 限制。
+macOS 发布包中的 `Filide Fluctus Cursor.app` 以 macOS 11.0 为最低部署目标，使用 ad-hoc 签名，未经 Apple 公证。首次打开可能受到 Gatekeeper 限制。若弹出「未打开“Filide Fluctus Cursor”，Apple 无法验证……」，先点完成/好，再打开**「系统设置」→「隐私与安全性」**，拉到最下面**「安全性」**一栏点击**「仍要打开」**即可；极少数情况下若提示「应用已损坏」，可将软件拖入「应用程序」后在终端执行 `xattr -dr com.apple.quarantine "/Applications/Filide Fluctus Cursor.app"`。
 
 ## 数据、日志与备份路径
 

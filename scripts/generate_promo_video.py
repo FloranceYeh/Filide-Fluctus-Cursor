@@ -41,7 +41,7 @@ INTERMEDIATE_DIR = Path(
 OUTPUT_DIR = Path(
     "/working_dir/c_2a7398aef04f643a/artifacts/file_generation/ttl=63d/output"
 )
-OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v7.mp4"
+OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v2.0.0.mp4"
 OUT_WAV = INTERMEDIATE_DIR / "promo_v7_audio.wav"
 OUT_CONTACT = INTERMEDIATE_DIR / "promo_v7_contact_sheet.png"
 
@@ -588,8 +588,8 @@ def scene1_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
         paste_sprite(tc, emblem, cw * 0.5, 92, shadow_alpha=0.16, shadow_offset=(0, 5))
         td = ImageDraw.Draw(tc)
         draw_text_c(td, cw * 0.5, 196, "Filide Fluctus Cursor", fonts["hero_sm"], (22, 34, 30, 255))
-        draw_text_c(td, cw * 0.5, 246, "让 Windows 鼠标也「活」起来", fonts["body"], (98, 118, 112, 255))
-        draw_pill_c(td, cw * 0.5, 294, "Windows 动态光标覆盖层引擎", fonts["small_sb"],
+        draw_text_c(td, cw * 0.5, 246, "让 Windows 与 macOS 光标都「活」起来", fonts["body"], (98, 118, 112, 255))
+        draw_pill_c(td, cw * 0.5, 294, "Windows & macOS 动态光标引擎 · v2.0.0", fonts["small_sb"],
                     (226, 245, 239, 255), tokens["accent"], pad_x=20, pad_y=6)
         paste_sprite(world, tc, W * 0.5, H * 0.5 + (1.0 - pop) * 20, scale_x=card_sc, scale_y=card_sc,
                      shadow_alpha=0.18, shadow_offset=(0, 12))
@@ -1003,7 +1003,7 @@ def scene8_frame(
 ) -> Image.Image:
     local = t - 51.0
     img = make_soft_bg(tokens, "light", (0.28, 0.48), 0.14)
-    draw_header(img, tokens["accent"], "不止是动画 · 指纹映射", "映射所有应用、网页、非 Windows 标准注册光标", fonts)
+    draw_header(img, tokens["accent"], "不止是动画 · 指纹映射", "映射各类应用、网页与非标准系统光标", fonts)
 
     samples = [
         ("win-chromium-grab", "grab"),
@@ -1034,7 +1034,7 @@ def scene8_frame(
     draw_pill_c(d, 605, 514, kind, fonts["small_sb"], (226, 245, 239, 255), tokens["accent"], pad_x=18, pad_y=6)
 
     feats = [
-        ("10 个内置模板", "Chromium / Windows 常见扩展光标"),
+        ("17 个内置模板", "Chromium / OLE 拖放等常见扩展光标"),
         ("自定义抓拍", "热键、倒计时、15 秒自动采集"),
         ("零注入隐藏", "magnification.dll 按需动态加载"),
         ("优先级与热重载", "自定义规则优先，约 0.5s 生效"),
@@ -1056,7 +1056,7 @@ def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
     img = make_soft_bg(tokens, "light", (0.5, 0.45), 0.16)
 
     if local < 3.4:
-        draw_header(img, tokens["accent"], "它其实是一套动态光标引擎", "改的是 Windows 原生光标的整套系统", fonts)
+        draw_header(img, tokens["accent"], "它其实是一套动态光标引擎", "Windows & macOS 双端原生适配", fonts)
         hub_x, hub_y = W * 0.5, 412.0
         tilt = math.radians(-16.0)
         cos_t, sin_t = math.cos(tilt), math.sin(tilt)
@@ -1154,9 +1154,9 @@ def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
         ou = local - 3.4
         pop = ease_spring_bouncy(clamp01(ou / 0.55))
         stats = [
-            ("~ 5 MB 内存", "无 GUI 后台常驻"),
-            ("自动休眠", "鼠标停下即刻省电"),
-            ("全屏避让", "游戏观影不抢画面"),
+            ("双端原生", "Windows & macOS"),
+            ("一键更新", "应用内自动替换重启"),
+            ("全屏避让", "自动休眠 · 不抢画面"),
         ]
         for i, (st, sd) in enumerate(stats):
             cx = 315 + i * 325

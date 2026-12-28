@@ -477,9 +477,9 @@ def make_gradient_bg(w: int, h: int, c_tl: Rgb, c_br: Rgb, glow_pos: tuple[float
     grid = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(grid)
     for x in range(0, w, 40):
-        d.line([(x, 0), (x, h)], fill=(255, 255, 255, 7), width=1)
+        d.line([(x, 0), (x, h)], fill=(5, 150, 105, 6), width=1)
     for y in range(0, h, 40):
-        d.line([(0, y), (w, y)], fill=(255, 255, 255, 7), width=1)
+        d.line([(0, y), (w, y)], fill=(5, 150, 105, 6), width=1)
     return Image.alpha_composite(img, grid)
 
 
@@ -511,7 +511,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
     tokens_light = resolve_palette_tokens(seed, "light")
     tokens_dark = resolve_palette_tokens(seed, "dark")
 
-    bg = make_gradient_bg(W, H, (10, 17, 24), (8, 22, 20), (0.76, 0.48), seed, 0.34)
+    bg = make_gradient_bg(W, H, (245, 249, 247), (236, 244, 241), (0.76, 0.48), seed, 0.14)
     overlay = _new_rgba(W, H)
     draw = _ScaledDraw(overlay)
 
@@ -526,27 +526,27 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
         draw,
         lx,
         92,
-        "WINDOWS 动态光标覆盖层引擎",
+        "WINDOWS & MACOS 动态光标引擎 · v2.0.0",
         f_badge,
-        bg=(5, 150, 105, 58),
-        fg=(110, 231, 183),
-        border=(52, 211, 153, 120),
+        bg=(224, 244, 237, 240),
+        fg=(5, 120, 87),
+        border=(5, 150, 105, 110),
         pad_x=14,
         pad_y=6,
     )
 
-    draw.text((lx, 142), "Filide-Fluctus-Cursor", font=f_title, fill=(244, 248, 251))
+    draw.text((lx, 142), "Filide-Fluctus-Cursor", font=f_title, fill=(22, 34, 30))
     draw.text(
         (lx, 214),
-        "给 Windows 光标注入丝滑物理动画与灵动反馈",
+        "为 Windows 与 macOS 光标注入丝滑物理动画",
         font=f_sub,
-        fill=(214, 228, 238),
+        fill=(62, 82, 76),
     )
     draw.text(
         (lx, 246),
         "纯 Rust 引擎 · 不开 GUI 常驻内存仅约 5 MB · 静止自动休眠",
         font=f_sub,
-        fill=(128, 218, 188),
+        fill=(5, 120, 87),
     )
 
     cx = lx
@@ -558,35 +558,35 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
             cy,
             label,
             f_chip,
-            bg=(26, 40, 50, 210),
-            fg=(226, 240, 244),
-            border=(110, 231, 183, 68),
+            bg=(255, 255, 255, 240),
+            fg=(28, 44, 39),
+            border=(5, 150, 105, 88),
             pad_x=15,
             pad_y=7,
         ) + 12
 
     cx = lx
     cy = 368
-    for label in [".ffcpack 多包热切换", "material-colors HCT", "三键独立动效"]:
+    for label in [".ffcpack 多包热切换", "应用内自动更新", "三键独立动效"]:
         cx = draw_pill(
             draw,
             cx,
             cy,
             label,
             f_chip,
-            bg=(22, 34, 44, 195),
-            fg=(196, 216, 226),
-            border=(255, 255, 255, 42),
+            bg=(255, 255, 255, 225),
+            fg=(62, 82, 76),
+            border=(198, 214, 208, 220),
             pad_x=15,
             pad_y=7,
         ) + 12
 
-    draw.text((lx, 464), "不注入目标进程 · Per-Monitor DPI V2 · 多包叠层热切换", font=f_small, fill=(120, 142, 158))
+    draw.text((lx, 464), "Windows & macOS 双端 · 原生红绿灯 / 托盘 · 多包叠层热切换", font=f_small, fill=(102, 122, 116))
 
     # Right showcase glass card (alpha-composited properly)
     card = [726, 62, 1222, 478]
-    draw.rounded_rectangle(card, radius=28, fill=(16, 26, 34, 198), outline=(255, 255, 255, 42), width=1)
-    draw.text((758, 86), "内置模板 · Filide Cursor (.ffcpack)", font=f_small, fill=(148, 198, 182))
+    draw.rounded_rectangle(card, radius=28, fill=(255, 255, 255, 242), outline=(214, 228, 224, 255), width=1)
+    draw.text((758, 86), "内置模板 · Filide Cursor (.ffcpack)", font=f_small, fill=(72, 108, 96))
 
     # Showcase 3x3 real vector cursors (mix of Light & Dark styling feel)
     showcase = [
@@ -607,8 +607,9 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
         row = idx // 3
         tx = start_x + col * gap_x
         ty = start_y + row * gap_y
-        tile_bg = (244, 248, 247, 250) if theme_name == "light" else (24, 34, 46, 238)
-        draw.rounded_rectangle([tx, ty, tx + 130, ty + 96], radius=18, fill=tile_bg, outline=(255, 255, 255, 32), width=1)
+        tile_bg = (243, 248, 246, 255) if theme_name == "light" else (24, 34, 42, 245)
+        tile_outline = (218, 230, 226, 255) if theme_name == "light" else (38, 52, 60, 255)
+        draw.rounded_rectangle([tx, ty, tx + 130, ty + 96], radius=18, fill=tile_bg, outline=tile_outline, width=1)
 
     bg = Image.alpha_composite(bg, overlay)
 
@@ -710,10 +711,10 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
     f_card = load_font(FONT_SEMIBOLD, 17)
     f_small = load_font(FONT_REGULAR, 13)
 
-    base_bg = make_gradient_bg(W, H, (11, 18, 25), (8, 20, 18), (0.5, 0.5), seed, 0.22)
+    base_bg = make_gradient_bg(W, H, (245, 249, 247), (238, 245, 242), (0.5, 0.5), seed, 0.04)
     d0 = _ScaledDraw(base_bg)
-    d0.text((34, 24), "Filide-Fluctus-Cursor 动态演示", font=f_title, fill=(242, 248, 250))
-    d0.text((640, 30), "PathMorph · 流光扫掠 · 惯性拖拽与滚轮旋转", font=f_small, fill=(136, 202, 180))
+    d0.text((34, 24), "Filide-Fluctus-Cursor 动态演示", font=f_title, fill=(22, 34, 30))
+    d0.text((640, 30), "PathMorph · 流光扫掠 · 惯性拖拽与滚轮旋转", font=f_small, fill=(5, 120, 87))
 
     panels = [
         (34, 74, 286, 312, "PathMorph 轮廓变形", "均匀弧长重采样平滑过渡"),
@@ -721,9 +722,9 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
         (640, 74, 286, 312, "惯性拖拽 + 滚轮旋转", "锚定热点与叠加式旋转"),
     ]
     for px, py, pw, ph, title, sub in panels:
-        d0.rounded_rectangle([px, py, px + pw, py + ph], radius=22, fill=(19, 28, 38, 220), outline=(255, 255, 255, 28), width=1)
-        d0.text((px + 20, py + 18), title, font=f_card, fill=(236, 244, 248))
-        d0.text((px + 20, py + 44), sub, font=f_small, fill=(138, 158, 174))
+        d0.rounded_rectangle([px, py, px + pw, py + ph], radius=22, fill=(255, 255, 255, 250), outline=(214, 228, 224, 255), width=1)
+        d0.text((px + 20, py + 18), title, font=f_card, fill=(24, 36, 32))
+        d0.text((px + 20, py + 44), sub, font=f_small, fill=(96, 114, 108))
         d0.rounded_rectangle([px + 18, py + 76, px + pw - 18, py + ph - 20], radius=16, fill=(242, 247, 246))
 
     seq = ["normal", "pointer", "text", "move", "nwse-resize", "normal"]
@@ -832,19 +833,19 @@ def generate_seed_cycle_gif(pack: dict[str, Any]) -> None:
         tok_l = resolve_palette_tokens(seed, "light")
         tok_d = resolve_palette_tokens(seed, "dark")
 
-        bg = make_gradient_bg(W, H, (12, 18, 26), (10, 16, 22), (0.5, 0.52), seed, 0.28)
+        bg = make_gradient_bg(W, H, (245, 249, 247), (238, 245, 242), (0.5, 0.52), seed, 0.04)
         d = _ScaledDraw(bg)
 
-        d.text((34, 24), "实时种子色切换 · .ffcpack + material-colors", font=f_title, fill=(242, 247, 250))
+        d.text((34, 24), "实时种子色切换 · .ffcpack + material-colors", font=f_title, fill=(22, 34, 30))
 
         # Live seed badge
         bx = 788
-        d.rounded_rectangle([bx, 22, bx + 138, 54], radius=16, fill=(seed[0], seed[1], seed[2], 55), outline=(seed[0], seed[1], seed[2], 180), width=2)
+        d.rounded_rectangle([bx, 22, bx + 138, 54], radius=16, fill=(255, 255, 255, 240), outline=(seed[0], seed[1], seed[2], 200), width=2)
         d.ellipse([bx + 12, 30, bx + 28, 46], fill=seed)
-        d.text((bx + 36, 28), hex_str, font=f_mono, fill=(244, 248, 252))
+        d.text((bx + 36, 28), hex_str, font=f_mono, fill=(24, 36, 32))
 
         # Light & Dark cards
-        d.rounded_rectangle([34, 76, 468, 254], radius=20, fill=(244, 248, 247))
+        d.rounded_rectangle([34, 76, 468, 254], radius=20, fill=(255, 255, 255), outline=(214, 228, 224), width=1)
         d.rounded_rectangle([492, 76, 926, 254], radius=20, fill=(18, 26, 35), outline=(255, 255, 255, 26), width=1)
         d.text((54, 92), "浅色主题 Light", font=f_small, fill=(84, 102, 114))
         d.text((512, 92), "深色主题 Dark", font=f_small, fill=(154, 174, 190))
@@ -870,7 +871,7 @@ def generate_seed_cycle_gif(pack: dict[str, Any]) -> None:
         sx = 34
         for sw, lb in zip(swatches, labels):
             d.rounded_rectangle([sx, 274, sx + 28, 294], radius=6, fill=sw)
-            d.text((sx + 36, 276), lb, font=f_small, fill=(176, 192, 204))
+            d.text((sx + 36, 276), lb, font=f_small, fill=(78, 96, 90))
             sx += 150
 
         frames.append(bg.convert("P", palette=Image.ADAPTIVE, colors=128))
@@ -960,7 +961,7 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
     tok_l = resolve_palette_tokens(seed, "light")
     accent = (52, 211, 153)
 
-    base_bg = make_gradient_bg(W, H, (10, 17, 24), (8, 22, 20), (0.5, 0.28), seed, 0.26)
+    base_bg = make_gradient_bg(W, H, (245, 249, 247), (238, 245, 242), (0.5, 0.28), seed, 0.04)
     overlay = _new_rgba(W, H)
     d0 = _ScaledDraw(overlay)
 
@@ -970,8 +971,8 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
     f_tag = load_font(FONT_SEMIBOLD, 11)
     f_small = load_font(FONT_REGULAR, 12)
 
-    d0.text((34, 24), "左 / 中 / 右三键独立点击动效", font=f_title, fill=(242, 248, 250))
-    d0.text((34, 58), "虚线为静止轮廓，实时演示按压形变与 5 种响应曲线进度", font=f_sub, fill=(154, 174, 190))
+    d0.text((34, 24), "左 / 中 / 右三键独立点击动效", font=f_title, fill=(22, 34, 30))
+    d0.text((34, 58), "虚线为静止轮廓，实时演示按压形变与 5 种响应曲线进度", font=f_sub, fill=(92, 112, 106))
 
     cur = pack["cursors"]["light"]["normal"]
     hx, hy = cur.get("hotspot", [10.0, 7.0])
@@ -1021,7 +1022,7 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
     for idx, (title, desc, _, badge, _) in enumerate(cards):
         x = sx + idx * (cw + gap)
         y = sy
-        d0.rounded_rectangle([x, y, x + cw, y + ch], radius=18, fill=(18, 28, 38, 224), outline=(52, 211, 153, 55), width=1)
+        d0.rounded_rectangle([x, y, x + cw, y + ch], radius=18, fill=(255, 255, 255, 250), outline=(214, 228, 224, 255), width=1)
         d0.rounded_rectangle([x + 14, y + 14, x + cw - 14, y + 150], radius=14, fill=(244, 248, 247, 250))
         draw_pill(
             d0,
@@ -1029,26 +1030,26 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
             y + 22,
             badge,
             f_tag,
-            bg=(6, 78, 59, 235),
-            fg=(167, 243, 208),
-            border=(52, 211, 153, 140),
+            bg=(224, 244, 237, 245),
+            fg=(5, 120, 87),
+            border=(5, 150, 105, 120),
             pad_x=9,
             pad_y=3,
         )
-        d0.text((x + 16, y + 162), title, font=f_card, fill=(240, 246, 250))
-        d0.text((x + 16, y + 188), desc, font=f_small, fill=(154, 174, 190))
+        d0.text((x + 16, y + 162), title, font=f_card, fill=(24, 36, 32))
+        d0.text((x + 16, y + 188), desc, font=f_small, fill=(96, 114, 108))
 
     # Bottom strip: 5 live response curves
     by, bw, bh = 332, 892, 88
-    d0.rounded_rectangle([34, by, 34 + bw, by + bh], radius=16, fill=(18, 28, 38, 215), outline=(255, 255, 255, 30), width=1)
+    d0.rounded_rectangle([34, by, 34 + bw, by + bh], radius=16, fill=(255, 255, 255, 248), outline=(214, 228, 224, 255), width=1)
 
     curve_names = ["线性", "EaseOut", "EaseInOut", "清脆弹簧", "Q 弹过冲"]
     plot_w, plot_h, plot_gap = 152, 42, 21
     for i, cname in enumerate(curve_names):
         px = 56 + i * (plot_w + plot_gap)
         py = by + 16
-        d0.rounded_rectangle([px, py, px + plot_w, py + plot_h], radius=8, fill=(11, 18, 25, 240), outline=(255, 255, 255, 22), width=1)
-        d0.line([(px + 8, py + plot_h - 10), (px + plot_w - 8, py + plot_h - 10)], fill=(255, 255, 255, 28), width=1)
+        d0.rounded_rectangle([px, py, px + plot_w, py + plot_h], radius=8, fill=(243, 248, 246, 255), outline=(218, 230, 226, 255), width=1)
+        d0.line([(px + 8, py + plot_h - 10), (px + plot_w - 8, py + plot_h - 10)], fill=(198, 212, 208, 255), width=1)
         pts = []
         for st in range(36):
             u = st / 35.0
@@ -1056,8 +1057,8 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
             gx = px + 8 + u * (plot_w - 16)
             gy = py + plot_h - 10 - max(-0.15, min(1.20, v)) * (plot_h - 20)
             pts.append((gx, gy))
-        d0.line(pts, fill=(52, 211, 153, 215), width=2)
-        d0.text((px + 4, py + plot_h + 6), cname, font=f_tag, fill=(214, 228, 236))
+        d0.line(pts, fill=(5, 150, 105, 235), width=2)
+        d0.text((px + 4, py + plot_h + 6), cname, font=f_tag, fill=(72, 92, 86))
 
     base_bg = Image.alpha_composite(base_bg, overlay)
 
@@ -1127,7 +1128,7 @@ def generate_click_demo_gif(pack: dict[str, Any]) -> None:
             v = curve_sample(cname, u_curve)
             dx_p = px + 8 + u_curve * (plot_w - 16)
             dy_p = py + plot_h - 10 - max(-0.15, min(1.20, v)) * (plot_h - 20)
-            df.ellipse([dx_p - 4.5, dy_p - 4.5, dx_p + 4.5, dy_p + 4.5], fill=(167, 243, 208), outline=(5, 150, 105), width=1)
+            df.ellipse([dx_p - 4.5, dy_p - 4.5, dx_p + 4.5, dy_p + 4.5], fill=(5, 150, 105), outline=(255, 255, 255), width=1)
 
         frames.append(frame.convert("P", palette=Image.ADAPTIVE, colors=128))
 
