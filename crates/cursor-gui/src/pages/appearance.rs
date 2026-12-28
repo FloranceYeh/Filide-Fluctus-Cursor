@@ -20,7 +20,7 @@ impl SettingsApp {
         let capabilities = self.services.capabilities();
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "主题与拓展", tokens);
+            section_caption(ui, "主题与显示", tokens);
             field_label(ui, "主题模式", tokens);
             ui.horizontal(|ui| {
                 for (variant, label) in [
@@ -35,10 +35,109 @@ impl SettingsApp {
                     }
                 }
             });
-
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
+            if md3_switch_row(
+                ui,
+                "隐藏系统原生光标",
+                "在普通桌面区域仅显示动态覆盖层",
+                &mut self.config.hide_native_cursor,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+            if capabilities.static_cursor_install {
+                ui.add_space(6.0);
+                if md3_switch_row(
+                    ui,
+                    "系统界面备用模式",
+                    "在开始菜单、任务栏与输入法候选框自动切回静态光标",
+                    &mut self.config.shell_cursor_fallback,
+                    tokens,
+                ) {
+                    self.dirty = true;
+                }
+            }
+            ui.add_space(8.0);
+            slider_label(ui, "全局光标大小", tokens);
+            if ui
+                .add(
+                    egui::Slider::new(&mut self.config.cursor_size_scale, 0.5..=2.0)
+                        .suffix("×")
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                self.dirty = true;
+                self.static_sync_prompt_visible = true;
+            }
+            if capabilities.static_cursor_install {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+                let is_synced = self.last_synced_static == Some(self.current_static_key());
+                let left_w = (ui.available_width() - 186.0).max(140.0);
+                ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.set_max_width(left_w);
+                        ui.label(
+                            egui::RichText::new("同步静态回退光标")
+                                .size(13.5)
+                                .family(semibold_family())
+                                .color(tokens.on_surface),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(
+                                    "将当前光标样式同步到静态回退光标（暂停或退出仍还原系统原光标）",
+                                )
+                                .size(11.5)
+                                .color(tokens.on_surface_variant),
+                            )
+                            .wrap(),
+                        );
+                    },
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("同步静态光标")
+                                    .size(12.0)
+                                    .color(tokens.on_primary),
+                            )
+                            .fill(tokens.primary)
+                            .corner_radius(CornerRadius::same(16)),
+                        )
+                        .clicked()
+                    {
+                        self.config.static_sync_revision =
+                            self.config.static_sync_revision.wrapping_add(1);
+                        self.last_synced_static = Some(self.current_static_key());
+                        self.static_sync_prompt_visible = false;
+                        self.dirty = true;
+                        self.save();
+                        self.status_text = "已同步静态回退光标".to_owned();
+                    }
+                    ui.add_space(4.0);
+                    let (status_label, status_color) = if is_synced {
+                        ("● 已同步", tokens.primary)
+                    } else {
+                        ("● 未同步", tokens.on_surface_variant)
+                    };
+                    ui.label(egui::RichText::new(status_label).size(11.5).color(status_color));
+                });
+                    });
+            }
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "光标包", tokens);
             ui.horizontal(|ui| {
                 field_label(ui, "光标包 (.ffcpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -197,44 +296,65 @@ impl SettingsApp {
             ui.add_space(6.0);
             field_label(ui, "光标包能力", tokens);
             ui.add_space(4.0);
-            ui.add_enabled_ui(pack_caps.supports_seed, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("光标主题色种子");
-                    if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
-                        self.dirty = true;
-                        self.static_sync_prompt_visible = true;
-                    }
-                    let [red, green, blue] = self.config.cursor_seed_color;
-                    ui.label(
-                        egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
-                            .monospace()
-                            .color(tokens.on_surface_variant),
-                    );
-                    if chip_button(ui, false, "恢复默认", tokens).clicked() {
-                        let default_seed = self.preview_renderer.pack_default_seed();
-                        if self.config.cursor_seed_color != default_seed {
-                            self.config.cursor_seed_color = default_seed;
-                            self.dirty = true;
-                            self.static_sync_prompt_visible = true;
-                        }
-                    }
-                });
-            });
             let seed_desc = if pack_caps.supports_seed {
                 "按种子色生成深浅色阶，红色警示色保持不变"
             } else {
                 "当前光标包为固定配色，不支持动态种子色"
             };
-            ui.label(
-                egui::RichText::new(seed_desc)
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-            );
+            ui.add_enabled_ui(pack_caps.supports_seed, |ui| {
+                let text_max_w = (ui.available_width() - 210.0).max(120.0);
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(text_max_w, 0.0),
+                        egui::Layout::top_down(egui::Align::LEFT),
+                        |ui| {
+                            ui.set_max_width(text_max_w);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new("光标主题色种子")
+                                        .size(13.5)
+                                        .family(semibold_family())
+                                        .color(tokens.on_surface),
+                                )
+                                .wrap(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(seed_desc)
+                                        .size(11.5)
+                                        .color(tokens.on_surface_variant),
+                                )
+                                .wrap(),
+                            );
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if chip_button(ui, false, "恢复默认", tokens).clicked() {
+                            let default_seed = self.preview_renderer.pack_default_seed();
+                            if self.config.cursor_seed_color != default_seed {
+                                self.config.cursor_seed_color = default_seed;
+                                self.dirty = true;
+                                self.static_sync_prompt_visible = true;
+                            }
+                        }
+                        let [red, green, blue] = self.config.cursor_seed_color;
+                        ui.label(
+                            egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
+                                .monospace()
+                                .color(tokens.on_surface_variant),
+                        );
+                        if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
+                            self.dirty = true;
+                            self.static_sync_prompt_visible = true;
+                        }
+                    });
+                });
+            });
             #[cfg(target_os = "windows")]
             {
                 ui.add_space(6.0);
                 let invert_desc = if pack_caps.supports_path_invert {
-                    "对光标包中标注了 invert 的路径（如箭头、文本 I 型、十字准星）按背景像素实时反色"
+                    "对光标包中标注了 invert 的路径按背景像素实时反色"
                 } else {
                     "当前光标包未声明反色路径"
                 };
@@ -250,9 +370,11 @@ impl SettingsApp {
                     }
                 });
             }
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(6.0);
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "动效包", tokens);
             ui.horizontal(|ui| {
                 field_label(ui, "动效包 (.ffmpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -471,106 +593,6 @@ impl SettingsApp {
                 )
                 .wrap(),
             );
-        });
-
-        ui.add_space(10.0);
-        md3_card(ui, tokens, |ui| {
-            section_caption(ui, "显示与静态回退", tokens);
-            if md3_switch_row(
-                ui,
-                "隐藏系统原生光标",
-                "在普通桌面区域仅显示动态覆盖层",
-                &mut self.config.hide_native_cursor,
-                tokens,
-            ) {
-                self.dirty = true;
-            }
-            if capabilities.static_cursor_install {
-                ui.add_space(6.0);
-                if md3_switch_row(
-                    ui,
-                    "系统界面备用模式",
-                    "在开始菜单、任务栏与输入法候选框自动切回静态光标",
-                    &mut self.config.shell_cursor_fallback,
-                    tokens,
-                ) {
-                    self.dirty = true;
-                }
-            }
-            ui.add_space(8.0);
-            slider_label(ui, "全局光标大小", tokens);
-            if ui
-                .add(
-                    egui::Slider::new(&mut self.config.cursor_size_scale, 0.5..=2.0)
-                        .suffix("×")
-                        .fixed_decimals(2),
-                )
-                .changed()
-            {
-                self.dirty = true;
-                self.static_sync_prompt_visible = true;
-            }
-            if capabilities.static_cursor_install {
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(6.0);
-                let is_synced = self.last_synced_static == Some(self.current_static_key());
-                let left_w = (ui.available_width() - 186.0).max(140.0);
-                ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, 0.0),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        ui.set_max_width(left_w);
-                        ui.label(
-                            egui::RichText::new("同步静态回退光标")
-                                .size(13.5)
-                                .family(semibold_family())
-                                .color(tokens.on_surface),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(
-                                    "将当前光标样式同步到静态回退光标（暂停或退出仍还原系统原光标）",
-                                )
-                                .size(11.5)
-                                .color(tokens.on_surface_variant),
-                            )
-                            .wrap(),
-                        );
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("同步静态光标")
-                                    .size(12.0)
-                                    .color(tokens.on_primary),
-                            )
-                            .fill(tokens.primary)
-                            .corner_radius(CornerRadius::same(16)),
-                        )
-                        .clicked()
-                    {
-                        self.config.static_sync_revision =
-                            self.config.static_sync_revision.wrapping_add(1);
-                        self.last_synced_static = Some(self.current_static_key());
-                        self.static_sync_prompt_visible = false;
-                        self.dirty = true;
-                        self.save();
-                        self.status_text = "已同步静态回退光标".to_owned();
-                    }
-                    ui.add_space(4.0);
-                    let (status_label, status_color) = if is_synced {
-                        ("● 已同步", tokens.primary)
-                    } else {
-                        ("● 未同步", tokens.on_surface_variant)
-                    };
-                    ui.label(egui::RichText::new(status_label).size(11.5).color(status_color));
-                });
-                    });
-            }
         });
     }
 }
