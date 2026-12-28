@@ -1,6 +1,7 @@
 use cursor_platform::{FileDialogKind, PlatformServices};
 #[cfg(target_os = "macos")]
 use cursor_platform_macos::cursor_shape::{macos_cursor_mappings_path, MacCursorMappings};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 mod launch;
@@ -48,6 +49,58 @@ use md3_theme::{
     apply_md3_theme, curve_preview, md3_card, md3_switch_row, semibold_family, LayoutTokens,
     Md3Tokens,
 };
+
+static DEBUG_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_debug_mode(enabled: bool) {
+    DEBUG_MODE.store(enabled, Ordering::Relaxed);
+}
+
+pub fn is_debug_mode() -> bool {
+    DEBUG_MODE.load(Ordering::Relaxed)
+        || std::env::var("FFC_DEBUG_MODE").is_ok_and(|value| value == "1")
+}
+
+fn version_label(debug: bool) -> String {
+    if debug {
+        env!("FFC_GIT_SHA").to_owned()
+    } else {
+        format!("v{}", env!("CARGO_PKG_VERSION"))
+    }
+}
+
+#[cfg(test)]
+mod version_label_tests {
+    use super::version_label;
+
+    #[test]
+    fn normal_version_label_keeps_semver_prefix() {
+        assert_eq!(
+            version_label(false),
+            format!("v{}", env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn debug_version_label_starts_with_eight_hex_sha_characters() {
+        let label = version_label(true);
+        let sha = label.strip_suffix("-dirty").unwrap_or(&label);
+        assert_eq!(sha.len(), 8);
+        assert!(sha.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+}
+
+pub(crate) fn display_version_label() -> String {
+    version_label(is_debug_mode())
+}
+
+pub(crate) fn raw_version_for_diag() -> &'static str {
+    if is_debug_mode() {
+        env!("FFC_GIT_SHA")
+    } else {
+        env!("CARGO_PKG_VERSION")
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum IssueTemplate {
@@ -862,7 +915,7 @@ impl SettingsApp {
                     .color(tokens.on_surface),
             );
             ui.label(
-                egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                egui::RichText::new(display_version_label())
                     .size(11.0)
                     .color(tokens.on_surface_variant),
             );

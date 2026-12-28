@@ -114,7 +114,7 @@ pub(crate) fn build_diagnostics_text(
     let cursor_packs = config.active_cursor_pack_paths();
     let motion_packs = config.active_motion_pack_paths();
     format!(
-        "- 版本: v{version}
+        "- 版本: {version_prefix}{version}
 - 系统版本: {os_version} ({arch})
 - 管理员权限: {elevated}
 - 系统 DPI: {dpi_text}
@@ -125,7 +125,8 @@ pub(crate) fn build_diagnostics_text(
 - 局部 2x 超采样 (supersample_2x): {ss2x}
 - 光标包 (.ffcpack): {cursor_packs}
 - 动效包 (.ffmpack): {motion_packs}",
-        version = env!("CARGO_PKG_VERSION"),
+        version = crate::raw_version_for_diag(),
+        version_prefix = if crate::is_debug_mode() { "" } else { "v" },
         os_version = os_version,
         arch = std::env::consts::ARCH,
         elevated = match elevated {
@@ -255,7 +256,7 @@ impl SettingsApp {
                             .inner_margin(Margin::symmetric(8, 2))
                             .show(ui, |ui| {
                                 ui.label(
-                                    egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                                    egui::RichText::new(crate::display_version_label())
                                         .size(11.0)
                                         .family(semibold_family())
                                         .color(tokens.on_surface),
