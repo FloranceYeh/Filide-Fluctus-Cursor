@@ -141,7 +141,12 @@ pub fn show_low_integrity_warning(exe_path: &Path) {
     let body: Vec<u16> = msg.encode_utf16().collect();
     // SAFETY: Both strings are valid null-terminated UTF-16 buffers.
     unsafe {
-        MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONWARNING);
+        MessageBoxW(
+            None,
+            PCWSTR(body.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONWARNING,
+        );
     }
 }
 
@@ -151,19 +156,22 @@ pub fn show_low_integrity_warning(_exe_path: &std::path::Path) {}
 /// Preserves `original`'s mandatory integrity label on `destination` (or forces Medium IL
 /// if `destination` inherited a Low IL label while `original` has no explicit label).
 #[cfg(windows)]
-pub fn preserve_file_integrity_label(original: &Path, destination: &Path) -> Result<(), PlatformError> {
+pub fn preserve_file_integrity_label(
+    original: &Path,
+    destination: &Path,
+) -> Result<(), PlatformError> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::{PCWSTR, PWSTR};
-    use windows::Win32::Foundation::{ERROR_SUCCESS, HLOCAL, LocalFree};
+    use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HLOCAL};
     use windows::Win32::Security::Authorization::{
         GetNamedSecurityInfoW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
     };
     use windows::Win32::Security::{
-        AddMandatoryAce, AllocateAndInitializeSid, FreeSid, GetAclInformation, GetAce,
-        GetSidSubAuthority, GetSidSubAuthorityCount, InitializeAcl, AclSizeInformation,
-        ACL, ACL_REVISION, ACL_SIZE_INFORMATION, LABEL_SECURITY_INFORMATION,
-        PROTECTED_SACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-        SID_IDENTIFIER_AUTHORITY, SYSTEM_MANDATORY_LABEL_ACE, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
+        AclSizeInformation, AddMandatoryAce, AllocateAndInitializeSid, FreeSid, GetAce,
+        GetAclInformation, GetSidSubAuthority, GetSidSubAuthorityCount, InitializeAcl, ACL,
+        ACL_REVISION, ACL_SIZE_INFORMATION, LABEL_SECURITY_INFORMATION,
+        PROTECTED_SACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_IDENTIFIER_AUTHORITY,
+        SYSTEM_MANDATORY_LABEL_ACE, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
     };
 
     fn to_wide(p: &Path) -> Vec<u16> {
@@ -236,7 +244,9 @@ pub fn preserve_file_integrity_label(original: &Path, destination: &Path) -> Res
     }
 
     let orig_rid = sacl_first_rid(orig_sacl);
-    let result = if !orig_sacl.is_null() && !matches!(orig_rid, Some(r) if r < SECURITY_MANDATORY_MEDIUM_RID) {
+    let result = if !orig_sacl.is_null()
+        && !matches!(orig_rid, Some(r) if r < SECURITY_MANDATORY_MEDIUM_RID)
+    {
         // SAFETY: `orig_sacl` stays valid until `LocalFree(orig_sd)` below.
         let rc_set = unsafe {
             SetNamedSecurityInfoW(
@@ -315,9 +325,7 @@ pub fn preserve_file_integrity_label(original: &Path, destination: &Path) -> Res
                 let mut acl_buf = [0u8; 64];
                 let acl_ptr = acl_buf.as_mut_ptr().cast::<ACL>();
                 // SAFETY: `acl_buf` is large enough for ACL header + single mandatory label ACE + 1-subauth SID.
-                let init_ok = unsafe {
-                    InitializeAcl(acl_ptr, acl_buf.len() as u32, ACL_REVISION)
-                };
+                let init_ok = unsafe { InitializeAcl(acl_ptr, acl_buf.len() as u32, ACL_REVISION) };
                 let set_res = if init_ok.is_ok() {
                     // SAFETY: `acl_ptr` is initialized and `med_sid` is valid until `FreeSid`.
                     let ace_ok = unsafe {

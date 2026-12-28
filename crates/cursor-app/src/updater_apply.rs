@@ -111,7 +111,10 @@ fn replace_file_atomically(source: &Path, target: &Path) -> Result<PathBuf> {
     #[cfg(windows)]
     if let Err(err) = cursor_platform_win::elevation::preserve_file_integrity_label(target, &staged)
     {
-        tracing::warn!(?err, "could not preserve integrity label on staged executable");
+        tracing::warn!(
+            ?err,
+            "could not preserve integrity label on staged executable"
+        );
     }
     if let Err(err) = fs::copy(target, &backup) {
         let _ = fs::remove_file(&staged);
@@ -121,7 +124,10 @@ fn replace_file_atomically(source: &Path, target: &Path) -> Result<PathBuf> {
     #[cfg(windows)]
     if let Err(err) = cursor_platform_win::elevation::preserve_file_integrity_label(target, &backup)
     {
-        tracing::warn!(?err, "could not preserve integrity label on backup executable");
+        tracing::warn!(
+            ?err,
+            "could not preserve integrity label on backup executable"
+        );
     }
     if let Err(err) = fs::rename(&staged, target) {
         let _ = fs::remove_file(&staged);
