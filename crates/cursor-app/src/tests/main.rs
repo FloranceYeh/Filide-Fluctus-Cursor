@@ -111,46 +111,9 @@ fn launch_mode_keeps_capabilities_and_gui_routing_explicit() {
         parse_launch_mode(&args(&["app", "--gui", "--config", "cfg.json"])),
         Ok(LaunchMode::Gui {
             config: Some(_),
-            import: None,
-            daemon_pid: None,
+            import: None
         })
     ));
-    assert!(matches!(
-        parse_launch_mode(&args(&[
-            "app",
-            "--gui",
-            "--config",
-            "cfg.json",
-            "--daemon-pid",
-            "4242"
-        ])),
-        Ok(LaunchMode::Gui {
-            config: Some(_),
-            import: None,
-            daemon_pid: Some(4242),
-        })
-    ));
-    assert!(matches!(
-        parse_launch_mode(&args(&[
-            "app",
-            "--apply-update",
-            "--source",
-            "new.exe",
-            "--target",
-            "old.exe",
-            "--wait-pid",
-            "11",
-            "--wait-pid",
-            "22",
-            "--relaunch-gui"
-        ])),
-        Ok(LaunchMode::ApplyUpdate(ref update))
-            if update.source == std::path::Path::new("new.exe")
-                && update.target == std::path::Path::new("old.exe")
-                && update.wait_pids == vec![11, 22]
-                && update.relaunch_gui
-    ));
-    assert!(parse_launch_mode(&args(&["app", "--apply-update", "--source", "only.exe"])).is_err());
 }
 
 #[cfg(target_os = "macos")]

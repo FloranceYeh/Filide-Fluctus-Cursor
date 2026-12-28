@@ -567,20 +567,6 @@ impl AppRuntime {
         self.request_elevated_relaunch()
     }
 
-    fn poll_update_quit_signal(&mut self) -> bool {
-        let signal = cursor_gui::update_quit_signal_path(self.config_watcher.path());
-        if !signal.exists() {
-            return false;
-        }
-        let _ = std::fs::remove_file(&signal);
-        tracing::info!("graceful quit requested by in-app updater");
-        self.terminate_gui_children();
-        self.overlay.hide();
-        self.extended_hider.set_hidden(false);
-        let _ = self.cursor_lease.restore();
-        true
-    }
-
     fn request_elevated_relaunch(&mut self) -> bool {
         if cursor_platform_win::elevation::is_current_process_elevated() {
             tracing::info!(
@@ -887,10 +873,7 @@ impl AppRuntime {
             while let Some(import_path) = self.import_ipc.try_poll() {
                 self.handle_import_request(&import_path);
             }
-            if self.handle_tray_events()?
-                || self.poll_elevate_signal()
-                || self.poll_update_quit_signal()
-            {
+            if self.handle_tray_events()? || self.poll_elevate_signal() {
                 break;
             }
 
@@ -990,11 +973,7 @@ impl AppRuntime {
     }
 
     fn terminate_gui_children(&mut self) {
-        let deadline = Instant::now() + Duration::from_millis(600);
         for mut child in self.gui_children.drain(..) {
-            while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(25));
-            }
             if matches!(child.try_wait(), Ok(None)) {
                 let _ = child.kill();
                 let _ = child.wait();

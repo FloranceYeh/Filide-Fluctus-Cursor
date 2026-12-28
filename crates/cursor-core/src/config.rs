@@ -553,12 +553,6 @@ pub struct Config {
     /// Persisted custom settings window logical size `[width, height]` (`None` uses default `1000×720`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gui_window_size: Option<[f32; 2]>,
-    /// Automatically check GitHub Releases for newer stable versions when opening settings.
-    #[serde(default = "default_true")]
-    pub auto_check_updates: bool,
-    /// Release tag explicitly ignored by the user (e.g. `"v1.7.0"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ignored_update_version: Option<String>,
     /// Render the cursor into a lazily allocated 2x supersampled buffer and box-downsample
     /// the cursor bounding box back to 1x to smooth edges on white backgrounds and fractional DPI.
     #[serde(default)]
@@ -605,8 +599,6 @@ impl Default for Config {
             associate_ffmpack: true,
             exclude_from_capture: false,
             gui_window_size: None,
-            auto_check_updates: true,
-            ignored_update_version: None,
             supersample_2x: false,
             follow_display_refresh: Some(true),
             max_fps: 144,

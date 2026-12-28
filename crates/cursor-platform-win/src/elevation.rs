@@ -56,16 +56,8 @@ pub fn relaunch_elevated(_args: &[String]) -> Result<(), PlatformError> {
     Err(PlatformError::UnsupportedPlatform)
 }
 
-#[cfg(not(windows))]
-pub fn relaunch_exe_elevated(
-    _exe: &std::path::Path,
-    _args: &[String],
-) -> Result<(), PlatformError> {
-    Err(PlatformError::UnsupportedPlatform)
-}
-
 #[cfg(windows)]
-pub fn relaunch_exe_elevated(exe: &Path, args: &[String]) -> Result<(), PlatformError> {
+fn relaunch_exe_elevated(exe: &Path, args: &[String]) -> Result<(), PlatformError> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::UI::Shell::ShellExecuteW;

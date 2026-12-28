@@ -32,7 +32,6 @@ impl PlatformServices for TestServices {
         PlatformCapabilities {
             https: true,
             file_dialogs: true,
-            in_app_update: true,
             ..Default::default()
         }
     }
