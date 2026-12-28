@@ -36,8 +36,9 @@ pub use motion_pack::{
 pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};
 pub use pack::{
-    ColorRef, CursorPack, InvertTarget, MaterialRole, PackBitmap, PackBitmapFrame, PackCmd,
-    PackColorToken, PackCursor, PackDash, PackPalette, PackShape, PackThemes,
+    ColorRef, CursorPack, InvertTarget, MaterialRole, PackBitmap, PackBitmapFrame,
+    PackCapabilities, PackCmd, PackColorToken, PackCursor, PackDash, PackPalette, PackShape,
+    PackThemes,
 };
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use presentation::PresentationGate;

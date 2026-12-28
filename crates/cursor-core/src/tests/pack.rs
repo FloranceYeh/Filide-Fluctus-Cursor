@@ -217,3 +217,43 @@ fn pack_shape_parses_and_omits_default_invert_target() {
     let serialized_stroke = serde_json::to_string(&cur.shapes[1]).expect("serialize stroke shape");
     assert!(serialized_stroke.contains(r#""invert":"stroke""#));
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn pack_capabilities_derive_seed_and_path_invert() {
+    let fixed_raw = r#"{
+        "name": "Fixed Static",
+        "palette": { "supports_seed": false },
+        "cursors": {
+            "light": {
+                "normal": { "hotspot": [0.0, 0.0], "shapes": [{ "cmds": [] }] }
+            }
+        }
+    }"#;
+    let fixed = CursorPack::from_json_str(fixed_raw).expect("valid pack");
+    assert_eq!(
+        fixed.capabilities(),
+        PackCapabilities {
+            supports_seed: false,
+            supports_path_invert: false,
+        }
+    );
+
+    let invert_raw = r#"{
+        "name": "Adaptive Invert",
+        "palette": { "supports_seed": true },
+        "cursors": {
+            "dark": {
+                "text": { "hotspot": [8.0, 8.0], "shapes": [{ "cmds": [], "invert": "fill" }] }
+            }
+        }
+    }"#;
+    let invert = CursorPack::from_json_str(invert_raw).expect("valid pack");
+    assert_eq!(
+        invert.capabilities(),
+        PackCapabilities {
+            supports_seed: true,
+            supports_path_invert: true,
+        }
+    );
+}

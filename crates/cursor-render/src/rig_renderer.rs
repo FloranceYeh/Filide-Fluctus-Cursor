@@ -150,10 +150,32 @@ impl RigVectorRenderer {
             .collect()
     }
 
+    /// Returns unified capabilities across the active layered cursor packs.
+    pub fn pack_capabilities(&self) -> cursor_core::PackCapabilities {
+        let supports_seed = self.default_pack.palette.supports_seed
+            || self.extra_packs.iter().any(|p| p.palette.supports_seed);
+        let supports_path_invert =
+            [ThemeVariant::Light, ThemeVariant::Dark]
+                .into_iter()
+                .any(|theme| {
+                    CursorKind::ALL_KNOWN.iter().any(|&kind| {
+                        self.extra_packs
+                            .iter()
+                            .rev()
+                            .find_map(|pack| pack.lookup(theme, kind))
+                            .or_else(|| self.default_pack.lookup(theme, kind))
+                            .is_some_and(cursor_core::PackCursor::has_invert_shapes)
+                    })
+                });
+        cursor_core::PackCapabilities {
+            supports_seed,
+            supports_path_invert,
+        }
+    }
+
     /// Returns `true` if any active layered pack supports dynamic seed recoloring.
     pub fn pack_supports_seed(&self) -> bool {
-        self.default_pack.palette.supports_seed
-            || self.extra_packs.iter().any(|p| p.palette.supports_seed)
+        self.pack_capabilities().supports_seed
     }
 
     pub fn pack_default_seed(&self) -> [u8; 3] {

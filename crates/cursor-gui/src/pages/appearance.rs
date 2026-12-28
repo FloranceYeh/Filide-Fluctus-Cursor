@@ -37,34 +37,6 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label("光标主题色种子");
-                if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
-                    self.dirty = true;
-                    self.static_sync_prompt_visible = true;
-                }
-                let [red, green, blue] = self.config.cursor_seed_color;
-                ui.label(
-                    egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
-                        .monospace()
-                        .color(tokens.on_surface_variant),
-                );
-                if chip_button(ui, false, "恢复默认", tokens).clicked() {
-                    let default_seed = self.preview_renderer.pack_default_seed();
-                    if self.config.cursor_seed_color != default_seed {
-                        self.config.cursor_seed_color = default_seed;
-                        self.dirty = true;
-                        self.static_sync_prompt_visible = true;
-                    }
-                }
-            });
-            ui.label(
-                egui::RichText::new("按种子色生成深浅色阶，红色警示色保持不变")
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-            );
-
-            ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -136,13 +108,9 @@ impl SettingsApp {
                             }
                         });
                     } else {
-                        let seed_tag = if entry.supports_seed {
-                            "支持种子色"
-                        } else {
-                            "固定配色"
-                        };
+                        let cap_tag = format_pack_capabilities(entry.capabilities);
                         let resp = btn.on_hover_text(format!(
-                            "{seed_tag}{}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
+                            "{cap_tag}{}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
                             crate::marketplace::min_version_warning(
                                 entry.min_ffc_version.as_deref(),
                                 env!("CARGO_PKG_VERSION"),
@@ -197,11 +165,8 @@ impl SettingsApp {
             });
 
             ui.add_space(8.0);
-            let seed_hint = if self.preview_renderer.pack_supports_seed() {
-                "支持种子色"
-            } else {
-                "固定配色"
-            };
+            let pack_caps = self.preview_renderer.pack_capabilities();
+            let cap_hint = format_pack_capabilities(pack_caps);
             let (native_n, ext_n) = self
                 .preview_renderer
                 .effective_cursor_counts(self.config.theme);
@@ -209,12 +174,12 @@ impl SettingsApp {
             let pack_count = 1 + self.config.active_cursor_pack_paths().len();
             let loaded_label = if pack_count > 1 {
                 format!(
-                    "当前加载：{pack_count} 个光标包（顶层：{} v{} · {seed_hint} · 原生 {native_n} · 拓展 {ext_n}）",
+                    "当前加载：{pack_count} 个光标包（顶层：{} v{} · {cap_hint} · 原生 {native_n} · 拓展 {ext_n}）",
                     active_pack.name, active_pack.version
                 )
             } else {
                 format!(
-                    "当前加载：{} v{}（{seed_hint} · 原生 {native_n} · 拓展 {ext_n}）",
+                    "当前加载：{} v{}（{cap_hint} · 原生 {native_n} · 拓展 {ext_n}）",
                     active_pack.name, active_pack.version
                 )
             };
@@ -226,6 +191,65 @@ impl SettingsApp {
                 )
                 .wrap(),
             );
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
+            field_label(ui, "光标包能力", tokens);
+            ui.add_space(4.0);
+            ui.add_enabled_ui(pack_caps.supports_seed, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("光标主题色种子");
+                    if seed_color_picker::show(ui, &mut self.config.cursor_seed_color) {
+                        self.dirty = true;
+                        self.static_sync_prompt_visible = true;
+                    }
+                    let [red, green, blue] = self.config.cursor_seed_color;
+                    ui.label(
+                        egui::RichText::new(format!("#{red:02X}{green:02X}{blue:02X}"))
+                            .monospace()
+                            .color(tokens.on_surface_variant),
+                    );
+                    if chip_button(ui, false, "恢复默认", tokens).clicked() {
+                        let default_seed = self.preview_renderer.pack_default_seed();
+                        if self.config.cursor_seed_color != default_seed {
+                            self.config.cursor_seed_color = default_seed;
+                            self.dirty = true;
+                            self.static_sync_prompt_visible = true;
+                        }
+                    }
+                });
+            });
+            let seed_desc = if pack_caps.supports_seed {
+                "按种子色生成深浅色阶，红色警示色保持不变"
+            } else {
+                "当前光标包为固定配色，不支持动态种子色"
+            };
+            ui.label(
+                egui::RichText::new(seed_desc)
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+            );
+            #[cfg(target_os = "windows")]
+            {
+                ui.add_space(6.0);
+                let invert_desc = if pack_caps.supports_path_invert {
+                    "对光标包中标注了 invert 的路径（如箭头、文本 I 型、十字准星）按背景像素实时反色"
+                } else {
+                    "当前光标包未声明反色路径"
+                };
+                ui.add_enabled_ui(pack_caps.supports_path_invert, |ui| {
+                    if md3_switch_row(
+                        ui,
+                        "路径级光标反色",
+                        invert_desc,
+                        &mut self.config.invert_cursor_paths,
+                        tokens,
+                    ) {
+                        self.dirty = true;
+                    }
+                });
+            }
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
@@ -548,5 +572,20 @@ impl SettingsApp {
                     });
             }
         });
+    }
+}
+
+fn format_pack_capabilities(caps: cursor_core::PackCapabilities) -> String {
+    let mut parts = Vec::new();
+    if caps.supports_seed {
+        parts.push("支持种子色");
+    }
+    if caps.supports_path_invert {
+        parts.push("支持路径反色");
+    }
+    if parts.is_empty() {
+        "固定配色".to_owned()
+    } else {
+        parts.join(" · ")
     }
 }
