@@ -131,6 +131,10 @@ impl Session {
             .stdin(Stdio::piped());
         if mode == "--macos-runtime" {
             command.stdout(Stdio::piped());
+        } else if mode == "--macos-settings" {
+            command
+                .arg("--daemon-pid")
+                .arg(std::process::id().to_string());
         }
         let mut session = Self(command.spawn()?);
         session.send(SessionCommand::Start)?;
@@ -291,6 +295,14 @@ pub fn run(path: PathBuf) -> Result<()> {
     loop {
         let had_runtime = resident.runtime.is_some();
         let action = menu.next_action(resident.state);
+        let update_quit_signal = cursor_gui::update_quit_signal_path(&resident.path);
+        if update_quit_signal.exists() {
+            let _ = std::fs::remove_file(&update_quit_signal);
+            tracing::info!("graceful quit requested by in-app updater");
+            resident.runtime = None;
+            resident.gui = None;
+            return Ok(());
+        }
         if let Ok(config) = crate::settings::load_or_default(&resident.path) {
             if config.hotkeys != resident.hotkeys {
                 match menu.set_hotkeys(&config.hotkeys.toggle_pause, &config.hotkeys.capture_cursor)

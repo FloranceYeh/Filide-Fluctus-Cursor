@@ -19,6 +19,37 @@ fn parse_arg_extracts_flag_value_and_handles_missing_cases() {
 }
 
 #[test]
+fn debug_flag_is_removed_before_launch_mode_parsing() {
+    let (debug, filtered) =
+        filter_debug_flag(&args(&["app", "--debug", "--gui", "--config", "cfg.json"]));
+    assert!(debug);
+    assert!(matches!(
+        parse_launch_mode(&filtered),
+        Ok(LaunchMode::Gui {
+            config: Some(path),
+            import: None
+        }) if path == "cfg.json"
+    ));
+}
+
+#[test]
+fn debug_flag_alone_preserves_platform_default_launch() {
+    let (debug, filtered) = filter_debug_flag(&args(&["app", "--debug"]));
+    assert!(debug);
+    assert_eq!(filtered, args(&["app"]));
+    #[cfg(target_os = "macos")]
+    assert!(matches!(
+        parse_launch_mode(&filtered),
+        Ok(LaunchMode::MacMenu { config: None })
+    ));
+    #[cfg(windows)]
+    assert!(matches!(
+        parse_launch_mode(&filtered),
+        Ok(LaunchMode::Windows { import: None })
+    ));
+}
+
+#[test]
 fn parse_import_path_supports_flag_and_bare_pack_extensions() {
     assert_eq!(
         parse_import_path(&args(&["app.exe", "--import", "  theme.ffcpack  "])),
@@ -80,9 +111,46 @@ fn launch_mode_keeps_capabilities_and_gui_routing_explicit() {
         parse_launch_mode(&args(&["app", "--gui", "--config", "cfg.json"])),
         Ok(LaunchMode::Gui {
             config: Some(_),
-            import: None
+            import: None,
+            daemon_pid: None,
         })
     ));
+    assert!(matches!(
+        parse_launch_mode(&args(&[
+            "app",
+            "--gui",
+            "--config",
+            "cfg.json",
+            "--daemon-pid",
+            "4242"
+        ])),
+        Ok(LaunchMode::Gui {
+            config: Some(_),
+            import: None,
+            daemon_pid: Some(4242),
+        })
+    ));
+    assert!(matches!(
+        parse_launch_mode(&args(&[
+            "app",
+            "--apply-update",
+            "--source",
+            "new.exe",
+            "--target",
+            "old.exe",
+            "--wait-pid",
+            "11",
+            "--wait-pid",
+            "22",
+            "--relaunch-gui"
+        ])),
+        Ok(LaunchMode::ApplyUpdate(ref update))
+            if update.source == std::path::Path::new("new.exe")
+                && update.target == std::path::Path::new("old.exe")
+                && update.wait_pids == vec![11, 22]
+                && update.relaunch_gui
+    ));
+    assert!(parse_launch_mode(&args(&["app", "--apply-update", "--source", "only.exe"])).is_err());
 }
 
 #[cfg(target_os = "macos")]

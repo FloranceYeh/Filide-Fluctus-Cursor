@@ -100,6 +100,10 @@ impl PlatformServices for DesktopServices {
             cursor_fingerprints: cfg!(target_os = "macos") || base.cursor_fingerprints,
             file_dialogs: cfg!(any(windows, target_os = "macos")),
             https: cfg!(any(windows, target_os = "macos")),
+            in_app_update: cfg!(any(
+                all(windows, target_arch = "x86_64"),
+                target_os = "macos"
+            )),
             ..base
         }
     }

@@ -39,6 +39,7 @@ Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏
 - **指纹映射**　Windows 和 macOS 可抓取第三方应用的特殊光标并指定替代角色，支持倒计时抓取和 15 秒自动去重录制。Windows 还会从本机 `ole32.dll` 采样多种 DPI 下的拖放光标，用于识别系统拖放状态。
 - **Windows 桌面适配**　覆盖层按指针所在显示器的 DPI 渲染，可跟随屏幕刷新率，并可在全屏或高权限窗口中避让。通过「主题与拓展」中的「同步静态光标」可生成静态回退光标。
 - **设置与反馈**　设置窗口支持拖动边缘缩放，macOS 使用原生窗口按钮。「关于」页提供历史版本、打开配置目录和复制脱敏诊断信息等入口。选择「漏洞报告」「功能请求」或「使用咨询」后，可在浏览器中检查并提交 GitHub Issue。
+- **应用内检查更新**　在「关于」页检查 GitHub Releases 的稳定版本，也可启用打开设置时自动检查。下载的更新会校验 SHA-256；Windows x64 可自动替换程序，macOS 会准备好经校验的新版应用供手动替换。
 
 ## 社区拓展包
 
@@ -60,6 +61,10 @@ macOS 的全局快捷键由菜单栏进程单独注册。即使 `--capabilities`
 
 Windows 还可在托盘菜单中切换「开机时启动」和「以管理员权限运行」，在「辅助与性能」中分别管理两种包的文件关联。
 
+## 开发调试
+
+运行程序时添加 `--debug`，GUI 会显示当前 Git SHA，便于确认构建版本。开发时可使用源码监听与热重启脚本：macOS / Linux 运行 `scripts/dev.sh`，Windows PowerShell 运行 `pwsh -File scripts/dev.ps1`；需要直接打开设置窗口时追加 `--gui`。完整用法见 [贡献指南](CONTRIBUTING.md#调试模式与自动重启)。
+
 ## 快速构建与测试
 
 以下命令均在仓库根目录运行。项目使用 [Rust stable](rust-toolchain.toml)，工作区声明的最低 Rust 版本为 1.80。macOS 需要 Xcode 或 Xcode Command Line Tools。Ubuntu 的图形库依赖和三端检查命令见 [CI 工作流](.github/workflows/check.yml)。
@@ -77,6 +82,9 @@ cargo run --locked -p filide-fluctus-cursor -- --gui
 
 # Windows 和 macOS 可无参数启动常驻进程
 cargo run --locked -p filide-fluctus-cursor
+
+# 在设置界面显示当前 Git SHA
+cargo run --locked -p filide-fluctus-cursor -- --gui --debug
 ```
 
 ### 检查与构建

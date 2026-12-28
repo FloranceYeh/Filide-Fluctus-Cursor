@@ -21,6 +21,7 @@ impl PlatformServices for WindowsServices {
             capture_exclusion: true,
             elevation: true,
             https: true,
+            in_app_update: cfg!(target_arch = "x86_64"),
             file_dialogs: false,
         }
     }

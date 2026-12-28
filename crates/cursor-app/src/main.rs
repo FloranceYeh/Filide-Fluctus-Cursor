@@ -6,6 +6,7 @@ mod macos_runtime;
 #[cfg(target_os = "macos")]
 mod macos_session;
 mod settings;
+mod updater_apply;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -20,6 +21,7 @@ use anyhow::Result;
 #[derive(Debug, PartialEq, Eq)]
 enum LaunchMode {
     Capabilities,
+    ApplyUpdate(updater_apply::ApplyUpdateArgs),
     #[cfg(target_os = "macos")]
     MacHideHelper,
     #[cfg(target_os = "macos")]
@@ -37,10 +39,12 @@ enum LaunchMode {
     #[cfg(target_os = "macos")]
     MacSettings {
         config: Option<String>,
+        daemon_pid: Option<u32>,
     },
     Gui {
         config: Option<String>,
         import: Option<PathBuf>,
+        daemon_pid: Option<u32>,
     },
     #[cfg(target_os = "macos")]
     MacMenu {
@@ -56,6 +60,17 @@ enum LaunchMode {
 
 fn parse_arg(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+fn filter_debug_flag(args: &[String]) -> (bool, Vec<String>) {
+    let requested = args.iter().any(|arg| arg == "--debug")
+        || std::env::var("FFC_DEBUG_MODE").is_ok_and(|value| value == "1");
+    let filtered = args
+        .iter()
+        .filter(|arg| arg.as_str() != "--debug")
+        .cloned()
+        .collect();
+    (requested, filtered)
 }
 
 fn parse_import_path(args: &[String]) -> Option<PathBuf> {
@@ -122,6 +137,11 @@ fn parse_launch_mode(args: &[String]) -> Result<LaunchMode> {
     if args.iter().any(|a| a == "--capabilities") {
         return Ok(LaunchMode::Capabilities);
     }
+    if args.iter().any(|a| a == "--apply-update") {
+        return Ok(LaunchMode::ApplyUpdate(
+            updater_apply::parse_apply_update_args(args)?,
+        ));
+    }
     #[cfg(target_os = "macos")]
     if args.iter().any(|a| a == "--macos-hide-helper") {
         return Ok(LaunchMode::MacHideHelper);
@@ -150,16 +170,19 @@ fn parse_launch_mode(args: &[String]) -> Result<LaunchMode> {
     }
 
     let import = parse_import_path(args);
+    let daemon_pid = parse_arg(args, "--daemon-pid").and_then(|s| s.parse::<u32>().ok());
     #[cfg(target_os = "macos")]
     if args.get(1).is_some_and(|arg| arg == "--macos-settings") {
         return Ok(LaunchMode::MacSettings {
             config: parse_arg(args, "--config"),
+            daemon_pid,
         });
     }
     if should_open_gui(args, import.is_some()) {
         return Ok(LaunchMode::Gui {
             config: parse_arg(args, "--config"),
             import,
+            daemon_pid,
         });
     }
     #[cfg(target_os = "macos")]
@@ -181,13 +204,22 @@ fn parse_launch_mode(args: &[String]) -> Result<LaunchMode> {
 fn main() -> Result<()> {
     #[cfg(windows)]
     cursor_platform_win::dpi::enable_per_monitor_dpi_awareness();
-    let args: Vec<String> = std::env::args().collect();
+    let raw_args: Vec<String> = std::env::args().collect();
+    let (debug, args) = filter_debug_flag(&raw_args);
+    cursor_gui::set_debug_mode(debug);
+    if debug {
+        std::env::set_var("FFC_DEBUG_MODE", "1");
+    }
     let services = cursor_platform_desktop::native_services();
     match parse_launch_mode(&args)? {
         LaunchMode::Capabilities => {
             println!("backend: {:#?}", services.backend());
             println!("capabilities: {:#?}", services.capabilities());
             Ok(())
+        }
+        LaunchMode::ApplyUpdate(update_args) => {
+            logging::init();
+            updater_apply::run_apply_update(update_args)
         }
         #[cfg(target_os = "macos")]
         LaunchMode::MacHideHelper => macos_runtime::run_hide_helper(),
@@ -208,36 +240,47 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         LaunchMode::WindowsDumpFingerprints => windows::run_dump_fingerprints(&args),
         #[cfg(target_os = "macos")]
-        LaunchMode::MacSettings { config } => {
+        LaunchMode::MacSettings { config, daemon_pid } => {
             macos_session::accept()?;
             logging::init();
+            updater_apply::cleanup_stale_update_artifacts();
             let path = resolve_config_path(config);
             cursor_platform_desktop::prepare_gui_process()
                 .map_err(|err| anyhow::anyhow!("could not activate settings GUI: {err}"))?;
-            cursor_gui::run_gui_with_commands(
+            cursor_gui::run_gui_with_options(
                 path,
                 None,
                 services,
                 Some(Box::new(macos_session::settings_command)),
+                daemon_pid,
             )
             .map_err(|err| anyhow::anyhow!("settings GUI failed: {err}"))
         }
-        LaunchMode::Gui { config, import } => {
+        LaunchMode::Gui {
+            config,
+            import,
+            daemon_pid,
+        } => {
             logging::init();
+            updater_apply::cleanup_stale_update_artifacts();
             let path = resolve_config_path(config);
             cursor_platform_desktop::prepare_gui_process()
                 .map_err(|err| anyhow::anyhow!("could not activate settings GUI: {err}"))?;
-            cursor_gui::run_gui_with_services(path, import, services)
+            cursor_gui::run_gui_with_options(path, import, services, None, daemon_pid)
                 .map_err(|err| anyhow::anyhow!("settings GUI failed: {err}"))
         }
         #[cfg(target_os = "macos")]
         LaunchMode::MacMenu { config } => {
             logging::init();
+            updater_apply::cleanup_stale_update_artifacts();
             let path = resolve_config_path(config);
             macos_session::run(path)
         }
         #[cfg(windows)]
-        LaunchMode::Windows { import } => windows::run(&args, import),
+        LaunchMode::Windows { import } => {
+            updater_apply::cleanup_stale_update_artifacts();
+            windows::run(&args, import)
+        }
         #[cfg(not(any(windows, target_os = "macos")))]
         LaunchMode::Unsupported => anyhow::bail!(
             "Unsupported startup mode on {}. Use --gui for shared settings, cursor packs, motion packs and live preview, or --capabilities for supported operations.",

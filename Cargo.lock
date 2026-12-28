@@ -812,6 +812,7 @@ name = "cursor-gui"
 version = "1.6.1"
 dependencies = [
  "anyhow",
+ "crc32fast",
  "cursor-core",
  "cursor-platform",
  "cursor-platform-desktop",
@@ -819,6 +820,7 @@ dependencies = [
  "cursor-platform-win",
  "cursor-render",
  "eframe",
+ "flate2",
  "glam",
  "serde",
  "serde_json",
