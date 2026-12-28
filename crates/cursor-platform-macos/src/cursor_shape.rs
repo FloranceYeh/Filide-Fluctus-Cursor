@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use cursor_core::CursorKind;
+#[cfg(target_os = "macos")]
 use cursor_platform::CursorShapeSample;
 #[cfg(target_os = "macos")]
 use serde::{Deserialize, Serialize};
