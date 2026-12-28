@@ -7,6 +7,42 @@ use flate2::Compression;
 use super::*;
 use crate::test_services::TestServices;
 
+#[test]
+fn restart_only_signals_the_gui_owner() -> std::io::Result<()> {
+    let root = std::env::temp_dir().join(format!("ffc-update-signal-{}", std::process::id()));
+    let config = root.join("config.json");
+    let services = Arc::new(TestServices::new(root.clone()));
+    let standalone = UpdaterState::new(services.clone(), config.clone(), None);
+    standalone.request_daemon_exit()?;
+    assert!(!root.exists());
+
+    let pid = std::process::id() + 1;
+    let owned = UpdaterState::new(services, config.clone(), Some(pid));
+    owned.request_daemon_exit()?;
+    assert!(crate::update_quit_signal_path(&config, pid).exists());
+    assert!(!crate::update_quit_signal_path(&config, pid + 1).exists());
+    fs::remove_dir_all(root)
+}
+
+#[test]
+fn completed_install_survives_worker_disconnect() -> Result<(), String> {
+    let services = Arc::new(TestServices::new(std::env::temp_dir()));
+    let mut updater = UpdaterState::new(services, PathBuf::from("config.json"), None);
+    let (tx, rx) = mpsc::channel();
+    updater.worker_rx = Some(rx);
+    tx.send(WorkerResult::InstallDone {
+        tag: "v2.0.0".to_owned(),
+        html_url: String::new(),
+        outcome: Ok(InstallOutcome::Restarting),
+    })
+    .map_err(|err| err.to_string())?;
+    drop(tx);
+    let events = updater.poll(&egui::Context::default());
+    assert!(events.contains(&UpdateEvent::RestartForUpdate));
+    assert!(matches!(updater.status, UpdateStatus::Installing { .. }));
+    Ok(())
+}
+
 struct ZipFixtureEntry<'a> {
     name: &'a str,
     raw: &'a [u8],

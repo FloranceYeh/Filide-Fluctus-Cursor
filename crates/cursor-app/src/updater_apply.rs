@@ -1,7 +1,9 @@
 //! Detached update replacement helper (`--apply-update`) and stale artifact cleanup.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(any(windows, target_os = "macos", test))]
+use std::path::Path;
+use std::path::PathBuf;
 #[cfg(any(windows, target_os = "macos"))]
 use std::time::Duration;
 
@@ -83,16 +85,16 @@ pub(crate) fn parse_apply_update_args(args: &[String]) -> Result<ApplyUpdateArgs
     })
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn backup_path_for(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(".old");
     target.with_file_name(name)
 }
 
-/// Copies `source` beside `target` (safe across drives), moves `target` to `<target>.old`,
-/// moves the staged copy into `target`, and rolls back on failure.
+/// Stage on the destination volume and keep a recovery copy until launch succeeds.
 #[cfg(any(windows, test))]
-pub(crate) fn replace_file_atomically(source: &Path, target: &Path) -> Result<()> {
+fn replace_file_atomically(source: &Path, target: &Path) -> Result<PathBuf> {
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -101,53 +103,17 @@ pub(crate) fn replace_file_atomically(source: &Path, target: &Path) -> Result<()
         ".Filide-Fluctus-Cursor.update.{}.tmp",
         std::process::id()
     ));
-    let backup = backup_path_for(target);
-
-    if staged.exists() {
+    let backup = staged.with_extension("bak");
+    if let Err(err) = fs::copy(source, &staged) {
         let _ = fs::remove_file(&staged);
+        return Err(err).context("failed to stage updated executable");
     }
-    fs::copy(source, &staged).with_context(|| {
-        format!(
-            "failed to copy staged update {} to {}",
-            source.display(),
-            staged.display()
-        )
-    })?;
-
-    if backup.exists() {
+    if let Err(err) = fs::copy(target, &backup).and_then(|_| fs::rename(&staged, target)) {
+        let _ = fs::remove_file(&staged);
         let _ = fs::remove_file(&backup);
+        return Err(err).context("failed to back up or replace executable");
     }
-
-    let had_target = target.exists();
-    if had_target {
-        if let Err(err) = fs::rename(target, &backup) {
-            let _ = fs::remove_file(&staged);
-            return Err(err).with_context(|| {
-                format!(
-                    "failed to back up {} to {}",
-                    target.display(),
-                    backup.display()
-                )
-            });
-        }
-    }
-
-    if let Err(err) = fs::rename(&staged, target) {
-        if had_target && backup.exists() {
-            let _ = fs::rename(&backup, target);
-        }
-        let _ = fs::remove_file(&staged);
-        return Err(err).with_context(|| {
-            format!(
-                "failed to replace {} with {}",
-                target.display(),
-                staged.display()
-            )
-        });
-    }
-
-    let _ = fs::remove_file(&backup);
-    Ok(())
+    Ok(backup)
 }
 
 #[cfg(windows)]
@@ -161,21 +127,25 @@ fn is_valid_pe_file(path: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn relaunch_windows_target(target: &Path, config: Option<&Path>, relaunch_gui: bool) {
-    let mut cmd = std::process::Command::new(target);
-    if relaunch_gui {
+fn relaunch_windows_target(args: &ApplyUpdateArgs) -> Result<()> {
+    let mut cmd = std::process::Command::new(&args.target);
+    if args.relaunch_gui {
         cmd.arg("--gui");
     }
-    if let Some(cfg) = config {
+    if let Some(cfg) = &args.config {
         cmd.arg("--config").arg(cfg);
     }
-    if let Err(err) = cmd.spawn() {
-        tracing::error!(?err, target = %target.display(), "failed to relaunch updated executable");
-    }
+    cmd.spawn().context("failed to relaunch executable")?;
+    Ok(())
 }
 
 #[cfg(windows)]
 pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
+    apply_windows_update(args, Duration::from_secs(15))
+}
+
+#[cfg(windows)]
+fn apply_windows_update(args: ApplyUpdateArgs, timeout: Duration) -> Result<()> {
     if !is_valid_pe_file(&args.source) {
         bail!(
             "staged update file is missing or not a valid PE executable: {}",
@@ -194,59 +164,60 @@ pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
         );
     }
 
-    for pid in args.wait_pids {
-        let _ = cursor_platform_win::process_watch::wait_for_process_exit_timeout(
-            pid,
-            Duration::from_secs(15),
-        );
+    for &pid in &args.wait_pids {
+        if !cursor_platform_win::process_watch::wait_for_process_exit_timeout(pid, timeout)? {
+            bail!("timed out waiting for process {pid} to exit before updating");
+        }
     }
 
-    let mut last_err = None;
-    for attempt in 0..30 {
+    let mut retries = 29;
+    let backup = loop {
         match replace_file_atomically(&args.source, &args.target) {
-            Ok(()) => {
-                last_err = None;
-                break;
+            Ok(backup) => break backup,
+            Err(_) if retries > 0 => {
+                retries -= 1;
+                std::thread::sleep(Duration::from_millis(250));
             }
             Err(err) => {
-                last_err = Some(err);
-                if attempt < 29 {
-                    std::thread::sleep(Duration::from_millis(250));
-                }
+                relaunch_windows_target(&args)?;
+                return Err(err);
             }
         }
+    };
+
+    if let Err(err) = relaunch_windows_target(&args) {
+        fs::rename(&backup, &args.target).with_context(|| {
+            format!(
+                "rollback failed, original executable saved at {}",
+                backup.display()
+            )
+        })?;
+        relaunch_windows_target(&args).context("failed to restart original executable")?;
+        return Err(err).context("update rolled back");
     }
 
-    if let Some(err) = last_err {
-        if args.target.exists() {
-            relaunch_windows_target(&args.target, args.config.as_deref(), args.relaunch_gui);
-        }
-        return Err(err);
-    }
-
+    let _ = fs::remove_file(backup);
     let _ = fs::remove_file(&args.source);
-    relaunch_windows_target(&args.target, args.config.as_deref(), args.relaunch_gui);
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn wait_for_pid_unix(pid: u32, timeout: Duration) {
+fn wait_for_pid_unix(pid: u32, timeout: Duration) -> Result<()> {
     let deadline = std::time::Instant::now() + timeout;
-    let Ok(raw_pid) = i32::try_from(pid) else {
-        return;
-    };
+    let raw_pid = i32::try_from(pid).context("invalid process ID")?;
     while std::time::Instant::now() < deadline {
         // SAFETY: Signal 0 only probes process existence without sending a signal.
         let rc = unsafe { libc::kill(raw_pid, 0) };
         if rc != 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::ESRCH) {
-                return;
+                return Ok(());
             }
-            break;
+            return Err(err).context("could not check process status");
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    bail!("timed out waiting for process {pid} to exit before updating")
 }
 
 #[cfg(target_os = "macos")]
@@ -311,7 +282,7 @@ pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
         );
     }
     for pid in args.wait_pids {
-        wait_for_pid_unix(pid, Duration::from_secs(15));
+        wait_for_pid_unix(pid, Duration::from_secs(15))?;
     }
     let replace_res = replace_app_bundle_atomically(&args.source, &args.target);
     if replace_res.is_ok() {
@@ -320,8 +291,11 @@ pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
     if args.target.exists() {
         let mut cmd = std::process::Command::new("/usr/bin/open");
         cmd.arg("-n").arg(&args.target);
-        if args.relaunch_gui {
-            cmd.args(["--args", "--gui"]);
+        if args.relaunch_gui || args.config.is_some() {
+            cmd.arg("--args");
+            if args.relaunch_gui {
+                cmd.arg("--gui");
+            }
             if let Some(cfg) = args.config.as_deref() {
                 cmd.arg("--config").arg(cfg);
             }
@@ -341,25 +315,19 @@ pub(crate) fn run_apply_update(_args: ApplyUpdateArgs) -> Result<()> {
 
 /// Best-effort cleanup of `.old` backups and abandoned staging directories older than 60s.
 pub(crate) fn cleanup_stale_update_artifacts() {
+    #[cfg(target_os = "macos")]
     if let Ok(exe) = std::env::current_exe() {
-        let old_exe = backup_path_for(&exe);
-        if old_exe.is_file() {
-            let _ = fs::remove_file(&old_exe);
-        }
-        #[cfg(target_os = "macos")]
+        if let Some(app_dir) = exe
+            .parent()
+            .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("MacOS"))
+            .and_then(Path::parent)
+            .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("Contents"))
+            .and_then(Path::parent)
+            .filter(|p| p.extension().and_then(|n| n.to_str()) == Some("app"))
         {
-            if let Some(app_dir) = exe
-                .parent()
-                .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("MacOS"))
-                .and_then(Path::parent)
-                .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("Contents"))
-                .and_then(Path::parent)
-                .filter(|p| p.extension().and_then(|n| n.to_str()) == Some("app"))
-            {
-                let old_app = backup_path_for(app_dir);
-                if old_app.is_dir() {
-                    let _ = fs::remove_dir_all(&old_app);
-                }
+            let old_app = backup_path_for(app_dir);
+            if old_app.is_dir() {
+                let _ = fs::remove_dir_all(&old_app);
             }
         }
     }
@@ -434,21 +402,22 @@ mod tests {
     }
 
     #[test]
-    fn replace_file_atomically_replaces_target_and_clears_old_backup() -> Result<()> {
+    fn replace_file_atomically_retains_original_until_relaunch() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("ffc_atomic_swap_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir)?;
 
         let source = dir.join("staged.exe");
         let target = dir.join("app.exe");
-        let backup = backup_path_for(&target);
+        let unrelated = backup_path_for(&target);
         fs::write(&source, b"new-binary-content")?;
         fs::write(&target, b"old-binary-content")?;
-        fs::write(&backup, b"stale-backup")?;
+        fs::write(&unrelated, b"user-backup")?;
 
-        replace_file_atomically(&source, &target)?;
+        let backup = replace_file_atomically(&source, &target)?;
         assert_eq!(fs::read(&target)?, b"new-binary-content");
-        assert!(!backup.exists());
+        assert_eq!(fs::read(backup)?, b"old-binary-content");
+        assert_eq!(fs::read(unrelated)?, b"user-backup");
 
         // Missing source leaves existing target intact.
         let missing = dir.join("missing.exe");
@@ -456,6 +425,35 @@ mod tests {
         assert_eq!(fs::read(&target)?, b"new-binary-content");
 
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_update_preserves_target_on_timeout_and_rolls_back_failed_launch() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("ffc_update_rollback_{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        let mut args = ApplyUpdateArgs {
+            source: dir.join("staged.exe"),
+            target: dir.join("app.exe"),
+            config: None,
+            wait_pids: vec![std::process::id()],
+            relaunch_gui: true,
+        };
+        let mut invalid = [0u8; 64];
+        invalid[..2].copy_from_slice(b"MZ");
+        fs::write(&args.source, invalid)?;
+        fs::write(&args.target, b"old-binary-content")?;
+        let result = apply_windows_update(args.clone(), Duration::ZERO);
+        assert!(result.is_err_and(|err| err.to_string().contains("timed out")));
+        assert_eq!(fs::read(&args.target)?, b"old-binary-content");
+
+        args.wait_pids.clear();
+        let result = run_apply_update(args.clone());
+        assert!(result.is_err_and(|err| err.to_string().contains("restart original")));
+        assert_eq!(fs::read(&args.target)?, b"old-binary-content");
+        assert_eq!(fs::read(&args.source)?, invalid);
+        fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

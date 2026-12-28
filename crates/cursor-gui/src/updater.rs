@@ -834,13 +834,24 @@ impl UpdaterState {
         Self {
             services,
             config_path,
-            daemon_pid,
+            daemon_pid: daemon_pid.filter(|&pid| pid != 0 && pid != std::process::id()),
             platform: UpdatePlatform::current(),
             current_version: env!("CARGO_PKG_VERSION"),
             status: UpdateStatus::Idle,
             auto_check_triggered: false,
             worker_rx: None,
         }
+    }
+
+    pub(crate) fn request_daemon_exit(&self) -> std::io::Result<()> {
+        let Some(pid) = self.daemon_pid else {
+            return Ok(());
+        };
+        let signal = crate::update_quit_signal_path(&self.config_path, pid);
+        if let Some(parent) = signal.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(signal, b"update")
     }
 
     pub(crate) fn is_busy(&self) -> bool {
@@ -1019,7 +1030,7 @@ impl UpdaterState {
         }
         if finished || disconnected {
             self.worker_rx = None;
-            if disconnected && self.is_busy() {
+            if disconnected && !finished && self.is_busy() {
                 self.status = UpdateStatus::Error {
                     message: "更新任务意外中断".to_owned(),
                     retryable: true,

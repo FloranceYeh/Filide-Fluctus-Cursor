@@ -295,9 +295,9 @@ pub fn run(path: PathBuf) -> Result<()> {
     loop {
         let had_runtime = resident.runtime.is_some();
         let action = menu.next_action(resident.state);
-        let update_quit_signal = cursor_gui::update_quit_signal_path(&resident.path);
-        if update_quit_signal.exists() {
-            let _ = std::fs::remove_file(&update_quit_signal);
+        let update_quit_signal =
+            cursor_gui::update_quit_signal_path(&resident.path, std::process::id());
+        if update_quit_signal.exists() && std::fs::remove_file(&update_quit_signal).is_ok() {
             tracing::info!("graceful quit requested by in-app updater");
             resident.runtime = None;
             resident.gui = None;
