@@ -66,6 +66,7 @@ fn rect_cursor(pts: [[f32; 2]; 4], explicit_axis: Option<[f32; 2]>) -> PackCurso
             opacity: 1.0,
             recolorable: true,
             dash: None,
+            invert: InvertTarget::None,
         }],
         cached_rig: OnceLock::new(),
     }
@@ -178,4 +179,81 @@ fn extreme_and_non_finite_coords_never_produce_nan_rig() {
     assert!(rig.hotspot.is_finite());
     assert!(rig.center.is_finite());
     assert!(rig.axis.is_finite() && rig.axis.length() > 0.99);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn pack_shape_parses_and_omits_default_invert_target() {
+    let raw = r#"{
+        "name": "Invert Test",
+        "cursors": {
+            "light": {
+                "crosshair": {
+                    "hotspot": [16.0, 16.0],
+                    "shapes": [
+                        { "cmds": [], "invert": "fill" },
+                        { "cmds": [], "invert": "stroke" },
+                        { "cmds": [], "invert": "both" },
+                        { "cmds": [] }
+                    ]
+                }
+            }
+        }
+    }"#;
+    let pack = CursorPack::from_json_str(raw).expect("valid pack");
+    let cur = pack
+        .lookup(ThemeVariant::Light, CursorKind::Crosshair)
+        .expect("crosshair present");
+    assert_eq!(cur.shapes[0].invert, InvertTarget::Fill);
+    assert_eq!(cur.shapes[1].invert, InvertTarget::Stroke);
+    assert_eq!(cur.shapes[2].invert, InvertTarget::Both);
+    assert_eq!(cur.shapes[3].invert, InvertTarget::None);
+
+    let serialized = serde_json::to_string(&cur.shapes[3]).expect("serialize shape");
+    assert!(
+        !serialized.contains("invert"),
+        "default none should be omitted: {serialized}"
+    );
+    let serialized_stroke = serde_json::to_string(&cur.shapes[1]).expect("serialize stroke shape");
+    assert!(serialized_stroke.contains(r#""invert":"stroke""#));
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn pack_capabilities_derive_seed_and_path_invert() {
+    let fixed_raw = r#"{
+        "name": "Fixed Static",
+        "palette": { "supports_seed": false },
+        "cursors": {
+            "light": {
+                "normal": { "hotspot": [0.0, 0.0], "shapes": [{ "cmds": [] }] }
+            }
+        }
+    }"#;
+    let fixed = CursorPack::from_json_str(fixed_raw).expect("valid pack");
+    assert_eq!(
+        fixed.capabilities(),
+        PackCapabilities {
+            supports_seed: false,
+            supports_path_invert: false,
+        }
+    );
+
+    let invert_raw = r#"{
+        "name": "Adaptive Invert",
+        "palette": { "supports_seed": true },
+        "cursors": {
+            "dark": {
+                "text": { "hotspot": [8.0, 8.0], "shapes": [{ "cmds": [], "invert": "fill" }] }
+            }
+        }
+    }"#;
+    let invert = CursorPack::from_json_str(invert_raw).expect("valid pack");
+    assert_eq!(
+        invert.capabilities(),
+        PackCapabilities {
+            supports_seed: true,
+            supports_path_invert: true,
+        }
+    );
 }

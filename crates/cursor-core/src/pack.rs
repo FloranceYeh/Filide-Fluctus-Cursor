@@ -51,6 +51,13 @@ fn default_opacity() -> f32 {
     1.0
 }
 
+/// Capabilities supported by a cursor pack (derived from its palette and shapes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PackCapabilities {
+    pub supports_seed: bool,
+    pub supports_path_invert: bool,
+}
+
 /// Semantic color palette declared by a `.ffcpack` cursor pack.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackPalette {
@@ -170,6 +177,10 @@ pub struct PackCursor {
 }
 
 impl PackCursor {
+    pub fn has_invert_shapes(&self) -> bool {
+        self.bitmap.is_none() && self.shapes.iter().any(|shape| !shape.invert.is_none())
+    }
+
     /// Computes the cursor's `CursorRig` with 3-tier axis resolution:
     /// 1. Explicit `axis` field when provided and non-zero.
     /// 2. `normalize(center - hotspot)` when the cursor is directional (`|delta| > 1.5`).
@@ -416,6 +427,32 @@ impl PackCursor {
     }
 }
 
+/// Which part of a `PackShape` opts into per-pixel background inversion
+/// on supported backends (currently Windows).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvertTarget {
+    #[default]
+    None,
+    Fill,
+    Stroke,
+    Both,
+}
+
+impl InvertTarget {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+
+    pub fn inverts_fill(self) -> bool {
+        matches!(self, Self::Fill | Self::Both)
+    }
+
+    pub fn inverts_stroke(self) -> bool {
+        matches!(self, Self::Stroke | Self::Both)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackShape {
     pub cmds: Vec<PackCmd>,
@@ -431,6 +468,8 @@ pub struct PackShape {
     pub recolorable: bool,
     #[serde(default)]
     pub dash: Option<PackDash>,
+    #[serde(default, skip_serializing_if = "InvertTarget::is_none")]
+    pub invert: InvertTarget,
 }
 
 /// Optional inline PNG bitmap entry for static `.cur` or frame-based `.ani` compatibility.
@@ -513,6 +552,21 @@ impl CursorPack {
 
     pub fn lookup(&self, theme: ThemeVariant, kind: CursorKind) -> Option<&PackCursor> {
         self.cursors.get(theme, kind)
+    }
+
+    pub fn has_invert_shapes(&self) -> bool {
+        self.cursors
+            .light
+            .values()
+            .chain(self.cursors.dark.values())
+            .any(PackCursor::has_invert_shapes)
+    }
+
+    pub fn capabilities(&self) -> PackCapabilities {
+        PackCapabilities {
+            supports_seed: self.palette.supports_seed,
+            supports_path_invert: self.has_invert_shapes(),
+        }
     }
 }
 

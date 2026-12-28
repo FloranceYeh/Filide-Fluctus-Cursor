@@ -45,7 +45,7 @@ fn import_and_scan_packs_dir_round_trip() {
     assert_eq!(list.len(), 1);
     assert!(list[0].error.is_none());
     assert_eq!(list[0].name, "Filide Cursor");
-    assert!(list[0].supports_seed);
+    assert!(list[0].capabilities.supports_seed);
 
     let _ = fs::remove_dir_all(&base);
 }

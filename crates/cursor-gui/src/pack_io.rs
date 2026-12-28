@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use cursor_core::{Config, MotionPack, MotionRegistry, ThemeVariant};
+use cursor_core::{Config, MotionPack, MotionRegistry, PackCapabilities, ThemeVariant};
 use cursor_render::RigVectorRenderer;
 
 #[derive(Debug, Clone)]
@@ -10,7 +10,7 @@ pub(crate) struct PackListEntry {
     pub(crate) path: Option<PathBuf>,
     pub(crate) name: String,
     pub(crate) version: String,
-    pub(crate) supports_seed: bool,
+    pub(crate) capabilities: PackCapabilities,
     pub(crate) min_ffc_version: Option<String>,
     pub(crate) error: Option<String>,
 }
@@ -171,14 +171,17 @@ pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
     paths
         .into_iter()
         .map(|path| match cursor_core::CursorPack::from_file(&path) {
-            Ok(pack) => PackListEntry {
-                path: Some(path),
-                name: pack.name,
-                version: pack.version,
-                supports_seed: pack.palette.supports_seed,
-                min_ffc_version: pack.min_ffc_version,
-                error: None,
-            },
+            Ok(pack) => {
+                let capabilities = pack.capabilities();
+                PackListEntry {
+                    path: Some(path),
+                    name: pack.name,
+                    version: pack.version,
+                    capabilities,
+                    min_ffc_version: pack.min_ffc_version,
+                    error: None,
+                }
+            }
             Err(err) => {
                 let fallback_name = path
                     .file_stem()
@@ -189,7 +192,7 @@ pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
                     path: Some(path),
                     name: fallback_name,
                     version: String::new(),
-                    supports_seed: false,
+                    capabilities: PackCapabilities::default(),
                     min_ffc_version: None,
                     error: Some(err),
                 }

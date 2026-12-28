@@ -381,3 +381,67 @@ fn morph_cache_reuse_and_pair_changes_match_fresh_contours() -> Result<(), Rende
     }
     Ok(())
 }
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn invert_mask_is_generated_for_annotated_builtin_cursors() {
+    for use_ssaa in [false, true] {
+        let mut r = RigVectorRenderer::new(128, 128, ThemeVariant::Light).unwrap();
+        r.set_supersample_2x(use_ssaa);
+        let xf = FrameTransform::default();
+        for kind in [
+            CursorKind::Normal,
+            CursorKind::Pointer,
+            CursorKind::Text,
+            CursorKind::Crosshair,
+            CursorKind::EwResize,
+        ] {
+            r.render_frame(kind, &xf).unwrap();
+            let mask = r.invert_mask();
+            assert!(
+                mask.is_some(),
+                "expected invert_mask for {kind:?} (ssaa={use_ssaa})"
+            );
+            let mask = mask.unwrap();
+            assert_eq!(mask.len(), 128 * 128 * 4);
+            let nonzero = mask.chunks_exact(4).filter(|px| px[3] > 0).count();
+            assert!(
+                nonzero > 10,
+                "expected non-empty invert_mask for {kind:?} (ssaa={use_ssaa}), got {nonzero}"
+            );
+        }
+        // Wait cursor has no invert tag -> mask must be None
+        r.render_frame(CursorKind::Wait, &xf).unwrap();
+        assert!(
+            r.invert_mask().is_none(),
+            "expected None invert_mask for Wait (ssaa={use_ssaa})"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn invert_mask_persists_during_path_morph() {
+    for use_ssaa in [false, true] {
+        let mut r = RigVectorRenderer::new(128, 128, ThemeVariant::Light).unwrap();
+        r.set_supersample_2x(use_ssaa);
+        for morph_t in [0.1, 0.5, 0.9] {
+            let xf = FrameTransform {
+                morph_from: Some(CursorKind::Normal),
+                morph_t,
+                ..Default::default()
+            };
+            r.render_frame(CursorKind::Text, &xf).unwrap();
+            let mask = r.invert_mask();
+            assert!(
+                mask.is_some(),
+                "expected invert_mask during morph t={morph_t} (ssaa={use_ssaa})"
+            );
+            let nonzero = mask.unwrap().chunks_exact(4).filter(|px| px[3] > 0).count();
+            assert!(
+                nonzero > 10,
+                "expected non-empty invert_mask during morph t={morph_t} (ssaa={use_ssaa}), got {nonzero}"
+            );
+        }
+    }
+}
