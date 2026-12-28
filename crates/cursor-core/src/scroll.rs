@@ -73,12 +73,14 @@ impl ScrollSpinner {
         } else if auto_return {
             // Return smoothly to upright after scrolling stops.
             if !cfg.unwind_turns {
-                if self.target_deg.abs() > 180.0 {
-                    self.target_deg = wrap_deg_180(self.target_deg);
-                }
-                if self.angle_deg.abs() > 180.0 {
-                    self.angle_deg = wrap_deg_180(self.angle_deg);
-                }
+                self.angle_deg = wrap_deg_180(self.angle_deg);
+                let wrapped_target = wrap_deg_180(self.target_deg);
+                // Keep target within 180 deg of current angle to avoid a ~345 deg whip across +-180 deg.
+                self.target_deg = if (wrapped_target - self.angle_deg).abs() <= 180.0 {
+                    wrapped_target
+                } else {
+                    self.angle_deg + wrap_deg_180(self.target_deg - self.angle_deg)
+                };
             }
             let decay = (-7.5 * delta).exp();
             self.target_deg *= decay;

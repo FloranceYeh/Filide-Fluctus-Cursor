@@ -24,6 +24,7 @@ enum TrayCommand {
     SetAutostart(bool),
     SetElevated(bool),
     SetHotkeys(HotkeyConfig),
+    Shutdown,
 }
 
 /// System tray icon and configurable global hotkey controller.
@@ -34,6 +35,7 @@ pub struct TrayController {
     paused: bool,
     rx: Receiver<TrayEvent>,
     command_tx: Option<mpsc::Sender<TrayCommand>>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl Default for TrayController {
@@ -61,7 +63,7 @@ impl TrayController {
     pub fn new(autostart_enabled: bool, initial_hotkeys: HotkeyConfig) -> Self {
         let (tx, rx) = mpsc::channel();
         let (command_tx, command_rx) = mpsc::channel();
-        let _ = thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("ffc-tray".to_owned())
             .spawn(move || {
                 use cursor_platform_win::overlay_win::pump_messages;
@@ -289,6 +291,9 @@ impl TrayController {
                                     &mut registered_exclude_capture,
                                 );
                             }
+                            TrayCommand::Shutdown => {
+                                return;
+                            }
                         }
                     }
                     while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -317,12 +322,14 @@ impl TrayController {
                     }
                     thread::sleep(std::time::Duration::from_millis(12));
                 }
-            });
+            })
+            .ok();
 
         Self {
             paused: false,
             rx,
             command_tx: Some(command_tx),
+            thread,
         }
     }
 
@@ -333,6 +340,7 @@ impl TrayController {
             paused: false,
             rx,
             command_tx: None,
+            thread: None,
         }
     }
 
@@ -380,6 +388,17 @@ impl TrayController {
     /// Non-blocking poll for events forwarded from the dedicated tray thread.
     pub fn poll_event(&self) -> Option<TrayEvent> {
         self.rx.try_recv().ok()
+    }
+}
+
+impl Drop for TrayController {
+    fn drop(&mut self) {
+        if let Some(tx) = self.command_tx.take() {
+            let _ = tx.send(TrayCommand::Shutdown);
+        }
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 

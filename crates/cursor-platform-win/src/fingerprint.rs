@@ -524,7 +524,7 @@ pub fn capture_hcursor_fingerprint(raw: isize) -> Option<CursorFingerprint> {
                 return None;
             }
             let mask_full_h = mask_bm.bmHeight.max(0) as usize;
-            if mask_full_h < h || mask_full_h > 1024 {
+            if mask_bm.bmWidth != w as i32 || mask_full_h < h || mask_full_h > 1024 {
                 return None;
             }
             let mut mask_bmi = BITMAPINFO {

@@ -115,18 +115,27 @@ uint8_t *ffc_http_get_bytes(const char *url_utf8, size_t max_bytes,
                                                              timeoutInterval:15.0];
         request.HTTPMethod = @"GET";
         [request setValue:@"FilideFluctusCursor/1.6" forHTTPHeaderField:@"User-Agent"];
-        [request setValue:@"application/json, application/octet-stream;q=0.9, */*;q=0.1"
-         forHTTPHeaderField:@"Accept"];
+        if ([url.host.lowercaseString isEqualToString:@"api.github.com"] &&
+            [url.path containsString:@"/contents/"]) {
+            [request setValue:@"application/vnd.github.raw+json" forHTTPHeaderField:@"Accept"];
+            [request setValue:@"2022-11-28" forHTTPHeaderField:@"X-GitHub-Api-Version"];
+        } else {
+            [request setValue:@"application/json, application/octet-stream;q=0.9, */*;q=0.1"
+             forHTTPHeaderField:@"Accept"];
+        }
         NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
         [task resume];
         long wait = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20LL * NSEC_PER_SEC));
-        if (wait != 0) {
+        BOOL timedOut = (wait != 0);
+        if (timedOut) {
             [task cancel];
-            delegate.error = [NSError errorWithDomain:@"FilideFluctusCursor.HTTP"
-                                                  code:408
-                                              userInfo:@{NSLocalizedDescriptionKey: @"HTTPS request timed out"}];
         }
         [session invalidateAndCancel];
+        if (timedOut) {
+            // Return immediately without writing delegate.error concurrently with delegate callbacks.
+            if (out_error) *out_error = ffc_error_copy(@"HTTPS request timed out (domain=FilideFluctusCursor.HTTP code=408)");
+            return NULL;
+        }
 
         if (delegate.error) {
             NSString *message = [NSString stringWithFormat:@"%@ (domain=%@ code=%ld)",

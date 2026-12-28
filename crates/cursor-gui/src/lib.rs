@@ -197,6 +197,15 @@ struct SettingsApp {
     last_import_poll: Instant,
     #[cfg(windows)]
     last_fp_poll: Instant,
+    #[cfg(windows)]
+    last_fp_mtime: Option<std::time::SystemTime>,
+    #[cfg(windows)]
+    fp_save_retry_after: Option<Instant>,
+    status_updated_this_frame: bool,
+    custom_window_w: f32,
+    custom_window_h: f32,
+    last_known_window_size: [f32; 2],
+    pending_window_size: Option<([f32; 2], Instant)>,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -277,6 +286,9 @@ impl SettingsApp {
             diagnostics.elevated,
             diagnostics.system_dpi,
         );
+        let resolved_win_size = config.resolved_gui_window_size();
+        #[cfg(windows)]
+        let last_fp_mtime = fs::metadata(&fp_path).ok().and_then(|m| m.modified().ok());
         Ok(Self {
             commands: None,
             theme_cache: None,
@@ -337,9 +349,55 @@ impl SettingsApp {
             last_import_poll: Instant::now(),
             #[cfg(windows)]
             last_fp_poll: Instant::now(),
+            #[cfg(windows)]
+            last_fp_mtime,
+            #[cfg(windows)]
+            fp_save_retry_after: None,
+            status_updated_this_frame: false,
+            custom_window_w: resolved_win_size[0],
+            custom_window_h: resolved_win_size[1],
+            last_known_window_size: resolved_win_size,
+            pending_window_size: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
+    }
+
+    pub(crate) fn set_status(&mut self, msg: impl Into<String>) {
+        self.status_text = msg.into();
+        self.status_updated_this_frame = true;
+    }
+
+    pub(crate) fn track_window_resize(
+        &mut self,
+        current: egui::Vec2,
+        is_maximized: bool,
+        ctx: &egui::Context,
+    ) {
+        if is_maximized || !current.x.is_finite() || !current.y.is_finite() {
+            return;
+        }
+        let clamped = Config::clamp_gui_window_size([current.x.round(), current.y.round()]);
+        if (clamped[0] - self.last_known_window_size[0]).abs() >= 2.0
+            || (clamped[1] - self.last_known_window_size[1]).abs() >= 2.0
+        {
+            self.last_known_window_size = clamped;
+            self.custom_window_w = clamped[0];
+            self.custom_window_h = clamped[1];
+            self.pending_window_size = Some((clamped, Instant::now()));
+        }
+        if let Some((target, since)) = self.pending_window_size {
+            let primary_down = ctx.input(|i| i.pointer.primary_down());
+            if !primary_down && since.elapsed() >= std::time::Duration::from_millis(400) {
+                self.pending_window_size = None;
+                if self.config.gui_window_size != Some(target) {
+                    self.config.gui_window_size = Some(target);
+                    self.save_quiet();
+                }
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+        }
     }
 
     fn import_and_activate_pack(&mut self, source: &Path) {
@@ -348,10 +406,11 @@ impl SettingsApp {
                 let dest_str = dest_path.to_string_lossy().into_owned();
                 let name = pack.name.clone();
                 let version = pack.version.clone();
-                self.preview_renderer.set_pack(pack);
-                self.config.pack_path = Some(dest_str.clone());
+                enable_cursor_pack(&mut self.config, dest_str);
+                let active = self.config.active_cursor_pack_paths();
+                let _ = apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                 self.installed_packs = scan_packs_dir(&self.packs_dir);
-                self.status_text = if let Some(warn) = marketplace::min_version_warning(
+                let msg = if let Some(warn) = marketplace::min_version_warning(
                     self.preview_renderer
                         .active_pack()
                         .min_ffc_version
@@ -362,13 +421,14 @@ impl SettingsApp {
                 } else {
                     format!("已导入并启用：{name} v{version}")
                 };
+                self.set_status(msg);
                 // The destination may replace an already active pack at the same path,
                 // which the path-based appearance key cannot detect on its own.
                 self.static_sync_prompt_visible = true;
                 self.dirty = true;
             }
             Err(err) => {
-                self.status_text = format!("导入失败：{err}");
+                self.set_status(format!("导入失败：{err}"));
             }
         }
     }
@@ -601,13 +661,14 @@ impl SettingsApp {
             .order(egui::Order::Tooltip)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
+                let modal_w = (ctx.screen_rect().width() - 48.0).clamp(260.0, 380.0);
                 egui::Frame::new()
                     .fill(tokens.surface_container_low)
                     .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
                     .corner_radius(CornerRadius::same(20))
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
-                        ui.set_width(360.0);
+                        ui.set_width(modal_w);
                         let title = match (pending.is_motion_pack, pending.error.is_some()) {
                             (true, true) => "无法导入动效包",
                             (true, false) => "导入动效包",
@@ -692,7 +753,7 @@ impl SettingsApp {
                                                             &self.config.active_motion_pack_paths(),
                                                         );
                                                     self.motion_registry = reg;
-                                                    self.status_text = if let Some(warn) =
+                                                    let msg = if let Some(warn) =
                                                         marketplace::min_version_warning(
                                                             pack.min_ffc_version.as_deref(),
                                                             env!("CARGO_PKG_VERSION"),
@@ -710,11 +771,11 @@ impl SettingsApp {
                                                             pack.motions.len()
                                                         )
                                                     };
+                                                    self.set_status(msg);
                                                     self.dirty = true;
                                                 }
                                                 Err(err) => {
-                                                    self.status_text =
-                                                        format!("动效包导入失败：{err}");
+                                                    self.set_status(format!("动效包导入失败：{err}"));
                                                 }
                                             }
                                         } else {
@@ -779,11 +840,19 @@ impl SettingsApp {
         match save_config(&self.config_path, &self.config) {
             Ok(()) => {
                 self.dirty = false;
-                self.status_text = "已自动保存并热重载".to_owned();
+                if !self.status_updated_this_frame {
+                    self.status_text = "已自动保存并热重载".to_owned();
+                }
             }
             Err(err) => {
-                self.status_text = format!("保存失败: {err}");
+                self.set_status(format!("保存失败: {err}"));
             }
+        }
+    }
+
+    fn save_quiet(&mut self) {
+        if let Err(err) = save_config(&self.config_path, &self.config) {
+            self.set_status(format!("保存窗口尺寸失败: {err}"));
         }
     }
 
@@ -1048,6 +1117,7 @@ impl eframe::App for SettingsApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.status_updated_this_frame = false;
         if let Some(poll) = &mut self.commands {
             match poll() {
                 Some(SettingsCommand::Focus) => {
@@ -1113,12 +1183,23 @@ impl eframe::App for SettingsApp {
             self.save();
         }
         #[cfg(windows)]
-        if self.fp_dirty {
+        if self.fp_dirty
+            && self
+                .fp_save_retry_after
+                .map_or(true, |deadline| Instant::now() >= deadline)
+        {
             match self.fp_config.save(&self.fp_path) {
-                Ok(()) => self.fp_dirty = false,
-                Err(err) => {
-                    self.status_text = format!("指纹配置保存失败：{err}");
+                Ok(()) => {
                     self.fp_dirty = false;
+                    self.fp_save_retry_after = None;
+                    self.last_fp_mtime = fs::metadata(&self.fp_path)
+                        .ok()
+                        .and_then(|m| m.modified().ok());
+                }
+                Err(err) => {
+                    self.set_status(format!("指纹配置保存失败，稍后重试：{err}"));
+                    self.fp_save_retry_after =
+                        Some(Instant::now() + std::time::Duration::from_millis(800));
                 }
             }
         }
@@ -1127,10 +1208,10 @@ impl eframe::App for SettingsApp {
             match self.mac_mappings.save(&self.mac_mappings_path) {
                 Ok(()) => {
                     self.mac_mappings_dirty = false;
-                    self.status_text = "macOS 光标映射已保存，运行时会自动热加载".to_owned();
+                    self.set_status("macOS 光标映射已保存，运行时会自动热加载");
                 }
                 Err(err) => {
-                    self.status_text = format!("macOS 光标映射保存失败：{err}");
+                    self.set_status(format!("macOS 光标映射保存失败：{err}"));
                     self.mac_mappings_dirty = false;
                 }
             }

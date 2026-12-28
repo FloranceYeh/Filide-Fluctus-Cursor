@@ -12,13 +12,22 @@ pub struct SingleInstanceGuard {
 impl SingleInstanceGuard {
     pub fn acquire(name: &str) -> Result<Self, PlatformError> {
         use windows::core::HSTRING;
-        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+        use windows::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS};
         use windows::Win32::System::Threading::CreateMutexW;
 
         let wide_name = HSTRING::from(name);
         // SAFETY: `wide_name` is a valid null-terminated UTF-16 string and we own the returned handle.
-        let handle = unsafe { CreateMutexW(None, false, &wide_name) }
-            .map_err(|err| PlatformError::Win32(format!("CreateMutexW failed: {err}")))?;
+        let handle = match unsafe { CreateMutexW(None, false, &wide_name) } {
+            Ok(h) => h,
+            // Elevated primary instances create a mutex with a high-integrity DACL,
+            // so a non-elevated secondary invocation receives ERROR_ACCESS_DENIED.
+            Err(err) if err.code() == ERROR_ACCESS_DENIED.to_hresult() => {
+                return Err(PlatformError::AlreadyRunning);
+            }
+            Err(err) => {
+                return Err(PlatformError::Win32(format!("CreateMutexW failed: {err}")));
+            }
+        };
 
         // SAFETY: `GetLastError` reads the calling thread's last-error value immediately after CreateMutexW.
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {

@@ -100,6 +100,7 @@ struct HideHelperClient {
     child: Child,
     stdin: Option<ChildStdin>,
     hidden: bool,
+    last_reassert: Instant,
 }
 
 impl HideHelperClient {
@@ -117,6 +118,7 @@ impl HideHelperClient {
             child,
             stdin,
             hidden: false,
+            last_reassert: Instant::now(),
         })
     }
 
@@ -142,8 +144,9 @@ impl HideHelperClient {
     }
 
     fn reassert_hidden(&mut self) -> Result<()> {
-        if self.hidden {
+        if self.hidden && self.last_reassert.elapsed() >= Duration::from_millis(200) {
             self.send(CMD_REASSERT)?;
+            self.last_reassert = Instant::now();
         }
         Ok(())
     }
@@ -162,7 +165,11 @@ impl Drop for HideHelperClient {
                 Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Ok(None) => return,
+                Ok(None) => {
+                    let _ = self.child.kill();
+                    let _ = self.child.wait();
+                    return;
+                }
             }
         }
     }

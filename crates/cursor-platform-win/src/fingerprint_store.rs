@@ -114,30 +114,54 @@ pub struct FingerprintConfigFile {
 }
 
 impl FingerprintConfigFile {
+    /// Loads `custom-fingerprints.json`, returning `Ok(None)` when missing and
+    /// `Err` on transient I/O or JSON parse failures.
+    pub fn try_load(path: &Path) -> Result<Option<Self>, String> {
+        let raw = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.to_string()),
+        };
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|err| err.to_string())
+    }
+
     /// Loads `custom-fingerprints.json`, returning defaults when missing or invalid.
     pub fn load(path: &Path) -> Self {
-        let Ok(raw) = fs::read_to_string(path) else {
-            return Self::default();
-        };
-        match serde_json::from_str(&raw) {
-            Ok(cfg) => cfg,
+        match Self::try_load(path) {
+            Ok(Some(cfg)) => cfg,
+            Ok(None) => Self::default(),
             Err(err) => {
-                tracing::warn!(?err, path = %path.display(), "failed to parse custom-fingerprints.json, using defaults");
+                tracing::warn!(%err, path = %path.display(), "failed to parse custom-fingerprints.json, using defaults");
                 Self::default()
             }
         }
     }
 
-    /// Saves `custom-fingerprints.json`, creating parent directories if needed.
+    /// Atomically saves `custom-fingerprints.json`, creating parent directories if needed.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
         let json = serde_json::to_string_pretty(self)
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-        fs::write(path, json)
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = parent.join(format!(
+            ".custom-fingerprints.{}.{seq}.tmp",
+            std::process::id()
+        ));
+        fs::write(&tmp, json)?;
+        if let Err(err) = fs::rename(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub fn override_for(&self, exact_hash: u64) -> Option<&BuiltinFingerprintOverride> {
@@ -250,6 +274,7 @@ impl FingerprintFileWatcher {
     }
 
     /// Returns a freshly loaded [`FingerprintConfigFile`] when the file's mtime changed.
+    /// Leaves `last_mtime` untouched on transient read/parse errors so the next poll retries.
     pub fn poll_reload(&mut self) -> Option<FingerprintConfigFile> {
         let current = fs::metadata(&self.path)
             .ok()
@@ -257,8 +282,24 @@ impl FingerprintFileWatcher {
         if current == self.last_mtime {
             return None;
         }
-        self.last_mtime = current;
-        Some(FingerprintConfigFile::load(&self.path))
+        match FingerprintConfigFile::try_load(&self.path) {
+            Ok(Some(cfg)) => {
+                self.last_mtime = current;
+                Some(cfg)
+            }
+            Ok(None) => {
+                self.last_mtime = current;
+                Some(FingerprintConfigFile::default())
+            }
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    path = %self.path.display(),
+                    "failed to reload custom-fingerprints.json; keeping current rules and retrying"
+                );
+                None
+            }
+        }
     }
 }
 

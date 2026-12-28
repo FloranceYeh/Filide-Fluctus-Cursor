@@ -426,6 +426,7 @@ pub(crate) fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key)
     Some(parts.join("+"))
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn cursor_kind_selector(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -602,6 +603,8 @@ pub(crate) fn button_anim_card(
                 motion_bindings.insert(slot_key.to_owned(), chosen.id.clone());
                 if let Some(builtin_action) = button_action_for_motion_id(&chosen.id) {
                     *action = builtin_action;
+                } else if *action == ButtonAction::None {
+                    *action = default_action;
                 }
                 changed = true;
             }

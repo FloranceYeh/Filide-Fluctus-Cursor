@@ -86,9 +86,13 @@ impl SettingsApp {
                 if (add_btn.clicked() || pressed_enter) && !self.shell_class_input.trim().is_empty()
                 {
                     let cls = self.shell_class_input.trim().to_owned();
+                    let before_disabled = self.config.disabled_protected_shell_classes.len();
                     self.config
                         .disabled_protected_shell_classes
                         .retain(|c| c != &cls);
+                    if self.config.disabled_protected_shell_classes.len() != before_disabled {
+                        self.dirty = true;
+                    }
                     if !BUILTIN_PROTECTED_SHELL_CLASSES.contains(&cls.as_str())
                         && !self.config.extra_protected_shell_classes.contains(&cls)
                     {

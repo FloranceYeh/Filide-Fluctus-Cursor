@@ -39,10 +39,16 @@ impl MacCursorInput {
         mappings_path: Option<std::path::PathBuf>,
     ) -> Result<Self, PlatformError> {
         overlay::initialize_app()?;
-        let mut shape = MacCursorShapeWatcher::start();
-        if let Some(path) = mappings_path {
-            shape = shape.with_mappings_path(path);
-        }
+        #[cfg(target_os = "macos")]
+        let shape = match mappings_path {
+            Some(path) => MacCursorShapeWatcher::start().with_mappings_path(path),
+            None => MacCursorShapeWatcher::start(),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let shape = {
+            let _ = mappings_path;
+            MacCursorShapeWatcher::start()
+        };
         Ok(Self {
             last: None,
             shape,
@@ -52,7 +58,14 @@ impl MacCursorInput {
 }
 
 pub fn capture_cursor_shape() -> Result<cursor_platform::CursorShapeSample, PlatformError> {
-    cursor_shape::capture_cursor_shape().map_err(PlatformError::MacOs)
+    #[cfg(target_os = "macos")]
+    {
+        cursor_shape::capture_cursor_shape().map_err(PlatformError::MacOs)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(PlatformError::UnsupportedPlatform)
+    }
 }
 
 impl CursorInput for MacCursorInput {

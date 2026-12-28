@@ -158,3 +158,24 @@ fn cursor_pack_parses_optional_bitmap_and_frames() {
     assert_eq!(bmp.frames[0].duration_ms, 50);
     assert_eq!(bmp.frames[1].duration_ms, 150);
 }
+
+#[test]
+fn extreme_and_non_finite_coords_never_produce_nan_rig() {
+    let extreme = rect_cursor(
+        [[1e25, 1e25], [-1e25, 1e25], [-1e25, -1e25], [1e25, -1e25]],
+        None,
+    )
+    .resolved_rig();
+    assert!(extreme.hotspot.is_finite());
+    assert!(extreme.center.is_finite());
+    assert!(extreme.axis.is_finite() && extreme.axis.length() > 0.99);
+
+    let mut non_finite = rect_cursor([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], None);
+    non_finite.hotspot = [f32::NAN, f32::INFINITY];
+    non_finite.center = Some([f32::NEG_INFINITY, f32::NAN]);
+    non_finite.axis = Some([f32::NAN, 0.0]);
+    let rig = non_finite.resolved_rig();
+    assert!(rig.hotspot.is_finite());
+    assert!(rig.center.is_finite());
+    assert!(rig.axis.is_finite() && rig.axis.length() > 0.99);
+}

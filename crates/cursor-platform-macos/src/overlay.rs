@@ -76,6 +76,8 @@ pub fn set_gui_activation_policy_regular() -> Result<(), PlatformError> {
 
 /// Clips the transparent settings window to the same rounded shell drawn by egui.
 pub fn configure_gui_window_chrome(radius: f64) -> Result<(), PlatformError> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = radius;
     #[cfg(target_os = "macos")]
     // SAFETY: The bridge checks NSThread before touching AppKit objects.
     unsafe {

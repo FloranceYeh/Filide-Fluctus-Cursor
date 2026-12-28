@@ -105,6 +105,34 @@ fn sanitizes_urls_and_filenames() {
     entry.file = "cursor-packs/a-b/ok.ffcpack".to_owned();
     entry.download_url = Some("http://insecure.example/ok.ffcpack".to_owned());
     assert!(entry.resolved_download_url().is_err());
+
+    entry.download_url = None;
+    for bad_name in [
+        "cursor-packs/a-b/C:evil.ffcpack",
+        "cursor-packs/a-b/CON.ffcpack",
+        "cursor-packs/a-b/nul.ffmpack",
+        "cursor-packs/a-b/bad|name.ffcpack",
+        "cursor-packs/a-b/trailing..ffcpack",
+        "cursor-packs/a-b/.hidden.ffcpack",
+    ] {
+        entry.file = bad_name.to_owned();
+        assert!(
+            entry.local_filename().is_err(),
+            "expected err for {bad_name}"
+        );
+    }
+    for bad_rel in [
+        "cursor-packs/a/%2e%2e/b.ffcpack",
+        "cursor-packs/a%2fb.ffcpack",
+        "cursor-packs/a/b.ffcpack?x=1",
+        "cursor-packs/a/b.ffcpack#frag",
+        "cursor-packs//b.ffcpack",
+    ] {
+        assert!(
+            resolve_repo_relative_url(bad_rel).is_err(),
+            "expected err for {bad_rel}"
+        );
+    }
 }
 
 #[test]

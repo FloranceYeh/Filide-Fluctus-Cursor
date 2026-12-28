@@ -43,6 +43,18 @@ pub fn configure_gui_window_chrome() -> Result<(), ServiceError> {
     Ok(())
 }
 
+/// Strips Windows `\\?\` verbatim prefixes so `explorer.exe` opens canonicalized paths cleanly.
+#[cfg(any(windows, test))]
+pub(crate) fn normalize_windows_explorer_path(raw: &str) -> String {
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        raw.to_owned()
+    }
+}
+
 #[derive(Debug)]
 pub struct DesktopServices;
 
@@ -167,20 +179,24 @@ impl PlatformServices for DesktopServices {
         #[cfg(not(any(windows, target_os = "macos")))]
         let command = "xdg-open";
         // Canonical absolute paths cannot be interpreted as command options.
-        let path = std::fs::canonicalize(path)?;
-        std::process::Command::new(command).arg(path).spawn()?;
+        let canonical = std::fs::canonicalize(path)?;
+        #[cfg(windows)]
+        let arg = std::path::PathBuf::from(normalize_windows_explorer_path(
+            &canonical.to_string_lossy(),
+        ));
+        #[cfg(not(windows))]
+        let arg = canonical;
+        std::process::Command::new(command).arg(arg).spawn()?;
         Ok(())
     }
 
     fn capture_cursor_shape(&self) -> Result<CursorShapeSample, ServiceError> {
         #[cfg(target_os = "macos")]
         {
-            return cursor_platform_macos::capture_cursor_shape().map_err(|error| {
-                ServiceError::Failed {
-                    operation: "capture cursor shape",
-                    message: error.to_string(),
-                }
-            });
+            cursor_platform_macos::capture_cursor_shape().map_err(|error| ServiceError::Failed {
+                operation: "capture cursor shape",
+                message: error.to_string(),
+            })
         }
         #[cfg(not(target_os = "macos"))]
         Err(ServiceError::Unsupported("cursor shape capture"))
@@ -192,9 +208,9 @@ impl PlatformServices for DesktopServices {
     ) -> Result<Option<cursor_core::CursorKind>, ServiceError> {
         #[cfg(target_os = "macos")]
         {
-            return Ok(cursor_platform_macos::cursor_shape::classify_cursor_shape(
+            Ok(cursor_platform_macos::cursor_shape::classify_cursor_shape(
                 sample,
-            ));
+            ))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -206,7 +222,7 @@ impl PlatformServices for DesktopServices {
     fn cursor_shape_seed(&self) -> Result<Option<i32>, ServiceError> {
         #[cfg(target_os = "macos")]
         {
-            return Ok(cursor_platform_macos::cursor_shape::current_cursor_seed());
+            Ok(cursor_platform_macos::cursor_shape::current_cursor_seed())
         }
         #[cfg(not(target_os = "macos"))]
         Err(ServiceError::Unsupported("cursor shape change tracking"))
@@ -261,5 +277,21 @@ mod tests {
             assert_eq!(services.diagnostics().elevated, None);
             assert_eq!(services.diagnostics().system_dpi, None);
         }
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefix_for_explorer() {
+        assert_eq!(
+            normalize_windows_explorer_path(r"\\?\C:\Users\Test\packs"),
+            r"C:\Users\Test\packs"
+        );
+        assert_eq!(
+            normalize_windows_explorer_path(r"\\?\UNC\server\share\packs"),
+            r"\\server\share\packs"
+        );
+        assert_eq!(
+            normalize_windows_explorer_path(r"C:\plain\path"),
+            r"C:\plain\path"
+        );
     }
 }

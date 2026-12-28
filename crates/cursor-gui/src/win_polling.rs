@@ -13,22 +13,31 @@ pub(crate) fn poll_capture_status(app: &mut SettingsApp) {
         if let Ok(msg) = fs::read_to_string(&status_signal) {
             let trimmed = msg.trim();
             if !trimmed.is_empty() {
-                app.status_text = trimmed.to_owned();
+                app.set_status(trimmed.to_owned());
                 got_status_signal = true;
             }
         }
         let _ = fs::remove_file(&status_signal);
     }
-    if got_status_signal || app.page == NavPage::Fingerprints {
-        let latest = FingerprintConfigFile::load(&app.fp_path);
-        if latest != app.fp_config && !app.fp_dirty {
-            if !got_status_signal && latest.custom.len() > app.fp_config.custom.len() {
-                app.status_text = format!(
-                    "已加载 {} 条新抓拍指纹，请在待处理列表中设置映射",
-                    latest.custom.len() - app.fp_config.custom.len()
-                );
+    if (got_status_signal || app.page == NavPage::Fingerprints) && !app.fp_dirty {
+        let current_mtime = fs::metadata(&app.fp_path)
+            .ok()
+            .and_then(|m| m.modified().ok());
+        if !got_status_signal && current_mtime == app.last_fp_mtime {
+            return;
+        }
+        // Only apply a validly parsed file so transient partial writes never wipe rules.
+        if let Ok(Some(latest)) = FingerprintConfigFile::try_load(&app.fp_path) {
+            app.last_fp_mtime = current_mtime;
+            if latest != app.fp_config {
+                if !got_status_signal && latest.custom.len() > app.fp_config.custom.len() {
+                    app.set_status(format!(
+                        "已加载 {} 条新抓拍指纹，请在待处理列表中设置映射",
+                        latest.custom.len() - app.fp_config.custom.len()
+                    ));
+                }
+                app.fp_config = latest;
             }
-            app.fp_config = latest;
         }
     }
 }

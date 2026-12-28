@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use cursor_core::CursorKind;
+#[cfg(target_os = "macos")]
 use cursor_platform::CursorShapeSample;
 #[cfg(target_os = "macos")]
 use serde::{Deserialize, Serialize};
@@ -226,8 +227,8 @@ impl MacCursorShapeWatcher {
             }
             if self.seed_gate.should_query(seed, confirm_unknown) {
                 self.last_poll = Instant::now();
-                self.seed_gate.mark_queried(seed);
                 if let Some(next) = macos::current_system_role(&self.templates, &self.mappings) {
+                    self.seed_gate.mark_queried(seed);
                     self.observe(next);
                 }
             }
@@ -911,7 +912,7 @@ mod macos {
             hot_x: f64::from(sample.hot_x),
             hot_y: f64::from(sample.hot_y),
         };
-        let (role, _, _) = match_rgba_sample(&raw, &templates);
+        let (role, _, _) = match_rgba_sample(&raw, templates);
         (role != CursorKind::UnknownCustom).then_some(role)
     }
 }

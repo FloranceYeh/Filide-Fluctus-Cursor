@@ -84,9 +84,15 @@ pub fn run_gui_with_commands(
         height: if cfg!(target_os = "macos") { 128 } else { 32 },
     };
 
+    let initial_size = super::pack_io::load_config(&config_path)
+        .ok()
+        .map(|c| c.resolved_gui_window_size())
+        .unwrap_or(cursor_core::Config::DEFAULT_GUI_WINDOW_SIZE);
+
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1000.0, 720.0])
-        .with_min_inner_size([900.0, 640.0])
+        .with_inner_size(initial_size)
+        .with_min_inner_size(cursor_core::Config::MIN_GUI_WINDOW_SIZE)
+        .with_resizable(true)
         .with_icon(Arc::new(icon))
         .with_transparent(true)
         .with_title("Filide Fluctus Cursor");

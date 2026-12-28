@@ -5,10 +5,6 @@ use crate::PlatformError;
 use std::ffi::{CStr, CString};
 
 #[cfg(target_os = "macos")]
-const COMMUNITY_RAW_PREFIX: &str =
-    "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/";
-
-#[cfg(target_os = "macos")]
 extern "C" {
     fn ffc_http_get_bytes(
         url: *const std::ffi::c_char,
@@ -34,30 +30,78 @@ pub fn http_get_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, PlatformEr
     #[cfg(not(target_os = "macos"))]
     {
         let _ = url;
-        return Err(PlatformError::UnsupportedPlatform);
+        Err(PlatformError::UnsupportedPlatform)
     }
     #[cfg(target_os = "macos")]
     {
-        if let Some(path) = url.strip_prefix(COMMUNITY_RAW_PREFIX) {
-            if path.is_empty() || path.contains('?') || path.contains('#') {
-                return Err(PlatformError::MacOs(
-                    "invalid community pack path".to_owned(),
-                ));
+        // Try the direct URL first so packs > 1 MiB download without base64 limits.
+        match native_http_get_bytes(url, max_bytes) {
+            Ok(bytes) => Ok(bytes),
+            Err(primary_err) => {
+                let Some(path) = validated_community_path(url) else {
+                    return Err(primary_err);
+                };
+                // Try jsDelivr CDN first to avoid GitHub API 60 req/hr shared-IP limits.
+                let cdn_url = format!(
+                    "https://cdn.jsdelivr.net/gh/FloranceYeh/Fluctus-Community-Packs@main/{path}"
+                );
+                if let Ok(bytes) = native_http_get_bytes(&cdn_url, max_bytes) {
+                    return Ok(bytes);
+                }
+                let api_url = format!(
+                    "https://api.github.com/repos/FloranceYeh/Fluctus-Community-Packs/contents/{path}?ref=main"
+                );
+                // Native transport sends Accept: application/vnd.github.raw+json for Contents API,
+                // returning raw bytes directly; allow wire overhead only if a JSON envelope is returned.
+                let wire_limit = max_bytes
+                    .saturating_add(max_bytes / 2)
+                    .saturating_add(64 * 1024);
+                let body = native_http_get_bytes(&api_url, wire_limit)?;
+                if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
+                    if value.get("encoding").and_then(serde_json::Value::as_str) == Some("base64")
+                        && value
+                            .get("content")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some()
+                    {
+                        return decode_github_contents(&body, max_bytes);
+                    }
+                }
+                if body.len() > max_bytes {
+                    return Err(PlatformError::MacOs(format!(
+                        "HTTPS response exceeded size limit ({max_bytes} bytes)"
+                    )));
+                }
+                Ok(body)
             }
-            let api_url = format!(
-                "https://api.github.com/repos/FloranceYeh/Fluctus-Community-Packs/contents/{path}?ref=main"
-            );
-            // Contents API wraps the file in JSON/base64, so allow the wire
-            // response to be larger than the decoded pack while retaining the
-            // decoded `max_bytes` limit below.
-            let wire_limit = max_bytes
-                .saturating_add(max_bytes / 2)
-                .saturating_add(64 * 1024);
-            let envelope = native_http_get_bytes(&api_url, wire_limit)?;
-            return decode_github_contents(&envelope, max_bytes);
         }
-        native_http_get_bytes(url, max_bytes)
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn validated_community_path(url: &str) -> Option<&str> {
+    const PREFIX: &str =
+        "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/";
+    let path = url.strip_prefix(PREFIX)?;
+    if path.is_empty() || path.starts_with('/') || path.ends_with('/') {
+        return None;
+    }
+    let lower = path.to_ascii_lowercase();
+    if path.contains('?')
+        || path.contains('#')
+        || path.contains('\\')
+        || path.contains("..")
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || path
+            .chars()
+            .any(|c| c.is_ascii_control() || c.is_whitespace())
+        || path.split('/').any(str::is_empty)
+    {
+        return None;
+    }
+    Some(path)
 }
 
 #[cfg(target_os = "macos")]
@@ -171,6 +215,28 @@ mod tests {
     fn transport_rejects_non_https_and_zero_limit() {
         assert!(super::http_get_bytes("http://example.com", 1024).is_err());
         assert!(super::http_get_bytes("https://example.com", 0).is_err());
+    }
+
+    #[test]
+    fn community_path_validator_blocks_traversal() {
+        assert_eq!(
+            super::validated_community_path(
+                "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/index.json"
+            ),
+            Some("index.json")
+        );
+        assert_eq!(
+            super::validated_community_path(
+                "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/../../../repos"
+            ),
+            None
+        );
+        assert_eq!(
+            super::validated_community_path(
+                "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/a/%2e%2e/b"
+            ),
+            None
+        );
     }
 
     #[cfg(target_os = "macos")]

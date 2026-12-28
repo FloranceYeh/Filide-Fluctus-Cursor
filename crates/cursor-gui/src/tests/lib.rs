@@ -136,18 +136,20 @@ fn about_page_renders_without_panic() {
     let ctx = egui::Context::default();
     install_filide_font(&ctx);
     let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
-    let raw = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(760.0, 560.0),
-        )),
-        ..Default::default()
-    };
-    let _ = ctx.run(raw, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            app.render_playground(ui, tokens);
+    for (w, h) in [(760.0, 560.0), (1000.0, 720.0), (1280.0, 860.0)] {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w, h),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.render_playground(ui, tokens);
+            });
         });
-    });
+    }
 }
 
 #[test]

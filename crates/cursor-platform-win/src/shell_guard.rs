@@ -882,8 +882,8 @@ fn is_higher_integrity(pid: u32, self_rid: u32) -> bool {
 fn query_process_integrity_rid(process: windows::Win32::Foundation::HANDLE) -> Option<u32> {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::Security::{
-        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel,
-        TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+        GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, IsValidSid,
+        TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
     };
     use windows::Win32::System::Threading::OpenProcessToken;
 
@@ -896,7 +896,7 @@ fn query_process_integrity_rid(process: windows::Win32::Foundation::HANDLE) -> O
     let mut needed: u32 = 0;
     // SAFETY: First call queries required buffer size.
     let _ = unsafe { GetTokenInformation(token, TokenIntegrityLevel, None, 0, &mut needed) };
-    if needed == 0 {
+    if (needed as usize) < std::mem::size_of::<TOKEN_MANDATORY_LABEL>() {
         let _ = unsafe { CloseHandle(token) };
         return None;
     }
@@ -914,15 +914,20 @@ fn query_process_integrity_rid(process: windows::Win32::Foundation::HANDLE) -> O
     }
     .is_ok();
 
-    let rid = if ok {
-        // SAFETY: `GetTokenInformation(TokenIntegrityLevel)` writes a `TOKEN_MANDATORY_LABEL` at offset 0.
-        let label = unsafe { &*(buf.as_ptr() as *const TOKEN_MANDATORY_LABEL) };
+    let rid = if ok && (needed as usize) >= std::mem::size_of::<TOKEN_MANDATORY_LABEL>() {
+        // SAFETY: `read_unaligned` avoids UB from reading `TOKEN_MANDATORY_LABEL` out of a byte buffer.
+        let label =
+            unsafe { std::ptr::read_unaligned(buf.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()) };
         let sid = label.Label.Sid;
-        // SAFETY: `sid` points inside `buf` and is valid for the lifetime of `buf`.
-        let count = unsafe { *GetSidSubAuthorityCount(sid) } as u32;
-        if count > 0 {
-            // SAFETY: `count - 1` is a valid sub-authority index.
-            Some(unsafe { *GetSidSubAuthority(sid, count - 1) })
+        // SAFETY: Validate SID pointer before querying sub-authorities.
+        if !sid.0.is_null() && unsafe { IsValidSid(sid) }.as_bool() {
+            let count = unsafe { *GetSidSubAuthorityCount(sid) } as u32;
+            if count > 0 {
+                // SAFETY: `count - 1` is a valid sub-authority index.
+                Some(unsafe { *GetSidSubAuthority(sid, count - 1) })
+            } else {
+                None
+            }
         } else {
             None
         }

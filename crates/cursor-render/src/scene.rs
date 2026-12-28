@@ -110,7 +110,7 @@ impl SceneAnimator {
         let active = pointer_active
             || tr.active
             || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
-            || finder_scale > 1.01;
+            || raw_finder_scale > 1.01;
 
         if let Some(motion) = finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
         {

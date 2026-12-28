@@ -1196,6 +1196,9 @@ mod tests {
         }
 
         // Verify hide() / show() toggle LWA_ALPHA without synthetic WM_MOUSEMOVE / WM_SETCURSOR.
+        assert!(overlay
+            .present_rgba_premultiplied(64, 64, &magenta, ox, oy)
+            .is_ok());
         let _ = pump_messages();
         MOUSE_MOVE_COUNT.store(0, Ordering::Relaxed);
         SET_CURSOR_COUNT.store(0, Ordering::Relaxed);

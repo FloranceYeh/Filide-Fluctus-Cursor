@@ -150,8 +150,43 @@ impl CommunityPackEntry {
             .next()
             .filter(|s| !s.is_empty() && *s != "." && *s != "..")
             .ok_or_else(|| "无效的包文件名".to_owned())?;
-        if basename.contains("..") {
-            return Err("包文件名包含非法路径片段".to_owned());
+        if basename.contains("..")
+            || basename.starts_with('.')
+            || basename.ends_with(['.', ' '])
+            || basename
+                .chars()
+                .any(|c| c.is_control() || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        {
+            return Err("包文件名包含非法字符或路径片段".to_owned());
+        }
+        let stem = basename.split('.').next().unwrap_or("");
+        let upper_stem = stem.to_ascii_uppercase();
+        if matches!(
+            upper_stem.as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        ) {
+            return Err("包文件名不能使用系统保留设备名".to_owned());
         }
         let expected_ext = self.kind.expected_extension();
         let actual_ext = Path::new(basename)
@@ -505,11 +540,23 @@ pub fn preview_cache_path(cache_dir: &Path, url: &str) -> PathBuf {
         .join(format!("{}.png", sha256_hex(url.as_bytes())))
 }
 
+fn unique_temp_path(dest: &Path, label: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    parent.join(format!(".{name}.{label}.{}.{seq}.tmp", std::process::id()))
+}
+
 fn write_bytes_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("无法创建缓存目录：{e}"))?;
     }
-    let tmp = dest.with_extension("tmp");
+    let tmp = unique_temp_path(dest, "cache");
     fs::write(&tmp, bytes).map_err(|e| format!("写入缓存临时文件失败：{e}"))?;
     if let Err(err) = fs::rename(&tmp, dest) {
         let _ = fs::remove_file(&tmp);
@@ -563,7 +610,21 @@ pub fn resolve_repo_relative_url(rel: &str) -> Result<String, String> {
     if trimmed.is_empty() {
         return Err("相对路径为空".to_owned());
     }
-    if trimmed.starts_with('/') || trimmed.contains('\\') || trimmed.contains("..") {
+    let lower = trimmed.to_ascii_lowercase();
+    if trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || trimmed
+            .chars()
+            .any(|c| c.is_ascii_control() || c.is_whitespace())
+        || trimmed.split('/').any(str::is_empty)
+    {
         return Err("非法相对路径".to_owned());
     }
     if trimmed.contains("://") {
@@ -624,7 +685,7 @@ pub fn install_pack_bytes(
     let filename = entry.local_filename()?;
     fs::create_dir_all(packs_dir).map_err(|e| format!("无法创建拓展包目录：{e}"))?;
     let dest = packs_dir.join(&filename);
-    let tmp = packs_dir.join(format!(".{filename}.download.tmp"));
+    let tmp = unique_temp_path(&dest, "download");
     fs::write(&tmp, bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
 
     let validation = match entry.kind {
