@@ -1128,6 +1128,27 @@ impl SettingsApp {
         }
     }
 
+    pub(crate) fn flush_pending_config_saves(&mut self, ctx: &egui::Context) {
+        if !self.dirty {
+            return;
+        }
+        let now = Instant::now();
+        let ready = self
+            .config_save_retry_after
+            .map_or(true, |deadline| now >= deadline);
+        if ready {
+            self.save();
+        }
+        if self.dirty {
+            if let Some(deadline) = self.config_save_retry_after {
+                let remaining = deadline
+                    .saturating_duration_since(Instant::now())
+                    .max(std::time::Duration::from_millis(50));
+                ctx.request_repaint_after(remaining);
+            }
+        }
+    }
+
     fn render_nav_rail(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         ui.vertical(|ui| {
             ui.add_space(4.0);
@@ -1461,6 +1482,9 @@ impl eframe::App for SettingsApp {
             }
         }
         if restart_for_update {
+            if let Some((target, _)) = self.pending_window_size.take() {
+                let _ = self.save_window_size(target);
+            }
             if self.dirty {
                 self.save_quiet();
             }
@@ -1491,16 +1515,7 @@ impl eframe::App for SettingsApp {
 
         shell::draw(self, ctx, tokens);
 
-        if self.dirty {
-            let ready = self
-                .config_save_retry_after
-                .map_or(true, |deadline| Instant::now() >= deadline);
-            if ready {
-                self.save();
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(800));
-            }
-        }
+        self.flush_pending_config_saves(ctx);
         #[cfg(windows)]
         if self.fp_dirty
             && self
@@ -1534,6 +1549,15 @@ impl eframe::App for SettingsApp {
                     self.mac_mappings_dirty = false;
                 }
             }
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some((target, _)) = self.pending_window_size.take() {
+            let _ = self.save_window_size(target);
+        }
+        if self.dirty {
+            self.save_quiet();
         }
     }
 }

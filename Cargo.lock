@@ -838,6 +838,7 @@ name = "cursor-platform"
 version = "2.0.3"
 dependencies = [
  "cursor-core",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
  "thiserror 2.0.24",

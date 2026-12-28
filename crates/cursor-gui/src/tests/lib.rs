@@ -330,17 +330,52 @@ fn gui_resize_and_save_preserve_external_tray_config_changes() {
     assert!(app.config.exclude_from_capture);
     assert!(app.config.launch_on_startup);
 
-    // 3. When disk config is corrupted JSON, GUI save fails cleanly and keeps `dirty = true`.
+    // 3. When disk config is corrupted JSON, GUI save fails cleanly, keeps `dirty = true`,
+    //    schedules an automatic repaint retry without user input, and recovers once fixed.
+    let ctx = egui::Context::default();
     fs::write(&cfg_path, "{broken json").expect("write corrupted json");
     app.config.max_fps = 90;
     app.dirty = true;
-    app.save();
+    let out = ctx.run(egui::RawInput::default(), |ctx| {
+        app.flush_pending_config_saves(ctx);
+    });
     assert!(app.dirty);
     assert!(app.config_save_retry_after.is_some());
     assert_eq!(
         fs::read_to_string(&cfg_path).expect("read corrupted"),
         "{broken json"
     );
+    let repaint_delay = out
+        .viewport_output
+        .values()
+        .map(|vp| vp.repaint_delay)
+        .min()
+        .unwrap_or(std::time::Duration::MAX);
+    assert!(
+        repaint_delay <= std::time::Duration::from_secs(1),
+        "expected finite automatic retry repaint, got {repaint_delay:?}"
+    );
+
+    // Restore valid config and simulate retry deadline expiring with zero user input.
+    save_config(&cfg_path, &after_merge).expect("restore valid config");
+    app.config_save_retry_after = Some(Instant::now() - std::time::Duration::from_millis(10));
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        app.flush_pending_config_saves(ctx);
+    });
+    assert!(!app.dirty);
+    assert!(app.config_save_retry_after.is_none());
+    let recovered = load_config(&cfg_path).expect("reload recovered");
+    assert_eq!(recovered.max_fps, 90);
+
+    // 4. `on_exit` flushes pending window resize and dirty config edits.
+    app.pending_window_size = Some(([1240.0, 820.0], Instant::now()));
+    app.config.max_fps = 165;
+    app.dirty = true;
+    <SettingsApp as eframe::App>::on_exit(&mut app, None);
+    let on_exit_cfg = load_config(&cfg_path).expect("reload after on_exit");
+    assert!(!app.dirty);
+    assert_eq!(on_exit_cfg.gui_window_size, Some([1240.0, 820.0]));
+    assert_eq!(on_exit_cfg.max_fps, 165);
 
     let _ = fs::remove_dir_all(&root);
 }

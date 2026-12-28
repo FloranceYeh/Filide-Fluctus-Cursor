@@ -1,6 +1,6 @@
 //! Shared cross-process atomic configuration persistence with OS-managed exclusive locking
-//! (Windows `share_mode(0)` / Unix PID-verified lockfile) and 3-way field merging so concurrent
-//! GUI and Runtime saves never lose updates or overwrite valid disk configs on read errors.
+//! (Windows `share_mode(0)` / Unix `flock(2)`) and 3-way field merging so concurrent GUI and
+//! Runtime saves never lose updates or overwrite valid disk configs on read errors.
 
 use std::fs::{self, OpenOptions};
 use std::io;
@@ -204,30 +204,23 @@ mod platform_lock {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 mod platform_lock {
     use super::*;
-    use std::collections::HashSet;
-    use std::io::Write;
-    use std::sync::{Mutex, OnceLock};
+    use rustix::fs::{flock, FlockOperation};
+    use rustix::io::Errno;
+    use std::fs::File;
 
-    /// Fallback stale age used only when PID liveness cannot be queried (e.g. non-Linux Unix).
-    const FALLBACK_STALE_LOCK_AGE: Duration = Duration::from_secs(30);
-    static LOCK_TOKEN_SEQ: AtomicU64 = AtomicU64::new(1);
-
-    fn active_in_process_tokens() -> &'static Mutex<HashSet<String>> {
-        static TOKENS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-        TOKENS.get_or_init(|| Mutex::new(HashSet::new()))
-    }
-
-    /// Owner-tagged lockfile guard on Unix (`#![forbid(unsafe_code)]`, Rust 1.80 compatible).
+    /// OS-managed exclusive `flock(2)` handle on Unix (Linux and macOS).
     ///
-    /// Never steals a lock held by a live process or live in-process thread, enforces `deadline`
-    /// on every retry path (including failed stale-lock removals), and verifies ownership before
-    /// unlinking on drop so an old guard can never remove a new holder's lock.
+    /// Each `OpenOptions::open` creates a distinct open file description, so `flock(LOCK_EX | LOCK_NB)`
+    /// enforces kernel-level mutual exclusion across BOTH threads within the same process and
+    /// separate processes, for the entire lifetime of the handle (regardless of hold duration,
+    /// system sleep, or debugger pauses). When the handle is dropped or the process terminates,
+    /// the kernel automatically releases the lock. The 0-byte `.lock` file is intentionally left
+    /// in place to eliminate unlink/recreate inode races.
     pub(super) struct ConfigLockGuard {
-        lock_path: PathBuf,
-        owner_tag: String,
+        _file: File,
     }
 
     impl ConfigLockGuard {
@@ -238,45 +231,26 @@ mod platform_lock {
                 .unwrap_or_else(|| Path::new("."));
             fs::create_dir_all(parent)?;
             let lock_path = lock_path_for(config_path);
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&lock_path)?;
             let deadline = Instant::now() + timeout;
-            let token = LOCK_TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
-            let owner_tag = format!("{}:{token}", std::process::id());
 
             loop {
-                match OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&lock_path)
-                {
-                    Ok(mut file) => {
-                        let _ = file.write_all(owner_tag.as_bytes());
-                        let _ = file.flush();
-                        if let Ok(mut set) = active_in_process_tokens().lock() {
-                            set.insert(owner_tag.clone());
-                        }
-                        return Ok(Self {
-                            lock_path,
-                            owner_tag,
-                        });
-                    }
-                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+                    Ok(()) => return Ok(Self { _file: file }),
+                    Err(Errno::INTR) => {
                         if Instant::now() >= deadline {
                             return Err(io::Error::new(
                                 io::ErrorKind::TimedOut,
                                 format!("timed out acquiring config lock {}", lock_path.display()),
                             ));
                         }
-                        if is_confirmed_stale_lock(&lock_path) {
-                            match fs::remove_file(&lock_path) {
-                                Ok(()) => continue,
-                                Err(rm_err) if rm_err.kind() == io::ErrorKind::NotFound => {
-                                    continue;
-                                }
-                                Err(_) => {
-                                    // Removal failed (permission/busy): fall through to bounded sleep.
-                                }
-                            }
-                        }
+                    }
+                    Err(Errno::WOULDBLOCK) => {
                         if Instant::now() >= deadline {
                             return Err(io::Error::new(
                                 io::ErrorKind::TimedOut,
@@ -285,59 +259,23 @@ mod platform_lock {
                         }
                         thread::sleep(LOCK_POLL_INTERVAL);
                     }
-                    Err(err) => return Err(err),
+                    Err(err) => return Err(io::Error::from_raw_os_error(err.raw_os_error())),
                 }
             }
         }
     }
+}
 
-    impl Drop for ConfigLockGuard {
-        fn drop(&mut self) {
-            if let Ok(mut set) = active_in_process_tokens().lock() {
-                set.remove(&self.owner_tag);
-            }
-            if let Ok(existing) = fs::read_to_string(&self.lock_path) {
-                if existing.trim() == self.owner_tag {
-                    let _ = fs::remove_file(&self.lock_path);
-                }
-            }
-        }
-    }
+#[cfg(not(any(windows, unix)))]
+mod platform_lock {
+    use super::*;
 
-    fn is_confirmed_stale_lock(lock_path: &Path) -> bool {
-        let Ok(content) = fs::read_to_string(lock_path) else {
-            return false;
-        };
-        let trimmed = content.trim();
-        if trimmed.is_empty() {
-            // Freshly created lock whose owner tag hasn't finished flushing yet.
-            return lock_age(lock_path).is_some_and(|age| age >= FALLBACK_STALE_LOCK_AGE);
-        }
-        if let Some((pid_str, _)) = trimmed.split_once(':') {
-            if let Ok(pid) = pid_str.parse::<u32>() {
-                if pid == std::process::id() {
-                    let still_held = active_in_process_tokens()
-                        .lock()
-                        .map_or(true, |set| set.contains(trimmed));
-                    return !still_held;
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    // `/proc/<pid>` reliably confirms whether another process is still alive.
-                    return !Path::new(&format!("/proc/{pid}")).exists();
-                }
-            }
-        }
-        lock_age(lock_path).is_some_and(|age| age >= FALLBACK_STALE_LOCK_AGE)
-    }
+    pub(super) struct ConfigLockGuard;
 
-    fn lock_age(lock_path: &Path) -> Option<Duration> {
-        fs::metadata(lock_path)
-            .ok()?
-            .modified()
-            .ok()?
-            .elapsed()
-            .ok()
+    impl ConfigLockGuard {
+        pub(super) fn acquire(_config_path: &Path, _timeout: Duration) -> io::Result<Self> {
+            Ok(Self)
+        }
     }
 }
 
@@ -625,6 +563,65 @@ mod tests {
         assert_eq!(final_cfg2.max_fps, 120);
         assert!(!final_cfg2.exclude_from_capture);
         assert_eq!(final_cfg2.gui_window_size, Some([1180.0, 780.0]));
+
+        let _ = fs::remove_dir_all(parent);
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn high_contention_threads_preserve_strict_mutual_exclusion_and_zero_lost_updates() {
+        use std::sync::atomic::AtomicUsize;
+
+        let path = unique_temp_path("high-contention");
+        let parent = path.parent().expect("parent");
+        save_config_atomic(&path, &Config::default()).expect("write initial");
+
+        let threads = 8usize;
+        let iterations = 60usize;
+        let in_critical = Arc::new(AtomicUsize::new(0));
+        let overlaps = Arc::new(AtomicUsize::new(0));
+        let successes = Arc::new(AtomicUsize::new(0));
+        let start = Arc::new(Barrier::new(threads));
+
+        let mut handles = Vec::with_capacity(threads);
+        for _ in 0..threads {
+            let path = path.clone();
+            let in_critical = Arc::clone(&in_critical);
+            let overlaps = Arc::clone(&overlaps);
+            let successes = Arc::clone(&successes);
+            let start = Arc::clone(&start);
+            handles.push(thread::spawn(move || {
+                start.wait();
+                for _ in 0..iterations {
+                    let res = update_config_atomic(&path, |disk| {
+                        if in_critical.fetch_add(1, Ordering::SeqCst) != 0 {
+                            overlaps.fetch_add(1, Ordering::SeqCst);
+                        }
+                        let mut cfg = disk.expect("config on disk");
+                        cfg.static_sync_revision += 1;
+                        in_critical.fetch_sub(1, Ordering::SeqCst);
+                        cfg
+                    });
+                    if res.is_ok() {
+                        successes.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().expect("worker join");
+        }
+
+        let ok_count = successes.load(Ordering::SeqCst) as u64;
+        assert!(ok_count > 0, "expected successful config updates");
+        assert_eq!(
+            overlaps.load(Ordering::SeqCst),
+            0,
+            "critical section must never overlap"
+        );
+        let final_cfg = load_config(&path).expect("final load");
+        assert_eq!(final_cfg.static_sync_revision, ok_count);
 
         let _ = fs::remove_dir_all(parent);
     }
