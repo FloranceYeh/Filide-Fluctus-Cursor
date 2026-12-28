@@ -43,13 +43,20 @@ pub fn set_enabled_with_elevation(
         let executable = std::env::current_exe()?;
         let command = format_startup_command(&executable, config_path);
         set_run_key(Some(&command))?;
-        delete_elevated_logon_task_best_effort();
+        if let Err(err) = delete_elevated_logon_task() {
+            tracing::warn!(
+                ?err,
+                "failed to remove elevated scheduled task while switching to standard Run entry"
+            );
+            return Err(err);
+        }
         return Ok(());
     }
 
     let run_res = set_run_key(None);
-    delete_elevated_logon_task_best_effort();
-    run_res
+    let task_res = delete_elevated_logon_task();
+    run_res?;
+    task_res
 }
 
 #[cfg(not(windows))]
@@ -97,18 +104,44 @@ fn create_elevated_logon_task(command: &str) -> Result<(), PlatformError> {
 }
 
 #[cfg(windows)]
-fn delete_elevated_logon_task_best_effort() {
+fn delete_elevated_logon_task() -> Result<(), PlatformError> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
-    let result = Command::new("schtasks")
+    let query = Command::new("schtasks")
+        .args(["/Query", "/TN", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|err| PlatformError::Win32(format!("failed to spawn schtasks /Query: {err}")))?;
+    if !query.status.success() {
+        let stderr = String::from_utf8_lossy(&query.stderr);
+        let lower = stderr.to_ascii_lowercase();
+        if lower.contains("access is denied") || stderr.contains("拒绝访问") {
+            return Err(PlatformError::Win32(format!(
+                "schtasks /Query denied access for {TASK_NAME}: {}",
+                stderr.trim()
+            )));
+        }
+        // Task does not exist.
+        return Ok(());
+    }
+
+    let output = Command::new("schtasks")
         .args(["/Delete", "/F", "/TN", TASK_NAME])
         .creation_flags(CREATE_NO_WINDOW)
-        .output();
-
-    if let Err(err) = result {
-        tracing::warn!(?err, "failed to spawn schtasks /Delete");
+        .output()
+        .map_err(|err| PlatformError::Win32(format!("failed to spawn schtasks /Delete: {err}")))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(PlatformError::Win32(format!(
+            "schtasks /Delete failed ({}): {} {}",
+            output.status,
+            stdout.trim(),
+            stderr.trim()
+        )));
     }
+    Ok(())
 }
 
 #[cfg(windows)]

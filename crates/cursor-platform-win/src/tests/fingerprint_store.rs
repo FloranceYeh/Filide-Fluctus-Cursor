@@ -80,3 +80,29 @@ fn json_round_trip_preserves_custom_and_overrides() {
 
     let _ = fs::remove_file(&tmp);
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn watcher_skips_corrupt_file_and_retries_until_valid() {
+    let tmp = std::env::temp_dir().join(format!("ffc-fp-watcher-test-{}.json", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+
+    let mut watcher = FingerprintFileWatcher::new(tmp.clone());
+    fs::write(&tmp, "{half-written").expect("write corrupt json");
+    assert!(watcher.poll_reload().is_none());
+
+    let valid = FingerprintConfigFile::default();
+    valid.save(&tmp).expect("save valid json");
+    // Ensure mtime differs even on coarse filesystems.
+    if let Ok(meta) = fs::metadata(&tmp) {
+        if let Ok(mtime) = meta.modified() {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&tmp)
+                .and_then(|f| f.set_modified(mtime + std::time::Duration::from_secs(2)));
+        }
+    }
+    assert_eq!(watcher.poll_reload(), Some(valid));
+
+    let _ = fs::remove_file(&tmp);
+}

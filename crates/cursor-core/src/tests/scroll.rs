@@ -102,3 +102,23 @@ fn scroll_settles_after_low_rate_and_jitter() {
         assert!(s.is_settled());
     }
 }
+
+#[test]
+fn shortest_arc_return_avoids_whip_across_180_degrees() {
+    let cfg = ScrollAnimConfig {
+        auto_return: true,
+        unlimited: true,
+        unwind_turns: false,
+        ..ScrollAnimConfig::default()
+    };
+    let mut s = ScrollSpinner {
+        angle_deg: 175.0,
+        target_deg: 190.0,
+        velocity_deg: 0.0,
+    };
+    let a = s.step(0.016, &cfg).to_degrees();
+    assert!(
+        (a - 175.0).abs() < 20.0,
+        "expected smooth motion near 175 deg without whip, got {a}"
+    );
+}

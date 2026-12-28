@@ -105,7 +105,7 @@ fn menu_launch(args: &[String]) -> bool {
     true
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn unsupported_launch_mode() -> Result<LaunchMode> {
     Err(anyhow::anyhow!(
         "Unsupported startup mode on {}. Use --gui for shared settings, cursor packs, motion packs and live preview, or --capabilities for supported operations.",
@@ -170,9 +170,12 @@ fn parse_launch_mode(args: &[String]) -> Result<LaunchMode> {
     }
     #[cfg(windows)]
     {
-        return Ok(LaunchMode::Windows { import });
+        Ok(LaunchMode::Windows { import })
     }
-    unsupported_launch_mode()
+    #[cfg(not(windows))]
+    {
+        unsupported_launch_mode()
+    }
 }
 
 fn main() -> Result<()> {

@@ -180,25 +180,49 @@ impl PackCursor {
     }
 
     fn compute_rig(&self) -> CursorRig {
-        let hotspot = Vec2::new(self.hotspot[0], self.hotspot[1]);
+        let hotspot = {
+            let v = Vec2::new(self.hotspot[0], self.hotspot[1]);
+            if v.is_finite() {
+                v
+            } else {
+                Vec2::ZERO
+            }
+        };
         let center = match self.center {
-            Some([x, y]) => Vec2::new(x, y),
+            Some([x, y]) => {
+                let v = Vec2::new(x, y);
+                if v.is_finite() {
+                    v
+                } else {
+                    self.compute_bbox_center().unwrap_or(hotspot)
+                }
+            }
             None => self.compute_bbox_center().unwrap_or(hotspot),
         };
         let axis = self
             .axis
             .map(|[ax, ay]| Vec2::new(ax, ay))
-            .filter(|v| v.length_squared() > 1e-6)
+            .filter(|v| v.is_finite() && v.length_squared() > 1e-6)
             .map(Vec2::normalize)
             .unwrap_or_else(|| {
                 let delta = center - hotspot;
-                if delta.length_squared() > 1.5 * 1.5 {
-                    delta.normalize()
+                if delta.is_finite() && delta.length_squared() > 1.5 * 1.5 {
+                    let norm = delta.normalize();
+                    if norm.is_finite() {
+                        norm
+                    } else {
+                        Vec2::Y
+                    }
                 } else {
                     self.compute_pca_axis(center)
                         .unwrap_or_else(|| CursorRig::new(hotspot, center).axis)
                 }
             });
+        let axis = if axis.is_finite() && axis.length_squared() > 1e-6 {
+            axis
+        } else {
+            Vec2::Y
+        };
         CursorRig {
             hotspot,
             center,
@@ -217,6 +241,9 @@ impl PackCursor {
         let mut max_y = f32::NEG_INFINITY;
         let mut found = false;
         let mut push = |p: [f32; 2]| {
+            if !p[0].is_finite() || !p[1].is_finite() {
+                return;
+            }
             min_x = min_x.min(p[0]);
             min_y = min_y.min(p[1]);
             max_x = max_x.max(p[0]);
@@ -240,62 +267,95 @@ impl PackCursor {
                 }
             }
         }
-        found.then_some(Vec2::new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5))
+        let mut found_center = None;
+        if found {
+            let c = Vec2::new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5);
+            if c.is_finite() {
+                found_center = Some(c);
+            }
+        }
+        found_center
     }
 
     /// Computes the principal spine direction of the silhouette via 2D PCA on sampled
     /// contour points. Returns `None` when the shape is nearly isotropic (`lambda1 <= 1.15 * lambda2`)
     /// or has insufficient variance.
     fn compute_pca_axis(&self, center: Vec2) -> Option<Vec2> {
+        if !center.is_finite() {
+            return None;
+        }
         let mut pts = Vec::new();
         for shape in &self.shapes {
             let mut cur = Vec2::ZERO;
             let mut start = Vec2::ZERO;
             fn push_line(pts: &mut Vec<Vec2>, a: Vec2, b: Vec2) {
-                let steps = (a.distance(b) / 1.5).ceil().clamp(1.0, 16.0) as usize;
+                if !a.is_finite() || !b.is_finite() {
+                    return;
+                }
+                let dist = a.distance(b);
+                if !dist.is_finite() {
+                    return;
+                }
+                let steps = (dist / 1.5).ceil().clamp(1.0, 16.0) as usize;
                 for i in 0..steps {
                     let t = (i as f32 + 0.5) / steps as f32;
-                    pts.push(a.lerp(b, t));
+                    let pt = a.lerp(b, t);
+                    if pt.is_finite() {
+                        pts.push(pt);
+                    }
                 }
             }
             for cmd in &shape.cmds {
                 match *cmd {
                     PackCmd::MoveTo { p } => {
-                        cur = Vec2::new(p[0], p[1]);
-                        start = cur;
+                        let next = Vec2::new(p[0], p[1]);
+                        if next.is_finite() {
+                            cur = next;
+                            start = cur;
+                        }
                     }
                     PackCmd::LineTo { p } => {
                         let next = Vec2::new(p[0], p[1]);
                         push_line(&mut pts, cur, next);
-                        cur = next;
+                        if next.is_finite() {
+                            cur = next;
+                        }
                     }
                     PackCmd::QuadTo { c, p } => {
                         let c = Vec2::new(c[0], c[1]);
                         let next = Vec2::new(p[0], p[1]);
-                        const STEPS: usize = 8;
-                        for i in 1..=STEPS {
-                            let t = i as f32 / STEPS as f32;
-                            let mt = 1.0 - t;
-                            pts.push(cur * (mt * mt) + c * (2.0 * mt * t) + next * (t * t));
+                        if cur.is_finite() && c.is_finite() && next.is_finite() {
+                            const STEPS: usize = 8;
+                            for i in 1..=STEPS {
+                                let t = i as f32 / STEPS as f32;
+                                let mt = 1.0 - t;
+                                let pt = cur * (mt * mt) + c * (2.0 * mt * t) + next * (t * t);
+                                if pt.is_finite() {
+                                    pts.push(pt);
+                                }
+                            }
+                            cur = next;
                         }
-                        cur = next;
                     }
                     PackCmd::CubicTo { c1, c2, p } => {
                         let c1 = Vec2::new(c1[0], c1[1]);
                         let c2 = Vec2::new(c2[0], c2[1]);
                         let next = Vec2::new(p[0], p[1]);
-                        const STEPS: usize = 8;
-                        for i in 1..=STEPS {
-                            let t = i as f32 / STEPS as f32;
-                            let mt = 1.0 - t;
-                            pts.push(
-                                cur * (mt * mt * mt)
+                        if cur.is_finite() && c1.is_finite() && c2.is_finite() && next.is_finite() {
+                            const STEPS: usize = 8;
+                            for i in 1..=STEPS {
+                                let t = i as f32 / STEPS as f32;
+                                let mt = 1.0 - t;
+                                let pt = cur * (mt * mt * mt)
                                     + c1 * (3.0 * mt * mt * t)
                                     + c2 * (3.0 * mt * t * t)
-                                    + next * (t * t * t),
-                            );
+                                    + next * (t * t * t);
+                                if pt.is_finite() {
+                                    pts.push(pt);
+                                }
+                            }
+                            cur = next;
                         }
-                        cur = next;
                     }
                     PackCmd::Close => {
                         if cur.distance_squared(start) > 1e-4 {
@@ -315,6 +375,9 @@ impl PackCursor {
         let mut sxy = 0.0f32;
         for pt in &pts {
             let d = *pt - center;
+            if !d.is_finite() {
+                return None;
+            }
             sxx += d.x * d.x;
             syy += d.y * d.y;
             sxy += d.x * d.y;
@@ -324,23 +387,32 @@ impl PackCursor {
         let cxy = sxy / n;
 
         let trace = cxx + cyy;
-        if trace < 1e-3 {
+        if !trace.is_finite() || trace < 1e-3 {
             return None;
         }
-        let disc = ((cxx - cyy) * (cxx - cyy) + 4.0 * cxy * cxy).sqrt();
+        let diff = cxx - cyy;
+        let disc_sq = diff * diff + 4.0 * cxy * cxy;
+        if !disc_sq.is_finite() {
+            return None;
+        }
+        let disc = disc_sq.sqrt();
         let lambda1 = 0.5 * (trace + disc);
         let lambda2 = (0.5 * (trace - disc)).max(0.0);
-        if lambda1 <= lambda2 * 1.15 {
+        if !lambda1.is_finite() || !lambda2.is_finite() || lambda1 <= lambda2 * 1.15 {
             return None;
         }
 
-        let theta = 0.5 * (2.0 * cxy).atan2(cxx - cyy);
+        let theta = 0.5 * (2.0 * cxy).atan2(diff);
         let mut axis = Vec2::new(theta.cos(), theta.sin());
+        if !axis.is_finite() || axis.length_squared() <= 1e-6 {
+            return None;
+        }
         // Canonical sign so equivalent symmetric axes stay deterministic (+y preferred, then +x).
         if axis.y < -1e-4 || (axis.y.abs() <= 1e-4 && axis.x < 0.0) {
             axis = -axis;
         }
-        Some(axis.normalize())
+        let normalized = axis.normalize();
+        normalized.is_finite().then_some(normalized)
     }
 }
 
@@ -412,13 +484,31 @@ pub enum PackCmd {
 }
 
 impl CursorPack {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.canvas_size.is_finite() || self.canvas_size <= 0.0 {
+            return Err("invalid canvas_size: must be positive and finite".to_owned());
+        }
+        for (theme_name, map) in [("light", &self.cursors.light), ("dark", &self.cursors.dark)] {
+            for (kind, cursor) in map {
+                if !cursor.hotspot[0].is_finite() || !cursor.hotspot[1].is_finite() {
+                    return Err(format!(
+                        "invalid hotspot for {theme_name}.{kind:?}: must be finite"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(raw)
     }
 
     pub fn from_file(path: impl AsRef<std::path::Path>) -> Result<Self, String> {
         let raw = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
-        Self::from_json_str(&raw).map_err(|err| err.to_string())
+        let pack = Self::from_json_str(&raw).map_err(|err| err.to_string())?;
+        pack.validate()?;
+        Ok(pack)
     }
 
     pub fn lookup(&self, theme: ThemeVariant, kind: CursorKind) -> Option<&PackCursor> {

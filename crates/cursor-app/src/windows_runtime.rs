@@ -148,7 +148,24 @@ pub struct AppRuntime {
     topmost_recovery: TopmostRecovery,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
+    cursor_pack_sigs: Vec<PackFileSignature>,
+    motion_pack_sigs: Vec<PackFileSignature>,
     desktop_suspended: bool,
+    desktop_cursors_restored: bool,
+}
+
+type PackFileSignature = (String, Option<std::time::SystemTime>, Option<u64>);
+
+fn pack_file_signatures(paths: &[String]) -> Vec<PackFileSignature> {
+    paths
+        .iter()
+        .map(|p| {
+            let meta = std::fs::metadata(p).ok();
+            let mtime = meta.as_ref().and_then(|m| m.modified().ok());
+            let len = meta.as_ref().map(|m| m.len());
+            (p.clone(), mtime, len)
+        })
+        .collect()
 }
 
 impl AppRuntime {
@@ -167,8 +184,10 @@ impl AppRuntime {
         }
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
         let cursor_paths = config.active_cursor_pack_paths();
+        let cursor_pack_sigs = pack_file_signatures(&cursor_paths);
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
         let motion_paths = config.active_motion_pack_paths();
+        let motion_pack_sigs = pack_file_signatures(&motion_paths);
         let motion_registry = load_motion_registry_paths(&motion_paths);
         let scene = SceneAnimator::new(&config, &motion_registry);
         renderer.set_seed_color(config.cursor_seed_color);
@@ -201,6 +220,7 @@ impl AppRuntime {
             &config.extra_protected_shell_classes,
             &config.disabled_protected_shell_classes,
         );
+        let applied_static_revision = config.static_sync_revision;
         let mut runtime = Self {
             config,
             config_watcher: ConfigWatcher::new(config_path),
@@ -227,9 +247,12 @@ impl AppRuntime {
             last_mode: None,
             last_config_poll_sec: 0.0,
             topmost_recovery: TopmostRecovery::default(),
-            applied_static_revision: 0,
+            applied_static_revision,
             synced_static_cursors: None,
+            cursor_pack_sigs,
+            motion_pack_sigs,
             desktop_suspended: false,
+            desktop_cursors_restored: true,
         };
         if runtime.config.shell_cursor_fallback {
             if let Err(err) = runtime.rebuild_synced_static_cursors() {
@@ -249,13 +272,16 @@ impl AppRuntime {
             &next.disabled_protected_shell_classes,
         );
         let next_cursor_paths = next.active_cursor_pack_paths();
-        if self.config.active_cursor_pack_paths() != next_cursor_paths {
+        let next_cursor_sigs = pack_file_signatures(&next_cursor_paths);
+        if self.cursor_pack_sigs != next_cursor_sigs {
             apply_packs_to_renderer(&mut self.renderer, &next_cursor_paths);
+            self.cursor_pack_sigs = next_cursor_sigs;
         }
         let next_motion_paths = next.active_motion_pack_paths();
-        // An imported pack can replace a previous version at the same path.
-        if !next_motion_paths.is_empty() || !self.config.active_motion_pack_paths().is_empty() {
+        let next_motion_sigs = pack_file_signatures(&next_motion_paths);
+        if self.motion_pack_sigs != next_motion_sigs {
             self.motion_registry = load_motion_registry_paths(&next_motion_paths);
+            self.motion_pack_sigs = next_motion_sigs;
         }
         self.scene.configure(&next, &self.motion_registry);
         self.renderer.set_theme(next.theme);
@@ -264,7 +290,13 @@ impl AppRuntime {
         self.renderer.set_base_scale(next.cursor_size_scale);
         self.shell_guard
             .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
-        let sync_requested = next.static_sync_revision != self.applied_static_revision;
+        let was_fallback = self.config.shell_cursor_fallback;
+        let startup_changed = self.config.launch_on_startup != next.launch_on_startup;
+        let ffc_assoc_changed = self.config.associate_ffcpack != next.associate_ffcpack;
+        let ffm_assoc_changed = self.config.associate_ffmpack != next.associate_ffmpack;
+        let hotkeys_changed = self.config.hotkeys != next.hotkeys;
+        let sync_requested = next.shell_cursor_fallback
+            && (!was_fallback || next.static_sync_revision != self.applied_static_revision);
         if self.config.exclude_from_capture != next.exclude_from_capture {
             if let Err(err) = self
                 .overlay
@@ -281,7 +313,13 @@ impl AppRuntime {
             self.last_mode = None;
         }
         self.config = next;
-        if sync_requested {
+        if !self.config.shell_cursor_fallback {
+            self.synced_static_cursors = None;
+            self.applied_static_revision = self.config.static_sync_revision;
+            if was_fallback {
+                self.last_mode = None;
+            }
+        } else if sync_requested {
             if let Err(err) = self.rebuild_synced_static_cursors() {
                 tracing::error!(?err, "failed to rebuild synced static cursors");
             } else {
@@ -289,11 +327,19 @@ impl AppRuntime {
                 self.last_mode = None;
             }
         }
-        self.tray.set_autostart(self.config.launch_on_startup);
-        sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
-        self.tray.set_hotkeys(self.config.hotkeys.clone());
-        sync_file_association(self.config.associate_ffcpack);
-        sync_motion_file_association(self.config.associate_ffmpack);
+        if startup_changed {
+            self.tray.set_autostart(self.config.launch_on_startup);
+            sync_startup_registration(self.config.launch_on_startup, self.config_watcher.path());
+        }
+        if hotkeys_changed {
+            self.tray.set_hotkeys(self.config.hotkeys.clone());
+        }
+        if ffc_assoc_changed {
+            sync_file_association(self.config.associate_ffcpack);
+        }
+        if ffm_assoc_changed {
+            sync_motion_file_association(self.config.associate_ffmpack);
+        }
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
     }
@@ -333,7 +379,9 @@ impl AppRuntime {
                     // Standard system cursors are replaced with a blank 32x32 cursor while the
                     // dynamic overlay is hiding the native cursor. Temporarily restore native
                     // cursors to read the real silhouette, then re-hide immediately.
+                    let was_blank = self.cursor_lease.is_blank();
                     if captured.is_none()
+                        && was_blank
                         && self.config.hide_native_cursor
                         && !self.tray.is_paused()
                         && self.cursor_lease.restore().is_ok()
@@ -342,11 +390,13 @@ impl AppRuntime {
                         if raw != 0 && !self.tracker.is_known_standard_handle(raw) {
                             captured = capture_hcursor_fingerprint(raw);
                         }
-                        if let Err(err) = self.cursor_lease.hide_native() {
-                            tracing::warn!(
-                                ?err,
-                                "failed to re-hide native cursor after fingerprint capture"
-                            );
+                        if self.last_mode == Some(CursorDisplayMode::DynamicOverlay) {
+                            if let Err(err) = self.cursor_lease.hide_native() {
+                                tracing::warn!(
+                                    ?err,
+                                    "failed to re-hide native cursor after fingerprint capture"
+                                );
+                            }
                         }
                         self.last_mode = None;
                     }
@@ -536,6 +586,8 @@ impl AppRuntime {
         if self.desktop_suspended {
             self.tracker.reset_input_history();
             self.motion_coordinates.reset_input_history();
+            self.desktop_suspended = false;
+            self.desktop_cursors_restored = true;
         }
         let snap = self.tracker.sample_cursor(now_sec)?;
         let monitor_dpi = cursor_platform_win::dpi::dpi_for_point(
@@ -721,9 +773,11 @@ impl AppRuntime {
             self.shell_guard.invalidate_z_order();
             self.overlay.hide();
             self.extended_hider.set_hidden(false);
-            if self.cursor_lease.is_blank() && !self.restore_visible_cursors_for_fallback() {
+            self.desktop_cursors_restored =
+                !self.cursor_lease.is_blank() || self.restore_visible_cursors_for_fallback();
+            if !self.desktop_cursors_restored {
                 tracing::warn!(
-                    "failed to restore visible system cursors while suspending for inactive desktop"
+                    "failed to restore visible system cursors while suspending for inactive desktop; will retry"
                 );
             }
             self.scene.reset_pointer();
@@ -733,6 +787,13 @@ impl AppRuntime {
             self.last_mode = None;
             self.presentation_gate = PresentationGate::default();
             self.desktop_suspended = true;
+        } else if !self.desktop_cursors_restored || self.extended_hider.is_hidden() {
+            self.extended_hider.set_hidden(false);
+            if self.cursor_lease.is_blank() {
+                self.desktop_cursors_restored = self.restore_visible_cursors_for_fallback();
+            } else {
+                self.desktop_cursors_restored = true;
+            }
         }
         self.timer.set_active(false);
     }

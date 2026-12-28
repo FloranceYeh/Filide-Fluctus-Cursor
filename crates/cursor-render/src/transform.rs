@@ -55,12 +55,25 @@ impl FrameTransform<'_> {
         self.morph_t = frame.morph_t;
         self.switch_center = frame.center_offset;
         self.opacity *= frame.opacity;
-        let mut sample = frame.sample;
-        self.motion_pivot = frame.pivot;
-        if self.switch_center.is_some() {
-            self.center_sample = sample;
-            // Keep opacity and dot/trail channels in the normal composite.
-            sample = MotionSample {
+        let sample = frame.sample;
+        if self.switch_center.is_some() || frame.pivot == MotionPivot::VisualCenter {
+            let center_part = MotionSample {
+                scale_uniform: sample.scale_uniform,
+                scale_along: sample.scale_along,
+                scale_across: sample.scale_across,
+                rotate_deg: sample.rotate_deg,
+                shear: sample.shear,
+                translate_along: sample.translate_along,
+                translate_across: sample.translate_across,
+                bend_tail: sample.bend_tail,
+                wave_amplitude: sample.wave_amplitude,
+                wave_frequency: sample.wave_frequency,
+                twist_deg: sample.twist_deg,
+                ..Default::default()
+            };
+            self.center_sample = self.center_sample.combine(&center_part);
+            // Keep global opacity, screen translation, and dot/trail channels strictly once.
+            let global_part = MotionSample {
                 opacity: sample.opacity,
                 translate_screen_x: sample.translate_screen_x,
                 translate_screen_y: sample.translate_screen_y,
@@ -69,8 +82,10 @@ impl FrameTransform<'_> {
                 trail_opacity: sample.trail_opacity,
                 ..Default::default()
             };
+            self.motion_sample = self.motion_sample.combine(&global_part);
+        } else {
+            self.motion_sample = self.motion_sample.combine(&sample);
         }
-        self.motion_sample = self.motion_sample.combine(&sample);
         self
     }
 }
@@ -100,5 +115,50 @@ impl Default for FrameTransform<'_> {
             motion_sample: MotionSample::default(),
             time_sec: 0.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_transition_applies_opacity_and_screen_translation_once_and_preserves_state() {
+        let base = FrameTransform {
+            motion_pivot: MotionPivot::Hotspot,
+            center_sample: MotionSample {
+                rotate_deg: 15.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let frame = TransitionFrame {
+            kind: CursorKind::Text,
+            scale_xy: Vec2::ONE,
+            morph_from: None,
+            morph_t: 0.5,
+            center_offset: Some(Vec2::new(4.0, 5.0)),
+            opacity: 1.0,
+            pivot: MotionPivot::VisualCenter,
+            sample: MotionSample {
+                opacity: 0.3,
+                translate_screen_x: 6.0,
+                translate_screen_y: -4.0,
+                scale_uniform: 0.8,
+                rotate_deg: 10.0,
+                ..Default::default()
+            },
+            active: true,
+        };
+        let combined = base.with_transition(frame);
+        assert!((combined.motion_sample.opacity - 0.3).abs() < 1e-5);
+        assert!((combined.center_sample.opacity - 1.0).abs() < 1e-5);
+        assert!((combined.motion_sample.translate_screen_x - 6.0).abs() < 1e-5);
+        assert!((combined.center_sample.translate_screen_x - 0.0).abs() < 1e-5);
+        assert!((combined.motion_sample.translate_screen_y + 4.0).abs() < 1e-5);
+        assert!((combined.center_sample.translate_screen_y - 0.0).abs() < 1e-5);
+        assert!((combined.center_sample.rotate_deg - 25.0).abs() < 1e-5);
+        assert!((combined.center_sample.scale_uniform - 0.8).abs() < 1e-5);
+        assert_eq!(combined.motion_pivot, MotionPivot::Hotspot);
     }
 }

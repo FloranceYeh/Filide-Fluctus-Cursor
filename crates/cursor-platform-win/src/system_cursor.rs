@@ -34,6 +34,8 @@ pub struct CursorSchemeBackup {
     pub session_id: String,
     pub saved_at_unix: u64,
     pub registry_entries: Vec<(String, Option<String>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registry_types: Vec<(String, u32)>,
 }
 
 impl CursorSchemeBackup {
@@ -44,14 +46,15 @@ impl CursorSchemeBackup {
             .unwrap_or(0);
 
         #[cfg(windows)]
-        let registry_entries = capture_registry_cursors()?;
+        let (registry_entries, registry_types) = capture_registry_cursors()?;
         #[cfg(not(windows))]
-        let registry_entries = Vec::new();
+        let (registry_entries, registry_types) = (Vec::new(), Vec::new());
 
         Ok(Self {
             session_id,
             saved_at_unix,
             registry_entries,
+            registry_types,
         })
     }
 
@@ -76,7 +79,7 @@ impl CursorSchemeBackup {
     pub fn apply_restore(&self) -> Result<(), PlatformError> {
         #[cfg(windows)]
         {
-            restore_registry_cursors(&self.registry_entries)?;
+            restore_registry_cursors(&self.registry_entries, &self.registry_types)?;
             reload_system_cursors()?;
             Ok(())
         }
@@ -298,7 +301,9 @@ fn reload_system_cursors() -> Result<(), PlatformError> {
 }
 
 #[cfg(windows)]
-fn capture_registry_cursors() -> Result<Vec<(String, Option<String>)>, PlatformError> {
+#[allow(clippy::type_complexity)]
+fn capture_registry_cursors(
+) -> Result<(Vec<(String, Option<String>)>, Vec<(String, u32)>), PlatformError> {
     use windows::core::w;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
@@ -316,12 +321,13 @@ fn capture_registry_cursors() -> Result<Vec<(String, Option<String>)>, PlatformE
         )
     };
     if status.is_err() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
 
     let total_names = crate::cursor_mappings::STANDARD_CURSOR_SLOTS.len()
         + crate::cursor_mappings::REGISTRY_ONLY_CURSOR_NAMES.len();
     let mut entries = Vec::with_capacity(total_names);
+    let mut types = Vec::with_capacity(total_names);
     for name in crate::cursor_mappings::STANDARD_CURSOR_SLOTS
         .iter()
         .map(|s| s.registry_name)
@@ -331,18 +337,37 @@ fn capture_registry_cursors() -> Result<Vec<(String, Option<String>)>, PlatformE
                 .copied(),
         )
     {
-        let value = read_reg_string(hkey, name);
-        entries.push((name.to_owned(), value));
+        match read_reg_string(hkey, name) {
+            Ok(Some((value, reg_type))) => {
+                entries.push((name.to_owned(), Some(value)));
+                types.push((name.to_owned(), reg_type));
+            }
+            Ok(None) => {
+                entries.push((name.to_owned(), None));
+            }
+            Err(err) => {
+                // Skip entries we failed to read so restore will never delete them.
+                tracing::warn!(
+                    name,
+                    ?err,
+                    "skipping unreadable cursor registry value during backup"
+                );
+            }
+        }
     }
 
     // SAFETY: `hkey` was successfully opened by `RegOpenKeyExW`.
     let _ = unsafe { RegCloseKey(hkey) };
-    Ok(entries)
+    Ok((entries, types))
 }
 
 #[cfg(windows)]
-fn read_reg_string(hkey: windows::Win32::System::Registry::HKEY, name: &str) -> Option<String> {
+fn read_reg_string(
+    hkey: windows::Win32::System::Registry::HKEY,
+    name: &str,
+) -> Result<Option<(String, u32)>, PlatformError> {
     use windows::core::HSTRING;
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows::Win32::System::Registry::{RegQueryValueExW, REG_VALUE_TYPE};
 
     let value_name = HSTRING::from(name);
@@ -360,8 +385,16 @@ fn read_reg_string(hkey: windows::Win32::System::Registry::HKEY, name: &str) -> 
             Some(&mut byte_len),
         )
     };
-    if status.is_err() || byte_len == 0 {
-        return None;
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    if status.is_err() {
+        return Err(PlatformError::Win32(format!(
+            "RegQueryValueExW({name}) size query failed: {status:?}"
+        )));
+    }
+    if byte_len == 0 {
+        return Ok(Some((String::new(), reg_type.0)));
     }
 
     let mut buf = vec![0u8; byte_len as usize];
@@ -376,24 +409,33 @@ fn read_reg_string(hkey: windows::Win32::System::Registry::HKEY, name: &str) -> 
             Some(&mut byte_len),
         )
     };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
     if status.is_err() {
-        return None;
+        return Err(PlatformError::Win32(format!(
+            "RegQueryValueExW({name}) read failed: {status:?}"
+        )));
     }
 
-    let u16_slice: Vec<u16> = buf
+    let valid_len = (byte_len as usize).min(buf.len());
+    let u16_slice: Vec<u16> = buf[..valid_len]
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .take_while(|&ch| ch != 0)
         .collect();
-    Some(String::from_utf16_lossy(&u16_slice))
+    Ok(Some((String::from_utf16_lossy(&u16_slice), reg_type.0)))
 }
 
 #[cfg(windows)]
-fn restore_registry_cursors(entries: &[(String, Option<String>)]) -> Result<(), PlatformError> {
+fn restore_registry_cursors(
+    entries: &[(String, Option<String>)],
+    types: &[(String, u32)],
+) -> Result<(), PlatformError> {
     use windows::core::{w, HSTRING};
     use windows::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-        KEY_SET_VALUE, REG_EXPAND_SZ,
+        KEY_SET_VALUE, REG_EXPAND_SZ, REG_VALUE_TYPE,
     };
 
     if entries.is_empty() {
@@ -426,10 +468,13 @@ fn restore_registry_cursors(entries: &[(String, Option<String>)]) -> Result<(), 
                 let byte_slice: &[u8] =
                     // SAFETY: Reinterpreting initialized `u16` slice as bytes with matching length.
                     unsafe { std::slice::from_raw_parts(wide.as_ptr().cast(), wide.len() * 2) };
+                let reg_type = types
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, t)| REG_VALUE_TYPE(*t))
+                    .unwrap_or(REG_EXPAND_SZ);
                 // SAFETY: `hkey` is open with KEY_SET_VALUE and `byte_slice` is null-terminated UTF-16.
-                let _ = unsafe {
-                    RegSetValueExW(hkey, &value_name, 0, REG_EXPAND_SZ, Some(byte_slice))
-                };
+                let _ = unsafe { RegSetValueExW(hkey, &value_name, 0, reg_type, Some(byte_slice)) };
             }
             None => {
                 // SAFETY: Removing value only if it did not exist in the original backup.
