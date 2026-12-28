@@ -59,6 +59,9 @@ impl PointerAnimator {
                 .and_then(|id| registry.get(id))
             {
                 frame.motion_pivot = motion.pivot;
+                if motion.id == "extra-comet" && config.custom_comet_trail {
+                    frame.trail_color = Some(config.comet_trail_color);
+                }
             }
         } else {
             self.movement.reset();

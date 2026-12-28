@@ -8,6 +8,8 @@ use glam::Vec2;
 pub struct FrameTransform<'a> {
     /// Screen-relative offsets in logical animation units. Radii use pack units.
     pub trail: &'a [TrailPoint],
+    /// Optional trail-only tint. The hotspot keeps its normal palette and inversion.
+    pub trail_color: Option<[u8; 3]>,
     /// Hotspot displacement from the frame center, in logical animation units.
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
@@ -94,6 +96,7 @@ impl Default for FrameTransform<'_> {
     fn default() -> Self {
         Self {
             trail: &[],
+            trail_color: None,
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
             angle_rad: 0.0,

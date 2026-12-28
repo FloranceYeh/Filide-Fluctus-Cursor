@@ -527,6 +527,9 @@ pub struct Config {
     pub motion_param_overrides: BTreeMap<String, BTreeMap<String, ParamValue>>,
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
+    /// Keep the last custom RGB even while the Extra comet follows the theme.
+    pub custom_comet_trail: bool,
+    pub comet_trail_color: [u8; 3],
     pub cursor_size_scale: f32,
     /// Incremented each time the user explicitly clicks the "sync static cursor" button.
     pub static_sync_revision: u64,
@@ -602,6 +605,8 @@ impl Default for Config {
             motion_param_overrides: BTreeMap::new(),
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
+            custom_comet_trail: false,
+            comet_trail_color: [5, 150, 105],
             cursor_size_scale: 1.0,
             static_sync_revision: 0,
             hide_native_cursor: true,

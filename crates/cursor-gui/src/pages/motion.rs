@@ -75,6 +75,32 @@ impl SettingsApp {
                 if motion.operator.is_none() {
                     self.dirty |=
                         render_motion_params(ui, "move", motion, &mut self.config, tokens);
+                    if motion.id == "extra-comet" {
+                        let enabled = matches!(
+                            self.config.effective_motion_params(motion).get("trail"),
+                            Some(cursor_core::ParamValue::Bool(true))
+                        );
+                        ui.push_id("comet_trail_color", |ui| {
+                            ui.add_enabled_ui(enabled, |ui| {
+                                self.dirty |= md3_switch_row(
+                                    ui,
+                                    "自定义拖尾颜色",
+                                    "关闭时跟随主题色。仅影响尾迹，原点仍遵循光标反色设置。",
+                                    &mut self.config.custom_comet_trail,
+                                    tokens,
+                                );
+                                if self.config.custom_comet_trail {
+                                    ui.horizontal(|ui| {
+                                        field_label(ui, "拖尾颜色", tokens);
+                                        let rgb = &mut self.config.comet_trail_color;
+                                        self.dirty |= crate::seed_color_picker::show(ui, rgb);
+                                        let [r, g, b] = *rgb;
+                                        ui.monospace(format!("#{r:02X}{g:02X}{b:02X}"));
+                                    });
+                                }
+                            });
+                        });
+                    }
                 }
             }
 

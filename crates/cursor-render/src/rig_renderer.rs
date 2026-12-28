@@ -317,6 +317,7 @@ impl RigVectorRenderer {
     pub fn set_invert_mask_enabled(&mut self, enabled: bool) {
         if self.invert_mask_enabled != enabled {
             self.invert_mask_enabled = enabled;
+            self.last_pose = None;
             if !enabled {
                 self.has_invert_mask = false;
             }
@@ -592,6 +593,44 @@ impl RigVectorRenderer {
         }
     }
 
+    fn morph_pair(
+        &self,
+        (from_kind, from, from_palette): (CursorKind, &PackCursor, &PackPalette),
+        (to_kind, to, to_palette): (CursorKind, &PackCursor, &PackPalette),
+    ) -> std::cell::RefMut<'_, MorphPair> {
+        let switching = from_kind != to_kind;
+        // Contour extraction/alignment is independent of per-frame movement, dot, AA, or pivot.
+        std::cell::RefMut::map(self.morph_cache.borrow_mut(), |cache| {
+            if cache
+                .as_ref()
+                .is_some_and(|m| m.kinds != (from_kind, to_kind))
+            {
+                *cache = None;
+            }
+            cache.get_or_insert_with(|| {
+                let (to_pts, to_style) =
+                    extract_primary_contour(to, to_palette, self.seed_color, self.theme);
+                let (from_pts, from_style) = if switching {
+                    extract_primary_contour(from, from_palette, self.seed_color, self.theme)
+                } else {
+                    (to_pts.clone(), to_style.clone())
+                };
+                let to_pts = if switching {
+                    align_cyclic(&from_pts, &to_pts)
+                } else {
+                    to_pts
+                };
+                MorphPair {
+                    kinds: (from_kind, to_kind),
+                    from_pts,
+                    to_pts,
+                    from_style,
+                    to_style,
+                }
+            })
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_path_morph(
         &self,
@@ -680,41 +719,14 @@ impl RigVectorRenderer {
         };
         let is_radial = from.is_radial(from_kind) || to.is_radial(to_kind);
 
-        // Contour extraction/alignment is independent of per-frame movement, dot, AA, or pivot.
-        let mut cache = self.morph_cache.borrow_mut();
-        if cache
-            .as_ref()
-            .is_some_and(|m| m.kinds != (from_kind, to_kind))
-        {
-            *cache = None;
-        }
+        let pair = self.morph_pair((from_kind, from, from_palette), (to_kind, to, to_palette));
         let MorphPair {
             from_pts,
             to_pts,
             from_style,
             to_style,
             ..
-        } = cache.get_or_insert_with(|| {
-            let (to_pts, to_style) =
-                extract_primary_contour(to, to_palette, self.seed_color, self.theme);
-            let (from_pts, from_style) = if switching {
-                extract_primary_contour(from, from_palette, self.seed_color, self.theme)
-            } else {
-                (to_pts.clone(), to_style.clone())
-            };
-            let to_pts = if switching {
-                align_cyclic(&from_pts, &to_pts)
-            } else {
-                to_pts
-            };
-            MorphPair {
-                kinds: (from_kind, to_kind),
-                from_pts,
-                to_pts,
-                from_style,
-                to_style,
-            }
-        });
+        } = &*pair;
 
         let mut contour = [Vec2::ZERO; MORPH_SAMPLES];
         for i in 0..MORPH_SAMPLES {
@@ -1359,7 +1371,9 @@ impl CursorRenderer for RigVectorRenderer {
             + transform.hotspot * self.output_scale.factor() * ssaa_scale;
         let scale = (transform.scale * self.raster_scale() * ssaa_scale).max(0.05);
         if !transform.trail.is_empty() {
-            let (accent, _) = self.dot_colors(palette);
+            let accent = transform
+                .trail_color
+                .unwrap_or_else(|| self.dot_colors(palette).0);
             draw_trail(
                 &mut target,
                 transform,
@@ -1374,10 +1388,44 @@ impl CursorRenderer for RigVectorRenderer {
             .morph_from
             .filter(|&k| k != kind)
             .and_then(|k| self.lookup_pack_cursor(k).map(|(c, p)| (k, c, p)));
-        let mut finished_mask: Option<Pixmap> = None;
+        let wants_invert = self.invert_mask_enabled
+            && (cursor.shapes.iter().any(|s| !s.invert.is_none())
+                || source.is_some_and(|(_, c, _)| c.shapes.iter().any(|s| !s.invert.is_none())));
+        let mut mask_pix = if wants_invert {
+            let tw = target.width();
+            let th = target.height();
+            let needs_alloc = cached_invert_mask
+                .as_ref()
+                .map_or(true, |m| m.width() != tw || m.height() != th);
+            if needs_alloc {
+                cached_invert_mask = Pixmap::new(tw, th);
+            }
+            if let Some(mut m) = cached_invert_mask.take() {
+                m.fill(Color::TRANSPARENT);
+                Some(m)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         if transform.motion_sample.dot_morph >= 1.0 {
             let radius = transform.motion_sample.dot_radius * scale;
             if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
+                // Keep the same primary path and transition boundary as render_path_morph.
+                // Only the dot contributes to the mask, never the trail below it.
+                let invert = if mask_pix.is_some() {
+                    let to = (kind, cursor, palette);
+                    let from = source.unwrap_or(to);
+                    let pair = self.morph_pair(from, to);
+                    if from.0 != kind && transform.morph_t < 0.5 {
+                        pair.from_style.invert
+                    } else {
+                        pair.to_style.invert
+                    }
+                } else {
+                    cursor_core::InvertTarget::None
+                };
                 let (fill, edge) = self.dot_colors(palette);
                 let opacity = (transform.opacity
                     * transform.motion_sample.opacity
@@ -1393,12 +1441,30 @@ impl CursorRenderer for RigVectorRenderer {
                     Transform::identity(),
                     None,
                 );
+                if invert.inverts_fill() {
+                    if let Some(mask) = &mut mask_pix {
+                        mask.fill_path(
+                            &path,
+                            &paint,
+                            FillRule::Winding,
+                            Transform::identity(),
+                            None,
+                        );
+                    }
+                }
                 paint.set_color_rgba8(edge[0], edge[1], edge[2], opacity);
                 let stroke = Stroke {
                     width: 1.25 * scale,
                     ..Default::default()
                 };
                 target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                if let Some(mask) = &mut mask_pix {
+                    if !invert.inverts_stroke() {
+                        // The unmarked outline covers part of the inverted fill.
+                        paint.blend_mode = tiny_skia::BlendMode::Clear;
+                    }
+                    mask.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                }
                 expand_transformed_bounds(
                     &mut dirty_bounds,
                     path.bounds(),
@@ -1408,27 +1474,6 @@ impl CursorRenderer for RigVectorRenderer {
             }
         } else if source.is_some() || transform.motion_sample.dot_morph > 0.0 {
             let (from_kind, from, from_palette) = source.unwrap_or((kind, cursor, palette));
-            let wants_invert = self.invert_mask_enabled
-                && (cursor.shapes.iter().any(|s| !s.invert.is_none())
-                    || from.shapes.iter().any(|s| !s.invert.is_none()));
-            let mut mask_pix = if wants_invert {
-                let tw = target.width();
-                let th = target.height();
-                let needs_alloc = cached_invert_mask
-                    .as_ref()
-                    .map_or(true, |m| m.width() != tw || m.height() != th);
-                if needs_alloc {
-                    cached_invert_mask = Pixmap::new(tw, th);
-                }
-                if let Some(mut m) = cached_invert_mask.take() {
-                    m.fill(Color::TRANSPARENT);
-                    Some(m)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
             self.render_path_morph(
                 &mut target,
                 mask_pix.as_mut(),
@@ -1442,32 +1487,11 @@ impl CursorRenderer for RigVectorRenderer {
                 ssaa_scale,
                 &mut dirty_bounds,
             );
-            finished_mask = mask_pix;
         } else {
             let [hx, hy] = cursor.hotspot;
             let xf = Transform::from_translate(-hx, -hy)
                 .post_scale(scale, scale)
                 .post_translate(center.x, center.y);
-            let wants_invert =
-                self.invert_mask_enabled && cursor.shapes.iter().any(|s| !s.invert.is_none());
-            let mut mask_pix = if wants_invert {
-                let tw = target.width();
-                let th = target.height();
-                let needs_alloc = cached_invert_mask
-                    .as_ref()
-                    .map_or(true, |m| m.width() != tw || m.height() != th);
-                if needs_alloc {
-                    cached_invert_mask = Pixmap::new(tw, th);
-                }
-                if let Some(mut m) = cached_invert_mask.take() {
-                    m.fill(Color::TRANSPARENT);
-                    Some(m)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
             self.draw_cursor_shapes(
                 &mut target,
                 mask_pix.as_mut(),
@@ -1481,10 +1505,9 @@ impl CursorRenderer for RigVectorRenderer {
                 1.0,
                 &mut dirty_bounds,
             );
-            finished_mask = mask_pix;
         }
 
-        if let Some(m) = finished_mask {
+        if let Some(m) = mask_pix {
             let (dw, dh) = if use_ssaa {
                 (self.pixmap.width(), self.pixmap.height())
             } else {
