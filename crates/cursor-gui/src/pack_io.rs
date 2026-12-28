@@ -43,13 +43,26 @@ pub(crate) fn load_config(path: &PathBuf) -> Result<Config> {
 }
 
 pub(crate) fn save_config(path: &PathBuf, config: &Config) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
     let json = serde_json::to_string_pretty(config)?;
-    fs::write(path, json)?;
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config.json");
+    let tmp = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+    fs::write(&tmp, json)?;
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err.into());
+    }
     Ok(())
 }
 
@@ -202,11 +215,20 @@ pub(crate) fn import_pack_file(
         .file_name()
         .ok_or_else(|| "无效的文件名".to_owned())?;
     let dest = packs_dir.join(file_name);
-    let same_file = fs::canonicalize(source).ok() == fs::canonicalize(&dest).ok();
+    let same_file =
+        matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
     if !same_file {
         fs::copy(source, &dest).map_err(|err| format!("复制光标包失败：{err}"))?;
     }
     Ok((dest, pack))
+}
+
+pub(crate) fn enable_cursor_pack(config: &mut Config, path: String) {
+    let mut paths = config.active_cursor_pack_paths();
+    paths.retain(|p| p != &path);
+    paths.push(path.clone());
+    config.enabled_cursor_packs = paths;
+    config.pack_path = Some(path);
 }
 
 pub(crate) fn enable_motion_pack(config: &mut Config, path: String) {
@@ -221,6 +243,13 @@ pub(crate) fn import_motion_pack_file(
     source: &Path,
     packs_dir: &Path,
 ) -> Result<(PathBuf, MotionPack), String> {
+    let is_ffmpack = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ffmpack"));
+    if !is_ffmpack {
+        return Err("仅支持导入 .ffmpack 动效包文件".to_owned());
+    }
     let pack = MotionPack::from_file(source)?;
     fs::create_dir_all(packs_dir)
         .map_err(|e| format!("无法创建动效包目录 '{}': {e}", packs_dir.display()))?;
@@ -228,7 +257,9 @@ pub(crate) fn import_motion_pack_file(
         .file_name()
         .ok_or_else(|| "无效的动效包文件名".to_owned())?;
     let dest = packs_dir.join(file_name);
-    if source != dest {
+    let same_file =
+        matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
+    if !same_file {
         fs::copy(source, &dest).map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
     }
     Ok((dest, pack))

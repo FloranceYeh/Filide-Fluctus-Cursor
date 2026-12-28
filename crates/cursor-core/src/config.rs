@@ -550,6 +550,9 @@ pub struct Config {
     /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
     #[serde(default)]
     pub exclude_from_capture: bool,
+    /// Persisted custom settings window logical size `[width, height]` (`None` uses default `1000×720`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gui_window_size: Option<[f32; 2]>,
     /// Render the cursor into a lazily allocated 2x supersampled buffer and box-downsample
     /// the cursor bounding box back to 1x to smooth edges on white backgrounds and fractional DPI.
     #[serde(default)]
@@ -595,6 +598,7 @@ impl Default for Config {
             associate_ffcpack: true,
             associate_ffmpack: true,
             exclude_from_capture: false,
+            gui_window_size: None,
             supersample_2x: false,
             follow_display_refresh: Some(true),
             max_fps: 144,
@@ -611,6 +615,27 @@ impl Default for Config {
 }
 
 impl Config {
+    pub const DEFAULT_GUI_WINDOW_SIZE: [f32; 2] = [1000.0, 720.0];
+    pub const MIN_GUI_WINDOW_SIZE: [f32; 2] = [760.0, 560.0];
+    pub const MAX_GUI_WINDOW_SIZE: [f32; 2] = [3840.0, 2160.0];
+
+    pub fn clamp_gui_window_size(size: [f32; 2]) -> [f32; 2] {
+        let [w, h] = size;
+        if !w.is_finite() || !h.is_finite() {
+            return Self::DEFAULT_GUI_WINDOW_SIZE;
+        }
+        [
+            w.clamp(Self::MIN_GUI_WINDOW_SIZE[0], Self::MAX_GUI_WINDOW_SIZE[0]),
+            h.clamp(Self::MIN_GUI_WINDOW_SIZE[1], Self::MAX_GUI_WINDOW_SIZE[1]),
+        ]
+    }
+
+    pub fn resolved_gui_window_size(&self) -> [f32; 2] {
+        self.gui_window_size
+            .map(Self::clamp_gui_window_size)
+            .unwrap_or(Self::DEFAULT_GUI_WINDOW_SIZE)
+    }
+
     pub fn follows_display_refresh(&self) -> bool {
         self.follow_display_refresh.unwrap_or(false)
     }

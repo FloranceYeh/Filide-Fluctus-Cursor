@@ -2,14 +2,107 @@ use eframe::egui;
 
 use super::*;
 
+#[cfg(not(target_os = "macos"))]
+fn detect_resize_direction(
+    rect: egui::Rect,
+    pos: egui::Pos2,
+) -> Option<(egui::ResizeDirection, egui::CursorIcon)> {
+    const EDGE: f32 = 6.0;
+    const CORNER: f32 = 12.0;
+    const NE_CORNER: f32 = 5.0; // Stay disjoint from the top-right Close button pill.
+
+    let near_left = pos.x <= rect.left() + EDGE;
+    let near_right = pos.x >= rect.right() - EDGE;
+    let near_top = pos.y <= rect.top() + EDGE;
+    let near_bottom = pos.y >= rect.bottom() - EDGE;
+
+    let corner_left = pos.x <= rect.left() + CORNER;
+    let corner_right = pos.x >= rect.right() - CORNER;
+    let corner_top = pos.y <= rect.top() + CORNER;
+    let corner_bottom = pos.y >= rect.bottom() - CORNER;
+
+    if (near_top && corner_left) || (near_left && corner_top) {
+        Some((
+            egui::ResizeDirection::NorthWest,
+            egui::CursorIcon::ResizeNwSe,
+        ))
+    } else if (near_bottom && corner_right) || (near_right && corner_bottom) {
+        Some((
+            egui::ResizeDirection::SouthEast,
+            egui::CursorIcon::ResizeNwSe,
+        ))
+    } else if (near_bottom && corner_left) || (near_left && corner_bottom) {
+        Some((
+            egui::ResizeDirection::SouthWest,
+            egui::CursorIcon::ResizeNeSw,
+        ))
+    } else if pos.y <= rect.top() + NE_CORNER && pos.x >= rect.right() - NE_CORNER {
+        Some((
+            egui::ResizeDirection::NorthEast,
+            egui::CursorIcon::ResizeNeSw,
+        ))
+    } else if near_left {
+        Some((
+            egui::ResizeDirection::West,
+            egui::CursorIcon::ResizeHorizontal,
+        ))
+    } else if near_right {
+        Some((
+            egui::ResizeDirection::East,
+            egui::CursorIcon::ResizeHorizontal,
+        ))
+    } else if near_top {
+        Some((
+            egui::ResizeDirection::North,
+            egui::CursorIcon::ResizeVertical,
+        ))
+    } else if near_bottom {
+        Some((
+            egui::ResizeDirection::South,
+            egui::CursorIcon::ResizeVertical,
+        ))
+    } else {
+        None
+    }
+}
+
 pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens) {
-    // Seamless frameless MD3 shell with fixed 14 px rounded corners: paint the
-    // rounded background once, and keep individual panels transparent so square
-    // corners never poke past the window frame.
+    let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let corner_radius = if is_maximized {
+        0
+    } else {
+        LayoutTokens::WINDOW_CORNER_RADIUS
+    };
     let screen_rect = ctx.screen_rect();
+
+    // Handle frameless 8-direction edge/corner resizing on non-macOS when not maximized.
+    // macOS uses native decorations and handles resizing through AppKit.
+    #[cfg(not(target_os = "macos"))]
+    if !is_maximized {
+        let (hover_pos, primary_pressed) = ctx.input(|i| {
+            (
+                i.pointer.hover_pos(),
+                i.pointer.button_pressed(egui::PointerButton::Primary),
+            )
+        });
+        if let Some(pos) = hover_pos {
+            if let Some((dir, icon)) = detect_resize_direction(screen_rect, pos) {
+                ctx.set_cursor_icon(icon);
+                if primary_pressed {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+                }
+            }
+        }
+    }
+
+    // Track user drag-resized window size with debounce so it persists across restarts.
+    app.track_window_resize(screen_rect.size(), is_maximized, ctx);
+
+    // Seamless frameless MD3 shell: paint the rounded background once, and keep
+    // individual panels transparent so square corners never poke past the window frame.
     ctx.layer_painter(egui::LayerId::background()).rect_filled(
         screen_rect,
-        CornerRadius::same(LayoutTokens::WINDOW_CORNER_RADIUS),
+        CornerRadius::same(corner_radius),
         tokens.surface_container,
     );
 
@@ -28,13 +121,21 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // On Windows/Linux reserve room for custom close/minimize pills (72 px).
+                // On Windows/Linux reserve room for custom close/maximize/minimize pills (108 px).
                 // On macOS native traffic lights occupy the left margin instead.
-                let right_reserve = if cfg!(target_os = "macos") { 0.0 } else { 72.0 };
+                let right_reserve = if cfg!(target_os = "macos") {
+                    0.0
+                } else {
+                    108.0
+                };
                 let drag_width = (ui.available_width() - right_reserve).max(60.0);
-                let (drag_rect, drag_resp) =
-                    ui.allocate_exact_size(egui::vec2(drag_width, 28.0), egui::Sense::drag());
-                if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                let (drag_rect, drag_resp) = ui.allocate_exact_size(
+                    egui::vec2(drag_width, 28.0),
+                    egui::Sense::click_and_drag(),
+                );
+                if drag_resp.double_clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
+                } else if drag_resp.drag_started_by(egui::PointerButton::Primary) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
                 ui.painter().text(
@@ -62,6 +163,56 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+
+                        let max_resp = ui
+                            .add_sized(
+                                egui::vec2(28.0, 26.0),
+                                egui::Button::new("")
+                                    .fill(tokens.surface_container_high)
+                                    .stroke(Stroke::NONE)
+                                    .corner_radius(CornerRadius::same(13)),
+                            )
+                            .on_hover_text(if is_maximized { "还原" } else { "最大化" });
+                        let max_c = max_resp.rect.center();
+                        let icon_stroke = Stroke::new(1.3_f32, tokens.on_surface);
+                        if is_maximized {
+                            let back = egui::Rect::from_center_size(
+                                max_c + egui::vec2(1.5, -1.5),
+                                egui::vec2(8.0, 8.0),
+                            );
+                            let front = egui::Rect::from_center_size(
+                                max_c + egui::vec2(-1.5, 1.5),
+                                egui::vec2(8.0, 8.0),
+                            );
+                            ui.painter().rect_stroke(
+                                back,
+                                CornerRadius::same(1),
+                                icon_stroke,
+                                egui::StrokeKind::Inside,
+                            );
+                            ui.painter().rect_filled(
+                                front,
+                                CornerRadius::same(1),
+                                tokens.surface_container_high,
+                            );
+                            ui.painter().rect_stroke(
+                                front,
+                                CornerRadius::same(1),
+                                icon_stroke,
+                                egui::StrokeKind::Inside,
+                            );
+                        } else {
+                            let sq = egui::Rect::from_center_size(max_c, egui::vec2(9.0, 9.0));
+                            ui.painter().rect_stroke(
+                                sq,
+                                CornerRadius::same(1),
+                                icon_stroke,
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if max_resp.clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
                         }
 
                         let min_btn = egui::Button::new(
@@ -101,7 +252,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         });
 
     // Content area sits inside the shell with a rounded top-left corner and a
-    // bottom-right corner matching the outer 14 px window frame.
+    // bottom-right corner matching the outer window frame.
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
@@ -116,7 +267,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                     nw: LayoutTokens::CONTENT_NW_RADIUS,
                     ne: 0,
                     sw: 0,
-                    se: LayoutTokens::WINDOW_CORNER_RADIUS,
+                    se: corner_radius,
                 })
                 .inner_margin(Margin::same(0))
                 .show(ui, |ui| {
@@ -203,7 +354,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                     app.static_sync_prompt_visible = false;
                                     app.dirty = true;
                                     app.save();
-                                    app.status_text = "已同步静态回退光标".to_owned();
+                                    app.set_status("已同步静态回退光标");
                                 }
                                 if chip_button(ui, false, "暂不", tokens).clicked() {
                                     app.static_sync_prompt_visible = false;
@@ -213,15 +364,28 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                 });
     }
 
-    // Subtle outer border around the frameless window so edges stay crisp on any wallpaper.
-    ctx.layer_painter(egui::LayerId::new(
+    // Subtle outer border and bottom-right resize grip hint on the frameless window.
+    let fg_painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("frameless_border"),
-    ))
-    .rect_stroke(
+    ));
+    fg_painter.rect_stroke(
         screen_rect,
-        CornerRadius::same(LayoutTokens::WINDOW_CORNER_RADIUS),
+        CornerRadius::same(corner_radius),
         Stroke::new(1.0_f32, tokens.outline_variant),
         egui::StrokeKind::Inside,
     );
+    #[cfg(not(target_os = "macos"))]
+    if !is_maximized {
+        let grip = Stroke::new(1.2_f32, tokens.outline_variant);
+        let rb = screen_rect.right_bottom();
+        fg_painter.line_segment(
+            [rb + egui::vec2(-11.0, -5.0), rb + egui::vec2(-5.0, -11.0)],
+            grip,
+        );
+        fg_painter.line_segment(
+            [rb + egui::vec2(-7.5, -4.5), rb + egui::vec2(-4.5, -7.5)],
+            grip,
+        );
+    }
 }

@@ -52,3 +52,27 @@ fn monitor_refresh_migration_and_manual_cap() {
     restored.follow_display_refresh = Some(false);
     assert_eq!(restored.active_frame_period(360.0), period(90.0));
 }
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn gui_window_size_defaults_clamps_and_round_trips() {
+    let mut cfg = Config::default();
+    assert_eq!(cfg.gui_window_size, None);
+    assert_eq!(
+        cfg.resolved_gui_window_size(),
+        Config::DEFAULT_GUI_WINDOW_SIZE
+    );
+    cfg.gui_window_size = Some([300.0, 200.0]);
+    assert_eq!(cfg.resolved_gui_window_size(), Config::MIN_GUI_WINDOW_SIZE);
+    cfg.gui_window_size = Some([9999.0, 9999.0]);
+    assert_eq!(cfg.resolved_gui_window_size(), Config::MAX_GUI_WINDOW_SIZE);
+    cfg.gui_window_size = Some([f32::NAN, 800.0]);
+    assert_eq!(
+        cfg.resolved_gui_window_size(),
+        Config::DEFAULT_GUI_WINDOW_SIZE
+    );
+    cfg.gui_window_size = Some([1200.0, 800.0]);
+    let json = serde_json::to_string(&cfg).unwrap();
+    let decoded: Config = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded.gui_window_size, Some([1200.0, 800.0]));
+}

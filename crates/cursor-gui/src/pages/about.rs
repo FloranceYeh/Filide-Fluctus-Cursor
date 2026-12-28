@@ -228,16 +228,6 @@ pub(crate) fn percent_encode_query_value(input: &str) -> String {
     out
 }
 
-pub(crate) fn open_directory(dir: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    let status = std::process::Command::new("explorer").arg(dir).spawn();
-    #[cfg(target_os = "macos")]
-    let status = std::process::Command::new("open").arg(dir).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let status = std::process::Command::new("xdg-open").arg(dir).spawn();
-    status.map(|_| ()).map_err(|e| e.to_string())
-}
-
 impl SettingsApp {
     pub(crate) fn render_playground(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "关于", tokens);
@@ -327,329 +317,340 @@ impl SettingsApp {
 
         ui.add_space(10.0);
 
-        let avail_w = ui.available_width().max(440.0);
+        let avail_w = ui.available_width().max(260.0);
         // Leave a small bottom margin so the Issue card fills the viewport without triggering outer scroll.
-        let remaining_h = (ui.available_height() - 12.0).max(240.0);
-        let gap = 12.0_f32;
-        let left_w = ((avail_w - gap) * 0.34).clamp(185.0, 240.0);
-        let right_w = (avail_w - gap - left_w).max(240.0);
+        let remaining_h = (ui.available_height() - 12.0).max(260.0);
+        let two_column = avail_w >= 540.0;
 
-        ui.horizontal_top(|ui| {
-            // Left column: Related projects.
-            ui.allocate_ui_with_layout(
-                egui::vec2(left_w, 0.0),
-                egui::Layout::top_down(egui::Align::LEFT),
-                |ui| {
-                    md3_card(ui, tokens, |ui| {
+        let render_left_cards = |app: &mut Self, ui: &mut egui::Ui| {
+            md3_card(ui, tokens, |ui| {
+                ui.label(
+                    egui::RichText::new("相关项目")
+                        .size(14.0)
+                        .family(semibold_family())
+                        .color(tokens.on_surface),
+                );
+                ui.add_space(8.0);
+
+                for (label, url, hint) in [
+                    (
+                        "GitHub 主页 ↗",
+                        GITHUB_HOME_URL,
+                        "打开 FloranceYeh GitHub 主页",
+                    ),
+                    ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
+                    ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
+                    ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
+                ] {
+                    let btn = egui::Button::new(
+                        egui::RichText::new(label)
+                            .size(12.0)
+                            .color(tokens.on_surface),
+                    )
+                    .fill(tokens.surface_container)
+                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                    .corner_radius(CornerRadius::same(10))
+                    .min_size(egui::vec2(ui.available_width(), 32.0));
+                    if ui
+                        .add(btn)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    }
+                    ui.add_space(6.0);
+                }
+            });
+
+            ui.add_space(10.0);
+
+            md3_card(ui, tokens, |ui| {
+                ui.label(
+                    egui::RichText::new("快捷操作")
+                        .size(14.0)
+                        .family(semibold_family())
+                        .color(tokens.on_surface),
+                );
+                ui.add_space(8.0);
+
+                let open_dir_btn = egui::Button::new(
+                    egui::RichText::new("打开配置目录")
+                        .size(12.0)
+                        .color(tokens.on_surface),
+                )
+                .fill(tokens.surface_container)
+                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                .corner_radius(CornerRadius::same(10))
+                .min_size(egui::vec2(ui.available_width(), 32.0));
+                if ui
+                    .add(open_dir_btn)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("在文件管理器中打开配置文件所在目录")
+                    .clicked()
+                {
+                    let dir = app
+                        .config_path
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or_else(|| Path::new("."));
+                    match app.services.open_folder(dir) {
+                        Ok(()) => {
+                            app.issue_feedback = Some("已打开配置目录".to_owned());
+                        }
+                        Err(err) => {
+                            app.issue_feedback = Some(format!("无法打开配置目录: {err}"));
+                        }
+                    }
+                }
+
+                ui.add_space(6.0);
+
+                let copy_diag_btn = egui::Button::new(
+                    egui::RichText::new("复制诊断信息")
+                        .size(12.0)
+                        .color(tokens.on_surface),
+                )
+                .fill(tokens.surface_container)
+                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                .corner_radius(CornerRadius::same(10))
+                .min_size(egui::vec2(ui.available_width(), 32.0));
+                if ui
+                    .add(copy_diag_btn)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
+                    .clicked()
+                {
+                    let diagnostics = app.services.diagnostics();
+                    let diag = build_diagnostics_text(
+                        &app.config,
+                        &diagnostics.os_version,
+                        diagnostics.elevated,
+                        diagnostics.system_dpi,
+                    );
+                    ui.ctx().copy_text(diag);
+                    app.issue_feedback = Some("已复制诊断信息到剪贴板".to_owned());
+                }
+            });
+        };
+
+        let render_issue_card = |app: &mut Self, ui: &mut egui::Ui, card_w: f32, card_h: f32| {
+            let card_inner_w = (card_w - 30.0).max(180.0);
+            let card_inner_h = (card_h - 30.0).max(200.0);
+            egui::Frame::NONE
+                .fill(tokens.surface_container_low)
+                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_min_width(card_inner_w);
+                    ui.set_max_width(card_inner_w);
+                    ui.set_min_height(card_inner_h);
+                    ui.set_max_height(card_inner_h);
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            egui::RichText::new("相关项目")
-                                .size(14.0)
+                            egui::RichText::new("开源协议：")
+                                .size(12.5)
+                                .color(tokens.on_surface_variant),
+                        );
+                        ui.label(
+                            egui::RichText::new("GPL-3.0-only")
+                                .size(12.5)
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
                         );
-                        ui.add_space(8.0);
-
-                        for (label, url, hint) in [
-                            (
-                                "GitHub 主页 ↗",
-                                GITHUB_HOME_URL,
-                                "打开 FloranceYeh GitHub 主页",
-                            ),
-                            ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
-                            ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
-                            ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
-                        ] {
-                            let btn = egui::Button::new(
-                                egui::RichText::new(label)
-                                    .size(12.0)
-                                    .color(tokens.on_surface),
-                            )
-                            .fill(tokens.surface_container)
-                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                            .corner_radius(CornerRadius::same(10))
-                            .min_size(egui::vec2(ui.available_width(), 32.0));
-                            if ui
-                                .add(btn)
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(hint)
-                                .clicked()
-                            {
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                            }
-                            ui.add_space(6.0);
-                        }
+                        ui.label(
+                            egui::RichText::new("· 作者：FloranceYeh")
+                                .size(12.0)
+                                .color(tokens.on_surface_variant),
+                        );
                     });
 
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
-                    md3_card(ui, tokens, |ui| {
-                        ui.label(
-                            egui::RichText::new("快捷操作")
-                                .size(14.0)
-                                .family(semibold_family())
-                                .color(tokens.on_surface),
+                    let prev_template = app.issue_template;
+                    sub_tab_bar_compact(
+                        ui,
+                        &mut app.issue_template,
+                        &[
+                            (IssueTemplate::BugReport, "漏洞报告"),
+                            (IssueTemplate::FeatureRequest, "功能请求"),
+                            (IssueTemplate::Question, "使用咨询"),
+                        ],
+                        tokens,
+                    );
+                    if app.issue_template != prev_template {
+                        let diagnostics = app.services.diagnostics();
+                        app.issue_title = default_issue_title(app.issue_template).to_owned();
+                        app.issue_draft = build_issue_template(
+                            app.issue_template,
+                            &app.config,
+                            &diagnostics.os_version,
+                            diagnostics.elevated,
+                            diagnostics.system_dpi,
                         );
-                        ui.add_space(8.0);
+                        app.issue_feedback = Some("已切换 Issue 模板".to_owned());
+                    }
 
-                        let open_dir_btn = egui::Button::new(
-                            egui::RichText::new("打开配置目录")
+                    ui.add_space(8.0);
+
+                    let title_w = (ui.available_width() - 2.0).max(120.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.issue_title)
+                            .desired_width(title_w)
+                            .font(egui::FontId::proportional(12.5))
+                            .margin(Margin {
+                                left: 10,
+                                right: 10,
+                                top: 6,
+                                bottom: 6,
+                            })
+                            .hint_text("Issue 标题（必填）"),
+                    );
+
+                    ui.add_space(6.0);
+
+                    // Reserve space at the bottom for spacing + submit row (8 + 34 + 6 margin).
+                    let editor_h = (ui.available_height() - 48.0).max(110.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("about_issue_draft_scroll")
+                        .max_height(editor_h)
+                        .min_scrolled_height(editor_h)
+                        .show(ui, |ui| {
+                            let editor_w = (ui.available_width() - 2.0).max(120.0);
+                            ui.add(
+                                egui::TextEdit::multiline(&mut app.issue_draft)
+                                    .desired_width(editor_w)
+                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(100.0)))
+                                    .font(egui::FontId::proportional(12.0))
+                                    .margin(Margin {
+                                        left: 10,
+                                        right: 10,
+                                        top: 10,
+                                        bottom: 10,
+                                    })
+                                    .hint_text("在此填写问题内容、复现步骤与环境信息…"),
+                            );
+                        });
+
+                    ui.add_space(8.0);
+
+                    // Render right-aligned buttons first so feedback text uses only remaining width
+                    // and truncates cleanly instead of overlapping buttons.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let submit_btn = egui::Button::new(
+                            egui::RichText::new("提交 Issue ↗")
                                 .size(12.0)
-                                .color(tokens.on_surface),
+                                .family(semibold_family())
+                                .color(tokens.on_primary),
                         )
-                        .fill(tokens.surface_container)
-                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                        .corner_radius(CornerRadius::same(10))
-                        .min_size(egui::vec2(ui.available_width(), 32.0));
+                        .fill(tokens.primary)
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(16))
+                        .min_size(egui::vec2(104.0, 32.0));
                         if ui
-                            .add(open_dir_btn)
+                            .add(submit_btn)
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("在文件管理器中打开配置文件所在目录")
+                            .on_hover_text("将上方内容编码后打开 GitHub 新建 Issue 页面")
                             .clicked()
                         {
-                            let dir = self
-                                .config_path
-                                .parent()
-                                .filter(|p| !p.as_os_str().is_empty())
-                                .unwrap_or_else(|| Path::new("."));
-                            match open_directory(dir) {
-                                Ok(()) => {
-                                    self.issue_feedback = Some("已打开配置目录".to_owned());
-                                }
-                                Err(err) => {
-                                    self.issue_feedback = Some(format!("无法打开配置目录: {err}"));
-                                }
+                            let url = build_issue_url(&app.issue_title, &app.issue_draft);
+                            if url.len() > MAX_ISSUE_URL_LEN {
+                                ui.ctx().copy_text(app.issue_draft.clone());
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(ISSUES_NEW_URL));
+                                app.issue_feedback = Some(
+                                    "内容较长，已复制到剪贴板并打开新建 Issue 页面".to_owned(),
+                                );
+                            } else {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                                app.issue_feedback =
+                                    Some("已在浏览器打开 GitHub Issue 页面".to_owned());
                             }
                         }
 
                         ui.add_space(6.0);
 
-                        let copy_diag_btn = egui::Button::new(
-                            egui::RichText::new("复制诊断信息")
+                        let reset_btn = egui::Button::new(
+                            egui::RichText::new("重填模板")
                                 .size(12.0)
-                                .color(tokens.on_surface),
+                                .color(tokens.on_surface_variant),
                         )
-                        .fill(tokens.surface_container)
+                        .fill(egui::Color32::TRANSPARENT)
                         .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                        .corner_radius(CornerRadius::same(10))
-                        .min_size(egui::vec2(ui.available_width(), 32.0));
+                        .corner_radius(CornerRadius::same(16))
+                        .min_size(egui::vec2(0.0, 32.0));
                         if ui
-                            .add(copy_diag_btn)
+                            .add(reset_btn)
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
+                            .on_hover_text("用当前模板与最新环境信息重置文本框")
                             .clicked()
                         {
-                            let diagnostics = self.services.diagnostics();
-                            let os_ver = diagnostics.os_version;
-                            let elevated = diagnostics.elevated;
-                            let dpi = diagnostics.system_dpi;
-                            let diag = build_diagnostics_text(&self.config, &os_ver, elevated, dpi);
-                            ui.ctx().copy_text(diag);
-                            self.issue_feedback = Some("已复制诊断信息到剪贴板".to_owned());
+                            let diagnostics = app.services.diagnostics();
+                            app.issue_title = default_issue_title(app.issue_template).to_owned();
+                            app.issue_draft = build_issue_template(
+                                app.issue_template,
+                                &app.config,
+                                &diagnostics.os_version,
+                                diagnostics.elevated,
+                                diagnostics.system_dpi,
+                            );
+                            app.issue_feedback = Some("已用最新环境信息重填模板".to_owned());
                         }
-                    });
-                },
-            );
 
-            ui.add_space(gap);
-
-            // Right column: License + Issue template pill + full-height Issue form.
-            ui.allocate_ui_with_layout(
-                egui::vec2(right_w, remaining_h),
-                egui::Layout::top_down(egui::Align::LEFT),
-                |ui| {
-                    egui::Frame::NONE
-                        .fill(tokens.surface_container_low)
-                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(14))
-                        .show(ui, |ui| {
-                            let card_inner_h = (remaining_h - 30.0).max(180.0);
-                            ui.set_max_height(card_inner_h);
-                            ui.set_min_height(card_inner_h);
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new("开源协议：")
-                                        .size(12.5)
-                                        .color(tokens.on_surface_variant),
-                                );
-                                ui.label(
-                                    egui::RichText::new("GPL-3.0-only")
-                                        .size(12.5)
-                                        .family(semibold_family())
-                                        .color(tokens.on_surface),
-                                );
-                                ui.label(
-                                    egui::RichText::new("  ·  作者：FloranceYeh")
-                                        .size(12.0)
-                                        .color(tokens.on_surface_variant),
-                                );
-                            });
-
-                            ui.add_space(8.0);
-
-                            let prev_template = self.issue_template;
-                            sub_tab_bar_compact(
-                                ui,
-                                &mut self.issue_template,
-                                &[
-                                    (IssueTemplate::BugReport, "漏洞报告"),
-                                    (IssueTemplate::FeatureRequest, "功能请求"),
-                                    (IssueTemplate::Question, "使用咨询"),
-                                ],
-                                tokens,
-                            );
-                            if self.issue_template != prev_template {
-                                let diagnostics = self.services.diagnostics();
-                                let os_ver = diagnostics.os_version;
-                                let elevated = diagnostics.elevated;
-                                let dpi = diagnostics.system_dpi;
-                                self.issue_title =
-                                    default_issue_title(self.issue_template).to_owned();
-                                self.issue_draft = build_issue_template(
-                                    self.issue_template,
-                                    &self.config,
-                                    &os_ver,
-                                    elevated,
-                                    dpi,
-                                );
-                                self.issue_feedback = Some("已切换 Issue 模板".to_owned());
-                            }
-
-                            ui.add_space(8.0);
-
-                            let title_w = (ui.available_width() - 2.0).max(120.0);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.issue_title)
-                                    .desired_width(title_w)
-                                    .font(egui::FontId::proportional(12.5))
-                                    .margin(Margin {
-                                        left: 10,
-                                        right: 10,
-                                        top: 6,
-                                        bottom: 6,
-                                    })
-                                    .hint_text("Issue 标题（必填）"),
-                            );
-
-                            ui.add_space(6.0);
-
-                            // Reserve space at the bottom for spacing + submit row (8 + 34 + 6 margin).
-                            let editor_h = (ui.available_height() - 48.0).max(110.0);
-                            egui::ScrollArea::vertical()
-                                .id_salt("about_issue_draft_scroll")
-                                .max_height(editor_h)
-                                .min_scrolled_height(editor_h)
-                                .show(ui, |ui| {
-                                    let editor_w = (ui.available_width() - 2.0).max(120.0);
-                                    ui.add(
-                                        egui::TextEdit::multiline(&mut self.issue_draft)
-                                            .desired_width(editor_w)
-                                            .min_size(egui::vec2(
-                                                editor_w,
-                                                (editor_h - 6.0).max(100.0),
-                                            ))
-                                            .font(egui::FontId::proportional(12.0))
-                                            .margin(Margin {
-                                                left: 10,
-                                                right: 10,
-                                                top: 10,
-                                                bottom: 10,
-                                            })
-                                            .hint_text("在此填写问题内容、复现步骤与环境信息…"),
-                                    );
-                                });
-
-                            ui.add_space(8.0);
-
-                            ui.horizontal(|ui| {
-                                if let Some(msg) = &self.issue_feedback {
-                                    ui.label(
-                                        egui::RichText::new(msg)
-                                            .size(11.5)
-                                            .color(tokens.on_surface_variant),
-                                    );
-                                }
+                        if let Some(msg) = app.issue_feedback.clone() {
+                            let rem_w = (ui.available_width() - 8.0).max(0.0);
+                            if rem_w >= 40.0 {
                                 ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    egui::Layout::left_to_right(egui::Align::Center),
                                     |ui| {
-                                        let submit_btn = egui::Button::new(
-                                            egui::RichText::new("提交 Issue ↗")
-                                                .size(12.0)
-                                                .family(semibold_family())
-                                                .color(tokens.on_primary),
-                                        )
-                                        .fill(tokens.primary)
-                                        .stroke(Stroke::NONE)
-                                        .corner_radius(CornerRadius::same(16))
-                                        .min_size(egui::vec2(108.0, 32.0));
-                                        if ui
-                                            .add(submit_btn)
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .on_hover_text(
-                                                "将上方内容编码后打开 GitHub 新建 Issue 页面",
+                                        ui.set_max_width(rem_w);
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&msg)
+                                                    .size(11.5)
+                                                    .color(tokens.on_surface_variant),
                                             )
-                                            .clicked()
-                                        {
-                                            let url = build_issue_url(
-                                                &self.issue_title,
-                                                &self.issue_draft,
-                                            );
-                                            if url.len() > MAX_ISSUE_URL_LEN {
-                                                ui.ctx().copy_text(self.issue_draft.clone());
-                                                ui.ctx().open_url(egui::OpenUrl::new_tab(
-                                                    ISSUES_NEW_URL,
-                                                ));
-                                                self.issue_feedback = Some(
-                                                    "内容较长，已复制到剪贴板并打开新建 Issue 页面"
-                                                        .to_owned(),
-                                                );
-                                            } else {
-                                                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                                self.issue_feedback = Some(
-                                                    "已在浏览器打开 GitHub Issue 页面".to_owned(),
-                                                );
-                                            }
-                                        }
-
-                                        ui.add_space(6.0);
-
-                                        let reset_btn = egui::Button::new(
-                                            egui::RichText::new("重填模板")
-                                                .size(12.0)
-                                                .color(tokens.on_surface_variant),
+                                            .truncate(),
                                         )
-                                        .fill(egui::Color32::TRANSPARENT)
-                                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                                        .corner_radius(CornerRadius::same(16))
-                                        .min_size(egui::vec2(0.0, 32.0));
-                                        if ui
-                                            .add(reset_btn)
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .on_hover_text("用当前模板与最新环境信息重置文本框")
-                                            .clicked()
-                                        {
-                                            let diagnostics = self.services.diagnostics();
-                                            let os_ver = diagnostics.os_version;
-                                            let elevated = diagnostics.elevated;
-                                            let dpi = diagnostics.system_dpi;
-                                            self.issue_title =
-                                                default_issue_title(self.issue_template).to_owned();
-                                            self.issue_draft = build_issue_template(
-                                                self.issue_template,
-                                                &self.config,
-                                                &os_ver,
-                                                elevated,
-                                                dpi,
-                                            );
-                                            self.issue_feedback =
-                                                Some("已用最新环境信息重填模板".to_owned());
-                                        }
+                                        .on_hover_text(&msg);
                                     },
                                 );
-                            });
-                        });
-                },
-            );
-        });
+                            }
+                        }
+                    });
+                });
+        };
+
+        if two_column {
+            let gap = 12.0_f32;
+            let left_w = ((avail_w - gap) * 0.34).clamp(185.0, 240.0);
+            let right_w = (avail_w - gap - left_w).max(240.0);
+            ui.horizontal_top(|ui| {
+                // Set horizontal spacing directly to `gap` with no extra `add_space(gap)` so
+                // total width equals exactly `left_w + gap + right_w == avail_w`.
+                let orig_spacing_x = ui.spacing().item_spacing.x;
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left_w, 0.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = orig_spacing_x;
+                        render_left_cards(self, ui);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2(right_w, remaining_h),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = orig_spacing_x;
+                        render_issue_card(self, ui, right_w, remaining_h);
+                    },
+                );
+            });
+        } else {
+            render_left_cards(self, ui);
+            ui.add_space(10.0);
+            render_issue_card(self, ui, avail_w, remaining_h.max(300.0));
+        }
     }
 }

@@ -602,6 +602,8 @@ pub(crate) fn button_anim_card(
                 motion_bindings.insert(slot_key.to_owned(), chosen.id.clone());
                 if let Some(builtin_action) = button_action_for_motion_id(&chosen.id) {
                     *action = builtin_action;
+                } else if *action == ButtonAction::None {
+                    *action = default_action;
                 }
                 changed = true;
             }
