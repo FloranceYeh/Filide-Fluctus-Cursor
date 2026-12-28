@@ -121,6 +121,7 @@ pub fn is_current_process_low_integrity() -> bool {
 #[cfg(windows)]
 pub fn show_low_integrity_warning(exe_path: &Path) {
     use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
 
     let title: Vec<u16> = "Filide Fluctus Cursor — 启动完整性异常\0"
@@ -142,7 +143,7 @@ pub fn show_low_integrity_warning(exe_path: &Path) {
     // SAFETY: Both strings are valid null-terminated UTF-16 buffers.
     unsafe {
         MessageBoxW(
-            None,
+            HWND::default(),
             PCWSTR(body.as_ptr()),
             PCWSTR(title.as_ptr()),
             MB_OK | MB_ICONWARNING,
@@ -171,8 +172,10 @@ pub fn preserve_file_integrity_label(
         GetAclInformation, GetSidSubAuthority, GetSidSubAuthorityCount, InitializeAcl, ACL,
         ACL_REVISION, ACL_SIZE_INFORMATION, LABEL_SECURITY_INFORMATION,
         PROTECTED_SACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_IDENTIFIER_AUTHORITY,
-        SYSTEM_MANDATORY_LABEL_ACE, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
+        SYSTEM_MANDATORY_LABEL_ACE,
     };
+
+    const SYSTEM_MANDATORY_LABEL_NO_WRITE_UP: u32 = 0x1;
 
     fn to_wide(p: &Path) -> Vec<u16> {
         p.as_os_str()
@@ -234,7 +237,7 @@ pub fn preserve_file_integrity_label(
             None,
             None,
             Some(&mut orig_sacl),
-            Some(&mut orig_sd),
+            &mut orig_sd,
         )
     };
     if rc_orig != ERROR_SUCCESS {
@@ -253,10 +256,10 @@ pub fn preserve_file_integrity_label(
                 PWSTR(dest_w.as_ptr().cast_mut()),
                 SE_FILE_OBJECT,
                 LABEL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION,
+                PSID::default(),
+                PSID::default(),
                 None,
-                None,
-                None,
-                Some(orig_sacl),
+                Some(orig_sacl.cast_const()),
             )
         };
         if rc_set == ERROR_SUCCESS {
@@ -281,7 +284,7 @@ pub fn preserve_file_integrity_label(
                 None,
                 None,
                 Some(&mut dest_sacl),
-                Some(&mut dest_sd),
+                &mut dest_sd,
             )
         };
         let needs_medium = if rc_dest == ERROR_SUCCESS {
@@ -344,10 +347,10 @@ pub fn preserve_file_integrity_label(
                                 PWSTR(dest_w.as_ptr().cast_mut()),
                                 SE_FILE_OBJECT,
                                 LABEL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION,
+                                PSID::default(),
+                                PSID::default(),
                                 None,
-                                None,
-                                None,
-                                Some(acl_ptr),
+                                Some(acl_ptr.cast_const()),
                             )
                         };
                         if rc_set == ERROR_SUCCESS {
