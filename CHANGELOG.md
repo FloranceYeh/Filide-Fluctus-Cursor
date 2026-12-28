@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-28
+
+> **Note for v1.6.1 users:** The new in-app updater ships in `v2.0.0`. Please download and install `v2.0.0` manually once; subsequent releases can be updated directly inside the app.
+>
+> **macOS Gatekeeper note:** The Universal 2 `.app` bundle is ad-hoc signed (`codesign --force --sign -`) and **not** notarized by Apple. If macOS blocks it on first launch, move `Filide Fluctus Cursor.app` into `/Applications` and run:
+> `xattr -dr com.apple.quarantine "/Applications/Filide Fluctus Cursor.app"`
+> (If you are upgrading from an older copy, you can also verify the archive checksum using the attached `.sha256` file.)
+
+### Added
+- **In-app update checking & safe self-update**: Added GitHub Releases checking (with `releases.atom` fallback), mandatory SHA-256 verification (`digest` or `.sha256` sidecar), zero-`unsafe` Central Directory ZIP extraction, macOS `codesign --verify --strict` validation, detached `--apply-update` replacement helper with atomic rollback, and coordinated Windows shutdown/rollback on launch failure.
+- **Native macOS experience & shortcuts**: Added menu bar monochrome template icon, padded squircle `app-icon.icns`, native top-left traffic lights, `Regular` activation policy on `--gui`/pack-import launches, custom cursor fingerprint mappings and capture workflow, and global cursor shortcuts with formatted hotkey display.
+- **Cross-platform debug workflow**: Added `--debug` launch flag (`FFC_DEBUG_MODE=1`), compile-time 8-char Git SHA injection in `cursor-gui` (with `-dirty` detection), and zero-dependency watch-and-restart dev scripts (`scripts/dev.sh`, `scripts/dev.ps1`).
+- **Resizable frameless settings window**: Added 8-direction edge/corner resizing, maximize/restore controls, and double-click maximize on Windows/Linux, while keeping native AppKit resizing and traffic lights on macOS.
+
+### Changed
+- **Architecture cleanup & docs**: Completed phased refactor (`LaunchMode`, `SessionCommand`, `launch.rs`, `shell.rs`, `win_polling.rs`, `LayoutTokens`), added `CONTRIBUTING.md`, `docs/linux-architecture.md`, and `.gitattributes`, and refreshed `README.md` to lead with product features and accurate platform/build guides.
+- **GUI & copy polish**: Unified action buttons and fingerprint card layout, repaired About page two-column overflow/responsive stacking, refreshed minimum window size on DPI changes, and standardized `Filide Cursor` brand casing.
+
+### Fixed
+- **Windows OLE drag-and-drop & `SysDragImage` layering**: Recognized `ole32.dll` private drag cursors (`#1`–`#7`) across Windows versions and DPI scales, added 1-cell cross-DPI outline tolerance in `CursorFingerprint::similarity`, raised the dynamic overlay above `SysDragImage` with bounded retries, and stabilized the Explorer text cursor.
+- **Security, IPC & runtime reliability**: Hardened Windows named pipe SDDL (`FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, user SID write-only, clean wake & join on drop), failed fast on incomplete system cursor backups, fixed `shell_guard.rs` unaligned reads and elevated `CreateMutexW` `ERROR_ACCESS_DENIED`, added `raw.githubusercontent.com` → jsDelivr → GitHub Contents API three-tier proxy fallback on Windows/macOS, throttled macOS hide-helper `reassert_hidden` IPC, cleaned up hide-helper child processes on drop, and fixed macOS `http.m` timeout races.
+- **Core & render fixes**: Added PCA non-finite coordinate guards, shortest-arc ±180° scroll return, single-application transition opacity/screen translation, and declarative finder-scale activity checks.
+
 ## [1.6.1] - 2026-12-27
 
 ### Fixed
