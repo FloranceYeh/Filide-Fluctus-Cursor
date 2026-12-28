@@ -177,6 +177,10 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
         };
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let dot = renderer.frame_pixels();
+        let bounds = renderer
+            .comet_bounds()
+            .ok_or_else(|| RenderError::Backend("missing comet bounds".into()))?;
+        assert_eq!(bounds.frame, bounds.dot);
         assert_eq!(dot[(64 * 128 + 64) * 4 + 3], 255);
         for (i, pixel) in dot.chunks_exact(4).enumerate() {
             let distance = Vec2::new((i % 128) as f32 - 63.5, (i / 128) as f32 - 63.5).length();
@@ -191,6 +195,20 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
         frame.hotspot = Vec2::new(24.0, -12.0);
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let shifted = renderer.frame_pixels();
+        let bounds = renderer
+            .comet_bounds()
+            .ok_or_else(|| RenderError::Backend("missing trail bounds".into()))?;
+        assert!(bounds.frame[0] < bounds.dot[0]);
+        assert!(bounds.frame[1] < bounds.dot[1]);
+        let [left, top, right, bottom] = bounds.frame;
+        for (i, _) in shifted
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, p)| p[3] > 0)
+        {
+            assert!((left..right).contains(&(i as u32 % 128)));
+            assert!((top..bottom).contains(&(i as u32 / 128)));
+        }
         assert_eq!(shifted[(52 * 128 + 88) * 4 + 3], 255);
         assert!(shifted[(52 * 128 + 70) * 4 + 3] > 120);
         assert_eq!(shifted[(64 * 128 + 64) * 4 + 3], 0);
@@ -198,6 +216,7 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
         frame.motion_sample.dot_morph = 0.55;
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let px = renderer.frame_pixels();
+        assert!(renderer.comet_bounds().is_none());
         assert!(px[(50 * 128 + 32) * 4 + 3] > 120);
         assert!(px[(64 * 128 + 45) * 4 + 3] > 120);
         assert_eq!(px[(52 * 128 + 48) * 4 + 3], 0);

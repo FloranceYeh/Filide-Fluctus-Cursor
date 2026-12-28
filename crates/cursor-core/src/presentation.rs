@@ -1,6 +1,14 @@
 //! Shared image submission cadence, independent of native message loops.
 use std::time::Duration;
 
+/// Conservative half-open [left, top, right, bottom] output pixel bounds.
+/// Only the dot can contribute to the inversion mask.
+#[derive(Debug, Clone, Copy)]
+pub struct CometBounds {
+    pub frame: [u32; 4],
+    pub dot: [u32; 4],
+}
+
 /// Below the safe input/animation update rate, rate-limit only image submission.
 #[derive(Debug, Default)]
 pub struct PresentationGate {

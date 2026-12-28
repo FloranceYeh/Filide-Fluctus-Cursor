@@ -258,6 +258,13 @@ impl BackingSurface {
                 dst[old.row(y, self.width)].fill(0);
             }
         }
+        self.write_region(pixels, src, dest);
+        dest.union(previous)
+    }
+
+    fn write_region(&mut self, pixels: &[u8], src: PixelRect, dest: PixelRect) {
+        // SAFETY: The owned DIB remains valid and exclusively borrowed for this copy.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, self.byte_len()) };
         for (sy, dy) in (src.top..src.bottom).zip(dest.top..dest.bottom) {
             let from = pixels[src.row(sy, self.width)].chunks_exact(4);
             let to = dst[dest.row(dy, self.width)].chunks_exact_mut(4);
@@ -265,7 +272,6 @@ impl BackingSurface {
                 d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
             }
         }
-        dest.union(previous)
     }
 
     fn clear_transparent(&mut self) {
@@ -711,10 +717,12 @@ impl OverlayWindow {
         invert_mask: Option<&[u8]>,
         sampled: (i32, i32),
         late_latch: bool,
-        bounds: Option<[u32; 4]>,
+        bounds: Option<cursor_core::presentation::CometBounds>,
     ) -> Result<(), PlatformError> {
         let (width, height) = size;
-        let Some([left, top, right, bottom]) = bounds.filter(|&[l, t, r, b]| {
+        let Some(area) = bounds.filter(|area| {
+            let [l, t, r, b] = area.frame;
+            let [x0, y0, x1, y1] = area.dot;
             !late_latch
                 && size == self.size()
                 && size == (self.backing.width, self.backing.height)
@@ -722,6 +730,12 @@ impl OverlayWindow {
                 && t < b
                 && r <= width
                 && b <= height
+                && l <= x0
+                && x0 < x1
+                && x1 <= r
+                && t <= y0
+                && y0 < y1
+                && y1 <= b
                 && pixels.len() >= self.backing.byte_len()
         }) else {
             return self.present_cursor_canvas_with_invert(
@@ -733,6 +747,14 @@ impl OverlayWindow {
                 late_latch,
             );
         };
+        let [left, top, right, bottom] = area.dot;
+        let dot = PixelRect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let [left, top, right, bottom] = area.frame;
         let src = PixelRect {
             left,
             top,
@@ -742,31 +764,37 @@ impl OverlayWindow {
         let origin = cursor_origin(None, sampled, width, height);
         let (dest, window) = src.place(origin, self.last_pos, size);
         let expected = self.backing.byte_len();
+        let dirty = self.backing.update_comet(pixels, src, dest);
         let masked = invert_mask
             .filter(|m| m.len() == expected)
-            .and_then(|mask| src.occupied_in(mask, width).map(|rect| (mask, rect)));
-        let dirty = if let Some((mask, rect)) = masked {
+            .and_then(|mask| dot.occupied_in(mask, width).map(|rect| (mask, rect)));
+        if let Some((mask, rect)) = masked {
             let mut buf = std::mem::take(&mut self.invert_buf);
             buf.resize(expected, 0);
             // Ring sampling may inspect two more pixels beyond the mask. Never
             // sample another frame's contents, even at an edge of the canvas.
             let copy = PixelRect {
-                left: src.left.saturating_sub(2),
-                top: src.top.saturating_sub(2),
-                right: (src.right + 2).min(width),
-                bottom: (src.bottom + 2).min(height),
+                left: rect.left.saturating_sub(2),
+                top: rect.top.saturating_sub(2),
+                right: (rect.right + 2).min(width),
+                bottom: (rect.bottom + 2).min(height),
             };
             for y in copy.top..copy.bottom {
                 let row = copy.row(y, width);
                 buf[row.clone()].copy_from_slice(&pixels[row]);
             }
-            self.apply_screen_invert(&mut buf, mask, width, height, origin.0, origin.1, rect);
-            let dirty = self.backing.update_comet(&buf, src, dest);
+            if self.apply_screen_invert(&mut buf, mask, width, height, origin.0, origin.1, rect) {
+                // Patch only the inverted dot; the rest of the trail is already in the DIB.
+                let patch = PixelRect {
+                    left: dest.left + (rect.left - src.left),
+                    top: dest.top + (rect.top - src.top),
+                    right: dest.left + (rect.right - src.left),
+                    bottom: dest.top + (rect.bottom - src.top),
+                };
+                self.backing.write_region(&buf, rect, patch);
+            }
             self.invert_buf = buf;
-            dirty
-        } else {
-            self.backing.update_comet(pixels, src, dest)
-        };
+        }
         self.submit_surface(size, Some(dirty), window)
     }
 

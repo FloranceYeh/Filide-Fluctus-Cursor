@@ -1,3 +1,4 @@
+use cursor_core::presentation::CometBounds;
 use cursor_core::{
     ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionPivot, MotionStyle, PackBitmap,
     PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
@@ -17,6 +18,9 @@ use crate::color_palette::resolve_pack_color;
 const DEFAULT_PACK_JSON: &str = include_str!("../../../assets/packs/filide-cursor.ffcpack");
 use crate::{CursorRenderer, FrameTransform, RenderError};
 
+mod comet;
+use comet::{DotKey, DotStamp};
+
 const MORPH_SAMPLES: usize = 64;
 
 /// Hybrid exact + dynamic renderer powered by code-generated Bézier control points
@@ -33,6 +37,7 @@ pub struct RigVectorRenderer {
     pixmap: Pixmap,
     last_pose: Option<(CursorKind, FrameTransform<'static>)>,
     morph_cache: std::cell::RefCell<Option<MorphPair>>,
+    dot_cache: Option<DotStamp>,
     ssaa_pixmap: Option<Pixmap>,
     last_ssaa_rect: Option<(u32, u32, u32, u32)>,
     supersample_2x: bool,
@@ -47,7 +52,7 @@ pub struct RigVectorRenderer {
     invert_mask_pixmap: Option<Pixmap>,
     // At 1x the mask can be borrowed directly from the raster target.
     downsampled_mask: Option<Pixmap>,
-    comet_bounds: Option<[u32; 4]>,
+    comet_bounds: Option<CometBounds>,
     mask_bounds: Option<[u32; 4]>,
     invert_mask_enabled: bool,
     has_invert_mask: bool,
@@ -64,6 +69,7 @@ impl RigVectorRenderer {
             pixmap,
             last_pose: None,
             morph_cache: Default::default(),
+            dot_cache: None,
             ssaa_pixmap: None,
             last_ssaa_rect: None,
             supersample_2x: false,
@@ -308,6 +314,7 @@ impl RigVectorRenderer {
     fn invalidate_render_cache(&mut self) {
         self.last_pose = None;
         self.morph_cache.get_mut().take();
+        self.dot_cache = None;
         self.bitmap_cache.clear();
     }
 
@@ -345,7 +352,7 @@ impl RigVectorRenderer {
 
     /// Half-open [left, top, right, bottom] in output pixels. Only fully morphed
     /// comets have a bounded raster path. Other poses use the regular presenter.
-    pub fn comet_bounds(&self) -> Option<[u32; 4]> {
+    pub fn comet_bounds(&self) -> Option<CometBounds> {
         self.comet_bounds
     }
 
@@ -926,7 +933,8 @@ fn draw_trail(
         let xs = Vec4::new(0.5, 1.5, 2.5, 3.5);
         let dx = Vec4::splat(delta.x);
         let dy = Vec4::splat(delta.y);
-        let can_fade = min.x < 24.0 * ssaa
+        let can_fade = head.radius < tail.radius
+            || min.x < 24.0 * ssaa
             || min.y < 24.0 * ssaa
             || max.x > size.x - 24.0 * ssaa
             || max.y > size.y - 24.0 * ssaa;
@@ -1314,7 +1322,7 @@ impl CursorRenderer for RigVectorRenderer {
         }
         self.last_pose = None;
         self.has_invert_mask = false;
-        if let Some([x0, y0, x1, y1]) = self.comet_bounds.take() {
+        if let Some([x0, y0, x1, y1]) = self.comet_bounds.take().map(|b| b.frame) {
             clear_rect_transparent(&mut self.pixmap, (x0, y0, x1, y1));
         } else {
             self.pixmap.fill(Color::TRANSPARENT);
@@ -1391,6 +1399,7 @@ impl CursorRenderer for RigVectorRenderer {
             )
         };
 
+        let mut dot_cache = self.dot_cache.take();
         let mut cached_invert_mask = self.invert_mask_pixmap.take();
         let previous_mask = self.mask_bounds;
         // Borrow resolved geometry after taking the drawing target; no per-frame pack clones.
@@ -1482,38 +1491,20 @@ impl CursorRenderer for RigVectorRenderer {
                     * transform.center_sample.opacity
                     * 255.0)
                     .round() as u8;
-                let mut paint = Paint::default();
-                paint.set_color_rgba8(fill[0], fill[1], fill[2], opacity);
-                target.fill_path(
-                    &path,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-                if invert.inverts_fill() {
-                    if let Some(mask) = &mut mask_pix {
-                        mask.fill_path(
-                            &path,
-                            &paint,
-                            FillRule::Winding,
-                            Transform::identity(),
-                            None,
-                        );
-                    }
-                }
-                paint.set_color_rgba8(edge[0], edge[1], edge[2], opacity);
-                let stroke = Stroke {
-                    width: 1.25 * scale,
-                    ..Default::default()
+                let key = DotKey {
+                    center,
+                    radius,
+                    scale,
+                    fill,
+                    edge,
+                    opacity,
+                    invert,
                 };
-                target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
-                if let Some(mask) = &mut mask_pix {
-                    if !invert.inverts_stroke() {
-                        // The unmarked outline covers part of the inverted fill.
-                        paint.blend_mode = tiny_skia::BlendMode::Clear;
-                    }
-                    mask.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                if dot_cache.as_ref().map(|dot| dot.key) != Some(key) {
+                    dot_cache = DotStamp::new(key, &path, target.width(), target.height());
+                }
+                if let Some(dot) = &dot_cache {
+                    dot.draw(&mut target, mask_pix.as_mut());
                 }
                 for bounds in [&mut dirty_bounds, &mut dot_bounds] {
                     expand_transformed_bounds(
@@ -1564,6 +1555,7 @@ impl CursorRenderer for RigVectorRenderer {
         } else {
             (target.width(), target.height())
         };
+        self.dot_cache = dot_cache;
         let output_rect = |[x0, y0, x1, y1]: [f32; 4]| {
             [
                 ((x0 / ssaa_scale).floor() as u32).min(dw),
@@ -1573,8 +1565,8 @@ impl CursorRenderer for RigVectorRenderer {
             ]
         };
         let frame_rect = dirty_bounds.map(output_rect);
-        if dot_bounds.is_some() {
-            self.comet_bounds = frame_rect;
+        if let (Some(frame), Some(dot)) = (frame_rect, dot_bounds.map(output_rect)) {
+            self.comet_bounds = Some(CometBounds { frame, dot });
         }
         if let Some(m) = mask_pix {
             // The trailing pixels never enter the inversion mask. On ordinary
