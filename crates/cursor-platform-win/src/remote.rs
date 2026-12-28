@@ -730,14 +730,22 @@ mod tests {
         let done = Arc::new(AtomicBool::new(false));
         let start = Arc::new(Barrier::new(2));
 
-        // 1. Physical move stress: 2_000 moves of 150px each, drained concurrently in a tight loop.
+        // 1. Physical move stress: 2_000 moves of 32px each (total 64_000px <= PHYS_PX_MAX = 131_071),
+        //    so even if the consumer is delayed until the producer finishes, exact totals never saturate.
+        const PHYS_STRESS_EVENTS: u32 = 2_000;
+        const PHYS_STRESS_PX_PER_EVENT: u32 = 32;
+        const {
+            assert!(PHYS_STRESS_EVENTS <= PHYS_EVENTS_MAX);
+            assert!(PHYS_STRESS_EVENTS * PHYS_STRESS_PX_PER_EVENT <= PHYS_PX_MAX);
+        }
+
         let p_buf = Arc::clone(&buf);
         let p_done = Arc::clone(&done);
         let p_start = Arc::clone(&start);
         let producer = thread::spawn(move || {
             p_start.wait();
-            for _ in 0..2_000 {
-                p_buf.record_physical_move(150);
+            for _ in 0..PHYS_STRESS_EVENTS {
+                p_buf.record_physical_move(PHYS_STRESS_PX_PER_EVENT);
                 thread::yield_now();
             }
             p_done.store(true, Ordering::Release);
@@ -757,7 +765,7 @@ mod tests {
             );
             assert_eq!(
                 d.physical_px,
-                d.physical_events * 150,
+                d.physical_events * PHYS_STRESS_PX_PER_EVENT,
                 "mismatched physical count/px ratio: {d:?}"
             );
             total_events += u64::from(d.physical_events);
@@ -766,15 +774,21 @@ mod tests {
                 // Final drain after producer finishes.
                 let tail = buf.take_delta();
                 assert_eq!(tail.physical_events > 0, tail.physical_px > 0);
-                assert_eq!(tail.physical_px, tail.physical_events * 150);
+                assert_eq!(
+                    tail.physical_px,
+                    tail.physical_events * PHYS_STRESS_PX_PER_EVENT
+                );
                 total_events += u64::from(tail.physical_events);
                 total_px += u64::from(tail.physical_px);
                 break;
             }
         }
         producer.join().expect("physical producer join");
-        assert_eq!(total_events, 2_000);
-        assert_eq!(total_px, 2_000 * 150);
+        assert_eq!(total_events, u64::from(PHYS_STRESS_EVENTS));
+        assert_eq!(
+            total_px,
+            u64::from(PHYS_STRESS_EVENTS) * u64::from(PHYS_STRESS_PX_PER_EVENT)
+        );
 
         // 2. Single 150px physical move under concurrent sampling always triggers remote exit.
         for _ in 0..200 {
@@ -804,7 +818,15 @@ mod tests {
             );
         }
 
-        // 3. Injected move stress: 2_000 moves of 12px each never split count and px.
+        // 3. Injected move stress: 2_000 moves of 12px each (total 24_000px <= INJ_PX_MAX)
+        //    never split count and px even under delayed consumer scheduling.
+        const INJ_STRESS_EVENTS: u32 = 2_000;
+        const INJ_STRESS_PX_PER_EVENT: u32 = 12;
+        const {
+            assert!(INJ_STRESS_EVENTS <= INJ_EVENTS_MAX);
+            assert!(INJ_STRESS_EVENTS * INJ_STRESS_PX_PER_EVENT <= INJ_PX_MAX);
+        }
+
         let done_inj = Arc::new(AtomicBool::new(false));
         let start_inj = Arc::new(Barrier::new(2));
         let i_buf = Arc::clone(&buf);
@@ -812,8 +834,8 @@ mod tests {
         let i_start = Arc::clone(&start_inj);
         let inj_producer = thread::spawn(move || {
             i_start.wait();
-            for _ in 0..2_000 {
-                i_buf.record_injected_move(12);
+            for _ in 0..INJ_STRESS_EVENTS {
+                i_buf.record_injected_move(INJ_STRESS_PX_PER_EVENT);
                 thread::yield_now();
             }
             i_done.store(true, Ordering::Release);
@@ -830,20 +852,115 @@ mod tests {
                 d.injected_px > 0,
                 "split injected frame detected: {d:?}"
             );
-            assert_eq!(d.injected_px, d.injected_move_events * 12);
+            assert_eq!(
+                d.injected_px,
+                d.injected_move_events * INJ_STRESS_PX_PER_EVENT
+            );
             inj_events += u64::from(d.injected_move_events);
             inj_px += u64::from(d.injected_px);
             if finished {
                 let tail = buf.take_delta();
                 assert_eq!(tail.injected_move_events > 0, tail.injected_px > 0);
-                assert_eq!(tail.injected_px, tail.injected_move_events * 12);
+                assert_eq!(
+                    tail.injected_px,
+                    tail.injected_move_events * INJ_STRESS_PX_PER_EVENT
+                );
                 inj_events += u64::from(tail.injected_move_events);
                 inj_px += u64::from(tail.injected_px);
                 break;
             }
         }
         inj_producer.join().expect("injected producer join");
-        assert_eq!(inj_events, 2_000);
-        assert_eq!(inj_px, 2_000 * 12);
+        assert_eq!(inj_events, u64::from(INJ_STRESS_EVENTS));
+        assert_eq!(
+            inj_px,
+            u64::from(INJ_STRESS_EVENTS) * u64::from(INJ_STRESS_PX_PER_EVENT)
+        );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn delayed_consumer_is_deterministic_within_capacity_and_saturates_cleanly_above_capacity() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        // 1. Consumer does not run until producer finishes all 2_000 x 32px physical moves:
+        //    must observe exact totals with zero scheduling assumptions.
+        let buf = Arc::new(PointerActivityBuffer::default());
+        let p_buf = Arc::clone(&buf);
+        let producer = thread::spawn(move || {
+            for _ in 0..2_000 {
+                p_buf.record_physical_move(32);
+            }
+        });
+        producer.join().expect("join delayed physical producer");
+        let drained = buf.take_delta();
+        assert_eq!(drained.physical_events, 2_000);
+        assert_eq!(drained.physical_px, 2_000 * 32);
+        assert_eq!(buf.take_delta(), PointerActivityDelta::default());
+
+        // 2. Consumer delayed until producer finishes 2_000 x 150px (300_000px > PHYS_PX_MAX):
+        //    displacement saturates cleanly at PHYS_PX_MAX without wrapping or corrupting other
+        //    fields, and still exits remote mode promptly once grace elapses.
+        let p_buf_sat = Arc::clone(&buf);
+        let sat_producer = thread::spawn(move || {
+            for _ in 0..2_000 {
+                p_buf_sat.record_physical_move(150);
+            }
+        });
+        sat_producer.join().expect("join saturating producer");
+        let saturated = buf.take_delta();
+        assert_eq!(saturated.physical_events, 2_000);
+        assert_eq!(saturated.physical_px, PHYS_PX_MAX);
+        assert_eq!(saturated.injected_move_events, 0);
+        assert_eq!(saturated.injected_px, 0);
+        assert_eq!(saturated.injected_click_events, 0);
+        assert!(!saturated.physical_before_injected_move);
+
+        let mut det = RemoteInputDetector::default();
+        activate_remote(&mut det, 1.0);
+        assert!(det.update(1.10, saturated));
+        assert!(!det.update(1.46, PointerActivityDelta::default()));
+
+        // 3. Batched concurrent 150px stress bounded by Barriers (100 x 150px = 15_000px per batch
+        //    << PHYS_PX_MAX): verifies exact 2_000 x 150px conservation under concurrency with zero
+        //    saturation risk.
+        const BATCHES: u32 = 20;
+        const EVENTS_PER_BATCH: u32 = 100;
+        let batch_start = Arc::new(Barrier::new(2));
+        let batch_end = Arc::new(Barrier::new(2));
+        let b_buf = Arc::clone(&buf);
+        let b_start = Arc::clone(&batch_start);
+        let b_end = Arc::clone(&batch_end);
+        let batched_producer = thread::spawn(move || {
+            for _ in 0..BATCHES {
+                b_start.wait();
+                for _ in 0..EVENTS_PER_BATCH {
+                    b_buf.record_physical_move(150);
+                }
+                b_end.wait();
+            }
+        });
+
+        let mut total_events: u64 = 0;
+        let mut total_px: u64 = 0;
+        for _ in 0..BATCHES {
+            batch_start.wait();
+            let mid = buf.take_delta();
+            assert_eq!(mid.physical_events > 0, mid.physical_px > 0);
+            assert_eq!(mid.physical_px, mid.physical_events * 150);
+            total_events += u64::from(mid.physical_events);
+            total_px += u64::from(mid.physical_px);
+
+            batch_end.wait();
+            let tail = buf.take_delta();
+            assert_eq!(tail.physical_events > 0, tail.physical_px > 0);
+            assert_eq!(tail.physical_px, tail.physical_events * 150);
+            total_events += u64::from(tail.physical_events);
+            total_px += u64::from(tail.physical_px);
+        }
+        batched_producer.join().expect("join batched producer");
+        assert_eq!(total_events, u64::from(BATCHES * EVENTS_PER_BATCH));
+        assert_eq!(total_px, u64::from(BATCHES * EVENTS_PER_BATCH) * 150);
     }
 }

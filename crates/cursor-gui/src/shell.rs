@@ -297,23 +297,80 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                     top: 22,
                                     bottom: 22,
                                 })
-                                .show(ui, |ui| match app.page {
-                                    NavPage::Preview => app.render_preview(ui, tokens),
-                                    NavPage::Playground => app.render_playground(ui, tokens),
-                                    NavPage::Appearance => app.render_appearance(ui, tokens),
-                                    NavPage::Marketplace => app.render_marketplace(ui, tokens),
-                                    NavPage::Motion => app.render_motion(ui, tokens),
-                                    NavPage::Buttons => app.render_buttons(ui, tokens),
-                                    NavPage::Fingerprints => {
-                                        #[cfg(windows)]
-                                        app.render_fingerprints(ui, tokens);
-                                        #[cfg(target_os = "macos")]
-                                        app.render_macos_mappings(ui, tokens);
-                                        #[cfg(not(windows))]
-                                        #[cfg(not(target_os = "macos"))]
-                                        ui.label("此平台尚未实现系统光标指纹映射");
+                                .show(ui, |ui| {
+                                    if !app.is_config_ready() {
+                                        let (title, reason, button_label) = match &app
+                                            .config_load_state
+                                        {
+                                            ConfigLoadState::PendingRetry { reason, .. } => (
+                                                "正在等待配置文件加载…",
+                                                reason.clone(),
+                                                "立即重试",
+                                            ),
+                                            ConfigLoadState::LoadFailed { reason, .. } => (
+                                                "配置文件读取失败（已保护原文件）",
+                                                reason.clone(),
+                                                "重新加载",
+                                            ),
+                                            ConfigLoadState::Ready => ("", String::new(), ""),
+                                        };
+                                        md3_card(ui, tokens, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.vertical(|ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(title)
+                                                            .family(semibold_family())
+                                                            .size(13.5)
+                                                            .color(tokens.primary),
+                                                    );
+                                                    ui.add_space(2.0);
+                                                    ui.label(
+                                                        egui::RichText::new(reason)
+                                                            .size(12.0)
+                                                            .color(tokens.on_surface_variant),
+                                                    );
+                                                });
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        if chip_button(
+                                                            ui,
+                                                            false,
+                                                            button_label,
+                                                            tokens,
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            app.retry_config_load_now();
+                                                            ctx.request_repaint();
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
+                                        ui.add_space(10.0);
                                     }
-                                    NavPage::Performance => app.render_performance(ui, tokens),
+
+                                    ui.add_enabled_ui(app.is_config_ready(), |ui| match app.page {
+                                        NavPage::Preview => app.render_preview(ui, tokens),
+                                        NavPage::Playground => app.render_playground(ui, tokens),
+                                        NavPage::Appearance => app.render_appearance(ui, tokens),
+                                        NavPage::Marketplace => app.render_marketplace(ui, tokens),
+                                        NavPage::Motion => app.render_motion(ui, tokens),
+                                        NavPage::Buttons => app.render_buttons(ui, tokens),
+                                        NavPage::Fingerprints => {
+                                            #[cfg(windows)]
+                                            app.render_fingerprints(ui, tokens);
+                                            #[cfg(target_os = "macos")]
+                                            app.render_macos_mappings(ui, tokens);
+                                            #[cfg(not(windows))]
+                                            #[cfg(not(target_os = "macos"))]
+                                            ui.label("此平台尚未实现系统光标指纹映射");
+                                        }
+                                        NavPage::Performance => app.render_performance(ui, tokens),
+                                    });
                                 });
                         });
                 });
@@ -322,9 +379,14 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
     app.render_import_confirm_modal(ctx, tokens);
     app.render_hide_tray_alert_modal(ctx, tokens);
 
-    app.detect_static_cursor_appearance_change();
+    if app.is_config_ready() {
+        app.detect_static_cursor_appearance_change();
+    }
 
-    if app.static_sync_prompt_visible && app.services.capabilities().static_cursor_install {
+    if app.is_config_ready()
+        && app.static_sync_prompt_visible
+        && app.services.capabilities().static_cursor_install
+    {
         egui::Area::new(egui::Id::new("static_sync_toast"))
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))

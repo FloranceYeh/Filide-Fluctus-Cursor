@@ -40,7 +40,7 @@ pub(crate) struct PendingPackImport {
 pub(crate) type StaticCursorKey = (ThemeVariant, [u8; 3], u32, Vec<String>);
 
 pub(crate) use cursor_platform::{
-    config_file_signature, merge_external_config, ConfigFileSignature,
+    config_file_signature, merge_external_config, ConfigFileSignature, ConfigStoreError,
 };
 
 pub(crate) fn load_config(path: &Path) -> Result<Config> {
@@ -49,8 +49,8 @@ pub(crate) fn load_config(path: &Path) -> Result<Config> {
 
 pub(crate) fn load_config_with_signature(
     path: &Path,
-) -> Result<(Config, Option<ConfigFileSignature>)> {
-    Ok(cursor_platform::load_config_with_signature(path)?)
+) -> std::result::Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    cursor_platform::load_config_with_signature(path)
 }
 
 #[cfg(test)]

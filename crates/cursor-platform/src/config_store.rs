@@ -29,6 +29,38 @@ pub enum ConfigStoreError {
     Json(#[from] serde_json::Error),
 }
 
+impl ConfigStoreError {
+    /// Returns `true` only when the config file was confirmed absent (`ErrorKind::NotFound`).
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::Io(err) if err.kind() == io::ErrorKind::NotFound)
+    }
+
+    /// Returns `true` when the error is a transient lock contention or file sharing conflict
+    /// that can succeed on automatic retry without modifying the existing file.
+    pub fn is_transient_contention(&self) -> bool {
+        match self {
+            Self::Io(err) => {
+                matches!(
+                    err.kind(),
+                    io::ErrorKind::TimedOut
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::Interrupted
+                ) || {
+                    #[cfg(windows)]
+                    {
+                        matches!(err.raw_os_error(), Some(32 | 33))
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        false
+                    }
+                }
+            }
+            Self::Json(_) => false,
+        }
+    }
+}
+
 /// Metadata and content fingerprint for a persisted config snapshot.
 ///
 /// Including a 64-bit content hash alongside `(modified, len)` ensures rapid same-length
@@ -99,9 +131,7 @@ fn load_config_with_signature_unlocked(
 pub fn load_config_with_signature(
     path: &Path,
 ) -> Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
-    if !path.exists() {
-        return Err(io::Error::from(io::ErrorKind::NotFound).into());
-    }
+    fs::metadata(path)?;
     let _guard = ConfigLockGuard::acquire(path, LOCK_TIMEOUT)?;
     let mut attempt = 0usize;
     loop {
@@ -251,7 +281,8 @@ mod platform_lock {
     /// hold duration, system sleep, or debugger pauses. If the holding process terminates or
     /// crashes, Windows closes the handle and releases the lock automatically. The 0-byte
     /// `.lock` file is intentionally left in place to avoid unlink races.
-    pub(super) struct ConfigLockGuard {
+    #[derive(Debug)]
+    pub struct ConfigLockGuard {
         _file: File,
     }
 
@@ -306,7 +337,8 @@ mod platform_lock {
     /// system sleep, or debugger pauses). When the handle is dropped or the process terminates,
     /// the kernel automatically releases the lock. The 0-byte `.lock` file is intentionally left
     /// in place to eliminate unlink/recreate inode races.
-    pub(super) struct ConfigLockGuard {
+    #[derive(Debug)]
+    pub struct ConfigLockGuard {
         _file: File,
     }
 
@@ -357,7 +389,8 @@ mod platform_lock {
 mod platform_lock {
     use super::*;
 
-    pub(super) struct ConfigLockGuard;
+    #[derive(Debug)]
+    pub struct ConfigLockGuard;
 
     impl ConfigLockGuard {
         pub(super) fn acquire(_config_path: &Path, _timeout: Duration) -> io::Result<Self> {
@@ -366,7 +399,15 @@ mod platform_lock {
     }
 }
 
-use platform_lock::ConfigLockGuard;
+pub use platform_lock::ConfigLockGuard;
+
+/// Acquires the OS-managed exclusive sibling lock for `path` with the given timeout.
+///
+/// Primarily useful for callers or cross-crate integration tests that need to coordinate
+/// explicitly with `config_store`'s cross-process lock.
+pub fn acquire_config_lock(path: &Path, timeout: Duration) -> io::Result<ConfigLockGuard> {
+    ConfigLockGuard::acquire(path, timeout)
+}
 
 fn write_atomic_unlocked_with_signature(
     path: &Path,
