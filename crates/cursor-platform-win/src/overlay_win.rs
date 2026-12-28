@@ -707,13 +707,26 @@ impl OverlayWindow {
         if rw == 0 || rh == 0 || rect.right > width || rect.bottom > height {
             return false;
         }
+        // When capture exclusion is disabled, DWM still composites this window into `screen_dc`
+        // even without `CAPTUREBLT`, causing a per-frame self-inversion strobe. Fall back to
+        // sampling only the transparent border ring around the cursor in a padded capture box.
+        let use_ring_sample = !self.exclude_from_capture;
+        let pad = if use_ring_sample { 2u32 } else { 0u32 };
+        let cap_rect = PixelRect {
+            left: rect.left.saturating_sub(pad),
+            top: rect.top.saturating_sub(pad),
+            right: rect.right.saturating_add(pad).min(width),
+            bottom: rect.bottom.saturating_add(pad).min(height),
+        };
+        let cap_w = cap_rect.right.saturating_sub(cap_rect.left);
+        let cap_h = cap_rect.bottom.saturating_sub(cap_rect.top);
         let needs_alloc = self
             .invert_scratch
             .as_ref()
-            .map_or(true, |s| s.width < rw || s.height < rh);
+            .map_or(true, |s| s.width < cap_w || s.height < cap_h);
         if needs_alloc {
-            let sw = rw.max(96);
-            let sh = rh.max(96);
+            let sw = cap_w.max(96);
+            let sh = cap_h.max(96);
             let Ok(surface) = BackingSurface::new(sw, sh) else {
                 return false;
             };
@@ -727,7 +740,6 @@ impl OverlayWindow {
         if screen_dc.0.is_null() {
             return false;
         }
-        // Only include CAPTUREBLT when the overlay itself is excluded from capture to avoid self-feedback.
         let rop = if self.exclude_from_capture {
             SRCCOPY | CAPTUREBLT
         } else {
@@ -738,11 +750,11 @@ impl OverlayWindow {
                 scratch.mem_dc,
                 0,
                 0,
-                rw as i32,
-                rh as i32,
+                cap_w as i32,
+                cap_h as i32,
                 screen_dc,
-                dst_x.saturating_add(rect.left as i32),
-                dst_y.saturating_add(rect.top as i32),
+                dst_x.saturating_add(cap_rect.left as i32),
+                dst_y.saturating_add(cap_rect.top as i32),
                 rop,
             )
         };
@@ -755,37 +767,16 @@ impl OverlayWindow {
         }
         // SAFETY: `scratch.bits` is valid for `scratch.byte_len()` readable bytes.
         let bg_bgra = unsafe { std::slice::from_raw_parts(scratch.bits, scratch.byte_len()) };
-        let changed = apply_invert_mask_to_rgba(rgba, mask, width, rect, bg_bgra, scratch.width);
-        {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static LAST_LOG_MS: AtomicU64 = AtomicU64::new(0);
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            let prev = LAST_LOG_MS.load(Ordering::Relaxed);
-            if now_ms.saturating_sub(prev) >= 1000
-                && LAST_LOG_MS
-                    .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok()
-            {
-                let cx = ((rw / 2) as usize).min(scratch.width.saturating_sub(1) as usize);
-                let cy = ((rh / 2) as usize).min(scratch.height.saturating_sub(1) as usize);
-                let off = (cy * scratch.width as usize + cx) * 4;
-                let (br, bg, bb) = if off + 2 < bg_bgra.len() {
-                    (bg_bgra[off + 2], bg_bgra[off + 1], bg_bgra[off])
-                } else {
-                    (0, 0, 0)
-                };
-                tracing::debug!(
-                    changed_px = changed,
-                    exclude_from_capture = self.exclude_from_capture,
-                    rect_w = rw,
-                    rect_h = rh,
-                    bg_rgb = ?[br, bg, bb],
-                    "cursor invert sample"
-                );
-            }
+        if use_ring_sample {
+            let Some(mean_rgb) =
+                sample_transparent_ring_rgb(rgba, width, cap_rect, bg_bgra, scratch.width)
+            else {
+                return false;
+            };
+            let inv_rgb = compute_high_contrast_inverse(mean_rgb.0, mean_rgb.1, mean_rgb.2);
+            apply_uniform_invert_to_rgba(rgba, mask, width, rect, inv_rgb);
+        } else {
+            apply_invert_mask_to_rgba(rgba, mask, width, rect, bg_bgra, scratch.width);
         }
         true
     }
@@ -887,6 +878,102 @@ impl OverlayWindow {
     }
 }
 
+/// Computes the inverted color for a background RGB sample, pushing mid-gray backgrounds
+/// (`luma` in `105..=150`) to pure white or pure black for legible contrast.
+#[cfg(windows)]
+fn compute_high_contrast_inverse(bg_r: u8, bg_g: u8, bg_b: u8) -> (u8, u8, u8) {
+    let luma = (77u32 * u32::from(bg_r) + 150u32 * u32::from(bg_g) + 29u32 * u32::from(bg_b)) >> 8;
+    if (105..=150).contains(&luma) {
+        if luma < 128 {
+            (255u8, 255u8, 255u8)
+        } else {
+            (0u8, 0u8, 0u8)
+        }
+    } else {
+        (255 - bg_r, 255 - bg_g, 255 - bg_b)
+    }
+}
+
+/// Averages the background RGB of completely transparent cursor pixels inside `cap_rect`
+/// so self-capture never feeds back into the inverted cursor fill.
+#[cfg(windows)]
+fn sample_transparent_ring_rgb(
+    rgba: &[u8],
+    frame_width: u32,
+    cap_rect: PixelRect,
+    bg_bgra: &[u8],
+    bg_stride_px: u32,
+) -> Option<(u8, u8, u8)> {
+    let fw = frame_width as usize;
+    let bs = bg_stride_px as usize;
+    let mut sum_r = 0u64;
+    let mut sum_g = 0u64;
+    let mut sum_b = 0u64;
+    let mut count = 0u64;
+    for y in cap_rect.top..cap_rect.bottom {
+        let local_y = (y - cap_rect.top) as usize;
+        for x in cap_rect.left..cap_rect.right {
+            let px_off = ((y as usize) * fw + (x as usize)) * 4;
+            if px_off + 3 >= rgba.len() || rgba[px_off + 3] != 0 {
+                continue;
+            }
+            let local_x = (x - cap_rect.left) as usize;
+            let bg_off = (local_y * bs + local_x) * 4;
+            if bg_off + 3 >= bg_bgra.len() {
+                continue;
+            }
+            sum_b += u64::from(bg_bgra[bg_off]);
+            sum_g += u64::from(bg_bgra[bg_off + 1]);
+            sum_r += u64::from(bg_bgra[bg_off + 2]);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some((
+        (sum_r / count) as u8,
+        (sum_g / count) as u8,
+        (sum_b / count) as u8,
+    ))
+}
+
+/// Replaces masked premultiplied cursor pixels with a single uniform inverse color.
+#[cfg(windows)]
+fn apply_uniform_invert_to_rgba(
+    rgba: &mut [u8],
+    invert_mask: &[u8],
+    frame_width: u32,
+    rect: PixelRect,
+    inv_rgb: (u8, u8, u8),
+) {
+    let fw = frame_width as usize;
+    let (inv_r, inv_g, inv_b) = inv_rgb;
+    for y in rect.top..rect.bottom {
+        for x in rect.left..rect.right {
+            let px_off = ((y as usize) * fw + (x as usize)) * 4;
+            if px_off + 3 >= invert_mask.len() || px_off + 3 >= rgba.len() {
+                continue;
+            }
+            let mask_a_u8 = invert_mask[px_off + 3];
+            if mask_a_u8 == 0 {
+                continue;
+            }
+            let ma = f32::from(mask_a_u8) / 255.0;
+            let mr = f32::from(invert_mask[px_off]);
+            let mg = f32::from(invert_mask[px_off + 1]);
+            let mb = f32::from(invert_mask[px_off + 2]);
+            let out_r = f32::from(rgba[px_off]) - mr + f32::from(inv_r) * ma;
+            let out_g = f32::from(rgba[px_off + 1]) - mg + f32::from(inv_g) * ma;
+            let out_b = f32::from(rgba[px_off + 2]) - mb + f32::from(inv_b) * ma;
+            let max_rgb = f32::from(rgba[px_off + 3]);
+            rgba[px_off] = out_r.round().clamp(0.0, max_rgb) as u8;
+            rgba[px_off + 1] = out_g.round().clamp(0.0, max_rgb) as u8;
+            rgba[px_off + 2] = out_b.round().clamp(0.0, max_rgb) as u8;
+        }
+    }
+}
+
 /// Composites inverted background pixels (from a top-down 32bpp BGRA capture buffer) onto a
 /// premultiplied RGBA cursor frame wherever `invert_mask` is non-zero.
 /// Mid-gray backgrounds (`luma` in `105..=150`) are pushed to pure white or pure black for contrast.
@@ -922,17 +1009,7 @@ fn apply_invert_mask_to_rgba(
             let bg_b = bg_bgra[bg_off];
             let bg_g = bg_bgra[bg_off + 1];
             let bg_r = bg_bgra[bg_off + 2];
-            let luma =
-                (77u32 * u32::from(bg_r) + 150u32 * u32::from(bg_g) + 29u32 * u32::from(bg_b)) >> 8;
-            let (inv_r, inv_g, inv_b) = if (105..=150).contains(&luma) {
-                if luma < 128 {
-                    (255u8, 255u8, 255u8)
-                } else {
-                    (0u8, 0u8, 0u8)
-                }
-            } else {
-                (255 - bg_r, 255 - bg_g, 255 - bg_b)
-            };
+            let (inv_r, inv_g, inv_b) = compute_high_contrast_inverse(bg_r, bg_g, bg_b);
             // Exact premultiplied replacement removes the old fill contribution cleanly even
             // on anti-aliased inner seams between the fill and an overlying non-inverted stroke:
             //   out = rgba - mask_rgb + mask_a * inv
