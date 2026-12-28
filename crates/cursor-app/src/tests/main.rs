@@ -19,6 +19,37 @@ fn parse_arg_extracts_flag_value_and_handles_missing_cases() {
 }
 
 #[test]
+fn debug_flag_is_removed_before_launch_mode_parsing() {
+    let (debug, filtered) =
+        filter_debug_flag(&args(&["app", "--debug", "--gui", "--config", "cfg.json"]));
+    assert!(debug);
+    assert!(matches!(
+        parse_launch_mode(&filtered),
+        Ok(LaunchMode::Gui {
+            config: Some(path),
+            import: None
+        }) if path == "cfg.json"
+    ));
+}
+
+#[test]
+fn debug_flag_alone_preserves_platform_default_launch() {
+    let (debug, filtered) = filter_debug_flag(&args(&["app", "--debug"]));
+    assert!(debug);
+    assert_eq!(filtered, args(&["app"]));
+    #[cfg(target_os = "macos")]
+    assert!(matches!(
+        parse_launch_mode(&filtered),
+        Ok(LaunchMode::MacMenu { config: None })
+    ));
+    #[cfg(windows)]
+    assert!(matches!(
+        parse_launch_mode(&filtered),
+        Ok(LaunchMode::Windows { import: None })
+    ));
+}
+
+#[test]
 fn parse_import_path_supports_flag_and_bare_pack_extensions() {
     assert_eq!(
         parse_import_path(&args(&["app.exe", "--import", "  theme.ffcpack  "])),
