@@ -1034,10 +1034,10 @@ def scene8_frame(
     draw_pill_c(d, 605, 514, kind, fonts["small_sb"], (226, 245, 239, 255), tokens["accent"], pad_x=18, pad_y=6)
 
     feats = [
-        ("17 个内置模板", "Chromium / OLE 拖放等常见扩展光标"),
-        ("自定义抓拍", "热键、倒计时、15 秒自动采集"),
-        ("零注入隐藏", "magnification.dll 按需动态加载"),
-        ("优先级与热重载", "自定义规则优先，约 0.5s 生效"),
+        ("17 个内置模板", "Win: Chromium / OLE 拖放扩展光标"),
+        ("macOS 形状识别", "CGS Seed + 全局光标数据模板匹配"),
+        ("自定义抓拍", "倒计时抓取 · 15 秒自动去重录制"),
+        ("零注入隐藏", "Win: Magnification · Mac: 独立助手"),
     ]
     for i, (ft, fd) in enumerate(feats):
         y0 = 228 + i * 86

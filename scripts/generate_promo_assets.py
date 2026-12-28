@@ -714,12 +714,12 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
     base_bg = make_gradient_bg(W, H, (245, 249, 247), (238, 245, 242), (0.5, 0.5), seed, 0.04)
     d0 = _ScaledDraw(base_bg)
     d0.text((34, 24), "Filide-Fluctus-Cursor 动态演示", font=f_title, fill=(22, 34, 30))
-    d0.text((640, 30), "PathMorph · 流光扫掠 · 惯性拖拽与滚轮旋转", font=f_small, fill=(5, 120, 87))
+    d0.text((698, 30), "PathMorph · 流光扫掠 · 滚轮旋转", font=f_small, fill=(5, 120, 87))
 
     panels = [
         (34, 74, 286, 312, "PathMorph 轮廓变形", "均匀弧长重采样平滑过渡"),
         (337, 74, 286, 312, "Wait / Progress 流光", "实时 dasharray 扫掠动画"),
-        (640, 74, 286, 312, "惯性拖拽 + 滚轮旋转", "锚定热点与叠加式旋转"),
+        (640, 74, 286, 312, "滚轮旋转", "叠加式角度响应与平滑回正"),
     ]
     for px, py, pw, ph, title, sub in panels:
         d0.rounded_rectangle([px, py, px + pw, py + ph], radius=22, fill=(255, 255, 255, 250), outline=(214, 228, 224, 255), width=1)
@@ -758,37 +758,23 @@ def generate_motion_morph_gif(pack: dict[str, Any]) -> None:
         d.text((337 + 58, 344), "wait", font=f_small, fill=(84, 102, 114))
         d.text((337 + 178, 344), "progress", font=f_small, fill=(84, 102, 114))
 
-        # Panel 3: Anchored drag + scroll spinner + click pulse
+        # Panel 3: Scroll wheel rotation (no drag or click overlap)
         phase = (fi / n_frames) * math.tau
-        ox = math.sin(phase) * 44.0
-        oy = math.sin(phase * 2.0) * 22.0
-        vx = math.cos(phase) * 44.0
-        vy = math.cos(phase * 2.0) * 44.0
-        drag_x = -vx * 0.10
-        drag_y = -vy * 0.10
-        spin_env = 0.5 - 0.5 * math.cos(phase)
-        spin_deg = math.sin(phase) * 30.0 * spin_env
+        spin_deg = math.sin(phase) * 28.0
+        cx_p = 640 + 143
+        cy_p = 74 + 184
 
-        cx_p = 640 + 143 + ox
-        cy_p = 74 + 184 + oy
-        # Subtle click ripple ring twice per loop
-        pulse = ((fi / n_frames) * 2.0) % 1.0
-        if pulse < 0.45:
-            rr = int(10 + pulse * 68)
-            al = int((1.0 - pulse / 0.45) * 150)
-            d.ellipse([cx_p - rr - 14, cy_p - rr - 16, cx_p + rr - 14, cy_p + rr - 16], outline=(5, 150, 105, al), width=3)
-
-        sc_mul = 0.88 if pulse < 0.12 else 1.0
-        sp_move = render_cursor_rgba(
+        # Subtle circular rotation track
+        d.ellipse([cx_p - 58, cy_p - 58, cx_p + 58, cy_p + 58], outline=(5, 150, 105, 42), width=2)
+        sp_rot = render_cursor_rgba(
             pack["cursors"]["light"]["normal"],
             tok_l,
-            size_px=112,
+            size_px=126,
             angle_deg=spin_deg,
-            scale_mul=sc_mul,
-            drag_offset=(drag_x, drag_y),
         )
-        paste_with_shadow(frame, sp_move, (int(cx_p - 56), int(cy_p - 56)), blur=7, alpha=0.22, offset=(0, 5))
-        d.text((640 + 24, 344), "锚定拖拽 · 滚轮旋转 · 点击弹跳", font=f_small, fill=(84, 102, 114))
+        paste_with_shadow(frame, sp_rot, (int(cx_p - 63), int(cy_p - 63)), blur=7, alpha=0.22, offset=(0, 5))
+        sign = "+" if spin_deg >= 0.0 else ""
+        d.text((640 + 24, 344), f"角度 {sign}{spin_deg:.1f}° · 平滑回正", font=f_small, fill=(84, 102, 114))
 
         frames.append(frame.convert("P", palette=Image.ADAPTIVE, colors=128))
 

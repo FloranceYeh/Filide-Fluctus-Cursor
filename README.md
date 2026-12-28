@@ -10,7 +10,7 @@ Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏
 
 ## 效果预览
 
-![动态演示，PathMorph 轮廓变形、流光扫掠与惯性旋转](assets/promo/motion-morph-demo.gif)
+![动态演示，PathMorph 轮廓变形、流光扫掠与滚轮旋转](assets/promo/motion-morph-demo.gif)
 
 ![移动动效演示，锚定拖拽、弹性弯折、轻盈倾侧与转向跟随](assets/promo/move-animation-demo.gif)
 
@@ -24,7 +24,7 @@ Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏
 
 ![社区市场，分页浏览、异步预览与一键安装](assets/promo/marketplace-demo.png)
 
-![32×32 指纹映射演示](assets/promo/fingerprint-mapping-demo.gif)
+![Windows 与 macOS 光标指纹与形状映射演示](assets/promo/fingerprint-mapping-demo.gif)
 
 以上为效果示意。横幅、轮廓变形、点击和种子色演示由 [宣传素材脚本](scripts/generate_promo_assets.py) 生成。另有 [包导入演示脚本](scripts/generate_pack_import_gifs.py) 和 [社区市场宣传图脚本](scripts/generate_marketplace_promo.py)。
 
@@ -39,7 +39,7 @@ Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏
 - **指纹映射**　Windows 和 macOS 可抓取第三方应用的特殊光标并指定替代角色，支持倒计时抓取和 15 秒自动去重录制。Windows 还会从本机 `ole32.dll` 采样多种 DPI 下的拖放光标，用于识别系统拖放状态。
 - **Windows 桌面适配**　覆盖层按指针所在显示器的 DPI 渲染，可跟随屏幕刷新率，并可在全屏或高权限窗口中避让。通过「主题与拓展」中的「同步静态光标」可生成静态回退光标。
 - **设置与反馈**　设置窗口支持拖动边缘缩放，macOS 使用原生窗口按钮。「关于」页提供历史版本、打开配置目录和复制脱敏诊断信息等入口。选择「漏洞报告」「功能请求」或「使用咨询」后，可在浏览器中检查并提交 GitHub Issue。
-- **应用内检查更新**　在「关于」页检查 GitHub Releases 的稳定版本，也可启用打开设置时自动检查。下载的更新会校验 SHA-256；Windows x64 可自动替换程序，macOS 会准备好经校验的新版应用供手动替换。
+- **应用内检查更新**　在「关于」页检查 GitHub Releases 的稳定版本，也可启用打开设置时自动检查。下载的更新会校验 SHA-256；Windows x64 可自动替换程序，macOS 在应用目录可写时支持自动替换 `.app`，否则会准备好经校验的新版应用供手动替换。
 
 ## 社区拓展包
 
