@@ -261,7 +261,8 @@ fn live_ole32_drag_cursors_match_builtin_templates_at_common_dpis() {
     else {
         panic!("failed to load ole32.dll as datafile");
     };
-    let reg = FingerprintRegistry::with_builtin_templates();
+    let mut fp_cfg = crate::fingerprint_store::FingerprintConfigFile::default();
+    let reg = fp_cfg.build_registry();
     let cases = [
         (1usize, CursorKind::NotAllowed),
         (2, CursorKind::Grabbing),
@@ -272,6 +273,7 @@ fn live_ole32_drag_cursors_match_builtin_templates_at_common_dpis() {
         (7, CursorKind::Alias),
     ];
 
+    let mut ole2_32px = None;
     for (id, expected) in cases {
         for size in [32i32, 40, 48, 64] {
             // SAFETY: Loads cursor resource `id` from `ole32.dll` and destroys it after capture.
@@ -293,6 +295,9 @@ fn live_ole32_drag_cursors_match_builtin_templates_at_common_dpis() {
             let Some(fp) = fp else {
                 panic!("capture_hcursor_fingerprint returned None for ole32.dll #{id} at {size}px");
             };
+            if id == 2 && size == 32 {
+                ole2_32px = Some(fp);
+            }
             let matched = reg.match_fingerprint(&fp);
             assert_eq!(
                 matched.map(|(k, _)| k),
@@ -304,4 +309,41 @@ fn live_ole32_drag_cursors_match_builtin_templates_at_common_dpis() {
 
     // SAFETY: Balances the `LoadLibraryExW` call above.
     let _ = unsafe { FreeLibrary(module) };
+
+    // Verify user overrides on `win-ole-drag-move` propagate to host `ole32.dll` variants.
+    let Some(move_def) = crate::cursor_mappings::BUILTIN_FINGERPRINTS
+        .iter()
+        .find(|d| d.label == "win-ole-drag-move")
+    else {
+        panic!("missing win-ole-drag-move builtin template");
+    };
+    let Some(ole2_fp) = ole2_32px else {
+        panic!("missing ole32.dll #2 32px fingerprint");
+    };
+    fp_cfg.upsert_override(crate::fingerprint_store::BuiltinFingerprintOverride {
+        exact_hash: move_def.fingerprint.exact_hash,
+        target_kind: Some(CursorKind::Normal.id().to_owned()),
+        enabled: Some(true),
+        min_similarity: None,
+    });
+    assert_eq!(
+        fp_cfg
+            .build_registry()
+            .match_fingerprint(&ole2_fp)
+            .map(|(k, _)| k),
+        Some(CursorKind::Normal)
+    );
+    fp_cfg.upsert_override(crate::fingerprint_store::BuiltinFingerprintOverride {
+        exact_hash: move_def.fingerprint.exact_hash,
+        target_kind: None,
+        enabled: Some(false),
+        min_similarity: None,
+    });
+    assert_ne!(
+        fp_cfg
+            .build_registry()
+            .match_fingerprint(&ole2_fp)
+            .map(|(k, _)| k),
+        Some(CursorKind::Grabbing)
+    );
 }

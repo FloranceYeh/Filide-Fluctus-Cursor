@@ -42,7 +42,8 @@ impl CursorTracker {
     pub fn new_without_hook() -> Self {
         Self {
             last: None,
-            fingerprints: FingerprintRegistry::with_builtin_templates(),
+            fingerprints: crate::fingerprint_store::FingerprintConfigFile::default()
+                .build_registry(),
             last_source_is_custom: false,
             custom_cache: HashMap::new(),
             #[cfg(windows)]

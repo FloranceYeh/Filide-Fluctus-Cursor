@@ -920,6 +920,100 @@ pub fn register_builtin_fingerprints(reg: &mut FingerprintRegistry) {
     }
 }
 
+/// Windows `ole32.dll` private drag-and-drop cursor resource IDs paired with their
+/// built-in template label and default semantic [`CursorKind`].
+#[cfg(windows)]
+pub const OLE_DRAG_CURSOR_RESOURCES: &[(u16, &str, CursorKind)] = &[
+    (1, "win-ole-drag-none", CursorKind::NotAllowed),
+    (2, "win-ole-drag-move", CursorKind::Grabbing),
+    (3, "win-ole-drag-copy", CursorKind::Copy),
+    (4, "win-ole-drag-link", CursorKind::Alias),
+    (5, "win-ole-drag-scroll-move", CursorKind::Grabbing),
+    (6, "win-ole-drag-scroll-copy", CursorKind::Copy),
+    (7, "win-ole-drag-scroll-link", CursorKind::Alias),
+];
+
+/// Host-specific `ole32.dll` drag cursor fingerprint paired with its built-in template label.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy)]
+pub struct HostOleDragFingerprint {
+    pub label: &'static str,
+    pub kind: CursorKind,
+    pub fingerprint: CursorFingerprint,
+}
+
+/// Captures `ole32.dll` drag-and-drop cursor fingerprints from the host OS once per process.
+///
+/// Different Windows releases (Windows 10, Windows 11, Windows Server) and DPI scales ship
+/// slightly different 1bpp glyphs in `ole32.dll`. Sampling the host's own `ole32.dll`
+/// ensures exact matches everywhere while keeping [`BUILTIN_FINGERPRINTS`] deterministic.
+#[cfg(windows)]
+pub fn host_ole_drag_fingerprints() -> &'static [HostOleDragFingerprint] {
+    use std::sync::OnceLock;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::FreeLibrary;
+    use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_AS_DATAFILE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyCursor, LoadImageW, HCURSOR, IMAGE_CURSOR, IMAGE_FLAGS, LR_DEFAULTSIZE,
+    };
+
+    static CACHE: OnceLock<Vec<HostOleDragFingerprint>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        // SAFETY: Loads system `ole32.dll` read-only as a datafile for resource inspection.
+        let Ok(module) =
+            (unsafe { LoadLibraryExW(w!("ole32.dll"), None, LOAD_LIBRARY_AS_DATAFILE) })
+        else {
+            return Vec::new();
+        };
+
+        let mut out = Vec::new();
+        let mut push_loaded = |label: &'static str,
+                               kind: CursorKind,
+                               res_id: u16,
+                               cx: i32,
+                               cy: i32,
+                               flags: IMAGE_FLAGS| {
+            // SAFETY: Loads cursor resource `res_id` from `ole32.dll` without LR_SHARED and destroys it immediately.
+            let Ok(handle) = (unsafe {
+                LoadImageW(
+                    module,
+                    PCWSTR(usize::from(res_id) as *const u16),
+                    IMAGE_CURSOR,
+                    cx,
+                    cy,
+                    flags,
+                )
+            }) else {
+                return;
+            };
+            let fp = crate::fingerprint::capture_hcursor_fingerprint(handle.0 as isize);
+            // SAFETY: Handle was returned by non-shared `LoadImageW`.
+            let _ = unsafe { DestroyCursor(HCURSOR(handle.0)) };
+            if let Some(fingerprint) = fp {
+                if !out.iter().any(|e: &HostOleDragFingerprint| {
+                    e.fingerprint.exact_hash == fingerprint.exact_hash
+                }) {
+                    out.push(HostOleDragFingerprint {
+                        label,
+                        kind,
+                        fingerprint,
+                    });
+                }
+            }
+        };
+
+        for &(res_id, label, kind) in OLE_DRAG_CURSOR_RESOURCES {
+            // Native 32px resource bitmap (best cross-DPI fuzzy reference) plus current system DPI default size (exact O(1) hit).
+            push_loaded(label, kind, res_id, 32, 32, IMAGE_FLAGS(0));
+            push_loaded(label, kind, res_id, 0, 0, LR_DEFAULTSIZE);
+        }
+
+        // SAFETY: Balances the `LoadLibraryExW` call above.
+        let _ = unsafe { FreeLibrary(module) };
+        out
+    })
+}
+
 #[cfg(test)]
 #[path = "tests/cursor_mappings.rs"]
 mod tests;
