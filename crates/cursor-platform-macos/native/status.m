@@ -59,6 +59,38 @@ static BOOL ffc_register_hotkey(NSString *spec, UInt32 ident, EventHotKeyRef *ou
     return RegisterEventHotKey(key, mods, hotkey, GetApplicationEventTarget(), 0, out) == noErr;
 }
 
+static NSString *ffc_menu_key_equivalent(NSString *spec, NSEventModifierFlags *mask) {
+    NSArray<NSString *> *parts = [[spec uppercaseString] componentsSeparatedByString:@"+"];
+    if (parts.count < 2) return @"";
+    NSEventModifierFlags flags = 0;
+    for (NSUInteger i = 0; i + 1 < parts.count; i++) {
+        NSString *part = parts[i];
+        if ([part isEqualToString:@"CTRL"] || [part isEqualToString:@"CONTROL"]) flags |= NSEventModifierFlagControl;
+        else if ([part isEqualToString:@"ALT"] || [part isEqualToString:@"OPTION"]) flags |= NSEventModifierFlagOption;
+        else if ([part isEqualToString:@"SHIFT"]) flags |= NSEventModifierFlagShift;
+        else if ([part isEqualToString:@"CMD"] || [part isEqualToString:@"COMMAND"] || [part isEqualToString:@"META"]) flags |= NSEventModifierFlagCommand;
+        else return @"";
+    }
+    if (mask) *mask = flags;
+    NSString *key = parts.lastObject;
+    if (key.length == 1) return key.lowercaseString;
+    if ([key isEqualToString:@"SPACE"]) return @" ";
+    if ([key isEqualToString:@"TAB"]) return @"\t";
+    static NSDictionary<NSString *, NSNumber *> *functionKeys;
+    if (!functionKeys) functionKeys = @{@"UP":@(0xF700), @"DOWN":@(0xF701), @"LEFT":@(0xF702), @"RIGHT":@(0xF703), @"F1":@(0xF704), @"F2":@(0xF705), @"F3":@(0xF706), @"F4":@(0xF707), @"F5":@(0xF708), @"F6":@(0xF709), @"F7":@(0xF70A), @"F8":@(0xF70B), @"F9":@(0xF70C), @"F10":@(0xF70D), @"F11":@(0xF70E), @"F12":@(0xF70F), @"INSERT":@(0xF727), @"DELETE":@(0xF728), @"HOME":@(0xF729), @"END":@(0xF72B), @"PAGEUP":@(0xF72C), @"PAGEDOWN":@(0xF72D)};
+    NSNumber *code = functionKeys[key];
+    if (!code) return @"";
+    unichar character = code.unsignedShortValue;
+    return [NSString stringWithCharacters:&character length:1];
+}
+
+static void ffc_update_menu_shortcut(NSMenuItem *item, NSString *spec) {
+    NSEventModifierFlags mask = 0;
+    NSString *equivalent = ffc_menu_key_equivalent(spec, &mask);
+    item.keyEquivalent = equivalent;
+    item.keyEquivalentModifierMask = mask;
+}
+
 @implementation FFCStatus
 - (NSMenuItem *)add:(NSString *)title command:(int)command {
     NSMenuItem *entry = [_menu addItemWithTitle:title action:@selector(selectCommand:) keyEquivalent:@""];
@@ -159,6 +191,7 @@ int ffc_status_set_hotkeys(void *handle, const char *toggle, const char *capture
     ok = ffc_register_hotkey(c, 2, &captureRef) && ok;
     status.toggleHotkey = toggleRef;
     status.captureHotkey = captureRef;
+    ffc_update_menu_shortcut(status.toggle, t);
     return ok ? 1 : 0;
 }
 

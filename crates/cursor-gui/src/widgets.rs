@@ -257,7 +257,7 @@ pub(crate) fn hotkey_row(
             } else if value.trim().is_empty() {
                 "未设置".to_owned()
             } else {
-                value.clone()
+                display_hotkey(value)
             };
             if chip_button(ui, is_recording, &btn_label, tokens).clicked() {
                 if is_recording {
@@ -268,6 +268,49 @@ pub(crate) fn hotkey_row(
             }
         });
     });
+}
+
+#[cfg(target_os = "macos")]
+fn display_hotkey(spec: &str) -> String {
+    let mut control = false;
+    let mut option = false;
+    let mut shift = false;
+    let mut command = false;
+    let mut key = "";
+    for part in spec.split('+') {
+        match part.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => control = true,
+            "alt" | "option" => option = true,
+            "shift" => shift = true,
+            "cmd" | "command" | "meta" => command = true,
+            _ => key = part.trim(),
+        }
+    }
+    let mut modifiers = Vec::new();
+    if control {
+        modifiers.push("⌃");
+    }
+    if option {
+        modifiers.push("⌥");
+    }
+    if shift {
+        modifiers.push("⇧");
+    }
+    if command {
+        modifiers.push("⌘");
+    }
+    let key = if key.eq_ignore_ascii_case("space") {
+        "Space"
+    } else {
+        key
+    };
+    modifiers.push(key);
+    modifiers.join(" ")
+}
+
+#[cfg(windows)]
+fn display_hotkey(spec: &str) -> String {
+    spec.to_owned()
 }
 
 #[cfg(any(windows, target_os = "macos"))]

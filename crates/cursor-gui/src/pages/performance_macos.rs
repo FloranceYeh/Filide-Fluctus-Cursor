@@ -46,7 +46,7 @@ impl SettingsApp {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(
-                            "点击按钮后按下组合键即可录制（Esc 取消）；支持 Ctrl / Alt / Shift + 字母 / 数字 / F1–F12。",
+                            "点击按钮后按下组合键即可录制（Esc 取消）；支持 ⌘ ⌃ ⌥ ⇧ 与字母、数字或 F1–F12 组合。",
                         )
                         .size(11.5)
                         .color(tokens.on_surface_variant),
