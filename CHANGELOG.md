@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] - 2026-12-28
+
+### Added
+- **Path-level cursor inversion (`invert`)**: Added per-shape `invert` targets (`none` / `fill` / `stroke` / `both`) to `.ffcpack`, with Windows overlay support that inverts background pixels under annotated paths in real time; the built-in Filide Cursor pack now marks 30 paths as invertible.
+- **Pack capability summary**: Unified seed color and path inversion under the 「光标包能力」 section in 「主题与拓展」, showing 「支持种子色 / 固定配色」 and 「支持反色」 according to the active cursor pack.
+- **Community marketplace pack details**: Cursor pack cards now show light/dark cursor counts (e.g. `亮色 30 + 暗色 30`) and capabilities (`支持种子色` / `固定配色` / `支持反色`), while the minimum client version requirement is only shown when the running client is incompatible.
+
+### Changed
+- **Capability wording & pack cards**: Unified the invert capability label to 「支持反色」, split appearance pack cards into reusable rows with unified capability styling, and aligned the global cursor size label weight.
+- **Windows overlay performance**: Tightened invert capture rectangles and gated mask work on the `invert_cursor_paths` config.
+
+### Fixed
+- **Windows in-app updater integrity level**: Preserved the original executable's mandatory integrity label on both the staged update and `.bak` rollback copy so binaries extracted in low-integrity directories no longer launch at Low IL; tainted executables are promoted back to Medium IL automatically. Added a Windows startup integrity guard that warns via a native dialog and exits instead of silently spinning in the background.
+- **Windows overlay self-capture**: Avoided self-capture flicker when capture exclusion is disabled.
+- **Render & path morph**: Preserved the invert mask and avoided stroke alpha dips during `PathMorph` transitions.
+
 ## [2.0.1] - 2026-12-28
 
 ### Added
