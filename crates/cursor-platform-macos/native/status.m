@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 
 // Only the resident process tracks NSMenu. The overlay must keep presenting
 // frames during AppKit's nested menu tracking loop.
@@ -7,7 +8,56 @@
 @property NSMenu *menu;
 @property NSMenuItem *toggle;
 @property int command;
+@property EventHandlerRef hotkeyHandler;
+@property EventHotKeyRef toggleHotkey;
+@property EventHotKeyRef captureHotkey;
 @end
+
+static OSStatus ffc_hotkey_event(EventHandlerCallRef next, EventRef event, void *context) {
+    (void)next;
+    FFCStatus *status = (__bridge FFCStatus *)context;
+    EventHotKeyID hotkey = {0};
+    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL,
+                          sizeof(hotkey), NULL, &hotkey) != noErr) return eventNotHandledErr;
+    if (hotkey.id == 1) status.command = 11;
+    else if (hotkey.id == 2) status.command = 12;
+    return noErr;
+}
+
+static BOOL ffc_key_spec(NSString *spec, UInt32 *keyCode, UInt32 *modifiers) {
+    NSArray<NSString *> *parts = [[spec uppercaseString] componentsSeparatedByString:@"+"];
+    if (parts.count < 2) return NO;
+    UInt32 mods = 0;
+    NSString *key = parts.lastObject;
+    for (NSUInteger i = 0; i + 1 < parts.count; i++) {
+        NSString *part = parts[i];
+        if ([part isEqualToString:@"CTRL"] || [part isEqualToString:@"CONTROL"]) mods |= controlKey;
+        else if ([part isEqualToString:@"ALT"] || [part isEqualToString:@"OPTION"]) mods |= optionKey;
+        else if ([part isEqualToString:@"SHIFT"]) mods |= shiftKey;
+        else if ([part isEqualToString:@"CMD"] || [part isEqualToString:@"COMMAND"] || [part isEqualToString:@"META"]) mods |= cmdKey;
+        else return NO;
+    }
+    if (!mods) return NO;
+    static NSDictionary<NSString *, NSNumber *> *keys;
+    if (!keys) keys = @{@"A":@0,@"S":@1,@"D":@2,@"F":@3,@"H":@4,@"G":@5,@"Z":@6,@"X":@7,@"C":@8,@"V":@9,@"B":@11,@"Q":@12,@"W":@13,@"E":@14,@"R":@15,@"Y":@16,@"T":@17,@"1":@18,@"2":@19,@"3":@20,@"4":@21,@"6":@22,@"5":@23,@"9":@25,@"7":@26,@"8":@28,@"0":@29,@"O":@31,@"U":@32,@"I":@34,@"P":@35,@"L":@37,@"J":@38,@"K":@40,@"N":@45,@"M":@46,@"SPACE":@49,@"TAB":@48,@"DELETE":@117,@"HOME":@115,@"END":@119,@"PAGEUP":@116,@"PAGEDOWN":@121,@"UP":@126,@"DOWN":@125,@"LEFT":@123,@"RIGHT":@124,@"F1":@122,@"F2":@120,@"F3":@99,@"F4":@118,@"F5":@96,@"F6":@97,@"F7":@98,@"F8":@100,@"F9":@101,@"F10":@109,@"F11":@103,@"F12":@111};
+    NSNumber *code = keys[key];
+    if (!code) return NO;
+    *keyCode = code.unsignedIntValue;
+    *modifiers = mods;
+    return YES;
+}
+
+static void ffc_unregister(EventHotKeyRef ref) {
+    if (ref) UnregisterEventHotKey(ref);
+}
+
+static BOOL ffc_register_hotkey(NSString *spec, UInt32 ident, EventHotKeyRef *out) {
+    if (spec.length == 0) return YES;
+    UInt32 key = 0, mods = 0;
+    if (!ffc_key_spec(spec, &key, &mods)) return NO;
+    EventHotKeyID hotkey = {'FFCU', ident};
+    return RegisterEventHotKey(key, mods, hotkey, GetApplicationEventTarget(), 0, out) == noErr;
+}
 
 @implementation FFCStatus
 - (NSMenuItem *)add:(NSString *)title command:(int)command {
@@ -69,6 +119,11 @@ void *ffc_status_create(void) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 
         FFCStatus *status = [FFCStatus new];
+        EventTypeSpec eventType = {kEventClassKeyboard, kEventHotKeyPressed};
+        EventHandlerRef handler = NULL;
+        InstallEventHandler(GetApplicationEventTarget(), ffc_hotkey_event, 1, &eventType,
+                            (__bridge void *)status, &handler);
+        status.hotkeyHandler = handler;
         status.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
         NSStatusBarButton *button = status.item.button;
         if (!button) return NULL;
@@ -89,6 +144,22 @@ void *ffc_status_create(void) {
         status.item.menu = status.menu;
         return (__bridge_retained void *)status;
     }
+}
+
+int ffc_status_set_hotkeys(void *handle, const char *toggle, const char *capture) {
+    FFCStatus *status = (__bridge FFCStatus *)handle;
+    ffc_unregister(status.toggleHotkey);
+    ffc_unregister(status.captureHotkey);
+    status.toggleHotkey = NULL;
+    status.captureHotkey = NULL;
+    NSString *t = toggle ? [NSString stringWithUTF8String:toggle] : @"";
+    NSString *c = capture ? [NSString stringWithUTF8String:capture] : @"";
+    EventHotKeyRef toggleRef = NULL, captureRef = NULL;
+    BOOL ok = ffc_register_hotkey(t, 1, &toggleRef);
+    ok = ffc_register_hotkey(c, 2, &captureRef) && ok;
+    status.toggleHotkey = toggleRef;
+    status.captureHotkey = captureRef;
+    return ok ? 1 : 0;
 }
 
 int ffc_status_next(void *handle, int state) {
@@ -114,6 +185,9 @@ int ffc_status_next(void *handle, int state) {
 void ffc_status_destroy(void *handle) {
     @autoreleasepool {
         FFCStatus *status = (__bridge_transfer FFCStatus *)handle;
+        ffc_unregister(status.toggleHotkey);
+        ffc_unregister(status.captureHotkey);
+        if (status.hotkeyHandler) RemoveEventHandler(status.hotkeyHandler);
         [NSStatusBar.systemStatusBar removeStatusItem:status.item];
     }
 }

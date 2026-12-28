@@ -12,11 +12,12 @@ use cursor_gui::SettingsCommand;
 use cursor_platform_macos::status::{CursorState, MenuAction, StatusMenu};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SessionCommand {
+pub(crate) enum SessionCommand {
     Start,
     Ready,
     Focus,
     ToggleTheme,
+    CaptureCursor,
 }
 
 impl SessionCommand {
@@ -26,6 +27,7 @@ impl SessionCommand {
             Self::Ready => b'R',
             Self::Focus => b'F',
             Self::ToggleTheme => b'T',
+            Self::CaptureCursor => b'C',
         }
     }
 
@@ -35,6 +37,7 @@ impl SessionCommand {
             b'R' => Some(Self::Ready),
             b'F' => Some(Self::Focus),
             b'T' => Some(Self::ToggleTheme),
+            b'C' => Some(Self::CaptureCursor),
             _ => None,
         }
     }
@@ -61,7 +64,7 @@ fn readable(pipe: &impl AsRawFd) -> io::Result<bool> {
 }
 
 // Do not use buffered Stdin: a read-ahead would hide queued commands from poll.
-fn read_command() -> io::Result<SessionCommand> {
+pub(crate) fn read_command() -> io::Result<SessionCommand> {
     let mut byte = 0u8;
     loop {
         // SAFETY: the session exclusively reads stdin into one writable byte.
@@ -110,6 +113,7 @@ pub fn settings_command() -> Option<SettingsCommand> {
         Ok(true) => Some(match read_command() {
             Ok(SessionCommand::Focus) => SettingsCommand::Focus,
             Ok(SessionCommand::ToggleTheme) => SettingsCommand::ToggleTheme,
+            Ok(SessionCommand::CaptureCursor) => SettingsCommand::CaptureCursor,
             _ => SettingsCommand::Close,
         }),
     }
@@ -180,6 +184,7 @@ struct Resident {
     runtime: Option<Session>,
     gui: Option<Session>,
     state: CursorState,
+    hotkeys: cursor_core::HotkeyConfig,
 }
 
 impl Resident {
@@ -237,6 +242,15 @@ impl Resident {
                     self.state = CursorState::Starting;
                 }
             }
+            MenuAction::CaptureCursor => {
+                if let Some(gui) = &mut self.gui {
+                    gui.send(SessionCommand::CaptureCursor)?;
+                } else {
+                    let mut gui = Session::start(&self.path, "--macos-settings")?;
+                    gui.send(SessionCommand::CaptureCursor)?;
+                    self.gui = Some(gui);
+                }
+            }
             MenuAction::Quit => {
                 self.runtime = None;
                 self.gui = None;
@@ -251,11 +265,18 @@ pub fn run(path: PathBuf) -> Result<()> {
         crate::settings::save_config(&path, &crate::settings::load_or_default(&path)?)?;
     }
     let mut menu = StatusMenu::new()?;
+    let config = crate::settings::load_or_default(&path)?;
+    if let Err(error) =
+        menu.set_hotkeys(&config.hotkeys.toggle_pause, &config.hotkeys.capture_cursor)
+    {
+        tracing::warn!(?error, "could not register macOS global shortcuts");
+    }
     let mut resident = Resident {
         path,
         runtime: None,
         gui: None,
         state: CursorState::Inactive,
+        hotkeys: config.hotkeys,
     };
     match Session::start(&resident.path, "--macos-runtime") {
         Ok(runtime) => {
@@ -270,6 +291,18 @@ pub fn run(path: PathBuf) -> Result<()> {
     loop {
         let had_runtime = resident.runtime.is_some();
         let action = menu.next_action(resident.state);
+        if let Ok(config) = crate::settings::load_or_default(&resident.path) {
+            if config.hotkeys != resident.hotkeys {
+                match menu.set_hotkeys(&config.hotkeys.toggle_pause, &config.hotkeys.capture_cursor)
+                {
+                    Ok(()) => resident.hotkeys = config.hotkeys,
+                    Err(error) => {
+                        tracing::warn!(?error, "could not register macOS global shortcuts");
+                        resident.hotkeys = config.hotkeys;
+                    }
+                }
+            }
+        }
         if let Err(error) = resident.refresh() {
             tracing::error!(?error, "could not check menu children");
         }

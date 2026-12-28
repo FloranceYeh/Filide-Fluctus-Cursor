@@ -1,11 +1,13 @@
 //! Menu-bar controls, owned by the resident AppKit main thread.
 use crate::{overlay::initialize_app, PlatformError};
+use std::ffi::CString;
 use std::{ffi::c_void, ptr::NonNull};
 
 extern "C" {
     fn ffc_status_create() -> *mut c_void;
     fn ffc_status_next(handle: *mut c_void, state: i32) -> i32;
     fn ffc_status_destroy(handle: *mut c_void);
+    fn ffc_status_set_hotkeys(handle: *mut c_void, toggle: *const i8, capture: *const i8) -> i32;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +24,7 @@ pub enum CursorState {
 pub enum MenuAction {
     Settings,
     TogglePause,
+    CaptureCursor,
     ToggleTheme,
     Quit,
 }
@@ -45,7 +48,22 @@ impl StatusMenu {
             2 => Some(MenuAction::TogglePause),
             3 => Some(MenuAction::ToggleTheme),
             4 => Some(MenuAction::Quit),
+            11 => Some(MenuAction::TogglePause),
+            12 => Some(MenuAction::CaptureCursor),
             _ => None,
+        }
+    }
+
+    pub fn set_hotkeys(&mut self, toggle: &str, capture: &str) -> Result<(), PlatformError> {
+        let toggle = CString::new(toggle).map_err(|err| PlatformError::MacOs(err.to_string()))?;
+        let capture = CString::new(capture).map_err(|err| PlatformError::MacOs(err.to_string()))?;
+        // SAFETY: C strings remain alive for the call; the handle is owned on AppKit's main thread.
+        let ok =
+            unsafe { ffc_status_set_hotkeys(self.0.as_ptr(), toggle.as_ptr(), capture.as_ptr()) };
+        if ok == 1 {
+            Ok(())
+        } else {
+            Err(PlatformError::MacOs("快捷键无效或已被其他应用占用".into()))
         }
     }
 }

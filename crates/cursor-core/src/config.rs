@@ -485,6 +485,8 @@ pub struct HotkeyConfig {
     pub toggle_pause: String,
     /// Capture the current OS cursor silhouette into `custom-fingerprints.json`.
     pub capture_fingerprint: String,
+    /// Capture the current macOS cursor shape into the user mapping list.
+    pub capture_cursor: String,
     /// Toggle `WDA_EXCLUDEFROMCAPTURE` (hide dynamic overlay from screenshots/screen capture).
     pub toggle_exclude_from_capture: String,
 }
@@ -494,6 +496,7 @@ impl Default for HotkeyConfig {
         Self {
             toggle_pause: "Ctrl+Alt+M".to_owned(),
             capture_fingerprint: String::new(),
+            capture_cursor: "Ctrl+Alt+C".to_owned(),
             toggle_exclude_from_capture: String::new(),
         }
     }

@@ -38,6 +38,7 @@ pub fn elevate_request_signal_path(config_path: &Path) -> PathBuf {
 pub enum SettingsCommand {
     Focus,
     ToggleTheme,
+    CaptureCursor,
     Close,
 }
 

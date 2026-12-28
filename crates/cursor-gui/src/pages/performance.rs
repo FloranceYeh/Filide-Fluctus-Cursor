@@ -1,10 +1,87 @@
 use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
-use crate::widgets::{page_heading, section_caption, slider_label};
-use crate::SettingsApp;
+use crate::widgets::{format_recorded_hotkey, page_heading, section_caption, slider_label};
+use crate::{HotkeySlot, SettingsApp};
 
 impl SettingsApp {
+    pub(crate) fn poll_hotkey_recording(&mut self, ctx: &egui::Context) {
+        let Some(slot) = self.recording_hotkey else {
+            return;
+        };
+        for event in ctx.input(|input| input.events.clone()) {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            if key == egui::Key::Escape {
+                self.recording_hotkey = None;
+                self.status_text = "已取消快捷键录制".to_owned();
+                return;
+            }
+            let Some(spec) = format_recorded_hotkey(modifiers, key) else {
+                continue;
+            };
+            let mut conflicts_with = Vec::new();
+            match slot {
+                HotkeySlot::TogglePause => {
+                    #[cfg(windows)]
+                    conflicts_with.extend([
+                        self.config.hotkeys.capture_fingerprint.as_str(),
+                        self.config.hotkeys.toggle_exclude_from_capture.as_str(),
+                    ]);
+                    #[cfg(target_os = "macos")]
+                    conflicts_with.push(self.config.hotkeys.capture_cursor.as_str());
+                }
+                #[cfg(windows)]
+                HotkeySlot::CaptureFingerprint => conflicts_with.extend([
+                    self.config.hotkeys.toggle_pause.as_str(),
+                    self.config.hotkeys.toggle_exclude_from_capture.as_str(),
+                ]),
+                #[cfg(windows)]
+                HotkeySlot::ToggleExcludeFromCapture => conflicts_with.extend([
+                    self.config.hotkeys.toggle_pause.as_str(),
+                    self.config.hotkeys.capture_fingerprint.as_str(),
+                ]),
+                #[cfg(target_os = "macos")]
+                HotkeySlot::CaptureCursor => {
+                    conflicts_with.push(self.config.hotkeys.toggle_pause.as_str())
+                }
+            }
+            if conflicts_with
+                .iter()
+                .any(|other| !other.is_empty() && other.eq_ignore_ascii_case(&spec))
+            {
+                self.recording_hotkey = None;
+                self.status_text = "该快捷键已分配给其他操作，请选择不同组合键".to_owned();
+                return;
+            }
+            match slot {
+                HotkeySlot::TogglePause => self.config.hotkeys.toggle_pause = spec.clone(),
+                #[cfg(windows)]
+                HotkeySlot::CaptureFingerprint => {
+                    self.config.hotkeys.capture_fingerprint = spec.clone()
+                }
+                #[cfg(windows)]
+                HotkeySlot::ToggleExcludeFromCapture => {
+                    self.config.hotkeys.toggle_exclude_from_capture = spec.clone()
+                }
+                #[cfg(target_os = "macos")]
+                HotkeySlot::CaptureCursor => self.config.hotkeys.capture_cursor = spec.clone(),
+            }
+            self.recording_hotkey = None;
+            self.dirty = true;
+            self.status_text = format!("已设置快捷键：{spec}");
+            return;
+        }
+    }
+
     pub(crate) fn render_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(ui, "辅助与性能", tokens);
         let capabilities = self.services.capabilities();
@@ -68,5 +145,7 @@ impl SettingsApp {
 
         #[cfg(windows)]
         self.render_windows_performance(ui, tokens);
+        #[cfg(target_os = "macos")]
+        self.render_macos_performance(ui, tokens);
     }
 }

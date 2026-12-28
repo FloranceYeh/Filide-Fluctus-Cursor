@@ -2,49 +2,10 @@ use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
-use crate::widgets::{format_recorded_hotkey, hotkey_row, section_caption};
+use crate::widgets::{hotkey_row, section_caption};
 use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 
 impl SettingsApp {
-    pub(crate) fn poll_hotkey_recording(&mut self, ctx: &egui::Context) {
-        let Some(slot) = self.recording_hotkey else {
-            return;
-        };
-        let events = ctx.input(|i| i.events.clone());
-        for event in events {
-            let egui::Event::Key {
-                key,
-                pressed: true,
-                repeat: false,
-                modifiers,
-                ..
-            } = event
-            else {
-                continue;
-            };
-            if key == egui::Key::Escape {
-                self.recording_hotkey = None;
-                self.status_text = "已取消快捷键录制".to_owned();
-                return;
-            }
-            if let Some(spec) = format_recorded_hotkey(modifiers, key) {
-                match slot {
-                    HotkeySlot::TogglePause => self.config.hotkeys.toggle_pause = spec.clone(),
-                    HotkeySlot::CaptureFingerprint => {
-                        self.config.hotkeys.capture_fingerprint = spec.clone()
-                    }
-                    HotkeySlot::ToggleExcludeFromCapture => {
-                        self.config.hotkeys.toggle_exclude_from_capture = spec.clone()
-                    }
-                }
-                self.recording_hotkey = None;
-                self.dirty = true;
-                self.status_text = format!("已设置快捷键：{spec}");
-                return;
-            }
-        }
-    }
-
     pub(crate) fn render_windows_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
             ui.add_space(6.0);

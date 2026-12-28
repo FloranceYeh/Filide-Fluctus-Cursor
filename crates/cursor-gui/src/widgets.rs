@@ -6,7 +6,7 @@ use cursor_render::RigVectorRenderer;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, semibold_family, Md3Tokens};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::HotkeySlot;
 
 pub(crate) fn page_heading(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
@@ -205,7 +205,7 @@ pub(crate) fn curve_label(curve: MotionCurve) -> &'static str {
 }
 
 #[allow(clippy::too_many_arguments)]
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn hotkey_row(
     ui: &mut egui::Ui,
     title: &str,
@@ -270,7 +270,7 @@ pub(crate) fn hotkey_row(
     });
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key) -> Option<String> {
     let key_name = match key {
         egui::Key::A => "A",
@@ -337,14 +337,28 @@ pub(crate) fn format_recorded_hotkey(modifiers: egui::Modifiers, key: egui::Key)
     };
 
     let mut parts: Vec<&str> = Vec::new();
+    #[cfg(windows)]
     if modifiers.ctrl || modifiers.command {
         parts.push("Ctrl");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if modifiers.command {
+            parts.push("Cmd");
+        }
+        if modifiers.ctrl {
+            parts.push("Ctrl");
+        }
     }
     if modifiers.alt {
         parts.push("Alt");
     }
     if modifiers.shift {
         parts.push("Shift");
+    }
+    #[cfg(target_os = "macos")]
+    if parts.is_empty() {
+        return None;
     }
     if parts.is_empty()
         && !matches!(

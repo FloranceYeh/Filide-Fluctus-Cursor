@@ -10,7 +10,13 @@ fn main() {
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("ffc_macos_overlay");
-        for framework in ["AppKit", "QuartzCore", "CoreGraphics", "Foundation"] {
+        for framework in [
+            "AppKit",
+            "QuartzCore",
+            "CoreGraphics",
+            "Foundation",
+            "Carbon",
+        ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }

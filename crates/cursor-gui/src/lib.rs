@@ -97,11 +97,15 @@ enum MacCaptureMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 enum HotkeySlot {
     TogglePause,
+    #[cfg(windows)]
     CaptureFingerprint,
+    #[cfg(windows)]
     ToggleExcludeFromCapture,
+    #[cfg(target_os = "macos")]
+    CaptureCursor,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -169,7 +173,7 @@ struct SettingsApp {
     shell_class_input: String,
     #[cfg(windows)]
     fp_capture: Option<CaptureMode>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     recording_hotkey: Option<HotkeySlot>,
     dirty: bool,
     status_text: String,
@@ -308,7 +312,7 @@ impl SettingsApp {
             shell_class_input: String::new(),
             #[cfg(windows)]
             fp_capture: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             recording_hotkey: None,
             dirty: false,
             status_text: "已就绪".to_owned(),
@@ -1057,6 +1061,15 @@ impl eframe::App for SettingsApp {
                     };
                     self.dirty = true;
                 }
+                Some(SettingsCommand::CaptureCursor) => {
+                    #[cfg(target_os = "macos")]
+                    {
+                        self.mac_capture_mode = Some(MacCaptureMode::Countdown {
+                            deadline: Instant::now(),
+                        });
+                        self.status_text = "正在采集当前系统光标…".to_owned();
+                    }
+                }
                 Some(SettingsCommand::Close) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 None => {}
             }
@@ -1086,7 +1099,7 @@ impl eframe::App for SettingsApp {
         self.poll_fingerprint_capture(ctx);
         #[cfg(target_os = "macos")]
         self.poll_macos_cursor_capture(ctx);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         self.poll_hotkey_recording(ctx);
         #[cfg(windows)]
         win_polling::poll_capture_status(self);
