@@ -229,6 +229,29 @@ impl FingerprintConfigFile {
             reg.register_with_similarity(kind, def.label, def.fingerprint, min_sim);
         }
 
+        // 3. Host OS `ole32.dll` drag-and-drop cursor variants, inheriting overrides from their
+        //    corresponding built-in `win-ole-drag-*` definitions so Windows 10/11/Server all match.
+        #[cfg(windows)]
+        for host_def in crate::cursor_mappings::host_ole_drag_fingerprints() {
+            let builtin = BUILTIN_FINGERPRINTS
+                .iter()
+                .find(|b| b.label == host_def.label);
+            let ov = builtin.and_then(|b| self.override_for(b.fingerprint.exact_hash));
+            if ov.and_then(|o| o.enabled) == Some(false) {
+                continue;
+            }
+            if builtin.is_some_and(|b| b.fingerprint.exact_hash == host_def.fingerprint.exact_hash)
+            {
+                continue;
+            }
+            let kind = ov
+                .and_then(|o| o.target_kind.as_deref())
+                .and_then(CursorKind::from_id)
+                .unwrap_or(host_def.kind);
+            let min_sim = ov.and_then(|o| o.min_similarity);
+            reg.register_with_similarity(kind, host_def.label, host_def.fingerprint, min_sim);
+        }
+
         reg
     }
 

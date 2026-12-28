@@ -235,29 +235,47 @@ impl CursorFingerprint {
         })
     }
 
-    /// Computes Jaccard (IoU) similarity between two silhouettes in `0.0..=1.0`.
+    /// Computes cross-DPI tolerant similarity between two silhouettes in `0.0..=1.0`.
+    ///
+    /// Combines exact IoU with a 1-cell 4-connected tolerant F1 score so 1px cursor
+    /// outlines that shift by one cell across 100%/125%/150%/200% DPI still match
+    /// reliably without confusing distinct cursor badges.
     pub fn similarity(&self, other: &Self) -> f32 {
         let mut sil_inter = 0u32;
         let mut sil_union = 0u32;
+        let mut sil_a = 0u32;
+        let mut sil_b = 0u32;
         let mut lum_inter = 0u32;
         let mut lum_union = 0u32;
+        let mut lum_a = 0u32;
+        let mut lum_b = 0u32;
         for i in 0..SILHOUETTE_WORDS {
             sil_inter += (self.silhouette[i] & other.silhouette[i]).count_ones();
             sil_union += (self.silhouette[i] | other.silhouette[i]).count_ones();
+            sil_a += self.silhouette[i].count_ones();
+            sil_b += other.silhouette[i].count_ones();
             lum_inter += (self.luma_mask[i] & other.luma_mask[i]).count_ones();
             lum_union += (self.luma_mask[i] | other.luma_mask[i]).count_ones();
+            lum_a += self.luma_mask[i].count_ones();
+            lum_b += other.luma_mask[i].count_ones();
         }
-        let sil_iou = if sil_union == 0 {
+        let sil_exact = if sil_union == 0 {
             0.0
         } else {
             sil_inter as f32 / sil_union as f32
         };
+        let sil_tol = tolerant_mask_f1(&self.silhouette, &other.silhouette, sil_a, sil_b);
+        let sil_score = 0.70 * sil_exact + 0.30 * sil_tol;
         if lum_union == 0 {
-            sil_iou
-        } else {
-            let lum_iou = lum_inter as f32 / lum_union as f32;
-            sil_iou * 0.5 + lum_iou * 0.5
+            return sil_score;
         }
+        if lum_a == 0 || lum_b == 0 {
+            return 0.5 * sil_score;
+        }
+        let lum_exact = lum_inter as f32 / lum_union as f32;
+        let lum_tol = tolerant_mask_f1(&self.luma_mask, &other.luma_mask, lum_a, lum_b);
+        let lum_score = 0.15 * lum_exact + 0.85 * lum_tol;
+        0.50 * sil_score + 0.50 * lum_score
     }
 
     /// Formats this fingerprint as a copy-pasteable Rust literal for built-in templates.
@@ -403,6 +421,57 @@ impl FingerprintRegistry {
             }
         }
         best
+    }
+}
+
+fn dilate_4_connected(mask: &[u64; SILHOUETTE_WORDS]) -> [u64; SILHOUETTE_WORDS] {
+    let mut rows = [0u32; FINGERPRINT_DIM];
+    for (i, &word) in mask.iter().enumerate() {
+        rows[2 * i] = word as u32;
+        rows[2 * i + 1] = (word >> 32) as u32;
+    }
+    let mut out_rows = [0u32; FINGERPRINT_DIM];
+    for y in 0..FINGERPRINT_DIM {
+        let r = rows[y];
+        let mut d = r | (r << 1) | (r >> 1);
+        if y > 0 {
+            d |= rows[y - 1];
+        }
+        if y + 1 < FINGERPRINT_DIM {
+            d |= rows[y + 1];
+        }
+        out_rows[y] = d;
+    }
+    let mut out = [0u64; SILHOUETTE_WORDS];
+    for i in 0..SILHOUETTE_WORDS {
+        out[i] = (u64::from(out_rows[2 * i + 1]) << 32) | u64::from(out_rows[2 * i]);
+    }
+    out
+}
+
+fn tolerant_mask_f1(
+    a: &[u64; SILHOUETTE_WORDS],
+    b: &[u64; SILHOUETTE_WORDS],
+    count_a: u32,
+    count_b: u32,
+) -> f32 {
+    if count_a == 0 || count_b == 0 {
+        return 0.0;
+    }
+    let da = dilate_4_connected(a);
+    let db = dilate_4_connected(b);
+    let mut a_in_db = 0u32;
+    let mut b_in_da = 0u32;
+    for i in 0..SILHOUETTE_WORDS {
+        a_in_db += (a[i] & db[i]).count_ones();
+        b_in_da += (b[i] & da[i]).count_ones();
+    }
+    let precision = a_in_db as f32 / count_a as f32;
+    let recall = b_in_da as f32 / count_b as f32;
+    if precision + recall > 0.0 {
+        2.0 * precision * recall / (precision + recall)
+    } else {
+        0.0
     }
 }
 

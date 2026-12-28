@@ -120,6 +120,48 @@ impl TopmostRecovery {
     }
 }
 
+/// Raises the dynamic overlay above a click-through `SysDragImage` drag thumbnail
+/// immediately when detected, with bounded retries and no `StaticFallback` degradation.
+#[derive(Default)]
+struct DragImageRaise {
+    hwnd: Option<isize>,
+    last_raise: Option<(isize, f64)>,
+    attempts: u8,
+}
+
+impl DragImageRaise {
+    fn should_raise(&mut self, now: f64, drag_image: Option<isize>) -> bool {
+        const COOLDOWN_SEC: f64 = 0.5;
+
+        if self.hwnd != drag_image {
+            self.hwnd = drag_image;
+            if let Some(id) = drag_image {
+                if !self
+                    .last_raise
+                    .is_some_and(|(last, at)| last == id && now - at < 2.0 * COOLDOWN_SEC)
+                {
+                    self.attempts = 0;
+                }
+            }
+        }
+        let Some(id) = drag_image else {
+            return false;
+        };
+        if self.attempts >= 2 {
+            return false;
+        }
+        if self
+            .last_raise
+            .is_some_and(|(_, at)| now - at < COOLDOWN_SEC)
+        {
+            return false;
+        }
+        self.last_raise = Some((id, now));
+        self.attempts += 1;
+        true
+    }
+}
+
 pub struct AppRuntime {
     config: Config,
     config_watcher: ConfigWatcher,
@@ -146,6 +188,7 @@ pub struct AppRuntime {
     last_mode: Option<CursorDisplayMode>,
     last_config_poll_sec: f64,
     topmost_recovery: TopmostRecovery,
+    drag_image_raise: DragImageRaise,
     applied_static_revision: u64,
     synced_static_cursors: Option<Vec<StaticCursorImage>>,
     cursor_pack_sigs: Vec<PackFileSignature>,
@@ -247,6 +290,7 @@ impl AppRuntime {
             last_mode: None,
             last_config_poll_sec: 0.0,
             topmost_recovery: TopmostRecovery::default(),
+            drag_image_raise: DragImageRaise::default(),
             applied_static_revision,
             synced_static_cursors: None,
             cursor_pack_sigs,
@@ -630,6 +674,10 @@ impl AppRuntime {
         } else {
             mode
         };
+        let drag_image = inspection
+            .drag_image_above
+            .filter(|_| mode == CursorDisplayMode::DynamicOverlay);
+        let raise_above_drag_image = self.drag_image_raise.should_raise(now_sec, drag_image);
         if mode == CursorDisplayMode::DynamicOverlay {
             motion.kind = self.shell_guard.overlay_cursor_kind(
                 &inspection,
@@ -693,7 +741,7 @@ impl AppRuntime {
             return Ok(pace);
         }
 
-        if recovery == RecoveryAction::Raise {
+        if recovery == RecoveryAction::Raise || raise_above_drag_image {
             if let Err(err) = self.overlay.ensure_topmost() {
                 tracing::debug!(?err, "failed to re-assert overlay topmost z-order");
             }
@@ -777,6 +825,7 @@ impl AppRuntime {
         if !self.desktop_suspended {
             tracing::info!("suspending cursor rendering until the input desktop is available");
             self.topmost_recovery = TopmostRecovery::default();
+            self.drag_image_raise = DragImageRaise::default();
             self.shell_guard.invalidate_z_order();
             self.overlay.hide();
             self.extended_hider.set_hidden(false);
