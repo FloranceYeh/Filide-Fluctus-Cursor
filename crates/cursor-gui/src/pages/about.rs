@@ -493,10 +493,13 @@ impl SettingsApp {
 
                     ui.add_space(6.0);
 
-                    // Reserve space at the bottom for spacing + submit row (8 + 34 + 6 margin).
-                    let editor_h = (ui.available_height() - 48.0).max(110.0);
+                    // Reserve space for spacing + submit row (8 + 32 + small margin).
+                    // Disable auto-shrink so the feedback editor fills the remaining card
+                    // height and resizes together with the window height.
+                    let editor_h = (ui.available_height() - 46.0).max(160.0);
                     egui::ScrollArea::vertical()
                         .id_salt("about_issue_draft_scroll")
+                        .auto_shrink([false, false])
                         .max_height(editor_h)
                         .min_scrolled_height(editor_h)
                         .show(ui, |ui| {
@@ -504,7 +507,7 @@ impl SettingsApp {
                             ui.add(
                                 egui::TextEdit::multiline(&mut app.issue_draft)
                                     .desired_width(editor_w)
-                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(100.0)))
+                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(120.0)))
                                     .font(egui::FontId::proportional(12.0))
                                     .margin(Margin {
                                         left: 10,
