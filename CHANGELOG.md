@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-28
+
+### Added
+- **Open-GUI global hotkey (`open_gui`)**: Added a configurable global shortcut on Windows and macOS to open or focus the settings window (default unbound), integrated with existing hotkey conflict detection and menu shortcut hints.
+- **Hide tray / menu-bar icon (`hide_tray_icon`)**: Added an option on Windows and macOS to hide the system tray or menu-bar icon while keeping the background runtime active, with an MD3 confirmation alert recommending an open-GUI shortcut before hiding.
+
+### Changed
+- **Promo assets & README**: Unified all 9 `assets/promo/` images to the light mint-white theme, removed duplicate drag/click panels from `motion-morph-demo.gif`, updated `fingerprint-mapping-demo.gif` and `generate_promo_video.py` to cover all 17 built-in templates and macOS CGS shape matching, and refreshed macOS Gatekeeper / auto-updater notes in `README.md`.
+
 ## [2.0.0] - 2026-12-28
 
 > **Note for v1.6.1 users:** The new in-app updater ships in `v2.0.0`. Please download and install `v2.0.0` manually once; subsequent releases can be updated directly inside the app.
