@@ -11,6 +11,8 @@ pub(crate) struct PackListEntry {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) capabilities: PackCapabilities,
+    pub(crate) light_count: usize,
+    pub(crate) dark_count: usize,
     pub(crate) min_ffc_version: Option<String>,
     pub(crate) error: Option<String>,
 }
@@ -173,11 +175,15 @@ pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
         .map(|path| match cursor_core::CursorPack::from_file(&path) {
             Ok(pack) => {
                 let capabilities = pack.capabilities();
+                let light_count = pack.cursors.light.len();
+                let dark_count = pack.cursors.dark.len();
                 PackListEntry {
                     path: Some(path),
                     name: pack.name,
                     version: pack.version,
                     capabilities,
+                    light_count,
+                    dark_count,
                     min_ffc_version: pack.min_ffc_version,
                     error: None,
                 }
@@ -193,6 +199,8 @@ pub(crate) fn scan_packs_dir(dir: &Path) -> Vec<PackListEntry> {
                     name: fallback_name,
                     version: String::new(),
                     capabilities: PackCapabilities::default(),
+                    light_count: 0,
+                    dark_count: 0,
                     min_ffc_version: None,
                     error: Some(err),
                 }

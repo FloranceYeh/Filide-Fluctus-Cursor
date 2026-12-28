@@ -81,6 +81,10 @@ fn sanitizes_urls_and_filenames() {
         sha256: String::new(),
         previews: Vec::new(),
         item_count: None,
+        light_count: None,
+        dark_count: None,
+        supports_seed: None,
+        supports_path_invert: None,
         motion_count: None,
         motion_names: Vec::new(),
         preset_count: None,
@@ -152,6 +156,10 @@ fn selects_theme_aware_png_preview_and_skips_gif() {
             "cursor-packs/test/preview-dark.png".to_owned(),
         ],
         item_count: None,
+        light_count: None,
+        dark_count: None,
+        supports_seed: None,
+        supports_path_invert: None,
         motion_count: None,
         motion_names: Vec::new(),
         preset_count: None,
@@ -198,6 +206,10 @@ fn install_pack_bytes_verifies_sha256_and_schema() {
         sha256: valid_sha,
         previews: Vec::new(),
         item_count: None,
+        light_count: None,
+        dark_count: None,
+        supports_seed: None,
+        supports_path_invert: None,
         motion_count: None,
         motion_names: Vec::new(),
         preset_count: None,
@@ -432,4 +444,34 @@ fn injected_services_drive_index_preview_and_verified_install_workers() {
     assert!(calls.contains(&(preview_url.into(), MAX_PREVIEW_BYTES)));
     assert_eq!(calls.len(), 3);
     fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn entry_parses_optional_cursor_counts_and_capabilities() {
+    let raw_new = r#"{
+        "type": "cursor",
+        "name": "Example",
+        "version": "1.0.0",
+        "light_count": 30,
+        "dark_count": 30,
+        "supports_seed": true,
+        "supports_path_invert": true
+    }"#;
+    let entry: CommunityPackEntry = serde_json::from_str(raw_new).expect("parse new entry");
+    assert_eq!(entry.light_count, Some(30));
+    assert_eq!(entry.dark_count, Some(30));
+    assert_eq!(entry.supports_seed, Some(true));
+    assert_eq!(entry.supports_path_invert, Some(true));
+
+    let raw_legacy = r#"{
+        "type": "cursor",
+        "name": "Legacy",
+        "version": "1.0.0"
+    }"#;
+    let legacy: CommunityPackEntry = serde_json::from_str(raw_legacy).expect("parse legacy entry");
+    assert_eq!(legacy.light_count, None);
+    assert_eq!(legacy.dark_count, None);
+    assert_eq!(legacy.supports_seed, None);
+    assert_eq!(legacy.supports_path_invert, None);
 }
