@@ -9,9 +9,7 @@ use crate::pack_io::{
     load_motion_registry_paths_for_gui, scan_motion_packs_dir, scan_packs_dir,
 };
 use crate::seed_color_picker;
-use crate::widgets::{
-    chip_button, field_label, pack_chip_button, page_heading, section_caption, slider_label,
-};
+use crate::widgets::{chip_button, field_label, pack_chip_button, page_heading, section_caption};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -60,7 +58,12 @@ impl SettingsApp {
                 }
             }
             ui.add_space(8.0);
-            slider_label(ui, "全局光标大小", tokens);
+            ui.label(
+                egui::RichText::new("全局光标大小")
+                    .size(13.5)
+                    .family(semibold_family())
+                    .color(tokens.on_surface),
+            );
             if ui
                 .add(
                     egui::Slider::new(&mut self.config.cursor_size_scale, 0.5..=2.0)
@@ -582,14 +585,6 @@ impl SettingsApp {
                     ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),
-                )
-                .wrap(),
-            );
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(format!("扫描目录：{}", self.packs_dir.display()))
-                        .size(11.0)
-                        .color(tokens.on_surface_variant),
                 )
                 .wrap(),
             );
