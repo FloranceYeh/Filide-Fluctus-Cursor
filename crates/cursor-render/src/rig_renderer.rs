@@ -46,6 +46,7 @@ pub struct RigVectorRenderer {
     bitmap_cache: HashMap<(CursorKind, usize), Option<Pixmap>>,
     invert_mask_pixmap: Option<Pixmap>,
     invert_mask: Vec<u8>,
+    invert_mask_enabled: bool,
     has_invert_mask: bool,
 }
 
@@ -73,6 +74,7 @@ impl RigVectorRenderer {
             bitmap_cache: HashMap::new(),
             invert_mask_pixmap: None,
             invert_mask: Vec::new(),
+            invert_mask_enabled: true,
             has_invert_mask: false,
         })
     }
@@ -312,6 +314,15 @@ impl RigVectorRenderer {
     /// Premultiplied RGBA (`width * height * 4`) mask for shapes annotated with
     /// `InvertTarget::{Fill, Stroke, Both}`. RGB holds the exact color contribution to
     /// remove from `frame_pixels()`, and A holds the coverage replaced by inverted background.
+    pub fn set_invert_mask_enabled(&mut self, enabled: bool) {
+        if self.invert_mask_enabled != enabled {
+            self.invert_mask_enabled = enabled;
+            if !enabled {
+                self.has_invert_mask = false;
+            }
+        }
+    }
+
     pub fn invert_mask(&self) -> Option<&[u8]> {
         self.has_invert_mask.then_some(self.invert_mask.as_slice())
     }
@@ -1397,8 +1408,9 @@ impl CursorRenderer for RigVectorRenderer {
             }
         } else if source.is_some() || transform.motion_sample.dot_morph > 0.0 {
             let (from_kind, from, from_palette) = source.unwrap_or((kind, cursor, palette));
-            let wants_invert = cursor.shapes.iter().any(|s| !s.invert.is_none())
-                || from.shapes.iter().any(|s| !s.invert.is_none());
+            let wants_invert = self.invert_mask_enabled
+                && (cursor.shapes.iter().any(|s| !s.invert.is_none())
+                    || from.shapes.iter().any(|s| !s.invert.is_none()));
             let mut mask_pix = if wants_invert {
                 let tw = target.width();
                 let th = target.height();
@@ -1436,7 +1448,8 @@ impl CursorRenderer for RigVectorRenderer {
             let xf = Transform::from_translate(-hx, -hy)
                 .post_scale(scale, scale)
                 .post_translate(center.x, center.y);
-            let wants_invert = cursor.shapes.iter().any(|s| !s.invert.is_none());
+            let wants_invert =
+                self.invert_mask_enabled && cursor.shapes.iter().any(|s| !s.invert.is_none());
             let mut mask_pix = if wants_invert {
                 let tw = target.width();
                 let th = target.height();
@@ -1480,7 +1493,7 @@ impl CursorRenderer for RigVectorRenderer {
             let out_len = (dw as usize) * (dh as usize) * 4;
             if self.invert_mask.len() != out_len {
                 self.invert_mask.resize(out_len, 0);
-            } else {
+            } else if use_ssaa {
                 self.invert_mask.fill(0);
             }
             if use_ssaa {

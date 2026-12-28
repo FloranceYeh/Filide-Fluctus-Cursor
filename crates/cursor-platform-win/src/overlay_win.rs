@@ -663,7 +663,7 @@ impl OverlayWindow {
                     None
                 };
                 let (dst_x, dst_y) = cursor_origin(live, sampled, width, height);
-                if let Some(rect) = PixelRect::occupied(&pixels[..expected], width) {
+                if let Some(rect) = PixelRect::occupied(mask, width) {
                     let mut buf = std::mem::take(&mut self.invert_buf);
                     buf.clear();
                     buf.extend_from_slice(&pixels[..expected]);

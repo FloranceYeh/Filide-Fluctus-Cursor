@@ -805,6 +805,8 @@ impl AppRuntime {
             // when trailing, otherwise latch the latest hotspot after rasterization and DIB copy.
             let late_latch = scene_frame.transform.trail.is_empty();
             self.renderer
+                .set_invert_mask_enabled(self.config.invert_cursor_paths);
+            self.renderer
                 .render_frame(scene_frame.kind, &scene_frame.transform)?;
             let (w, h) = self.renderer.frame_size();
             let sampled = (
