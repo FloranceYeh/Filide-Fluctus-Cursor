@@ -86,6 +86,11 @@ pub fn run_dump_fingerprints(args: &[String]) -> Result<()> {
 }
 
 pub fn run(args: &[String], import_path: Option<PathBuf>) -> Result<()> {
+    if cursor_platform_win::elevation::is_current_process_low_integrity() {
+        let exe = std::env::current_exe().unwrap_or_default();
+        cursor_platform_win::elevation::show_low_integrity_warning(&exe);
+        return Ok(());
+    }
     logging::init();
     // When relaunching with UAC elevation, wait for the previous instance to release
     // the single-instance mutex and cursor lease first.
