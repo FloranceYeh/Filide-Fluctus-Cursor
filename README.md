@@ -2,15 +2,11 @@
 
 ![Filide Fluctus Cursor Banner](assets/promo/hero-banner.png)
 
-**Filide Fluctus Cursor**（简称 **Fluctus Cursor**）是一款用 Rust 开发的动态光标引擎。它让 [Filide Cursor](https://github.com/FloranceYeh/Filide-Cursor) 的矢量光标随鼠标移动、按键和滚轮操作产生动画，也支持自行搭配光标包和动效包。
+**Filide Fluctus Cursor**（简称 **Fluctus Cursor**）让 [Filide Cursor](https://github.com/FloranceYeh/Filide-Cursor) 的矢量光标随日常操作动起来。指针移动时，光标可以拖曳、弯折或随方向转动；切换光标时可以平滑变形；点击、双击、长按和滚动也都有对应动画。所有效果都能在设置里预览和调整。
 
-| 平台 | 如何启动 | 支持范围 |
-| --- | --- | --- |
-| Windows | 无参数启动，进入系统托盘 | 系统级动态光标、指纹映射、静态光标同步、社区市场 |
-| macOS | 双击应用或无参数启动，进入菜单栏 | 实验性动态光标、指纹映射、社区市场。启动时自动尝试启用动态光标 |
-| Linux | 使用 `--gui` 打开设置 | 配置编辑、本地包管理和窗口内预览。暂不接管系统光标，也不支持在线市场下载 |
+项目内置 30 种浅色与深色光标角色，并提供多种移动、切换和交互动效。你可以叠加不同光标包与动效包，自选主题色，录制特殊光标并映射到喜欢的角色。Windows 和 macOS 还支持浏览社区市场、预览并安装社区拓展包。
 
-三端都可以用 `--gui` 单独打开设置窗口。要在桌面上使用动态光标，请在 Windows 或 macOS 上无参数启动程序。之后可从托盘或菜单栏打开设置，关闭窗口后动态光标仍会运行。
+Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏运行时，启动时会自动尝试启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览，目前没有系统光标运行时。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)。
 
 ## 效果预览
 
