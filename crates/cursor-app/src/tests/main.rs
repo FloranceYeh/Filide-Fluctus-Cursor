@@ -27,7 +27,8 @@ fn debug_flag_is_removed_before_launch_mode_parsing() {
         parse_launch_mode(&filtered),
         Ok(LaunchMode::Gui {
             config: Some(path),
-            import: None
+            import: None,
+            daemon_pid: None,
         }) if path == "cfg.json"
     ));
 }
