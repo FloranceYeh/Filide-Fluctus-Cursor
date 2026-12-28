@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.0.0] - 2026-12-28
 
 > **Note for v1.6.1 users:** The new in-app updater ships in `v2.0.0`. Please download and install `v2.0.0` manually once; subsequent releases can be updated directly inside the app.
+>
+> **macOS Gatekeeper note:** The Universal 2 `.app` bundle is ad-hoc signed (`codesign --force --sign -`) and **not** notarized by Apple. If macOS blocks it on first launch, move `Filide Fluctus Cursor.app` into `/Applications` and run:
+> `xattr -dr com.apple.quarantine "/Applications/Filide Fluctus Cursor.app"`
+> (If you are upgrading from an older copy, you can also verify the archive checksum using the attached `.sha256` file.)
 
 ### Added
 - **In-app update checking & safe self-update**: Added GitHub Releases checking (with `releases.atom` fallback), mandatory SHA-256 verification (`digest` or `.sha256` sidecar), zero-`unsafe` Central Directory ZIP extraction, macOS `codesign --verify --strict` validation, detached `--apply-update` replacement helper with atomic rollback, and coordinated Windows shutdown/rollback on launch failure.
