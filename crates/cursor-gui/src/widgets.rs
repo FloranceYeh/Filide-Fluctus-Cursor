@@ -190,6 +190,55 @@ pub(crate) fn chip_button(
     )
 }
 
+pub(crate) fn outlined_action_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    size: egui::Vec2,
+    radius: u8,
+    tokens: Md3Tokens,
+    enabled: bool,
+) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.add_sized(
+            size,
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .size(12.0)
+                    .color(tokens.on_surface),
+            )
+            .fill(tokens.surface_container)
+            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+            .corner_radius(CornerRadius::same(radius)),
+        )
+    })
+    .inner
+}
+
+pub(crate) fn primary_action_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    size: egui::Vec2,
+    radius: u8,
+    tokens: Md3Tokens,
+    enabled: bool,
+) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.add_sized(
+            size,
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .size(12.0)
+                    .family(semibold_family())
+                    .color(tokens.on_primary),
+            )
+            .fill(tokens.primary)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(radius)),
+        )
+    })
+    .inner
+}
+
 pub(crate) fn cursor_kind_label(kind: CursorKind) -> &'static str {
     kind.display_name_zh()
 }

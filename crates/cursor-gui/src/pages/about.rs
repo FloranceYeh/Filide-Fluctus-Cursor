@@ -4,7 +4,9 @@ use cursor_core::Config;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{md3_card, semibold_family, Md3Tokens};
-use crate::widgets::{page_heading, sub_tab_bar_compact};
+use crate::widgets::{
+    outlined_action_button, page_heading, primary_action_button, sub_tab_bar_compact,
+};
 use crate::{IssueTemplate, SettingsApp};
 
 pub(crate) const GITHUB_HOME_URL: &str = "https://github.com/FloranceYeh";
@@ -274,38 +276,24 @@ impl SettingsApp {
             ui.add_space(10.0);
 
             ui.horizontal(|ui| {
-                let star_btn = egui::Button::new(
-                    egui::RichText::new("★ 给仓库点个 Star")
-                        .size(12.0)
-                        .family(semibold_family())
-                        .color(tokens.on_primary),
+                if primary_action_button(
+                    ui,
+                    "★ 给仓库点个 Star",
+                    egui::vec2(0.0, 32.0),
+                    16,
+                    tokens,
+                    true,
                 )
-                .fill(tokens.primary)
-                .stroke(Stroke::NONE)
-                .corner_radius(CornerRadius::same(16))
-                .min_size(egui::vec2(0.0, 32.0));
-                if ui
-                    .add(star_btn)
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("喜欢这个项目的话，欢迎在 GitHub 点个 Star 支持")
-                    .clicked()
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("喜欢这个项目的话，欢迎在 GitHub 点个 Star 支持")
+                .clicked()
                 {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(REPO_URL));
                 }
 
                 ui.add_space(6.0);
 
-                let releases_btn = egui::Button::new(
-                    egui::RichText::new("Releases ↗")
-                        .size(12.0)
-                        .color(tokens.on_surface),
-                )
-                .fill(tokens.surface_container)
-                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                .corner_radius(CornerRadius::same(16))
-                .min_size(egui::vec2(0.0, 32.0));
-                if ui
-                    .add(releases_btn)
+                if outlined_action_button(ui, "Releases ↗", egui::vec2(0.0, 32.0), 16, tokens, true)
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text("查看历史版本与更新日志")
                     .clicked()
@@ -342,20 +330,17 @@ impl SettingsApp {
                     ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
                     ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
                 ] {
-                    let btn = egui::Button::new(
-                        egui::RichText::new(label)
-                            .size(12.0)
-                            .color(tokens.on_surface),
+                    if outlined_action_button(
+                        ui,
+                        label,
+                        egui::vec2(ui.available_width(), 32.0),
+                        10,
+                        tokens,
+                        true,
                     )
-                    .fill(tokens.surface_container)
-                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                    .corner_radius(CornerRadius::same(10))
-                    .min_size(egui::vec2(ui.available_width(), 32.0));
-                    if ui
-                        .add(btn)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(hint)
-                        .clicked()
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(hint)
+                    .clicked()
                     {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                     }
@@ -374,20 +359,17 @@ impl SettingsApp {
                 );
                 ui.add_space(8.0);
 
-                let open_dir_btn = egui::Button::new(
-                    egui::RichText::new("打开配置目录")
-                        .size(12.0)
-                        .color(tokens.on_surface),
+                if outlined_action_button(
+                    ui,
+                    "打开配置目录",
+                    egui::vec2(ui.available_width(), 32.0),
+                    10,
+                    tokens,
+                    true,
                 )
-                .fill(tokens.surface_container)
-                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                .corner_radius(CornerRadius::same(10))
-                .min_size(egui::vec2(ui.available_width(), 32.0));
-                if ui
-                    .add(open_dir_btn)
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("在文件管理器中打开配置文件所在目录")
-                    .clicked()
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("在文件管理器中打开配置文件所在目录")
+                .clicked()
                 {
                     let dir = app
                         .config_path
@@ -406,20 +388,17 @@ impl SettingsApp {
 
                 ui.add_space(6.0);
 
-                let copy_diag_btn = egui::Button::new(
-                    egui::RichText::new("复制诊断信息")
-                        .size(12.0)
-                        .color(tokens.on_surface),
+                if outlined_action_button(
+                    ui,
+                    "复制诊断信息",
+                    egui::vec2(ui.available_width(), 32.0),
+                    10,
+                    tokens,
+                    true,
                 )
-                .fill(tokens.surface_container)
-                .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                .corner_radius(CornerRadius::same(10))
-                .min_size(egui::vec2(ui.available_width(), 32.0));
-                if ui
-                    .add(copy_diag_btn)
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
-                    .clicked()
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
+                .clicked()
                 {
                     let diagnostics = app.services.diagnostics();
                     let diag = build_diagnostics_text(
@@ -538,21 +517,17 @@ impl SettingsApp {
                     // Render right-aligned buttons first so feedback text uses only remaining width
                     // and truncates cleanly instead of overlapping buttons.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let submit_btn = egui::Button::new(
-                            egui::RichText::new("提交 Issue ↗")
-                                .size(12.0)
-                                .family(semibold_family())
-                                .color(tokens.on_primary),
+                        if primary_action_button(
+                            ui,
+                            "提交 Issue ↗",
+                            egui::vec2(104.0, 32.0),
+                            16,
+                            tokens,
+                            true,
                         )
-                        .fill(tokens.primary)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(16))
-                        .min_size(egui::vec2(104.0, 32.0));
-                        if ui
-                            .add(submit_btn)
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("将上方内容编码后打开 GitHub 新建 Issue 页面")
-                            .clicked()
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("将上方内容编码后打开 GitHub 新建 Issue 页面")
+                        .clicked()
                         {
                             let url = build_issue_url(&app.issue_title, &app.issue_draft);
                             if url.len() > MAX_ISSUE_URL_LEN {

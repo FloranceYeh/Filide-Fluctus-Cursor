@@ -6,7 +6,9 @@ use crate::pack_io::{
     apply_packs_to_renderer_gui, enable_motion_pack, load_motion_registry_paths_for_gui,
     scan_motion_packs_dir, scan_packs_dir,
 };
-use crate::widgets::{chip_button, page_heading, sub_tab_bar};
+use crate::widgets::{
+    chip_button, outlined_action_button, page_heading, primary_action_button, sub_tab_bar,
+};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -147,24 +149,20 @@ impl SettingsApp {
                         }
                     });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_sized(
-                            egui::vec2(refresh_w, 30.0),
-                            egui::Button::new(
-                                egui::RichText::new(refresh_label)
-                                    .size(12.0)
-                                    .color(tokens.on_surface),
-                            )
-                            .fill(tokens.surface_container_high)
-                            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                            .corner_radius(CornerRadius::same(14)),
-                        )
-                        .on_hover_text(if self.marketplace.is_loading_index() {
-                            "正在拉取索引..."
-                        } else {
-                            "刷新社区索引"
-                        })
-                        .clicked()
+                    if outlined_action_button(
+                        ui,
+                        refresh_label,
+                        egui::vec2(refresh_w, 30.0),
+                        14,
+                        tokens,
+                        !self.marketplace.is_loading_index(),
+                    )
+                    .on_hover_text(if self.marketplace.is_loading_index() {
+                        "正在拉取索引..."
+                    } else {
+                        "刷新社区索引"
+                    })
+                    .clicked()
                         && !self.marketplace.is_loading_index()
                     {
                         self.marketplace.request_refresh(ui.ctx());
@@ -401,17 +399,16 @@ impl SettingsApp {
                             } else {
                                 "下载并启用"
                             };
-                            let dl_btn = egui::Button::new(
-                                egui::RichText::new(label)
-                                    .size(12.0)
-                                    .family(semibold_family())
-                                    .color(tokens.on_primary),
+                            if primary_action_button(
+                                ui,
+                                label,
+                                egui::vec2(88.0, 28.0),
+                                16,
+                                tokens,
+                                true,
                             )
-                            .fill(tokens.primary)
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(16))
-                            .min_size(egui::vec2(88.0, 28.0));
-                            if ui.add(dl_btn).clicked() {
+                            .clicked()
+                            {
                                 self.marketplace.request_install(
                                     entry.clone(),
                                     self.packs_dir.clone(),

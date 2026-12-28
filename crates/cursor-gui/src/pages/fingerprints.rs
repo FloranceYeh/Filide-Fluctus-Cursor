@@ -246,7 +246,7 @@ impl SettingsApp {
                                     );
                                     ui.add_space(4.0);
                                     ui.vertical(|ui| {
-                                        ui.horizontal_wrapped(|ui| {
+                                        ui.horizontal(|ui| {
                                             let edit = egui::TextEdit::singleline(&mut entry.label)
                                                 .desired_width(140.0)
                                                 .text_color(tokens.on_surface);
@@ -270,9 +270,29 @@ impl SettingsApp {
                                                 .monospace()
                                                 .color(tokens.on_surface_variant),
                                             );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if chip_button(ui, false, "删除", tokens)
+                                                        .clicked()
+                                                    {
+                                                        remove_idx = Some(idx);
+                                                    }
+                                                    if md3_theme::md3_switch(
+                                                        ui,
+                                                        &mut entry.enabled,
+                                                        tokens,
+                                                    )
+                                                    .changed()
+                                                    {
+                                                        self.fp_dirty = true;
+                                                    }
+                                                },
+                                            );
                                         });
                                         ui.add_space(4.0);
-                                        ui.horizontal_wrapped(|ui| {
+                                        let mut sim = entry.min_similarity.unwrap_or(0.86);
+                                        ui.horizontal(|ui| {
                                             let current_kind =
                                                 entry.parsed_kind().unwrap_or(CursorKind::Normal);
                                             let mut selected = current_kind;
@@ -290,37 +310,23 @@ impl SettingsApp {
                                                 entry.enabled = true;
                                                 self.fp_dirty = true;
                                             }
-                                            let mut sim = entry.min_similarity.unwrap_or(0.86);
                                             ui.label(
                                                 egui::RichText::new("阈值")
                                                     .size(11.5)
                                                     .color(tokens.on_surface_variant),
                                             );
-                                            if ui
-                                                .add(
-                                                    egui::Slider::new(&mut sim, 0.65..=1.0)
-                                                        .fixed_decimals(2),
-                                                )
-                                                .changed()
-                                            {
+                                            let slider = egui::Slider::new(&mut sim, 0.65..=1.0)
+                                                .fixed_decimals(2);
+                                            let response = ui.scope(|ui| {
+                                                ui.spacing_mut().slider_width = 120.0;
+                                                ui.add(slider)
+                                            });
+                                            if response.inner.changed() {
                                                 entry.min_similarity = Some(sim);
                                                 self.fp_dirty = true;
                                             }
                                         });
                                     });
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if chip_button(ui, false, "删除", tokens).clicked() {
-                                                remove_idx = Some(idx);
-                                            }
-                                            if md3_theme::md3_switch(ui, &mut entry.enabled, tokens)
-                                                .changed()
-                                            {
-                                                self.fp_dirty = true;
-                                            }
-                                        },
-                                    );
                                 });
                             });
                         });
@@ -379,7 +385,7 @@ impl SettingsApp {
                                 );
                                 ui.add_space(4.0);
                                 ui.vertical(|ui| {
-                                    ui.horizontal_wrapped(|ui| {
+                                    ui.horizontal(|ui| {
                                         ui.label(
                                             egui::RichText::new(def.label)
                                                 .size(13.0)
@@ -402,9 +408,25 @@ impl SettingsApp {
                                             .size(11.0)
                                             .color(tokens.on_surface_variant),
                                         );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if is_modified
+                                                    && chip_button(ui, false, "恢复默认", tokens)
+                                                        .clicked()
+                                                {
+                                                    reset = true;
+                                                }
+                                                if md3_theme::md3_switch(ui, &mut enabled, tokens)
+                                                    .changed()
+                                                {
+                                                    changed = true;
+                                                }
+                                            },
+                                        );
                                     });
                                     ui.add_space(4.0);
-                                    ui.horizontal_wrapped(|ui| {
+                                    ui.horizontal(|ui| {
                                         let fp_groups = self
                                             .preview_renderer
                                             .grouped_cursor_kinds(self.config.theme);
@@ -422,31 +444,17 @@ impl SettingsApp {
                                                 .size(11.5)
                                                 .color(tokens.on_surface_variant),
                                         );
-                                        if ui
-                                            .add(
-                                                egui::Slider::new(&mut sim, 0.65..=1.0)
-                                                    .fixed_decimals(2),
-                                            )
-                                            .changed()
-                                        {
+                                        let slider = egui::Slider::new(&mut sim, 0.65..=1.0)
+                                            .fixed_decimals(2);
+                                        let response = ui.scope(|ui| {
+                                            ui.spacing_mut().slider_width = 120.0;
+                                            ui.add(slider)
+                                        });
+                                        if response.inner.changed() {
                                             changed = true;
                                         }
                                     });
                                 });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if is_modified
-                                            && chip_button(ui, false, "恢复默认", tokens).clicked()
-                                        {
-                                            reset = true;
-                                        }
-                                        if md3_theme::md3_switch(ui, &mut enabled, tokens).changed()
-                                        {
-                                            changed = true;
-                                        }
-                                    },
-                                );
                             });
                         });
                     });
