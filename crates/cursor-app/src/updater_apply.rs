@@ -91,6 +91,7 @@ fn backup_path_for(target: &Path) -> PathBuf {
 
 /// Copies `source` beside `target` (safe across drives), moves `target` to `<target>.old`,
 /// moves the staged copy into `target`, and rolls back on failure.
+#[cfg(any(windows, test))]
 pub(crate) fn replace_file_atomically(source: &Path, target: &Path) -> Result<()> {
     let parent = target
         .parent()

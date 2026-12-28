@@ -18,6 +18,7 @@ mod updater;
 mod widgets;
 #[cfg(windows)]
 mod win_polling;
+#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos", test))]
 mod zip_extract;
 
 pub use launch::{

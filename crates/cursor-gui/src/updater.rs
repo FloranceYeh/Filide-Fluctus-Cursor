@@ -29,7 +29,7 @@ pub(crate) const RELEASES_HTML_PREFIX: &str =
 pub(crate) const MAX_RELEASE_META_BYTES: usize = 512 * 1024;
 pub(crate) const MAX_SHA256_FILE_BYTES: usize = 4 * 1024;
 pub(crate) const MAX_UPDATE_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
-#[cfg(any(all(windows, target_arch = "x86_64"), test))]
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) const MAX_EXTRACTED_EXE_BYTES: usize = 96 * 1024 * 1024;
 
 static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -144,6 +144,10 @@ enum WorkerResult {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(any(all(windows, target_arch = "x86_64"), target_os = "macos")),
+    allow(dead_code)
+)]
 pub(crate) enum InstallOutcome {
     Restarting,
     ManualRequired { message: String, folder: PathBuf },

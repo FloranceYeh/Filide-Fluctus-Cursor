@@ -4,18 +4,22 @@
 //! require zero new external crates while defending against zip-slip, symlinks,
 //! zip bombs, and corrupted payloads.
 
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
 use std::io::Read;
 
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
 use flate2::read::DeflateDecoder;
 
 const EOCD_SIG: u32 = 0x0605_4b50;
 const CD_HEADER_SIG: u32 = 0x0201_4b50;
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
 const LOCAL_HEADER_SIG: u32 = 0x0403_4b50;
 const EOCD_MIN_LEN: usize = 22;
 const MAX_ZIP_COMMENT_LEN: usize = 65_535;
 const MAX_CD_ENTRIES: usize = 4_096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(any(all(windows, target_arch = "x86_64"), test)), allow(dead_code))]
 pub(crate) struct ZipEntryMeta {
     pub name: String,
     pub compression_method: u16,
@@ -168,6 +172,7 @@ pub(crate) fn parse_zip_central_directory(bytes: &[u8]) -> Result<Vec<ZipEntryMe
 
 /// Extracts a single non-symlink entry using Stored (0) or Deflate (8) compression,
 /// strictly enforcing `max_bytes` and verifying both uncompressed size and CRC-32.
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
 pub(crate) fn extract_zip_entry(
     bytes: &[u8],
     entry: &ZipEntryMeta,
