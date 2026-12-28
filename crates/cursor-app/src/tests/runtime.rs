@@ -140,3 +140,303 @@ fn capture_affinity_backs_off_on_persistent_failure_and_handles_target_reversal(
     assert!(matches!(retry_now, Some(Ok(()))));
     assert!(sync.applied());
 }
+
+struct SimulatedExcludeToggleHarness {
+    config: Config,
+    tray_checked: bool,
+    overlay_excluded: bool,
+    capture_affinity: CaptureAffinitySync,
+    remote_active: bool,
+    config_path: PathBuf,
+    now_sec: f64,
+}
+
+impl SimulatedExcludeToggleHarness {
+    fn new(config_path: PathBuf, initial: Config) -> Self {
+        let initial_exclude = initial.exclude_from_capture;
+        Self {
+            config: initial,
+            tray_checked: initial_exclude,
+            overlay_excluded: initial_exclude,
+            capture_affinity: CaptureAffinitySync::new(initial_exclude),
+            remote_active: false,
+            config_path,
+            now_sec: 1.0,
+        }
+    }
+
+    fn effective_exclude(&self) -> bool {
+        let compat = self.config.resolved_remote_control_compat();
+        self.config.exclude_from_capture
+            && !(self.remote_active && compat == RemoteControlCompat::AllowCapture)
+    }
+
+    fn sync_overlay(&mut self, force: bool) {
+        let desired = self.effective_exclude();
+        let overlay = &mut self.overlay_excluded;
+        let _ = self
+            .capture_affinity
+            .sync(self.now_sec, desired, force, |exclude| {
+                *overlay = exclude;
+                Ok::<(), ()>(())
+            });
+    }
+
+    fn apply_external_reload(&mut self, updated: Config) {
+        let changed = self.config.exclude_from_capture != updated.exclude_from_capture;
+        self.config = updated;
+        self.sync_overlay(changed);
+        if changed {
+            self.tray_checked = self.config.exclude_from_capture;
+        }
+    }
+
+    /// Simulates either a global hotkey press (`from_tray_click = false`) or a Win32 tray
+    /// `CheckMenuItem` click (`from_tray_click = true`, where Windows auto-flips the visual
+    /// checkmark before dispatching `MenuEvent`).
+    fn trigger_toggle(&mut self, from_tray_click: bool) -> bool {
+        self.now_sec += 0.1;
+        if from_tray_click {
+            self.tray_checked = !self.tray_checked;
+        }
+        let path = self.config_path.clone();
+        match execute_exclude_from_capture_toggle(&self.config, |mutate| {
+            update_config(&path, mutate)
+        }) {
+            ExcludeToggleOutcome::Persisted(updated) => {
+                let updated = *updated;
+                let changed = self.config.exclude_from_capture != updated.exclude_from_capture;
+                self.config = updated;
+                self.sync_overlay(changed);
+                self.tray_checked = self.config.exclude_from_capture;
+                true
+            }
+            ExcludeToggleOutcome::RolledBack { .. } => {
+                self.sync_overlay(true);
+                self.tray_checked = self.config.exclude_from_capture;
+                false
+            }
+        }
+    }
+}
+
+#[allow(clippy::expect_used)]
+fn unique_runtime_test_dir(label: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "ffc-runtime-toggle-{label}-{}-{seq}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn exclude_toggle_first_save_failure_rolls_back_and_recovers_on_next_toggle() {
+    let dir = unique_runtime_test_dir("first-fail");
+    let cfg_path = dir.join("config.json");
+    let initial = Config {
+        exclude_from_capture: true,
+        ..Config::default()
+    };
+    cursor_platform::save_config_atomic(&cfg_path, &initial).expect("write initial");
+
+    let mut rt = SimulatedExcludeToggleHarness::new(cfg_path.clone(), initial.clone());
+
+    // Simulate save failure (e.g. lock timeout or unreadable/corrupted file during toggle 1).
+    let lock_path = dir.join(".config.json.lock");
+    let lock_holder = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(&lock_path)
+            .expect("hold config lock")
+    };
+
+    // Toggle 1 (via hotkey) fails -> must roll back completely; no memory/disk divergence.
+    assert!(!rt.trigger_toggle(false));
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+    assert!(rt.capture_affinity.applied());
+
+    // Release lock so persistence recovers.
+    drop(lock_holder);
+    let on_disk_after_fail = cursor_platform::load_config(&cfg_path).expect("load after fail");
+    assert!(on_disk_after_fail.exclude_from_capture);
+
+    // Toggle 2 (storage recovered): visible state is `true`, so user toggles it cleanly to `false`.
+    assert!(rt.trigger_toggle(false));
+    assert!(!rt.config.exclude_from_capture);
+    assert!(!rt.tray_checked);
+    assert!(!rt.overlay_excluded);
+    assert!(
+        !cursor_platform::load_config(&cfg_path)
+            .expect("load after toggle 2")
+            .exclude_from_capture
+    );
+
+    // Toggle 3: visible state is `false`, user re-enables screenshot hiding -> `true` everywhere.
+    assert!(rt.trigger_toggle(false));
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+    assert!(
+        cursor_platform::load_config(&cfg_path)
+            .expect("load after toggle 3")
+            .exclude_from_capture
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn exclude_toggle_consecutive_save_failures_keep_runtime_tray_overlay_and_disk_consistent() {
+    let dir = unique_runtime_test_dir("consecutive-fail");
+    let cfg_path = dir.join("config.json");
+    let initial = Config {
+        exclude_from_capture: true,
+        ..Config::default()
+    };
+    cursor_platform::save_config_atomic(&cfg_path, &initial).expect("write initial");
+
+    let mut rt = SimulatedExcludeToggleHarness::new(cfg_path.clone(), initial);
+    // Corrupt disk JSON to trigger immediate deterministic save failures without sleeping.
+    std::fs::write(&cfg_path, "{corrupted").expect("corrupt config");
+
+    // Tray click auto-flips Win32 checkmark; rollback must restore tray_checked to `true`.
+    assert!(!rt.trigger_toggle(true));
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+
+    // Consecutive hotkey failure also keeps everything strictly `true`.
+    assert!(!rt.trigger_toggle(false));
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+
+    // Second tray click failure still keeps everything strictly `true`.
+    assert!(!rt.trigger_toggle(true));
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+
+    // Restore valid config -> next tray click cleanly toggles `true -> false`.
+    cursor_platform::save_config_atomic(
+        &cfg_path,
+        &Config {
+            exclude_from_capture: true,
+            ..Config::default()
+        },
+    )
+    .expect("restore valid config");
+    assert!(rt.trigger_toggle(true));
+    assert!(!rt.config.exclude_from_capture);
+    assert!(!rt.tray_checked);
+    assert!(!rt.overlay_excluded);
+    assert!(
+        !cursor_platform::load_config(&cfg_path)
+            .expect("load recovered")
+            .exclude_from_capture
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn exclude_toggle_after_failure_preserves_external_edits_and_respects_visible_state() {
+    let dir = unique_runtime_test_dir("external-edit");
+    let cfg_path = dir.join("config.json");
+    let initial = Config {
+        exclude_from_capture: true,
+        max_fps: 144,
+        ..Config::default()
+    };
+    cursor_platform::save_config_atomic(&cfg_path, &initial).expect("write initial");
+
+    let mut rt = SimulatedExcludeToggleHarness::new(cfg_path.clone(), initial);
+
+    // 1. Trigger a failed toggle first.
+    std::fs::write(&cfg_path, "{invalid").expect("corrupt config");
+    assert!(!rt.trigger_toggle(true));
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+
+    // 2. External process (GUI) writes a valid config modifying another field (`max_fps = 120`)
+    //    while keeping `exclude_from_capture = true`.
+    let gui_edit_1 = Config {
+        exclude_from_capture: true,
+        max_fps: 120,
+        ..Config::default()
+    };
+    cursor_platform::save_config_atomic(&cfg_path, &gui_edit_1).expect("gui write 1");
+
+    // Runtime toggles before polling the GUI edit: must flip `true -> false` AND keep `max_fps = 120`.
+    assert!(rt.trigger_toggle(false));
+    assert!(!rt.config.exclude_from_capture);
+    assert_eq!(rt.config.max_fps, 120);
+    assert!(!rt.tray_checked);
+    assert!(!rt.overlay_excluded);
+    let disk_after_1 = cursor_platform::load_config(&cfg_path).expect("load disk 1");
+    assert!(!disk_after_1.exclude_from_capture);
+    assert_eq!(disk_after_1.max_fps, 120);
+
+    // 3. External process (GUI) updates `exclude_from_capture = true` and `max_fps = 165`.
+    //    Before Runtime polls, visible state is still `false`, so clicking tray (`false -> true`)
+    //    must converge all four (Runtime, disk, tray, overlay) to `true` and preserve `max_fps = 165`.
+    let gui_edit_2 = Config {
+        exclude_from_capture: true,
+        max_fps: 165,
+        ..disk_after_1
+    };
+    cursor_platform::save_config_atomic(&cfg_path, &gui_edit_2).expect("gui write 2");
+    assert!(rt.trigger_toggle(true));
+    assert!(rt.config.exclude_from_capture);
+    assert_eq!(rt.config.max_fps, 165);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+    let disk_after_2 = cursor_platform::load_config(&cfg_path).expect("load disk 2");
+    assert!(disk_after_2.exclude_from_capture);
+    assert_eq!(disk_after_2.max_fps, 165);
+
+    // 4. External process (GUI) updates `exclude_from_capture = false`, Runtime polls it first,
+    //    then user toggles again -> must flip `false -> true`.
+    let gui_edit_3 = Config {
+        exclude_from_capture: false,
+        max_fps: 90,
+        ..disk_after_2
+    };
+    cursor_platform::save_config_atomic(&cfg_path, &gui_edit_3).expect("gui write 3");
+    rt.apply_external_reload(cursor_platform::load_config(&cfg_path).expect("reload 3"));
+    assert!(!rt.config.exclude_from_capture);
+    assert!(!rt.tray_checked);
+    assert!(!rt.overlay_excluded);
+
+    assert!(rt.trigger_toggle(false));
+    assert!(rt.config.exclude_from_capture);
+    assert_eq!(rt.config.max_fps, 90);
+    assert!(rt.tray_checked);
+    assert!(rt.overlay_excluded);
+
+    // 5. While remote control compat (`AllowCapture`) is active, overlay stays un-excluded
+    //    while Runtime/tray/disk stay consistent with user's `exclude_from_capture` setting.
+    rt.remote_active = true;
+    rt.sync_overlay(true);
+    assert!(!rt.overlay_excluded);
+    assert!(rt.config.exclude_from_capture);
+    assert!(rt.tray_checked);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

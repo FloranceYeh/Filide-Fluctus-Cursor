@@ -247,6 +247,50 @@ impl CaptureAffinitySync {
     }
 }
 
+/// Outcome of a user-initiated `exclude_from_capture` toggle (tray menu click or global hotkey).
+///
+/// Consistency policy: **persist-then-apply with full rollback on save failure**.
+/// - Computes `desired = !current.exclude_from_capture` from the currently visible runtime state
+///   so every user action reflects what is currently displayed (overlay + tray checkmark).
+/// - Performs a locked read-modify-write via `persist`, changing only `exclude_from_capture` on
+///   top of the latest on-disk config so concurrent external edits (e.g. from the GUI) are never
+///   overwritten by a stale in-memory snapshot.
+/// - On `Persisted(updated)`: caller applies `updated` and re-syncs tray + overlay.
+/// - On `RolledBack { .. }`: caller leaves in-memory config unchanged, re-syncs overlay affinity
+///   to the unchanged config, and explicitly restores the tray checkmark (reverting any automatic
+///   Win32 `CheckMenuItem` flip triggered by clicking the tray menu).
+#[derive(Debug)]
+enum ExcludeToggleOutcome {
+    Persisted(Box<Config>),
+    RolledBack {
+        desired: bool,
+        kept: bool,
+        error: anyhow::Error,
+    },
+}
+
+fn execute_exclude_from_capture_toggle<F>(current: &Config, persist: F) -> ExcludeToggleOutcome
+where
+    F: FnOnce(Box<dyn FnOnce(Option<Config>) -> Config>) -> Result<Config>,
+{
+    let kept = current.exclude_from_capture;
+    let desired = !kept;
+    let fallback = current.clone();
+    let mutate: Box<dyn FnOnce(Option<Config>) -> Config> = Box::new(move |disk| {
+        let mut next = disk.unwrap_or(fallback);
+        next.exclude_from_capture = desired;
+        next
+    });
+    match persist(mutate) {
+        Ok(updated) => ExcludeToggleOutcome::Persisted(Box::new(updated)),
+        Err(error) => ExcludeToggleOutcome::RolledBack {
+            desired,
+            kept,
+            error,
+        },
+    }
+}
+
 pub struct AppRuntime {
     config: Config,
     config_watcher: ConfigWatcher,
@@ -655,22 +699,34 @@ impl AppRuntime {
                     let _ = std::fs::write(&signal, status_msg);
                 }
                 TrayEvent::ToggleExcludeFromCapture => {
-                    let fallback = self.config.clone();
-                    match update_config(self.config_watcher.path(), |disk| {
-                        let mut next = disk.unwrap_or(fallback);
-                        next.exclude_from_capture = !next.exclude_from_capture;
-                        next
+                    let config_path = self.config_watcher.path().to_path_buf();
+                    match execute_exclude_from_capture_toggle(&self.config, |mutate| {
+                        update_config(&config_path, mutate)
                     }) {
-                        Ok(updated) => {
+                        ExcludeToggleOutcome::Persisted(updated) => {
+                            let updated = *updated;
                             tracing::info!(
                                 exclude_from_capture = updated.exclude_from_capture,
                                 "toggled screenshot/capture cursor exclusion"
                             );
                             self.apply_config(updated)?;
+                            // Always sync the tray checkmark: clicking a Win32 CheckMenuItem
+                            // flips it automatically before emitting MenuEvent, whereas a
+                            // global hotkey leaves the menu item untouched.
+                            self.tray
+                                .set_exclude_from_capture(self.config.exclude_from_capture);
                         }
-                        Err(err) => {
-                            tracing::error!(?err, "failed to save exclude_from_capture setting");
-                            self.config.exclude_from_capture = !self.config.exclude_from_capture;
+                        ExcludeToggleOutcome::RolledBack {
+                            desired,
+                            kept,
+                            error,
+                        } => {
+                            tracing::error!(
+                                ?error,
+                                desired,
+                                exclude_from_capture = kept,
+                                "failed to save exclude_from_capture setting; rolled back toggle"
+                            );
                             self.sync_overlay_capture_affinity(self.last_now_sec, true);
                             self.tray
                                 .set_exclude_from_capture(self.config.exclude_from_capture);

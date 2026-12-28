@@ -47,16 +47,35 @@ pub(crate) fn load_config(path: &Path) -> Result<Config> {
     Ok(cursor_platform::load_config(path)?)
 }
 
+pub(crate) fn load_config_with_signature(
+    path: &Path,
+) -> Result<(Config, Option<ConfigFileSignature>)> {
+    Ok(cursor_platform::load_config_with_signature(path)?)
+}
+
 #[cfg(test)]
 pub(crate) fn save_config(path: &Path, config: &Config) -> Result<()> {
     Ok(cursor_platform::save_config_atomic(path, config)?)
 }
 
+#[cfg(test)]
 pub(crate) fn update_config<F>(path: &Path, mutate: F) -> Result<Config>
 where
     F: FnOnce(Option<Config>) -> Config,
 {
     Ok(cursor_platform::update_config_atomic(path, mutate)?)
+}
+
+pub(crate) fn update_config_with_signature<F>(
+    path: &Path,
+    mutate: F,
+) -> Result<(Config, Option<ConfigFileSignature>)>
+where
+    F: FnOnce(Option<Config>) -> Config,
+{
+    Ok(cursor_platform::update_config_atomic_with_signature(
+        path, mutate,
+    )?)
 }
 
 pub(crate) fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionRegistry, String) {

@@ -29,12 +29,43 @@ pub enum ConfigStoreError {
     Json(#[from] serde_json::Error),
 }
 
-pub type ConfigFileSignature = (SystemTime, u64);
+/// Metadata and content fingerprint for a persisted config snapshot.
+///
+/// Including a 64-bit content hash alongside `(modified, len)` ensures rapid same-length
+/// concurrent writes within the same filesystem timestamp tick are still reliably distinguished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfigFileSignature {
+    modified: SystemTime,
+    len: u64,
+    content_hash: u64,
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+fn signature_from_meta_and_bytes(meta: &fs::Metadata, bytes: &[u8]) -> Option<ConfigFileSignature> {
+    let modified = meta.modified().ok()?;
+    Some(ConfigFileSignature {
+        modified,
+        len: bytes.len() as u64,
+        content_hash: fnv1a_64(bytes),
+    })
+}
 
 pub fn config_file_signature(path: &Path) -> Option<ConfigFileSignature> {
-    let meta = fs::metadata(path).ok()?;
-    let modified = meta.modified().ok()?;
-    Some((modified, meta.len()))
+    use std::io::Read;
+
+    let mut file = fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    let mut bytes = Vec::with_capacity(meta.len().min(1024 * 1024) as usize);
+    file.read_to_end(&mut bytes).ok()?;
+    signature_from_meta_and_bytes(&meta, &bytes)
 }
 
 /// Loads and parses a config file, applying one-time legacy field migration so legacy fields
@@ -44,6 +75,47 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigStoreError> {
     let mut cfg: Config = serde_json::from_str(&raw)?;
     cfg.migrate_legacy_defaults();
     Ok(cfg)
+}
+
+fn load_config_with_signature_unlocked(
+    path: &Path,
+) -> Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    use std::io::Read;
+
+    let mut file = fs::File::open(path)?;
+    let meta = file.metadata().ok();
+    let mut raw = String::new();
+    file.read_to_string(&mut raw)?;
+    let mut cfg: Config = serde_json::from_str(&raw)?;
+    cfg.migrate_legacy_defaults();
+    let sig = meta
+        .as_ref()
+        .and_then(|m| signature_from_meta_and_bytes(m, raw.as_bytes()));
+    Ok((cfg, sig))
+}
+
+/// Loads and migrates `path` while holding the cross-process lock, returning the parsed
+/// `Config` together with the exact [`ConfigFileSignature`] of that snapshot.
+pub fn load_config_with_signature(
+    path: &Path,
+) -> Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    if !path.exists() {
+        return Err(io::Error::from(io::ErrorKind::NotFound).into());
+    }
+    let _guard = ConfigLockGuard::acquire(path, LOCK_TIMEOUT)?;
+    let mut attempt = 0usize;
+    loop {
+        match load_config_with_signature_unlocked(path) {
+            Ok(result) => return Ok(result),
+            Err(ConfigStoreError::Io(err))
+                if is_transient_share_error(&err) && attempt + 1 < TRANSIENT_IO_RETRIES =>
+            {
+                attempt += 1;
+                thread::sleep(TRANSIENT_IO_BACKOFF);
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 /// 3-way merges top-level config fields so external edits (e.g. tray toggles or global
@@ -85,7 +157,26 @@ pub fn merge_external_config(base: &Config, local: &Config, external: &Config) -
 /// Atomically writes `config` to `path` under the cross-process sibling lock.
 pub fn save_config_atomic(path: &Path, config: &Config) -> Result<(), ConfigStoreError> {
     let _guard = ConfigLockGuard::acquire(path, LOCK_TIMEOUT)?;
-    write_atomic_unlocked(path, config)
+    let _ = write_atomic_unlocked_with_signature(path, config)?;
+    Ok(())
+}
+
+/// Executes a locked read-modify-write cycle on `path`, returning both the persisted `Config`
+/// and the [`ConfigFileSignature`] captured **while still holding** the cross-process exclusive
+/// lock (preventing TOCTOU signature skew when another process writes immediately after unlock).
+pub fn update_config_atomic_with_signature<F>(
+    path: &Path,
+    mutate: F,
+) -> Result<(Config, Option<ConfigFileSignature>), ConfigStoreError>
+where
+    F: FnOnce(Option<Config>) -> Config,
+{
+    let _guard = ConfigLockGuard::acquire(path, LOCK_TIMEOUT)?;
+    let on_disk = load_config_for_update(path)?;
+    let mut updated = mutate(on_disk);
+    updated.migrate_legacy_defaults();
+    let sig = write_atomic_unlocked_with_signature(path, &updated)?;
+    Ok((updated, sig))
 }
 
 /// Executes a locked read-modify-write cycle on `path`:
@@ -100,11 +191,7 @@ pub fn update_config_atomic<F>(path: &Path, mutate: F) -> Result<Config, ConfigS
 where
     F: FnOnce(Option<Config>) -> Config,
 {
-    let _guard = ConfigLockGuard::acquire(path, LOCK_TIMEOUT)?;
-    let on_disk = load_config_for_update(path)?;
-    let mut updated = mutate(on_disk);
-    updated.migrate_legacy_defaults();
-    write_atomic_unlocked(path, &updated)?;
+    let (updated, _sig) = update_config_atomic_with_signature(path, mutate)?;
     Ok(updated)
 }
 
@@ -281,7 +368,10 @@ mod platform_lock {
 
 use platform_lock::ConfigLockGuard;
 
-fn write_atomic_unlocked(path: &Path, config: &Config) -> Result<(), ConfigStoreError> {
+fn write_atomic_unlocked_with_signature(
+    path: &Path,
+    config: &Config,
+) -> Result<Option<ConfigFileSignature>, ConfigStoreError> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -294,12 +384,18 @@ fn write_atomic_unlocked(path: &Path, config: &Config) -> Result<(), ConfigStore
         .and_then(|n| n.to_str())
         .unwrap_or("config.json");
     let tmp = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
-    fs::write(&tmp, json)?;
+    fs::write(&tmp, &json)?;
 
     let mut last_err = None;
     for attempt in 0..TRANSIENT_IO_RETRIES {
         match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                // Capture signature while the caller still holds `ConfigLockGuard`.
+                let sig = fs::metadata(path)
+                    .ok()
+                    .and_then(|meta| signature_from_meta_and_bytes(&meta, json.as_bytes()));
+                return Ok(sig);
+            }
             Err(err) if is_transient_share_error(&err) && attempt + 1 < TRANSIENT_IO_RETRIES => {
                 last_err = Some(err);
                 thread::sleep(TRANSIENT_IO_BACKOFF);
@@ -622,6 +718,49 @@ mod tests {
         );
         let final_cfg = load_config(&path).expect("final load");
         assert_eq!(final_cfg.static_sync_revision, ok_count);
+
+        let _ = fs::remove_dir_all(parent);
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn locked_signature_matches_commit_and_distinguishes_same_length_updates() {
+        let path = unique_temp_path("locked-sig");
+        let parent = path.parent().expect("parent");
+        let initial = Config {
+            max_fps: 120,
+            exclude_from_capture: false,
+            ..Config::default()
+        };
+        save_config_atomic(&path, &initial).expect("write initial");
+
+        let (cfg_a, sig_a) = update_config_atomic_with_signature(&path, |disk| {
+            let mut cfg = disk.expect("on disk");
+            cfg.max_fps = 144;
+            cfg
+        })
+        .expect("commit A");
+        assert_eq!(cfg_a.max_fps, 144);
+        let sig_a = sig_a.expect("signature A");
+        assert_eq!(config_file_signature(&path), Some(sig_a));
+
+        // Rapid same-byte-length update (`144` -> `165`) within the same timestamp tick must
+        // still produce a distinct signature.
+        let (cfg_b, sig_b) = update_config_atomic_with_signature(&path, |disk| {
+            let mut cfg = disk.expect("on disk");
+            cfg.max_fps = 165;
+            cfg
+        })
+        .expect("commit B");
+        assert_eq!(cfg_b.max_fps, 165);
+        let sig_b = sig_b.expect("signature B");
+        assert_ne!(sig_a, sig_b);
+        assert_eq!(config_file_signature(&path), Some(sig_b));
+
+        // `load_config_with_signature` returns matching config and signature.
+        let (loaded, loaded_sig) = load_config_with_signature(&path).expect("locked load");
+        assert_eq!(loaded.max_fps, 165);
+        assert_eq!(loaded_sig, Some(sig_b));
 
         let _ = fs::remove_dir_all(parent);
     }

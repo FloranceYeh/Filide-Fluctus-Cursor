@@ -379,3 +379,150 @@ fn gui_resize_and_save_preserve_external_tray_config_changes() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_persist_merged_config_does_not_miss_runtime_update_after_lock_release() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-toctou-save-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let initial = Config {
+        max_fps: 144,
+        exclude_from_capture: false,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &initial).expect("write initial");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI");
+    assert_eq!(app.config.max_fps, 144);
+    assert!(!app.config.exclude_from_capture);
+
+    // Exact P2-3 repro:
+    // 1. GUI edits FPS -> 120 and commits Config A.
+    // 2. Immediately after `update_config_with_signature` releases the cross-process lock (and
+    //    before GUI caches `last_config_sig` / applies Config A), Runtime toggles
+    //    `exclude_from_capture = true` and commits Config B.
+    app.config.max_fps = 120;
+    app.dirty = true;
+    let runtime_path = cfg_path.clone();
+    app.persist_merged_config_with_hook(|| {
+        let rt_saved = update_config(&runtime_path, |disk| {
+            let mut next = disk.expect("config A on disk");
+            next.exclude_from_capture = true;
+            next
+        })
+        .expect("runtime save B");
+        assert_eq!(rt_saved.max_fps, 120);
+        assert!(rt_saved.exclude_from_capture);
+    })
+    .expect("gui persist A");
+
+    // GUI momentarily holds Config A with Config A's locked signature (NOT Config B's signature).
+    assert_eq!(app.config.max_fps, 120);
+    assert!(!app.config.exclude_from_capture);
+
+    // Next external poll must detect Config B, sync `exclude_from_capture = true`, AND keep
+    // GUI's `max_fps = 120`.
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert!(app.config.exclude_from_capture);
+    assert_eq!(app.config.max_fps, 120);
+    assert!(app.last_saved_config.exclude_from_capture);
+    assert_eq!(app.last_saved_config.max_fps, 120);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_save_window_size_does_not_miss_runtime_update_after_lock_release() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-toctou-resize-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let initial = Config {
+        max_fps: 144,
+        exclude_from_capture: false,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &initial).expect("write initial");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI");
+
+    // GUI saves window size (Config A); Runtime preempts immediately after lock release and
+    // writes Config B (`exclude_from_capture = true`).
+    let runtime_path = cfg_path.clone();
+    assert!(app.save_window_size_with_hook([1160.0, 760.0], || {
+        let rt_saved = update_config(&runtime_path, |disk| {
+            let mut next = disk.expect("config A on disk");
+            next.exclude_from_capture = true;
+            next
+        })
+        .expect("runtime save B");
+        assert_eq!(rt_saved.gui_window_size, Some([1160.0, 760.0]));
+        assert!(rt_saved.exclude_from_capture);
+    }));
+
+    assert_eq!(app.config.gui_window_size, Some([1160.0, 760.0]));
+    assert!(!app.config.exclude_from_capture);
+
+    // Poll detects Config B and syncs `exclude_from_capture = true` while keeping window size.
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert!(app.config.exclude_from_capture);
+    assert_eq!(app.config.gui_window_size, Some([1160.0, 760.0]));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_startup_and_missing_signature_reverify_on_next_poll() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-missing-sig-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    // 1. Startup with missing config file -> `last_config_sig` must be `None`, not a stale value.
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI on missing file");
+    assert!(app.last_config_sig.is_none());
+
+    // Once external process writes the config file, the next poll must reload it cleanly.
+    let external = Config {
+        max_fps: 165,
+        exclude_from_capture: true,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &external).expect("write external config");
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert_eq!(app.config.max_fps, 165);
+    assert!(app.config.exclude_from_capture);
+    assert!(app.last_config_sig.is_some());
+
+    // 2. If signature capture ever fails (`last_config_sig == None`), subsequent poll must
+    //    re-verify and reload any external changes rather than skipping them.
+    let external2 = Config {
+        max_fps: 90,
+        exclude_from_capture: false,
+        ..external
+    };
+    save_config(&cfg_path, &external2).expect("write external config 2");
+    app.last_config_sig = None;
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert_eq!(app.config.max_fps, 90);
+    assert!(!app.config.exclude_from_capture);
+    assert_eq!(app.last_config_sig, config_file_signature(&cfg_path));
+
+    let _ = fs::remove_dir_all(&root);
+}

@@ -307,9 +307,11 @@ impl SettingsApp {
         services: Arc<dyn PlatformServices>,
         daemon_pid: Option<u32>,
     ) -> Result<Self, RenderError> {
-        let config = load_config(&config_path).unwrap_or_default();
+        let (config, last_config_sig) = match load_config_with_signature(&config_path) {
+            Ok((cfg, sig)) => (cfg, sig),
+            Err(_) => (Config::default(), None),
+        };
         let last_saved_config = config.clone();
-        let last_config_sig = config_file_signature(&config_path);
         #[cfg(windows)]
         let fp_path = custom_fingerprints_path(&config_path);
         #[cfg(windows)]
@@ -486,14 +488,16 @@ impl SettingsApp {
             return;
         }
         self.last_config_poll = Instant::now();
-        let sig = config_file_signature(&self.config_path);
-        if sig.is_none() || sig == self.last_config_sig {
-            return;
-        }
-        let Ok(disk_cfg) = load_config(&self.config_path) else {
+        let Some(observed_sig) = config_file_signature(&self.config_path) else {
             return;
         };
-        self.last_config_sig = sig;
+        if Some(observed_sig) == self.last_config_sig {
+            return;
+        }
+        let Ok((disk_cfg, locked_sig)) = load_config_with_signature(&self.config_path) else {
+            return;
+        };
+        self.last_config_sig = locked_sig;
         self.apply_synced_external_config(disk_cfg);
     }
 
@@ -512,18 +516,30 @@ impl SettingsApp {
     }
 
     pub(crate) fn save_window_size(&mut self, target: [f32; 2]) -> bool {
+        self.save_window_size_with_hook(target, || {})
+    }
+
+    fn save_window_size_with_hook(
+        &mut self,
+        target: [f32; 2],
+        after_lock_release: impl FnOnce(),
+    ) -> bool {
         let fallback = self.config.clone();
-        match update_config(&self.config_path, |disk| {
+        match update_config_with_signature(&self.config_path, |disk| {
             let mut on_disk = disk.unwrap_or(fallback);
             on_disk.gui_window_size = Some(target);
             on_disk
         }) {
-            Ok(saved) => {
-                self.last_config_sig = config_file_signature(&self.config_path);
+            Ok((saved, saved_sig)) => {
+                after_lock_release();
                 if self.dirty {
                     self.config.gui_window_size = Some(target);
                     self.last_saved_config.gui_window_size = Some(target);
+                    // Unsaved edits remain pending; clear cached signature so subsequent
+                    // reconciliation never skips external fields present in `saved`.
+                    self.last_config_sig = None;
                 } else {
+                    self.last_config_sig = saved_sig;
                     self.apply_synced_external_config(saved);
                 }
                 true
@@ -1089,15 +1105,21 @@ impl SettingsApp {
     }
 
     fn persist_merged_config(&mut self) -> Result<()> {
+        self.persist_merged_config_with_hook(|| {})
+    }
+
+    fn persist_merged_config_with_hook(&mut self, after_lock_release: impl FnOnce()) -> Result<()> {
         let base = self.last_saved_config.clone();
         let local = self.config.clone();
-        let merged = update_config(&self.config_path, |disk| match disk {
-            Some(ext) => merge_external_config(&base, &local, &ext),
-            None => local,
-        })?;
+        let (merged, saved_sig) =
+            update_config_with_signature(&self.config_path, |disk| match disk {
+                Some(ext) => merge_external_config(&base, &local, &ext),
+                None => local,
+            })?;
+        after_lock_release();
         self.dirty = false;
         self.config_save_retry_after = None;
-        self.last_config_sig = config_file_signature(&self.config_path);
+        self.last_config_sig = saved_sig;
         self.apply_synced_external_config(merged);
         Ok(())
     }

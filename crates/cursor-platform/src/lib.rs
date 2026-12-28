@@ -7,8 +7,9 @@ pub mod config_store;
 mod paths;
 pub use backend::{BackendDescriptor, BackendId, BackendStage};
 pub use config_store::{
-    config_file_signature, load_config, merge_external_config, save_config_atomic,
-    update_config_atomic, ConfigFileSignature, ConfigStoreError,
+    config_file_signature, load_config, load_config_with_signature, merge_external_config,
+    save_config_atomic, update_config_atomic, update_config_atomic_with_signature,
+    ConfigFileSignature, ConfigStoreError,
 };
 pub use paths::{AppPaths, HostOs};
 
