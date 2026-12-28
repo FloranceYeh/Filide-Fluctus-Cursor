@@ -15,6 +15,7 @@ const MAX_IMPORT_PATH_BYTES: usize = 8192;
 pub struct ImportPipeServer {
     rx: Receiver<PathBuf>,
     stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl ImportPipeServer {
@@ -26,6 +27,34 @@ impl ImportPipeServer {
 impl Drop for ImportPipeServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        #[cfg(windows)]
+        {
+            use windows::core::HSTRING;
+            use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE};
+            use windows::Win32::Storage::FileSystem::{
+                CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_NONE, OPEN_EXISTING,
+            };
+
+            let pipe_name = HSTRING::from(IMPORT_PIPE_NAME);
+            // SAFETY: Opening the local pipe wakes its blocked connect. No payload is sent.
+            if let Ok(handle) = unsafe {
+                CreateFileW(
+                    &pipe_name,
+                    GENERIC_WRITE.0,
+                    FILE_SHARE_NONE,
+                    None,
+                    OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL,
+                    None,
+                )
+            } {
+                // SAFETY: This is the client handle returned by CreateFileW above.
+                let _ = unsafe { CloseHandle(handle) };
+            }
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -113,9 +142,10 @@ impl ImportPipeServer {
         };
 
         let (tx, rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::sync_channel(0);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = Arc::clone(&stop);
-        let _ = thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("ffcpack-ipc".to_owned())
             .spawn(move || {
                 let pipe_name = HSTRING::from(IMPORT_PIPE_NAME);
@@ -163,12 +193,14 @@ impl ImportPipeServer {
                     }
                 }
                 if pipe.is_invalid() {
+                    let _ = ready_tx.send(());
                     tracing::warn!(
                         err = %std::io::Error::last_os_error(),
                         "failed to create exclusive import named pipe"
                     );
                     return;
                 }
+                let _ = ready_tx.send(());
 
                 while !stop_flag.load(Ordering::Acquire) {
                     // SAFETY: `pipe` is a valid single-instance named pipe handle.
@@ -235,10 +267,18 @@ impl ImportPipeServer {
 
                 // SAFETY: We exclusively own `pipe`.
                 let _ = unsafe { CloseHandle(pipe) };
-            });
-        Self { rx, stop }
+            })
+            .ok();
+        if worker.is_some() {
+            let _ = ready_rx.recv();
+        }
+        Self { rx, stop, worker }
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "tests/ipc.rs"]
+mod tests;
 
 #[cfg(not(windows))]
 impl ImportPipeServer {
@@ -247,6 +287,7 @@ impl ImportPipeServer {
         Self {
             rx,
             stop: Arc::new(AtomicBool::new(false)),
+            worker: None,
         }
     }
 }
