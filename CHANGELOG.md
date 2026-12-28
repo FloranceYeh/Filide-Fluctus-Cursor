@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-28
+
+### Fixed
+- **Windows in-app updater integrity level**: Preserved the original executable's mandatory integrity label on both the staged update and `.bak` rollback copy so binaries extracted in low-integrity directories no longer launch at Low IL (which prevented writing logs, config, and cursor backups). If the previous executable was already tainted with Low IL, the updated binary is promoted back to Medium IL automatically.
+- **Low-integrity launch guard (Windows)**: Added a startup integrity check in the Windows runtime and `--gui` entry points that warns via a native dialog and exits immediately instead of silently spinning in the background.
+
 ## [2.0.1] - 2026-12-28
 
 ### Added
