@@ -11,6 +11,60 @@ use crate::widgets::{
 };
 use crate::SettingsApp;
 
+/// Build the marketplace card metadata for a cursor pack: light/dark counts,
+/// seed-color / path-invert capabilities, and a version requirement only when the
+/// running client is incompatible with `min_ffc_version`.
+fn cursor_card_meta_parts(
+    entry: &marketplace::CommunityPackEntry,
+    installed_stats: Option<(usize, usize, cursor_core::PackCapabilities)>,
+) -> Vec<String> {
+    let mut parts = Vec::new();
+    if entry.kind != marketplace::CommunityPackKind::Cursor {
+        return parts;
+    }
+    let light = entry
+        .light_count
+        .or_else(|| installed_stats.map(|(l, _, _)| l));
+    let dark = entry
+        .dark_count
+        .or_else(|| installed_stats.map(|(_, d, _)| d));
+    match (light, dark) {
+        (Some(l), Some(d)) => parts.push(format!("亮色 {l} + 暗色 {d}")),
+        (Some(l), None) => parts.push(format!("亮色 {l}")),
+        (None, Some(d)) => parts.push(format!("暗色 {d}")),
+        (None, None) => {
+            if let Some(ic) = entry.item_count {
+                parts.push(format!("{ic} 套主题"));
+            }
+        }
+    }
+    let supports_seed = entry
+        .supports_seed
+        .or_else(|| installed_stats.map(|(_, _, c)| c.supports_seed));
+    let supports_invert = entry
+        .supports_path_invert
+        .or_else(|| installed_stats.map(|(_, _, c)| c.supports_path_invert));
+    if supports_seed == Some(true) {
+        parts.push("支持种子色".to_owned());
+    } else if supports_seed == Some(false) {
+        parts.push("固定配色".to_owned());
+    }
+    if supports_invert == Some(true) {
+        parts.push("支持反色".to_owned());
+    }
+    if let Some(min_v) = entry
+        .min_ffc_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !marketplace::is_version_compatible(env!("CARGO_PKG_VERSION"), min_v) {
+            parts.push(format!("要求 ≥ v{min_v}"));
+        }
+    }
+    parts
+}
+
 impl SettingsApp {
     pub(crate) fn apply_installed_marketplace_pack(
         &mut self,
@@ -443,50 +497,11 @@ impl SettingsApp {
                 if entry.size_bytes > 0 {
                     meta_parts.push(format!("{:.1} KB", entry.size_bytes as f64 / 1024.0));
                 }
-                if let Some(min_v) = entry
-                    .min_ffc_version
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    if !marketplace::is_version_compatible(env!("CARGO_PKG_VERSION"), min_v) {
-                        meta_parts.push(format!("要求 ≥ v{min_v}"));
+                meta_parts.extend(cursor_card_meta_parts(&entry, installed_cursor_stats));
+                if entry.kind != marketplace::CommunityPackKind::Cursor {
+                    if let Some(ic) = entry.item_count {
+                        meta_parts.push(format!("{ic} 套主题"));
                     }
-                }
-                if entry.kind == marketplace::CommunityPackKind::Cursor {
-                    let light = entry
-                        .light_count
-                        .or_else(|| installed_cursor_stats.map(|(l, _, _)| l));
-                    let dark = entry
-                        .dark_count
-                        .or_else(|| installed_cursor_stats.map(|(_, d, _)| d));
-                    match (light, dark) {
-                        (Some(l), Some(d)) => meta_parts.push(format!("亮色 {l} + 暗色 {d}")),
-                        (Some(l), None) => meta_parts.push(format!("亮色 {l}")),
-                        (None, Some(d)) => meta_parts.push(format!("暗色 {d}")),
-                        (None, None) => {
-                            if let Some(ic) = entry.item_count {
-                                meta_parts.push(format!("{ic} 套主题"));
-                            }
-                        }
-                    }
-                    let supports_seed = entry
-                        .supports_seed
-                        .or_else(|| installed_cursor_stats.map(|(_, _, c)| c.supports_seed));
-                    let supports_invert = entry
-                        .supports_path_invert
-                        .or_else(|| installed_cursor_stats.map(|(_, _, c)| c.supports_path_invert));
-                    if supports_seed == Some(true) {
-                        meta_parts.push("支持种子色".to_owned());
-                    }
-                    if supports_invert == Some(true) {
-                        meta_parts.push("支持反色".to_owned());
-                    }
-                    if supports_seed == Some(false) && supports_invert != Some(true) {
-                        meta_parts.push("固定配色".to_owned());
-                    }
-                } else if let Some(ic) = entry.item_count {
-                    meta_parts.push(format!("{ic} 套主题"));
                 }
                 if let Some(mc) = entry.motion_count {
                     meta_parts.push(format!("{mc} 个动效"));
@@ -747,3 +762,7 @@ impl SettingsApp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/pages_marketplace.rs"]
+mod tests;
