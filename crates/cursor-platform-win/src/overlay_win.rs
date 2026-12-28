@@ -21,24 +21,69 @@ impl PixelRect {
     }
 
     fn occupied(pixels: &[u8], width: u32) -> Option<Self> {
+        if width == 0 {
+            return None;
+        }
+        Self::full(width, (pixels.len() / 4 / width as usize) as u32).occupied_in(pixels, width)
+    }
+
+    /// Keep the window in place if the complete new footprint fits. The source
+    /// canvas still uses the sampled hotspot, including on negative monitors.
+    fn place(
+        self,
+        origin: (i32, i32),
+        previous: Option<(i32, i32)>,
+        size: (u32, u32),
+    ) -> (Self, (i32, i32)) {
+        if let Some(prev) = previous {
+            let dx = i64::from(origin.0) - i64::from(prev.0);
+            let dy = i64::from(origin.1) - i64::from(prev.1);
+            let left = i64::from(self.left) + dx;
+            let top = i64::from(self.top) + dy;
+            let right = i64::from(self.right) + dx;
+            let bottom = i64::from(self.bottom) + dy;
+            if left >= 0 && top >= 0 && right <= i64::from(size.0) && bottom <= i64::from(size.1) {
+                return (
+                    Self {
+                        left: left as u32,
+                        top: top as u32,
+                        right: right as u32,
+                        bottom: bottom as u32,
+                    },
+                    prev,
+                );
+            }
+        }
+        (self, origin)
+    }
+
+    fn occupied_in(self, pixels: &[u8], width: u32) -> Option<Self> {
         let mut bounds = None;
-        for (y, row) in pixels.chunks_exact(width as usize * 4).enumerate() {
-            let mut pixels = row.chunks_exact(4);
-            let Some(left) = pixels.position(|p| p[3] != 0) else {
+        for y in self.top..self.bottom {
+            let mut row = pixels[self.row(y, width)].chunks_exact(4);
+            let Some(first) = row.position(|p| p[3] != 0) else {
                 continue;
             };
-            let right = pixels
+            let left = self.left + first as u32;
+            let right = row
                 .rposition(|p| p[3] != 0)
-                .map_or(left + 1, |i| left + i + 2);
-            let span = Self {
-                left: left as u32,
-                top: y as u32,
-                right: right as u32,
-                bottom: y as u32 + 1,
-            };
-            bounds = Some(span.union(bounds));
+                .map_or(left + 1, |n| left + n as u32 + 2);
+            bounds = Some(
+                Self {
+                    left,
+                    top: y,
+                    right,
+                    bottom: y + 1,
+                }
+                .union(bounds),
+            );
         }
         bounds
+    }
+
+    fn row(self, y: u32, width: u32) -> std::ops::Range<usize> {
+        let offset = y as usize * width as usize;
+        (offset + self.left as usize) * 4..(offset + self.right as usize) * 4
     }
 
     fn union(self, other: Option<Self>) -> Self {
@@ -200,6 +245,27 @@ impl BackingSurface {
             }
         }
         changed.then_some(dirty)
+    }
+
+    /// Copy only the comet footprint. The vacated area must also be submitted
+    /// even when the new footprint no longer overlaps the old one.
+    fn update_comet(&mut self, pixels: &[u8], src: PixelRect, dest: PixelRect) -> PixelRect {
+        let previous = self.occupied.replace(dest);
+        // SAFETY: Both rectangles have been checked against this DIB. It is exclusively owned.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, self.byte_len()) };
+        if let Some(old) = previous {
+            for y in old.top..old.bottom {
+                dst[old.row(y, self.width)].fill(0);
+            }
+        }
+        for (sy, dy) in (src.top..src.bottom).zip(dest.top..dest.bottom) {
+            let from = pixels[src.row(sy, self.width)].chunks_exact(4);
+            let to = dst[dest.row(dy, self.width)].chunks_exact_mut(4);
+            for (d, s) in to.zip(from) {
+                d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+            }
+        }
+        dest.union(previous)
     }
 
     fn clear_transparent(&mut self) {
@@ -636,6 +702,74 @@ impl OverlayWindow {
         self.invert_threshold = threshold;
     }
 
+    /// The renderer supplies conservative half-open bounds for a fully formed
+    /// comet. A transition, resize or absent bounds uses the normal canvas path.
+    pub fn present_cursor_region(
+        &mut self,
+        size: (u32, u32),
+        pixels: &[u8],
+        invert_mask: Option<&[u8]>,
+        sampled: (i32, i32),
+        late_latch: bool,
+        bounds: Option<[u32; 4]>,
+    ) -> Result<(), PlatformError> {
+        let (width, height) = size;
+        let Some([left, top, right, bottom]) = bounds.filter(|&[l, t, r, b]| {
+            !late_latch
+                && size == self.size()
+                && size == (self.backing.width, self.backing.height)
+                && l < r
+                && t < b
+                && r <= width
+                && b <= height
+                && pixels.len() >= self.backing.byte_len()
+        }) else {
+            return self.present_cursor_canvas_with_invert(
+                width,
+                height,
+                pixels,
+                invert_mask,
+                sampled,
+                late_latch,
+            );
+        };
+        let src = PixelRect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let origin = cursor_origin(None, sampled, width, height);
+        let (dest, window) = src.place(origin, self.last_pos, size);
+        let expected = self.backing.byte_len();
+        let masked = invert_mask
+            .filter(|m| m.len() == expected)
+            .and_then(|mask| src.occupied_in(mask, width).map(|rect| (mask, rect)));
+        let dirty = if let Some((mask, rect)) = masked {
+            let mut buf = std::mem::take(&mut self.invert_buf);
+            buf.resize(expected, 0);
+            // Ring sampling may inspect two more pixels beyond the mask. Never
+            // sample another frame's contents, even at an edge of the canvas.
+            let copy = PixelRect {
+                left: src.left.saturating_sub(2),
+                top: src.top.saturating_sub(2),
+                right: (src.right + 2).min(width),
+                bottom: (src.bottom + 2).min(height),
+            };
+            for y in copy.top..copy.bottom {
+                let row = copy.row(y, width);
+                buf[row.clone()].copy_from_slice(&pixels[row]);
+            }
+            self.apply_screen_invert(&mut buf, mask, width, height, origin.0, origin.1, rect);
+            let dirty = self.backing.update_comet(&buf, src, dest);
+            self.invert_buf = buf;
+            dirty
+        } else {
+            self.backing.update_comet(pixels, src, dest)
+        };
+        self.submit_surface(size, Some(dirty), window)
+    }
+
     /// Submit a cursor canvas with an optional premultiplied RGBA inversion mask.
     /// When provided on Windows, the screen region under the cursor is locally captured via
     /// `BitBlt` (omitting `CAPTUREBLT` when `exclude_from_capture` is off to avoid self-capture)
@@ -803,11 +937,7 @@ impl OverlayWindow {
         crop: bool,
         origin: impl FnOnce() -> (i32, i32),
     ) -> Result<(), PlatformError> {
-        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowLongPtrW, SetWindowPos, GWLP_USERDATA, SWP_NOACTIVATE, SWP_NOCOPYBITS,
-            SWP_NOSIZE, SWP_NOZORDER,
-        };
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_USERDATA};
 
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
             return Err(PlatformError::Win32(
@@ -824,7 +954,6 @@ impl OverlayWindow {
             ));
         }
 
-        let resized = (width, height) != self.size();
         if (width, height) != (self.backing.width, self.backing.height) {
             let new_backing = BackingSurface::new(width, height)?;
             let new_ptr = (&*new_backing as *const BackingSurface) as isize;
@@ -835,6 +964,21 @@ impl OverlayWindow {
         }
 
         let dirty = self.backing.update_rgba(&pixels[..expected], crop);
+        self.submit_surface((width, height), dirty, origin())
+    }
+
+    fn submit_surface(
+        &mut self,
+        (width, height): (u32, u32),
+        dirty: Option<PixelRect>,
+        (dst_x, dst_y): (i32, i32),
+    ) -> Result<(), PlatformError> {
+        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOSIZE, SWP_NOZORDER,
+        };
+
+        let resized = (width, height) != self.size();
         let dirty = if self.needs_full_present || resized {
             Some(PixelRect::full(width, height))
         } else {
@@ -842,7 +986,6 @@ impl OverlayWindow {
         };
         // Retry with the entire DIB if positioning or blitting fails mid-frame.
         self.needs_full_present = dirty.is_some();
-        let (dst_x, dst_y) = origin();
 
         let moved = self.last_pos != Some((dst_x, dst_y));
         if resized || moved {
@@ -1207,6 +1350,45 @@ mod tests {
             frame,
             [0, 0, 0, 255, 255, 255, 255, 255, 245, 235, 225, 255]
         );
+    }
+
+    #[test]
+    fn comet_reuses_window_only_while_the_entire_trail_fits() -> Result<(), PlatformError> {
+        let mut surface = BackingSurface::new(32, 32)?;
+        let mut frame = vec![0; surface.byte_len()];
+        let src = PixelRect {
+            left: 4,
+            top: 11,
+            right: 19,
+            bottom: 20,
+        };
+        let center = (16 * 32 + 16) * 4;
+        frame[center..center + 4].copy_from_slice(&[1, 2, 3, 4]);
+        frame[(15 * 32 + 4) * 4 + 3] = 200;
+        let prev = (-600, -100);
+        let origin = (-590, -108);
+        let (dest, window) = src.place(origin, Some(prev), (32, 32));
+        assert_eq!(window, prev);
+        assert_eq!((dest.left, dest.top), (14, 3));
+        surface.update_comet(&frame, src, src);
+        assert_eq!(
+            surface.update_comet(&frame, src, dest),
+            dest.union(Some(src))
+        );
+        // SAFETY: The DIB is initialized and remains alive for this read.
+        let data = unsafe { std::slice::from_raw_parts(surface.bits, surface.byte_len()) };
+        let new_center = (8 * 32 + 26) * 4;
+        assert_eq!(&data[new_center..new_center + 4], &[3, 2, 1, 4]);
+        assert_eq!(data[center + 3], 0);
+        assert_eq!(data[(7 * 32 + 14) * 4 + 3], 200);
+        assert_eq!(data[(15 * 32 + 4) * 4 + 3], 0);
+        let outside = (-605, -100);
+        assert_eq!(src.place(outside, Some(prev), (32, 32)), (src, outside));
+        assert_eq!(
+            surface.update_rgba(&frame, true),
+            Some(dest.union(PixelRect::occupied(&frame, 32)))
+        );
+        Ok(())
     }
 
     #[test]

@@ -823,13 +823,13 @@ impl AppRuntime {
                 .invert_cursor_paths
                 .then(|| self.renderer.invert_mask())
                 .flatten();
-            self.overlay.present_cursor_canvas_with_invert(
-                w,
-                h,
+            self.overlay.present_cursor_region(
+                (w, h),
                 self.renderer.frame_pixels(),
                 invert_mask,
                 sampled,
                 late_latch,
+                self.renderer.comet_bounds(),
             )?;
         }
 

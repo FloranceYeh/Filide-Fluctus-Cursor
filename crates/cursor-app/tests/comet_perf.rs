@@ -87,9 +87,8 @@ fn comet_frame_time() -> anyhow::Result<()> {
                 renderer.render_frame(frame.kind, &frame.transform)?;
                 let mask = renderer.invert_mask();
                 let rendered = start.elapsed().as_nanos();
-                overlay.present_cursor_canvas_with_invert(
-                    SIDE,
-                    SIDE,
+                overlay.present_cursor_region(
+                    (SIDE, SIDE),
                     renderer.frame_pixels(),
                     mask,
                     (
@@ -97,6 +96,7 @@ fn comet_frame_time() -> anyhow::Result<()> {
                         snap.position.y.round() as i32,
                     ),
                     late,
+                    renderer.comet_bounds(),
                 )?;
                 elapsed.push(start.elapsed().as_nanos());
                 raster += rendered;
