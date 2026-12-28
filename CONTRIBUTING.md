@@ -13,6 +13,20 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
+### 调试模式与自动重启
+
+从仓库根目录启动源码监听，保存改动后会增量构建并在成功时重启调试程序；Linux 可传 `--gui` 打开设置窗口。
+
+```shell
+# macOS / Linux
+scripts/dev.sh
+scripts/dev.sh --gui
+
+# Windows PowerShell
+pwsh -File scripts/dev.ps1
+pwsh -File scripts/dev.ps1 --gui
+```
+
 桌面运行时需要在目标系统上验证。macOS 和 Linux 可以构建共享设置界面与窗口内预览；Windows 原生光标、托盘、提权、守护进程和指纹功能需要 Windows 实机。Linux 原生光标接管仍按 X11 或 Wayland 会话分别评估，编译通过不代表系统桌面能力已实现。
 
 ## 修改边界
