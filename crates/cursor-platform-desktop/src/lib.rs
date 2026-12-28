@@ -193,12 +193,10 @@ impl PlatformServices for DesktopServices {
     fn capture_cursor_shape(&self) -> Result<CursorShapeSample, ServiceError> {
         #[cfg(target_os = "macos")]
         {
-            return cursor_platform_macos::capture_cursor_shape().map_err(|error| {
-                ServiceError::Failed {
-                    operation: "capture cursor shape",
-                    message: error.to_string(),
-                }
-            });
+            cursor_platform_macos::capture_cursor_shape().map_err(|error| ServiceError::Failed {
+                operation: "capture cursor shape",
+                message: error.to_string(),
+            })
         }
         #[cfg(not(target_os = "macos"))]
         Err(ServiceError::Unsupported("cursor shape capture"))
@@ -210,9 +208,9 @@ impl PlatformServices for DesktopServices {
     ) -> Result<Option<cursor_core::CursorKind>, ServiceError> {
         #[cfg(target_os = "macos")]
         {
-            return Ok(cursor_platform_macos::cursor_shape::classify_cursor_shape(
+            Ok(cursor_platform_macos::cursor_shape::classify_cursor_shape(
                 sample,
-            ));
+            ))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -224,7 +222,7 @@ impl PlatformServices for DesktopServices {
     fn cursor_shape_seed(&self) -> Result<Option<i32>, ServiceError> {
         #[cfg(target_os = "macos")]
         {
-            return Ok(cursor_platform_macos::cursor_shape::current_cursor_seed());
+            Ok(cursor_platform_macos::cursor_shape::current_cursor_seed())
         }
         #[cfg(not(target_os = "macos"))]
         Err(ServiceError::Unsupported("cursor shape change tracking"))
