@@ -1003,8 +1003,11 @@ pub fn host_ole_drag_fingerprints() -> &'static [HostOleDragFingerprint] {
         };
 
         for &(res_id, label, kind) in OLE_DRAG_CURSOR_RESOURCES {
-            // Native 32px resource bitmap (best cross-DPI fuzzy reference) plus current system DPI default size (exact O(1) hit).
-            push_loaded(label, kind, res_id, 32, 32, IMAGE_FLAGS(0));
+            // Sample common DPI cursor sizes (100%, 125%, 150%, 175%, 200%) plus the current
+            // system default size so Copy/Link badges hit exact O(1) hashes on every Windows build.
+            for size in [32i32, 40, 48, 56, 64] {
+                push_loaded(label, kind, res_id, size, size, IMAGE_FLAGS(0));
+            }
             push_loaded(label, kind, res_id, 0, 0, LR_DEFAULTSIZE);
         }
 
