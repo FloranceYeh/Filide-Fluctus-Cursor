@@ -58,7 +58,12 @@ pub fn http_get_bytes(url: &str, max_bytes: usize) -> Result<Vec<u8>, PlatformEr
                     .saturating_add(64 * 1024);
                 let body = native_http_get_bytes(&api_url, wire_limit)?;
                 if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
-                    if value.get("encoding").is_some() && value.get("content").is_some() {
+                    if value.get("encoding").and_then(serde_json::Value::as_str) == Some("base64")
+                        && value
+                            .get("content")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some()
+                    {
                         return decode_github_contents(&body, max_bytes);
                     }
                 }
