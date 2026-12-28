@@ -543,7 +543,12 @@ impl SettingsApp {
             ctx.request_repaint_after(remaining);
             return;
         }
-        match load_config_with_signature(&self.config_path) {
+        // Use a short lock timeout on UI-thread retries so a long-held external lock never
+        // stalls window dragging, closing, or frame pacing while waiting to recover.
+        match load_config_with_signature_timeout(
+            &self.config_path,
+            std::time::Duration::from_millis(20),
+        ) {
             Ok((disk_cfg, locked_sig)) => {
                 self.config_load_state = ConfigLoadState::Ready;
                 self.dirty = false;
@@ -1679,6 +1684,8 @@ impl eframe::App for SettingsApp {
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
+        self.poll_config_load_recovery(ctx);
+        self.poll_external_config_reload();
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
         let os_theme = ctx.theme();
@@ -1694,15 +1701,14 @@ impl eframe::App for SettingsApp {
                 tokens
             }
         };
-        self.poll_config_load_recovery(ctx);
-        self.poll_external_config_reload();
         self.poll_pending_import(ctx);
         if self.is_config_ready() {
             for outcome in self.marketplace.poll(ctx) {
                 self.apply_installed_marketplace_pack(outcome);
             }
         }
-        if !self.updater.auto_check_triggered
+        if self.is_config_ready()
+            && !self.updater.auto_check_triggered
             && self.config.auto_check_updates
             && self.services.capabilities().https
         {

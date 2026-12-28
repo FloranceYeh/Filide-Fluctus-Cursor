@@ -53,6 +53,13 @@ pub(crate) fn load_config_with_signature(
     cursor_platform::load_config_with_signature(path)
 }
 
+pub(crate) fn load_config_with_signature_timeout(
+    path: &Path,
+    timeout: std::time::Duration,
+) -> std::result::Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    cursor_platform::load_config_with_signature_timeout(path, timeout)
+}
+
 #[cfg(test)]
 pub(crate) fn save_config(path: &Path, config: &Config) -> Result<()> {
     Ok(cursor_platform::save_config_atomic(path, config)?)

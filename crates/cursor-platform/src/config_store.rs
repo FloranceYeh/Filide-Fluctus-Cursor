@@ -126,13 +126,15 @@ fn load_config_with_signature_unlocked(
     Ok((cfg, sig))
 }
 
-/// Loads and migrates `path` while holding the cross-process lock, returning the parsed
-/// `Config` together with the exact [`ConfigFileSignature`] of that snapshot.
-pub fn load_config_with_signature(
+/// Loads and migrates `path` while holding the cross-process lock (waiting up to
+/// `lock_timeout`), returning the parsed `Config` together with the exact
+/// [`ConfigFileSignature`] of that snapshot.
+pub fn load_config_with_signature_timeout(
     path: &Path,
+    lock_timeout: Duration,
 ) -> Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
     fs::metadata(path)?;
-    let _guard = ConfigLockGuard::acquire(path, LOCK_TIMEOUT)?;
+    let _guard = ConfigLockGuard::acquire(path, lock_timeout)?;
     let mut attempt = 0usize;
     loop {
         match load_config_with_signature_unlocked(path) {
@@ -146,6 +148,14 @@ pub fn load_config_with_signature(
             Err(err) => return Err(err),
         }
     }
+}
+
+/// Loads and migrates `path` while holding the cross-process lock, returning the parsed
+/// `Config` together with the exact [`ConfigFileSignature`] of that snapshot.
+pub fn load_config_with_signature(
+    path: &Path,
+) -> Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    load_config_with_signature_timeout(path, LOCK_TIMEOUT)
 }
 
 /// 3-way merges top-level config fields so external edits (e.g. tray toggles or global

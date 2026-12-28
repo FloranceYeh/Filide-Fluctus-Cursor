@@ -316,20 +316,12 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                         };
                                         md3_card(ui, tokens, |ui| {
                                             ui.horizontal(|ui| {
-                                                ui.vertical(|ui| {
-                                                    ui.label(
-                                                        egui::RichText::new(title)
-                                                            .family(semibold_family())
-                                                            .size(13.5)
-                                                            .color(tokens.primary),
-                                                    );
-                                                    ui.add_space(2.0);
-                                                    ui.label(
-                                                        egui::RichText::new(reason)
-                                                            .size(12.0)
-                                                            .color(tokens.on_surface_variant),
-                                                    );
-                                                });
+                                                ui.label(
+                                                    egui::RichText::new(title)
+                                                        .family(semibold_family())
+                                                        .size(13.5)
+                                                        .color(tokens.primary),
+                                                );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(
                                                         egui::Align::Center,
@@ -349,6 +341,15 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                                     },
                                                 );
                                             });
+                                            ui.add_space(4.0);
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(reason)
+                                                        .size(12.0)
+                                                        .color(tokens.on_surface_variant),
+                                                )
+                                                .wrap(),
+                                            );
                                         });
                                         ui.add_space(10.0);
                                     }

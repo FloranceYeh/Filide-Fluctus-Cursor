@@ -558,6 +558,7 @@ fn gui_startup_lock_timeout_auto_recovers_without_user_input_and_syncs_derived_s
         cursor_size_scale: 1.5,
         max_fps: 165,
         exclude_from_capture: true,
+        auto_check_updates: false,
         pack_path: Some(pack_a_str.clone()),
         enabled_cursor_packs: vec![pack_a_str.clone()],
         motion_pack_path: Some(motion_extra_str.clone()),
@@ -616,6 +617,20 @@ fn gui_startup_lock_timeout_auto_recovers_without_user_input_and_syncs_derived_s
         "expected automatic wakeup repaint while waiting for lock, got {repaint_delay:?}"
     );
     assert!(!app.is_config_ready());
+    // While unloaded, UI-thread retry uses a short lock timeout so frames stay responsive.
+    app.retry_config_load_now();
+    let retry_started = Instant::now();
+    let _ = ctx.run(raw.clone(), |ctx| {
+        app.poll_config_load_recovery(ctx);
+    });
+    assert!(
+        retry_started.elapsed() < std::time::Duration::from_millis(150),
+        "UI-thread config recovery retry blocked too long: {:?}",
+        retry_started.elapsed()
+    );
+    assert!(!app.is_config_ready());
+    // Unloaded default (`auto_check_updates = true`) must not trigger update checks early.
+    assert!(!app.updater.auto_check_triggered);
 
     // Release the OS lock and trigger the scheduled recovery frame with zero user input.
     drop(lock_guard);
@@ -625,6 +640,8 @@ fn gui_startup_lock_timeout_auto_recovers_without_user_input_and_syncs_derived_s
     });
 
     assert!(app.is_config_ready());
+    assert!(!app.config.auto_check_updates);
+    assert!(!app.updater.auto_check_triggered);
     assert_eq!(app.config.theme, ThemeVariant::Dark);
     assert_eq!(app.config.cursor_seed_color, [12, 34, 56]);
     assert!((app.config.cursor_size_scale - 1.5).abs() < f32::EPSILON);
@@ -855,7 +872,15 @@ fn gui_corrupted_json_enters_load_failed_protects_file_and_recovers_once_repaire
     ));
     assert!(app.status_text.contains("保护原文件"));
 
-    // Rendering the error banner and disabled page must not panic.
+    // Rendering the error banner (even with a very long reason string) and disabled page
+    // must wrap cleanly without panicking.
+    app.config_load_state = ConfigLoadState::LoadFailed {
+        reason: format!(
+            "配置文件格式损坏（已暂停保存以保护原文件）：{}",
+            "x".repeat(240)
+        ),
+        next_check_after: Instant::now() + std::time::Duration::from_secs(1),
+    };
     let ctx = egui::Context::default();
     install_filide_font(&ctx);
     let tokens = Md3Tokens::for_theme(app.config.theme, app.config.cursor_seed_color);
