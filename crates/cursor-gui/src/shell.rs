@@ -74,6 +74,21 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         LayoutTokens::WINDOW_CORNER_RADIUS
     };
     let screen_rect = ctx.screen_rect();
+    let native_scale_factor = ctx.native_pixels_per_point();
+    if let Some(scale_factor) =
+        native_scale_factor.filter(|scale| scale.is_finite() && *scale > 0.0)
+    {
+        let scale_changed = app.min_window_size_scale_factor.map_or(true, |previous| {
+            (previous - scale_factor).abs() > f32::EPSILON
+        });
+        if scale_changed {
+            app.min_window_size_scale_factor = Some(scale_factor);
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(
+                cursor_core::Config::MIN_GUI_WINDOW_SIZE[0],
+                cursor_core::Config::MIN_GUI_WINDOW_SIZE[1],
+            )));
+        }
+    }
 
     // Handle frameless 8-direction edge/corner resizing on non-macOS when not maximized.
     // macOS uses native decorations and handles resizing through AppKit.
@@ -364,7 +379,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                 });
     }
 
-    // Subtle outer border and bottom-right resize grip hint on the frameless window.
+    // Subtle outer border on the frameless window.
     let fg_painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("frameless_border"),
@@ -375,17 +390,4 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         Stroke::new(1.0_f32, tokens.outline_variant),
         egui::StrokeKind::Inside,
     );
-    #[cfg(not(target_os = "macos"))]
-    if !is_maximized {
-        let grip = Stroke::new(1.2_f32, tokens.outline_variant);
-        let rb = screen_rect.right_bottom();
-        fg_painter.line_segment(
-            [rb + egui::vec2(-11.0, -5.0), rb + egui::vec2(-5.0, -11.0)],
-            grip,
-        );
-        fg_painter.line_segment(
-            [rb + egui::vec2(-7.5, -4.5), rb + egui::vec2(-4.5, -7.5)],
-            grip,
-        );
-    }
 }

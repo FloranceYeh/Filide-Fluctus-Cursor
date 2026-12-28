@@ -202,6 +202,7 @@ struct SettingsApp {
     #[cfg(windows)]
     fp_save_retry_after: Option<Instant>,
     status_updated_this_frame: bool,
+    min_window_size_scale_factor: Option<f32>,
     last_known_window_size: [f32; 2],
     pending_window_size: Option<([f32; 2], Instant)>,
     start_time: Instant,
@@ -352,6 +353,7 @@ impl SettingsApp {
             #[cfg(windows)]
             fp_save_retry_after: None,
             status_updated_this_frame: false,
+            min_window_size_scale_factor: None,
             last_known_window_size: resolved_win_size,
             pending_window_size: None,
             start_time: Instant::now(),
