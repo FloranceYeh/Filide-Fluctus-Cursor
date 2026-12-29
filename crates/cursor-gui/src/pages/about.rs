@@ -265,13 +265,11 @@ impl SettingsApp {
                     });
                     ui.add_space(3.0);
                     ui.label(
-                        egui::RichText::new(
-                            "多平台动态矢量光标引擎",
-                        )
-                        .size(12.0)
-                        .color(tokens.on_surface_variant),
+                        egui::RichText::new("多平台动态矢量光标引擎")
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
                     );
-                                        ui.horizontal_wrapped(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(
                             egui::RichText::new("开源协议：")
                                 .size(12.5)

@@ -3,7 +3,7 @@ use eframe::egui::{self};
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::widgets::format_recorded_hotkey;
-use crate::widgets::{page_heading, section_caption, field_label};
+use crate::widgets::{field_label, page_heading, section_caption};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::HotkeySlot;
 use crate::SettingsApp;
