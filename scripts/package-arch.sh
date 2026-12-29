@@ -89,6 +89,10 @@ if ! [[ "$VERSION" =~ ^[0-9A-Za-z._+]+$ ]]; then
     exit 1
 fi
 
+if [ -z "${FFC_GIT_SHA:-}" ] && command -v git >/dev/null 2>&1; then
+    FFC_GIT_SHA="$(git -C "$REPO_ROOT" rev-parse --short=8 HEAD 2>/dev/null || true)"
+fi
+
 for cmd in makepkg pacman tar sha256sum ldd; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "error: required command not found: $cmd" >&2
@@ -106,7 +110,7 @@ if [ "$RUN_TESTS" -eq 1 ]; then
     echo "==> Running workspace tests (cargo test --workspace --locked)"
     (
         cd "$REPO_ROOT"
-        CARGO_TARGET_DIR="$TMPDIR/target" cargo test --workspace --locked
+        FFC_GIT_SHA="${FFC_GIT_SHA:-}" CARGO_TARGET_DIR="$TMPDIR/target" cargo test --workspace --locked
     )
 fi
 
@@ -148,6 +152,7 @@ fi
 echo "==> Building Arch Linux package for version $VERSION"
 (
     cd "$PKGBUILD_DIR"
+    FFC_GIT_SHA="${FFC_GIT_SHA:-}" \
     FLUCTUS_REPO_ROOT="$REPO_ROOT" \
     BUILDDIR="$TMPDIR/build" \
     PKGDEST="$TMPDIR/out" \
