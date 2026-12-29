@@ -17,6 +17,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 
@@ -103,9 +104,11 @@ FluctusCursorEffect::FluctusCursorEffect()
 
     input()->installInputEventSpy(this);
     connect(effects, &EffectsHandler::screenLockingChanged, this, &FluctusCursorEffect::onScreenLockingChanged);
-    connect(Cursors::self()->mouse(), &Cursor::cursorChanged, this, [this]() {
-        sendKind();
-    });
+    if (Cursor *mouse = Cursors::self()->mouse()) {
+        connect(mouse, &Cursor::cursorChanged, this, [this]() {
+            sendKind();
+        });
+    }
 
     const QString base = runtimeDirectory() + QStringLiteral("/fluctuscursor-kwin-%1").arg(::getpid());
     m_socketPath = base + QStringLiteral(".sock");
@@ -154,8 +157,8 @@ FluctusCursorEffect::~FluctusCursorEffect()
         }
     }
     if (m_item) {
-        delete m_item;
-        m_item = nullptr;
+        delete m_item.data();
+        m_item.clear();
     }
     if (m_shm) {
         ::munmap(m_shm, m_shmSize);
@@ -442,16 +445,18 @@ void FluctusCursorEffect::handleYield()
 
 void FluctusCursorEffect::ensureOverlayItem()
 {
-    if (m_item || !effects->scene()) {
+    if (m_item || !effects->scene() || !effects->scene()->overlayItem()) {
         return;
     }
     m_item = new ImageItem(effects->scene()->overlayItem());
+    const int cursorZ = effects->scene()->cursorItem() ? effects->scene()->cursorItem()->z() : 1;
+    m_item->setZ(std::max(1, cursorZ) + 1);
     m_item->setVisible(false);
 }
 
 void FluctusCursorEffect::handleFrameReady()
 {
-    if (!m_shm || m_suspended) {
+    if (m_shuttingDown || !m_shm || m_suspended) {
         return;
     }
     const quint64 seq = __atomic_load_n(
