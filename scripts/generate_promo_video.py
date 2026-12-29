@@ -35,12 +35,8 @@ DURATION = 63.0
 TOTAL_FRAMES = int(round(DURATION * FPS))
 SAMPLE_RATE = 44100
 
-INTERMEDIATE_DIR = Path(
-    "/working_dir/c_2a7398aef04f643a/artifacts/file_generation/ttl=63d/intermediate"
-)
-OUTPUT_DIR = Path(
-    "/working_dir/c_2a7398aef04f643a/artifacts/file_generation/ttl=63d/output"
-)
+INTERMEDIATE_DIR = ROOT / "target" / "promo-video"
+OUTPUT_DIR = ROOT / "dist"
 OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v2.1.0.mp4"
 OUT_WAV = INTERMEDIATE_DIR / "promo_v7_audio.wav"
 OUT_CONTACT = INTERMEDIATE_DIR / "promo_v7_contact_sheet.png"
