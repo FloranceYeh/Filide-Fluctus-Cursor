@@ -6,6 +6,8 @@ members = [
     "crates/cursor-platform-desktop",
     "crates/cursor-platform-win",
     "crates/cursor-platform-macos",
+    "crates/cursor-platform-linux",
+    "crates/cursor-kwin-engine",
     "crates/cursor-render",
     "crates/cursor-guard",
     "crates/cursor-gui",
@@ -13,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.0.3"
+version = "2.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 rust-version = "1.80"
@@ -42,6 +44,7 @@ cursor-platform = { path = "crates/cursor-platform" }
 cursor-platform-desktop = { path = "crates/cursor-platform-desktop" }
 cursor-platform-win = { path = "crates/cursor-platform-win" }
 cursor-platform-macos = { path = "crates/cursor-platform-macos" }
+cursor-platform-linux = { path = "crates/cursor-platform-linux" }
 cursor-render = { path = "crates/cursor-render" }
 
 [workspace.lints.rust]

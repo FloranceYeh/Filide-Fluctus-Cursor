@@ -86,6 +86,7 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     assert!(template.contains("管理员权限: 是"));
     assert!(template.contains("系统 DPI: 144 (150%)"));
     assert!(template.contains("exclude_from_capture): false"));
+    assert!(template.contains("remote_control_compat): allow-capture"));
     assert!(template.contains("supersample_2x): true"));
     assert!(!template.contains("主题 (theme)"));
     assert!(template.contains("Filide Cursor（内置底包） + filide-cursor.ffcpack"));
@@ -110,19 +111,80 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
         Some(96),
     );
     assert!(question.contains("## 想咨询的问题"));
-    let url = build_issue_url("[Bug] 光标闪烁", "内容");
+    let url = build_issue_url("[Bug] 光标闪烁", "内容", &["bug"]);
     assert_eq!(
         url,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9"
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9&labels=bug"
     );
-    let url_no_title = build_issue_url("   ", "内容");
+    let url_no_title = build_issue_url("   ", "内容", &["bug"]);
     assert_eq!(
         url_no_title,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?body=%E5%86%85%E5%AE%B9"
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?body=%E5%86%85%E5%AE%B9&labels=bug"
+    );
+    let url_no_labels = build_issue_url("[Bug] 光标闪烁", "内容", &[]);
+    assert_eq!(
+        url_no_labels,
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9"
     );
     assert!(template.contains("fluctus-extra.ffmpack"));
     assert!(!template.contains("Alice"));
     assert!(!template.contains("alice"));
+}
+
+#[test]
+fn issue_title_is_required_and_never_auto_filled_from_description() {
+    // The issue title is required: a blank title or a bare template prefix is
+    // rejected by `has_issue_title`, and `resolve_issue_title` only trims.
+    for template in [
+        IssueTemplate::BugReport,
+        IssueTemplate::FeatureRequest,
+        IssueTemplate::Question,
+    ] {
+        for title in [
+            "",
+            "   ",
+            default_issue_title(template),
+            default_issue_title(template).trim(),
+        ] {
+            assert!(
+                !has_issue_title(template, title),
+                "{template:?} title {title:?} should be rejected as missing"
+            );
+            assert_eq!(resolve_issue_title(title), title.trim());
+        }
+    }
+
+    // Real title text (with or without template prefix) passes the required check.
+    for title in ["[Bug] 光标闪烁", "自定义标题", "[Bug] 光标闪烁 "] {
+        assert!(
+            has_issue_title(IssueTemplate::BugReport, title),
+            "{title:?} should count as a valid title"
+        );
+        assert_eq!(resolve_issue_title(title), title.trim());
+    }
+
+    // Fallback title-only URL omits query when title is empty and no labels are requested.
+    assert_eq!(
+        build_issue_title_only_url("[Bug] 光标闪烁", &[]),
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81"
+    );
+    assert_eq!(build_issue_title_only_url("   ", &[]), ISSUES_NEW_URL);
+
+    // The template label is appended so GitHub pre-selects it on the new-issue page.
+    assert_eq!(
+        build_issue_title_only_url("[Bug] 光标闪烁", &[default_issue_label(IssueTemplate::BugReport)]),
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&labels=bug"
+    );
+    assert_eq!(
+        build_issue_title_only_url("   ", &[default_issue_label(IssueTemplate::BugReport)]),
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?labels=bug"
+    );
+    assert_eq!(default_issue_label(IssueTemplate::BugReport), "bug");
+    assert_eq!(
+        default_issue_label(IssueTemplate::FeatureRequest),
+        "enhancement"
+    );
+    assert_eq!(default_issue_label(IssueTemplate::Question), "question");
 }
 
 #[test]
@@ -251,7 +313,7 @@ fn shared_settings_pages_render_with_an_injected_backend() {
         )),
         ..Default::default()
     };
-    let _ = ctx.run(raw, |ctx| {
+    let _ = ctx.run(raw.clone(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             app.render_appearance(ui, tokens);
             app.render_motion(ui, tokens);
@@ -259,4 +321,672 @@ fn shared_settings_pages_render_with_an_injected_backend() {
             app.render_performance(ui, tokens);
         });
     });
+    for mode in [
+        cursor_core::RemoteControlCompat::AllowCapture,
+        cursor_core::RemoteControlCompat::StaticCursor,
+        cursor_core::RemoteControlCompat::Off,
+    ] {
+        app.config.hide_native_cursor = true;
+        app.config.exclude_from_capture = true;
+        app.config.remote_control_compat = Some(mode);
+        let _ = ctx.run(raw.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    app.render_performance(ui, tokens);
+                });
+            });
+        });
+    }
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_resize_and_save_preserve_external_tray_config_changes() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-tray-merge-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let initial = Config {
+        exclude_from_capture: true,
+        max_fps: 144,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &initial).expect("write initial config");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI");
+    assert!(app.config.exclude_from_capture);
+
+    // Simulate tray toggling capture exclusion to false while GUI stays open.
+    let tray_updated = Config {
+        exclude_from_capture: false,
+        ..initial
+    };
+    save_config(&cfg_path, &tray_updated).expect("write tray update");
+
+    // 1. Resizing GUI window must only update `gui_window_size` and preserve tray's toggle.
+    assert!(app.save_window_size([1120.0, 760.0]));
+    let after_resize = load_config(&cfg_path).expect("reload after resize");
+    assert!(!after_resize.exclude_from_capture);
+    assert_eq!(after_resize.gui_window_size, Some([1120.0, 760.0]));
+    assert!(!app.config.exclude_from_capture);
+
+    // 2. Simulate another external tray toggle while GUI concurrently edits a different field.
+    let tray_toggled_again = Config {
+        exclude_from_capture: true,
+        launch_on_startup: true,
+        ..after_resize
+    };
+    save_config(&cfg_path, &tray_toggled_again).expect("write second tray update");
+
+    app.config.max_fps = 120;
+    app.dirty = true;
+    app.save();
+
+    let after_merge = load_config(&cfg_path).expect("reload after gui save");
+    assert_eq!(after_merge.max_fps, 120);
+    assert!(after_merge.exclude_from_capture);
+    assert!(after_merge.launch_on_startup);
+    assert!(app.config.exclude_from_capture);
+    assert!(app.config.launch_on_startup);
+
+    // 3. When disk config is corrupted JSON, GUI save fails cleanly, keeps `dirty = true`,
+    //    schedules an automatic repaint retry without user input, and recovers once fixed.
+    let ctx = egui::Context::default();
+    fs::write(&cfg_path, "{broken json").expect("write corrupted json");
+    app.config.max_fps = 90;
+    app.dirty = true;
+    let out = ctx.run(egui::RawInput::default(), |ctx| {
+        app.flush_pending_config_saves(ctx);
+    });
+    assert!(app.dirty);
+    assert!(app.config_save_retry_after.is_some());
+    assert_eq!(
+        fs::read_to_string(&cfg_path).expect("read corrupted"),
+        "{broken json"
+    );
+    let repaint_delay = out
+        .viewport_output
+        .values()
+        .map(|vp| vp.repaint_delay)
+        .min()
+        .unwrap_or(std::time::Duration::MAX);
+    assert!(
+        repaint_delay <= std::time::Duration::from_secs(1),
+        "expected finite automatic retry repaint, got {repaint_delay:?}"
+    );
+
+    // Restore valid config and simulate retry deadline expiring with zero user input.
+    save_config(&cfg_path, &after_merge).expect("restore valid config");
+    app.config_save_retry_after = Some(Instant::now() - std::time::Duration::from_millis(10));
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        app.flush_pending_config_saves(ctx);
+    });
+    assert!(!app.dirty);
+    assert!(app.config_save_retry_after.is_none());
+    let recovered = load_config(&cfg_path).expect("reload recovered");
+    assert_eq!(recovered.max_fps, 90);
+
+    // 4. `on_exit` flushes pending window resize and dirty config edits.
+    app.pending_window_size = Some(([1240.0, 820.0], Instant::now()));
+    app.config.max_fps = 165;
+    app.dirty = true;
+    <SettingsApp as eframe::App>::on_exit(&mut app, None);
+    let on_exit_cfg = load_config(&cfg_path).expect("reload after on_exit");
+    assert!(!app.dirty);
+    assert_eq!(on_exit_cfg.gui_window_size, Some([1240.0, 820.0]));
+    assert_eq!(on_exit_cfg.max_fps, 165);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_persist_merged_config_does_not_miss_runtime_update_after_lock_release() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-toctou-save-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let initial = Config {
+        max_fps: 144,
+        exclude_from_capture: false,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &initial).expect("write initial");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI");
+    assert_eq!(app.config.max_fps, 144);
+    assert!(!app.config.exclude_from_capture);
+
+    // Exact P2-3 repro:
+    // 1. GUI edits FPS -> 120 and commits Config A.
+    // 2. Immediately after `update_config_with_signature` releases the cross-process lock (and
+    //    before GUI caches `last_config_sig` / applies Config A), Runtime toggles
+    //    `exclude_from_capture = true` and commits Config B.
+    app.config.max_fps = 120;
+    app.dirty = true;
+    let runtime_path = cfg_path.clone();
+    app.persist_merged_config_with_hook(|| {
+        let rt_saved = update_config(&runtime_path, |disk| {
+            let mut next = disk.expect("config A on disk");
+            next.exclude_from_capture = true;
+            next
+        })
+        .expect("runtime save B");
+        assert_eq!(rt_saved.max_fps, 120);
+        assert!(rt_saved.exclude_from_capture);
+    })
+    .expect("gui persist A");
+
+    // GUI momentarily holds Config A with Config A's locked signature (NOT Config B's signature).
+    assert_eq!(app.config.max_fps, 120);
+    assert!(!app.config.exclude_from_capture);
+
+    // Next external poll must detect Config B, sync `exclude_from_capture = true`, AND keep
+    // GUI's `max_fps = 120`.
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert!(app.config.exclude_from_capture);
+    assert_eq!(app.config.max_fps, 120);
+    assert!(app.last_saved_config.exclude_from_capture);
+    assert_eq!(app.last_saved_config.max_fps, 120);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_save_window_size_does_not_miss_runtime_update_after_lock_release() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-toctou-resize-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let initial = Config {
+        max_fps: 144,
+        exclude_from_capture: false,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &initial).expect("write initial");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI");
+
+    // GUI saves window size (Config A); Runtime preempts immediately after lock release and
+    // writes Config B (`exclude_from_capture = true`).
+    let runtime_path = cfg_path.clone();
+    assert!(app.save_window_size_with_hook([1160.0, 760.0], || {
+        let rt_saved = update_config(&runtime_path, |disk| {
+            let mut next = disk.expect("config A on disk");
+            next.exclude_from_capture = true;
+            next
+        })
+        .expect("runtime save B");
+        assert_eq!(rt_saved.gui_window_size, Some([1160.0, 760.0]));
+        assert!(rt_saved.exclude_from_capture);
+    }));
+
+    assert_eq!(app.config.gui_window_size, Some([1160.0, 760.0]));
+    assert!(!app.config.exclude_from_capture);
+
+    // Poll detects Config B and syncs `exclude_from_capture = true` while keeping window size.
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert!(app.config.exclude_from_capture);
+    assert_eq!(app.config.gui_window_size, Some([1160.0, 760.0]));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_startup_and_missing_signature_reverify_on_next_poll() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-missing-sig-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    // 1. Startup with missing config file -> `last_config_sig` must be `None`, not a stale value.
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("injected GUI on missing file");
+    assert!(app.last_config_sig.is_none());
+
+    // Once external process writes the config file, the next poll must reload it cleanly.
+    let external = Config {
+        max_fps: 165,
+        exclude_from_capture: true,
+        ..Config::default()
+    };
+    save_config(&cfg_path, &external).expect("write external config");
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert_eq!(app.config.max_fps, 165);
+    assert!(app.config.exclude_from_capture);
+    assert!(app.last_config_sig.is_some());
+
+    // 2. If signature capture ever fails (`last_config_sig == None`), subsequent poll must
+    //    re-verify and reload any external changes rather than skipping them.
+    let external2 = Config {
+        max_fps: 90,
+        exclude_from_capture: false,
+        ..external
+    };
+    save_config(&cfg_path, &external2).expect("write external config 2");
+    app.last_config_sig = None;
+    app.last_config_poll = Instant::now() - std::time::Duration::from_secs(1);
+    app.poll_external_config_reload();
+    assert_eq!(app.config.max_fps, 90);
+    assert!(!app.config.exclude_from_capture);
+    assert_eq!(app.last_config_sig, config_file_signature(&cfg_path));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_startup_lock_timeout_auto_recovers_without_user_input_and_syncs_derived_state() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-lock-recover-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let packs_dir = root.join("packs");
+    fs::create_dir_all(&packs_dir).expect("create packs dir");
+
+    let pack_a = packs_dir.join("A.ffcpack");
+    fs::write(
+        &pack_a,
+        include_str!("../../../../assets/packs/filide-cursor.ffcpack"),
+    )
+    .expect("write pack A");
+    let motion_extra = packs_dir.join("fluctus-extra.ffmpack");
+    fs::write(
+        &motion_extra,
+        include_str!("../../../../assets/packs/fluctus-extra.ffmpack"),
+    )
+    .expect("write extra motion pack");
+
+    let pack_a_str = pack_a.to_string_lossy().into_owned();
+    let motion_extra_str = motion_extra.to_string_lossy().into_owned();
+    let cfg_path = root.join("config.json");
+    let mut disk_cfg = Config {
+        theme: ThemeVariant::Dark,
+        cursor_seed_color: [12, 34, 56],
+        cursor_size_scale: 1.5,
+        max_fps: 165,
+        exclude_from_capture: true,
+        auto_check_updates: false,
+        pack_path: Some(pack_a_str.clone()),
+        enabled_cursor_packs: vec![pack_a_str.clone()],
+        motion_pack_path: Some(motion_extra_str.clone()),
+        enabled_motion_packs: vec![motion_extra_str.clone()],
+        extra_protected_shell_classes: vec!["CustomShellClass".to_owned()],
+        disabled_protected_shell_classes: vec!["TaskListThumbnailWnd".to_owned()],
+        ..Config::default()
+    };
+    disk_cfg.hotkeys.toggle_pause = "Ctrl+Alt+F9".to_owned();
+    disk_cfg
+        .motion_bindings
+        .insert("move".to_owned(), "extra-comet".to_owned());
+    save_config(&cfg_path, &disk_cfg).expect("write initial disk config");
+
+    // Hold the real OS cross-process lock so GUI startup hits `TimedOut`.
+    let lock_guard = cursor_platform::config_store::acquire_config_lock(
+        &cfg_path,
+        std::time::Duration::from_secs(1),
+    )
+    .expect("acquire real OS config lock");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("GUI starts cleanly in PendingRetry state");
+    assert!(!app.is_config_ready());
+    assert!(matches!(
+        app.config_load_state,
+        ConfigLoadState::PendingRetry { .. }
+    ));
+    assert!(app.last_config_sig.is_none());
+
+    // Without user input, a headless frame must schedule a finite automatic repaint and
+    // render the banner/disabled UI cleanly with no layout panic.
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+    let tokens = Md3Tokens::for_theme(app.config.theme, app.config.cursor_seed_color);
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(960.0, 680.0),
+        )),
+        ..Default::default()
+    };
+    let out = ctx.run(raw.clone(), |ctx| {
+        app.poll_config_load_recovery(ctx);
+        shell::draw(&mut app, ctx, tokens);
+    });
+    let repaint_delay = out
+        .viewport_output
+        .values()
+        .map(|vp| vp.repaint_delay)
+        .min()
+        .unwrap_or(std::time::Duration::MAX);
+    assert!(
+        repaint_delay <= std::time::Duration::from_secs(1),
+        "expected automatic wakeup repaint while waiting for lock, got {repaint_delay:?}"
+    );
+    assert!(!app.is_config_ready());
+    // While unloaded, UI-thread retry uses a short lock timeout so frames stay responsive.
+    app.retry_config_load_now();
+    let retry_started = Instant::now();
+    let _ = ctx.run(raw.clone(), |ctx| {
+        app.poll_config_load_recovery(ctx);
+    });
+    assert!(
+        retry_started.elapsed() < std::time::Duration::from_millis(150),
+        "UI-thread config recovery retry blocked too long: {:?}",
+        retry_started.elapsed()
+    );
+    assert!(!app.is_config_ready());
+    // Unloaded default (`auto_check_updates = true`) must not trigger update checks early.
+    assert!(!app.updater.auto_check_triggered);
+
+    // Release the OS lock and trigger the scheduled recovery frame with zero user input.
+    drop(lock_guard);
+    app.retry_config_load_now();
+    let _ = ctx.run(raw, |ctx| {
+        app.poll_config_load_recovery(ctx);
+    });
+
+    assert!(app.is_config_ready());
+    assert!(!app.config.auto_check_updates);
+    assert!(!app.updater.auto_check_triggered);
+    assert_eq!(app.config.theme, ThemeVariant::Dark);
+    assert_eq!(app.config.cursor_seed_color, [12, 34, 56]);
+    assert!((app.config.cursor_size_scale - 1.5).abs() < f32::EPSILON);
+    assert_eq!(app.config.max_fps, 165);
+    assert!(app.config.exclude_from_capture);
+    assert_eq!(app.config.enabled_cursor_packs, vec![pack_a_str.clone()]);
+    assert_eq!(app.config.enabled_motion_packs, vec![motion_extra_str]);
+    assert_eq!(app.config.hotkeys.toggle_pause, "Ctrl+Alt+F9");
+    assert_eq!(
+        app.config.motion_bindings.get("move").map(String::as_str),
+        Some("extra-comet")
+    );
+    assert_eq!(
+        app.config.extra_protected_shell_classes,
+        vec!["CustomShellClass".to_owned()]
+    );
+    assert_eq!(
+        app.config.disabled_protected_shell_classes,
+        vec!["TaskListThumbnailWnd".to_owned()]
+    );
+    assert_eq!(
+        serde_json::to_value(&app.last_saved_config).expect("serialize baseline"),
+        serde_json::to_value(&app.config).expect("serialize loaded config")
+    );
+    assert_eq!(app.last_config_sig, config_file_signature(&cfg_path));
+    assert_eq!(
+        app.motion_registry.source_of("extra-comet"),
+        Some("Fluctus Extra")
+    );
+    assert_eq!(app.last_seen_static, app.current_static_key());
+    assert!(!app.static_sync_prompt_visible);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_startup_lock_timeout_preserves_existing_pack_a_when_user_attempts_enabling_b() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-lock-pack-ab-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let packs_dir = root.join("packs");
+    fs::create_dir_all(&packs_dir).expect("create packs dir");
+
+    let pack_a = packs_dir.join("A.ffcpack");
+    let pack_b = packs_dir.join("B.ffcpack");
+    let sample_pack = include_str!("../../../../assets/packs/filide-cursor.ffcpack");
+    fs::write(&pack_a, sample_pack).expect("write A.ffcpack");
+    fs::write(&pack_b, sample_pack).expect("write B.ffcpack");
+    let pack_a_str = pack_a.to_string_lossy().into_owned();
+    let pack_b_str = pack_b.to_string_lossy().into_owned();
+
+    let cfg_path = root.join("config.json");
+    let disk_cfg = Config {
+        pack_path: Some(pack_a_str.clone()),
+        enabled_cursor_packs: vec![pack_a_str.clone()],
+        ..Config::default()
+    };
+    save_config(&cfg_path, &disk_cfg).expect("write disk config with A");
+
+    let lock_guard = cursor_platform::config_store::acquire_config_lock(
+        &cfg_path,
+        std::time::Duration::from_secs(1),
+    )
+    .expect("acquire lock");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("GUI starts in PendingRetry");
+    assert!(!app.is_config_ready());
+
+    // Even if code attempts to enable B or flush dirty edits before real config is loaded,
+    // both helper guards and `persist_merged_config` refuse to write a default-based snapshot.
+    app.toggle_local_marketplace_pack(
+        marketplace::CommunityPackKind::Cursor,
+        pack_b_str.clone(),
+        "B",
+        true,
+    );
+    app.import_and_activate_pack(&pack_b);
+    app.config.enabled_cursor_packs = vec![pack_b_str.clone()];
+    app.dirty = true;
+    assert!(app.persist_merged_config().is_err());
+
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        app.flush_pending_config_saves(ctx);
+    });
+    assert!(!app.dirty);
+
+    // Release lock: disk must still have ONLY `[A]`, never overwritten by `[B]`.
+    drop(lock_guard);
+    let untouched = load_config(&cfg_path).expect("load untouched disk");
+    assert_eq!(untouched.enabled_cursor_packs, vec![pack_a_str.clone()]);
+
+    // Recover real config automatically, then enable B cleanly -> disk has `[A, B]`.
+    app.retry_config_load_now();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        app.poll_config_load_recovery(ctx);
+    });
+    assert!(app.is_config_ready());
+    assert_eq!(app.config.enabled_cursor_packs, vec![pack_a_str.clone()]);
+
+    app.toggle_local_marketplace_pack(
+        marketplace::CommunityPackKind::Cursor,
+        pack_b_str.clone(),
+        "B",
+        true,
+    );
+    app.save();
+
+    let final_disk = load_config(&cfg_path).expect("load final disk");
+    assert_eq!(
+        final_disk.enabled_cursor_packs,
+        vec![pack_a_str.clone(), pack_b_str.clone()]
+    );
+    assert_eq!(
+        app.config.enabled_cursor_packs,
+        vec![pack_a_str, pack_b_str]
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_startup_lock_timeout_blocks_resize_and_exit_flush_from_overwriting_disk() {
+    use crate::test_services::TestServices;
+    let root =
+        std::env::temp_dir().join(format!("ffc-gui-lock-resize-exit-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+
+    let disk_cfg = Config {
+        max_fps: 165,
+        gui_window_size: Some([1200.0, 800.0]),
+        enabled_cursor_packs: vec!["A.ffcpack".to_owned()],
+        pack_path: Some("A.ffcpack".to_owned()),
+        ..Config::default()
+    };
+    save_config(&cfg_path, &disk_cfg).expect("write disk config");
+
+    let lock_guard = cursor_platform::config_store::acquire_config_lock(
+        &cfg_path,
+        std::time::Duration::from_secs(1),
+    )
+    .expect("acquire lock");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("GUI starts in PendingRetry");
+    assert!(!app.is_config_ready());
+
+    // Simulate resizing and closing the window before config load recovers.
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        app.track_window_resize(egui::vec2(1050.0, 720.0), false, ctx);
+    });
+    assert!(app.pending_window_size.is_none());
+    assert!(!app.save_window_size([1050.0, 720.0]));
+
+    // Even if `pending_window_size` / `dirty` were set and the lock releases before `on_exit`,
+    // `on_exit` must still refuse to write while `!is_config_ready()`.
+    app.pending_window_size = Some(([1050.0, 720.0], Instant::now()));
+    app.config.max_fps = 60;
+    app.dirty = true;
+    drop(lock_guard);
+    <SettingsApp as eframe::App>::on_exit(&mut app, None);
+
+    let after_exit = load_config(&cfg_path).expect("reload disk after blocked exit");
+    assert_eq!(after_exit.max_fps, 165);
+    assert_eq!(after_exit.gui_window_size, Some([1200.0, 800.0]));
+    assert_eq!(
+        after_exit.enabled_cursor_packs,
+        vec!["A.ffcpack".to_owned()]
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_missing_config_allows_first_launch_and_normal_save() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-missing-first-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cfg_path = root.join("config.json");
+    assert!(!cfg_path.exists());
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("GUI starts Ready when config file truly does not exist");
+    assert!(app.is_config_ready());
+    assert!(app.last_config_sig.is_none());
+
+    app.config.max_fps = 120;
+    app.config.enabled_cursor_packs = vec!["First.ffcpack".to_owned()];
+    app.dirty = true;
+    app.save();
+    assert!(!app.dirty);
+    assert_eq!(app.last_config_sig, config_file_signature(&cfg_path));
+
+    let saved = load_config(&cfg_path).expect("reload newly created config");
+    assert_eq!(saved.max_fps, 120);
+    assert_eq!(saved.enabled_cursor_packs, vec!["First.ffcpack".to_owned()]);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn gui_corrupted_json_enters_load_failed_protects_file_and_recovers_once_repaired() {
+    use crate::test_services::TestServices;
+    let root = std::env::temp_dir().join(format!("ffc-gui-corrupt-json-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("create root");
+    let cfg_path = root.join("config.json");
+    let corrupted = "{ corrupted json !!!";
+    fs::write(&cfg_path, corrupted).expect("write corrupted json");
+
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("GUI starts cleanly in LoadFailed state");
+    assert!(!app.is_config_ready());
+    assert!(matches!(
+        app.config_load_state,
+        ConfigLoadState::LoadFailed { .. }
+    ));
+    assert!(app.status_text.contains("保护原文件"));
+
+    // Rendering the error banner (even with a very long reason string) and disabled page
+    // must wrap cleanly without panicking.
+    app.config_load_state = ConfigLoadState::LoadFailed {
+        reason: format!(
+            "配置文件格式损坏（已暂停保存以保护原文件）：{}",
+            "x".repeat(240)
+        ),
+        next_check_after: Instant::now() + std::time::Duration::from_secs(1),
+    };
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+    let tokens = Md3Tokens::for_theme(app.config.theme, app.config.cursor_seed_color);
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(960.0, 680.0),
+        )),
+        ..Default::default()
+    };
+    let _ = ctx.run(raw.clone(), |ctx| {
+        shell::draw(&mut app, ctx, tokens);
+    });
+
+    // Save / resize / exit must NEVER overwrite the corrupted file with defaults.
+    app.config.max_fps = 60;
+    app.dirty = true;
+    app.save();
+    assert!(!app.save_window_size([1100.0, 740.0]));
+    <SettingsApp as eframe::App>::on_exit(&mut app, None);
+    assert_eq!(
+        fs::read_to_string(&cfg_path).expect("read corrupted file"),
+        corrupted
+    );
+
+    // Once repaired externally, recovery reloads the real config and returns to Ready.
+    let repaired = Config {
+        max_fps: 144,
+        enabled_cursor_packs: vec!["Recovered.ffcpack".to_owned()],
+        pack_path: Some("Recovered.ffcpack".to_owned()),
+        ..Config::default()
+    };
+    save_config(&cfg_path, &repaired).expect("write repaired config");
+    app.retry_config_load_now();
+    let _ = ctx.run(raw, |ctx| {
+        app.poll_config_load_recovery(ctx);
+    });
+    assert!(app.is_config_ready());
+    assert_eq!(app.config.max_fps, 144);
+    assert_eq!(
+        app.config.enabled_cursor_packs,
+        vec!["Recovered.ffcpack".to_owned()]
+    );
+    assert_eq!(app.last_config_sig, config_file_signature(&cfg_path));
+
+    let _ = fs::remove_dir_all(&root);
 }

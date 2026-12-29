@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-29
+
+### Added
+- **Linux backend, KDE Plasma 6 Wayland route & Arch Linux packaging**: Added `cursor-platform-linux` (session detection, system `curl` HTTPS, `kdialog`/`zenity` dialogs, X11 prototype runtime) and the `cursor-kwin-engine` side-car (Unix socket + shared-memory frames) used by the KWin effect plugin, KDE tray, desktop integration scripts, `packaging/arch/PKGBUILD`, and the one-command `scripts/package-arch.sh` builder. Arch Linux `archlinux-x86_64` packages (`pkg.tar.zst` + SHA-256) are now built and published by the Release workflow, and Arch Linux checks run in the Cross-platform CI workflow.
+- **Windows automatic remote-control compatibility**: Added `RemoteControlCompat` (`allow-capture` / `static-cursor` / `off`) so RDP sessions or sustained injected pointer motion (Sunshine, UU Remote, ToDesk, Sunlogin, RustDesk, Parsec, etc.) no longer leave remote viewers with an invisible pointer when capture exclusion is enabled. Includes tray and settings controls, diagnostics output, and one-time legacy config migration that preserves strict exclusion for existing capture-excluded configs.
+- **Shared atomic config store**: Added `config_store` with cross-process OS locking (Windows `share_mode(0)`, Unix `flock`), atomic temp-file + rename writes, and 3-way field merging so concurrent GUI and runtime saves no longer lose updates or overwrite valid configs on read errors. The GUI now shows a recovery banner and retries automatically on lock contention or transient read failures, while keeping the original file protected.
+- **Required issue title & label presets**: The 「关于」 page Issue form now requires a real title (blank or template-prefix-only titles are rejected) and attaches the matching `bug` / `enhancement` / `question` label when opening the GitHub new-issue page.
+
+### Changed
+- **GUI copy & layout**: Refreshed the 「关于」 page hero layout (larger app icon, unified tagline, open-source license/author row) and the 「辅助与性能」 page section captions (`性能` / `避让`), and kept section headers using the theme primary color.
+- **README & docs**: Documented path-level invert, Windows desktop adaptation, remote-control compatibility, config store, issue-form requirements, the KDE Plasma 6 Wayland route, and Arch Linux packaging in `README.md`.
+- **macOS runtime status**: Promoted macOS from `NativeRuntimeExperimental` to `NativeRuntimeAvailable` (`BackendStage::NativeRuntimeAvailable`, `cursor_overlay: true`), and updated README, `AGENTS.md`, `docs/platform-architecture.md`, `docs/roadmap.md` (M2 complete) and `docs/macos-rebuild.md` to describe the menu-bar runtime as a standard runtime instead of experimental/prototype.
+- **Repository tooling**: Added the rustfmt pre-commit hook (`.githooks/pre-commit`).
+
+### Fixed
+- **Windows static fallback cursor clipping**: Off-center static fallback cursors (e.g. top-left pointer packs) are now cropped around their visible pixels and hotspot instead of being clipped by a fixed center-anchored canvas.
+- **Windows remote compat stability**: Fixed concurrency and state-consistency issues in the remote-control compatibility path (persist-then-apply with rollback on save failure, atomic pointer activity tracking, and config signature checks to prevent GUI/runtime TOCTOU skew).
+- **GUI & runtime startup**: Guarded startup config load contention with explicit retry states, stabilized the remote-input stress tests, and sync the 「关于」 page Issue editor height with the settings window.
+
 ## [2.0.3] - 2026-12-28
 
 ### Added

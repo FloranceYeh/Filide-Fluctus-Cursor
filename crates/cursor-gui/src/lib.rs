@@ -194,6 +194,56 @@ enum ButtonEventSubTab {
     Scroll,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ConfigLoadState {
+    /// On-disk configuration has been loaded (or confirmed absent via `ErrorKind::NotFound`),
+    /// so `last_saved_config` is a trustworthy 3-way merge baseline.
+    Ready,
+    /// Config file exists on disk, but initial load hit a transient lock timeout or sharing
+    /// conflict. Editing and saving are blocked until the real snapshot is loaded.
+    PendingRetry {
+        reason: String,
+        retry_after: Instant,
+    },
+    /// Config file exists on disk, but failed JSON parsing or hit a non-transient I/O error
+    /// (e.g. persistent permission error). Editing and saving stay blocked to protect the
+    /// original file while periodically re-checking for recovery.
+    LoadFailed {
+        reason: String,
+        next_check_after: Instant,
+    },
+}
+
+fn classify_config_load_error(err: &ConfigStoreError) -> (ConfigLoadState, String) {
+    let now = Instant::now();
+    if err.is_transient_contention() {
+        let reason = format!("配置文件正被占用，正在自动重试加载：{err}");
+        (
+            ConfigLoadState::PendingRetry {
+                reason: reason.clone(),
+                retry_after: now + std::time::Duration::from_millis(120),
+            },
+            reason,
+        )
+    } else {
+        let reason = match err {
+            ConfigStoreError::Json(jerr) => {
+                format!("配置文件格式损坏（已暂停保存以保护原文件）：{jerr}")
+            }
+            ConfigStoreError::Io(ierr) => {
+                format!("读取配置文件失败（已暂停保存以保护原文件）：{ierr}")
+            }
+        };
+        (
+            ConfigLoadState::LoadFailed {
+                reason: reason.clone(),
+                next_check_after: now + std::time::Duration::from_millis(800),
+            },
+            reason,
+        )
+    }
+}
+
 struct SettingsApp {
     commands: Option<SettingsPoll>,
     services: Arc<dyn PlatformServices>,
@@ -253,6 +303,11 @@ struct SettingsApp {
     hide_tray_alert_open: bool,
     marketplace: marketplace::MarketplaceState,
     updater: updater::UpdaterState,
+    last_saved_config: Config,
+    last_config_sig: Option<ConfigFileSignature>,
+    config_load_state: ConfigLoadState,
+    last_config_poll: Instant,
+    config_save_retry_after: Option<Instant>,
     last_import_poll: Instant,
     #[cfg(windows)]
     last_fp_poll: Instant,
@@ -303,7 +358,21 @@ impl SettingsApp {
         services: Arc<dyn PlatformServices>,
         daemon_pid: Option<u32>,
     ) -> Result<Self, RenderError> {
-        let config = load_config(&config_path).unwrap_or_default();
+        let (config, last_config_sig, config_load_state, status_text) =
+            match load_config_with_signature(&config_path) {
+                Ok((cfg, sig)) => (cfg, sig, ConfigLoadState::Ready, "已就绪".to_owned()),
+                Err(err) if err.is_not_found() => (
+                    Config::default(),
+                    None,
+                    ConfigLoadState::Ready,
+                    "已就绪".to_owned(),
+                ),
+                Err(err) => {
+                    let (state, reason) = classify_config_load_error(&err);
+                    (Config::default(), None, state, reason)
+                }
+            };
+        let last_saved_config = config.clone();
         #[cfg(windows)]
         let fp_path = custom_fingerprints_path(&config_path);
         #[cfg(windows)]
@@ -399,7 +468,7 @@ impl SettingsApp {
             #[cfg(any(windows, target_os = "macos"))]
             recording_hotkey: None,
             dirty: false,
-            status_text: "已就绪".to_owned(),
+            status_text,
             preview_kind: CursorKind::Normal,
             preview_renderer,
             motion_registry,
@@ -419,6 +488,11 @@ impl SettingsApp {
             hide_tray_alert_open: false,
             marketplace: marketplace::MarketplaceState::new(Arc::clone(&services)),
             services,
+            last_saved_config,
+            last_config_sig,
+            config_load_state,
+            last_config_poll: Instant::now(),
+            config_save_retry_after: None,
             last_import_poll: Instant::now(),
             #[cfg(windows)]
             last_fp_poll: Instant::now(),
@@ -433,6 +507,85 @@ impl SettingsApp {
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
+    }
+
+    pub(crate) fn is_config_ready(&self) -> bool {
+        matches!(self.config_load_state, ConfigLoadState::Ready)
+    }
+
+    pub(crate) fn retry_config_load_now(&mut self) {
+        if self.is_config_ready() {
+            return;
+        }
+        let now = Instant::now();
+        match &mut self.config_load_state {
+            ConfigLoadState::PendingRetry { retry_after, .. } => *retry_after = now,
+            ConfigLoadState::LoadFailed {
+                next_check_after, ..
+            } => *next_check_after = now,
+            ConfigLoadState::Ready => {}
+        }
+    }
+
+    pub(crate) fn poll_config_load_recovery(&mut self, ctx: &egui::Context) {
+        let deadline = match &self.config_load_state {
+            ConfigLoadState::Ready => return,
+            ConfigLoadState::PendingRetry { retry_after, .. } => *retry_after,
+            ConfigLoadState::LoadFailed {
+                next_check_after, ..
+            } => *next_check_after,
+        };
+        let now = Instant::now();
+        if now < deadline {
+            let remaining = deadline
+                .saturating_duration_since(now)
+                .max(std::time::Duration::from_millis(25));
+            ctx.request_repaint_after(remaining);
+            return;
+        }
+        // Use a short lock timeout on UI-thread retries so a long-held external lock never
+        // stalls window dragging, closing, or frame pacing while waiting to recover.
+        match load_config_with_signature_timeout(
+            &self.config_path,
+            std::time::Duration::from_millis(20),
+        ) {
+            Ok((disk_cfg, locked_sig)) => {
+                self.config_load_state = ConfigLoadState::Ready;
+                self.dirty = false;
+                self.config_save_retry_after = None;
+                self.pending_window_size = None;
+                self.last_config_sig = locked_sig;
+                self.last_config_poll = Instant::now();
+                self.apply_synced_external_config_inner(disk_cfg, true);
+                self.set_status("已恢复加载配置文件");
+            }
+            Err(err) if err.is_not_found() => {
+                self.config_load_state = ConfigLoadState::Ready;
+                self.dirty = false;
+                self.config_save_retry_after = None;
+                self.pending_window_size = None;
+                self.last_config_sig = None;
+                self.last_config_poll = Instant::now();
+                self.set_status("已就绪");
+            }
+            Err(err) => {
+                let (state, reason) = classify_config_load_error(&err);
+                let next_wait = match &state {
+                    ConfigLoadState::PendingRetry { retry_after, .. } => retry_after
+                        .saturating_duration_since(Instant::now())
+                        .max(std::time::Duration::from_millis(50)),
+                    ConfigLoadState::LoadFailed {
+                        next_check_after, ..
+                    } => next_check_after
+                        .saturating_duration_since(Instant::now())
+                        .max(std::time::Duration::from_millis(100)),
+                    ConfigLoadState::Ready => std::time::Duration::from_millis(100),
+                };
+                self.config_load_state = state;
+                self.set_status(reason);
+                ctx.request_repaint_after(next_wait);
+            }
+        }
     }
 
     pub(crate) fn set_status(&mut self, msg: impl Into<String>) {
@@ -450,6 +603,13 @@ impl SettingsApp {
             return;
         }
         let clamped = Config::clamp_gui_window_size([current.x.round(), current.y.round()]);
+        if !self.is_config_ready() {
+            // Keep tracking the live viewport size so recovering the real config does not
+            // misinterpret the initial window size as a user-initiated drag resize.
+            self.last_known_window_size = clamped;
+            self.pending_window_size = None;
+            return;
+        }
         if (clamped[0] - self.last_known_window_size[0]).abs() >= 2.0
             || (clamped[1] - self.last_known_window_size[1]).abs() >= 2.0
         {
@@ -460,9 +620,10 @@ impl SettingsApp {
             let primary_down = ctx.input(|i| i.pointer.primary_down());
             if !primary_down && since.elapsed() >= std::time::Duration::from_millis(400) {
                 self.pending_window_size = None;
-                if self.config.gui_window_size != Some(target) {
-                    self.config.gui_window_size = Some(target);
-                    self.save_quiet();
+                if self.config.gui_window_size != Some(target) && !self.save_window_size(target) {
+                    // Re-arm with the standard debounce delay so transient lock/read errors retry cleanly.
+                    self.pending_window_size = Some((target, Instant::now()));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(400));
                 }
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -470,7 +631,131 @@ impl SettingsApp {
         }
     }
 
+    pub(crate) fn poll_external_config_reload(&mut self) {
+        if !self.is_config_ready()
+            || self.dirty
+            || self.last_config_poll.elapsed() < std::time::Duration::from_millis(500)
+        {
+            return;
+        }
+        self.last_config_poll = Instant::now();
+        let Some(observed_sig) = config_file_signature(&self.config_path) else {
+            return;
+        };
+        if Some(observed_sig) == self.last_config_sig {
+            return;
+        }
+        let Ok((disk_cfg, locked_sig)) = load_config_with_signature(&self.config_path) else {
+            return;
+        };
+        self.last_config_sig = locked_sig;
+        self.apply_synced_external_config(disk_cfg);
+    }
+
+    fn apply_synced_external_config(&mut self, disk_cfg: Config) {
+        self.apply_synced_external_config_inner(disk_cfg, false);
+    }
+
+    fn apply_synced_external_config_inner(&mut self, disk_cfg: Config, is_initial_recovery: bool) {
+        let theme_changed = self.config.theme != disk_cfg.theme;
+        let seed_changed = self.config.cursor_seed_color != disk_cfg.cursor_seed_color;
+        let scale_changed =
+            (self.config.cursor_size_scale - disk_cfg.cursor_size_scale).abs() > f32::EPSILON;
+        let cursor_packs_changed =
+            self.config.active_cursor_pack_paths() != disk_cfg.active_cursor_pack_paths();
+        let motion_packs_changed =
+            self.config.active_motion_pack_paths() != disk_cfg.active_motion_pack_paths();
+        self.config = disk_cfg.clone();
+        self.last_saved_config = disk_cfg;
+        if theme_changed || is_initial_recovery {
+            self.preview_renderer.set_theme(self.config.theme);
+        }
+        if seed_changed || is_initial_recovery {
+            self.preview_renderer
+                .set_seed_color(self.config.cursor_seed_color);
+        }
+        if scale_changed || is_initial_recovery {
+            self.preview_renderer
+                .set_base_scale(4.16 * self.config.cursor_size_scale);
+        }
+        if cursor_packs_changed || is_initial_recovery {
+            let active_cursor = self.config.active_cursor_pack_paths();
+            let _ = apply_packs_to_renderer_gui(&mut self.preview_renderer, &active_cursor);
+        }
+        if motion_packs_changed || is_initial_recovery {
+            let active_motion = self.config.active_motion_pack_paths();
+            let (motion_registry, _) = load_motion_registry_paths_for_gui(&active_motion);
+            self.motion_registry = motion_registry;
+        }
+        self.preview_pointer
+            .movement
+            .configure(&self.config, &self.motion_registry);
+        let static_key = self.current_static_key();
+        self.last_seen_static = static_key.clone();
+        if is_initial_recovery {
+            self.installed_packs = scan_packs_dir(&self.packs_dir);
+            self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
+            self.last_synced_static = if self.config.shell_cursor_fallback {
+                Some(static_key)
+            } else {
+                None
+            };
+            self.static_sync_prompt_visible = false;
+            let diagnostics = self.services.diagnostics();
+            self.issue_draft = build_issue_template(
+                self.issue_template,
+                &self.config,
+                &diagnostics.os_version,
+                diagnostics.elevated,
+                diagnostics.system_dpi,
+            );
+        }
+    }
+
+    pub(crate) fn save_window_size(&mut self, target: [f32; 2]) -> bool {
+        self.save_window_size_with_hook(target, || {})
+    }
+
+    fn save_window_size_with_hook(
+        &mut self,
+        target: [f32; 2],
+        after_lock_release: impl FnOnce(),
+    ) -> bool {
+        if !self.is_config_ready() {
+            return false;
+        }
+        let fallback = self.config.clone();
+        match update_config_with_signature(&self.config_path, |disk| {
+            let mut on_disk = disk.unwrap_or(fallback);
+            on_disk.gui_window_size = Some(target);
+            on_disk
+        }) {
+            Ok((saved, saved_sig)) => {
+                after_lock_release();
+                if self.dirty {
+                    self.config.gui_window_size = Some(target);
+                    self.last_saved_config.gui_window_size = Some(target);
+                    // Unsaved edits remain pending; clear cached signature so subsequent
+                    // reconciliation never skips external fields present in `saved`.
+                    self.last_config_sig = None;
+                } else {
+                    self.last_config_sig = saved_sig;
+                    self.apply_synced_external_config(saved);
+                }
+                true
+            }
+            Err(err) => {
+                self.set_status(format!("保存窗口尺寸失败，稍后重试: {err}"));
+                false
+            }
+        }
+    }
+
     fn import_and_activate_pack(&mut self, source: &Path) {
+        if !self.is_config_ready() {
+            self.set_status("配置文件尚未加载完成，暂无法导入光标包");
+            return;
+        }
         match import_pack_file(source, &self.packs_dir) {
             Ok((dest_path, pack)) => {
                 let dest_str = dest_path.to_string_lossy().into_owned();
@@ -578,7 +863,7 @@ impl SettingsApp {
     }
 
     fn poll_pending_import(&mut self, ctx: &egui::Context) {
-        if self.last_import_poll.elapsed().as_millis() < 250 {
+        if !self.is_config_ready() || self.last_import_poll.elapsed().as_millis() < 250 {
             return;
         }
         self.last_import_poll = Instant::now();
@@ -795,7 +1080,8 @@ impl SettingsApp {
                                 |ui| {
                                     if pending.error.is_none()
                                         && ui
-                                            .add(
+                                            .add_enabled(
+                                                self.is_config_ready(),
                                                 egui::Button::new(
                                                     egui::RichText::new("确认导入")
                                                         .size(13.0)
@@ -1023,26 +1309,78 @@ impl SettingsApp {
         }
     }
 
+    fn persist_merged_config(&mut self) -> Result<()> {
+        self.persist_merged_config_with_hook(|| {})
+    }
+
+    fn persist_merged_config_with_hook(&mut self, after_lock_release: impl FnOnce()) -> Result<()> {
+        if !self.is_config_ready() {
+            anyhow::bail!("配置文件尚未加载完成，已阻止写入以保护磁盘配置");
+        }
+        let base = self.last_saved_config.clone();
+        let local = self.config.clone();
+        let (merged, saved_sig) =
+            update_config_with_signature(&self.config_path, |disk| match disk {
+                Some(ext) => merge_external_config(&base, &local, &ext),
+                None => local,
+            })?;
+        after_lock_release();
+        self.dirty = false;
+        self.config_save_retry_after = None;
+        self.last_config_sig = saved_sig;
+        self.apply_synced_external_config(merged);
+        Ok(())
+    }
+
     fn save(&mut self) {
-        self.preview_pointer
-            .movement
-            .configure(&self.config, &self.motion_registry);
-        match save_config(&self.config_path, &self.config) {
+        match self.persist_merged_config() {
             Ok(()) => {
-                self.dirty = false;
+                self.preview_pointer
+                    .movement
+                    .configure(&self.config, &self.motion_registry);
                 if !self.status_updated_this_frame {
                     self.status_text = "已自动保存并热重载".to_owned();
                 }
             }
             Err(err) => {
-                self.set_status(format!("保存失败: {err}"));
+                self.config_save_retry_after =
+                    Some(Instant::now() + std::time::Duration::from_millis(800));
+                self.set_status(format!("保存失败，稍后重试: {err}"));
             }
         }
     }
 
     fn save_quiet(&mut self) {
-        if let Err(err) = save_config(&self.config_path, &self.config) {
-            self.set_status(format!("保存窗口尺寸失败: {err}"));
+        if let Err(err) = self.persist_merged_config() {
+            self.config_save_retry_after =
+                Some(Instant::now() + std::time::Duration::from_millis(800));
+            self.set_status(format!("保存设置失败，稍后重试: {err}"));
+        }
+    }
+
+    pub(crate) fn flush_pending_config_saves(&mut self, ctx: &egui::Context) {
+        if !self.is_config_ready() {
+            self.dirty = false;
+            self.config_save_retry_after = None;
+            return;
+        }
+        if !self.dirty {
+            return;
+        }
+        let now = Instant::now();
+        let ready = self
+            .config_save_retry_after
+            .map_or(true, |deadline| now >= deadline);
+        if ready {
+            self.save();
+        }
+        if self.dirty {
+            if let Some(deadline) = self.config_save_retry_after {
+                let remaining = deadline
+                    .saturating_duration_since(Instant::now())
+                    .max(std::time::Duration::from_millis(50));
+                ctx.request_repaint_after(remaining);
+            }
         }
     }
 
@@ -1324,11 +1662,13 @@ impl eframe::App for SettingsApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 Some(SettingsCommand::ToggleTheme) => {
-                    self.config.theme = match self.config.theme {
-                        ThemeVariant::Light => ThemeVariant::Dark,
-                        ThemeVariant::Dark => ThemeVariant::Light,
-                    };
-                    self.dirty = true;
+                    if self.is_config_ready() {
+                        self.config.theme = match self.config.theme {
+                            ThemeVariant::Light => ThemeVariant::Dark,
+                            ThemeVariant::Dark => ThemeVariant::Light,
+                        };
+                        self.dirty = true;
+                    }
                 }
                 Some(SettingsCommand::CaptureCursor) => {
                     #[cfg(target_os = "macos")]
@@ -1344,6 +1684,8 @@ impl eframe::App for SettingsApp {
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
+        self.poll_config_load_recovery(ctx);
+        self.poll_external_config_reload();
         let theme = self.config.theme;
         let seed = self.config.cursor_seed_color;
         let os_theme = ctx.theme();
@@ -1360,10 +1702,13 @@ impl eframe::App for SettingsApp {
             }
         };
         self.poll_pending_import(ctx);
-        for outcome in self.marketplace.poll(ctx) {
-            self.apply_installed_marketplace_pack(outcome);
+        if self.is_config_ready() {
+            for outcome in self.marketplace.poll(ctx) {
+                self.apply_installed_marketplace_pack(outcome);
+            }
         }
-        if !self.updater.auto_check_triggered
+        if self.is_config_ready()
+            && !self.updater.auto_check_triggered
             && self.config.auto_check_updates
             && self.services.capabilities().https
         {
@@ -1378,8 +1723,13 @@ impl eframe::App for SettingsApp {
             }
         }
         if restart_for_update {
-            if self.dirty {
-                self.save_quiet();
+            if self.is_config_ready() {
+                if let Some((target, _)) = self.pending_window_size.take() {
+                    let _ = self.save_window_size(target);
+                }
+                if self.dirty {
+                    self.save_quiet();
+                }
             }
             if let Err(err) = self.updater.request_daemon_exit() {
                 let message = format!("无法通知主程序退出，更新已中止：{err}");
@@ -1408,9 +1758,7 @@ impl eframe::App for SettingsApp {
 
         shell::draw(self, ctx, tokens);
 
-        if self.dirty {
-            self.save();
-        }
+        self.flush_pending_config_saves(ctx);
         #[cfg(windows)]
         if self.fp_dirty
             && self
@@ -1444,6 +1792,18 @@ impl eframe::App for SettingsApp {
                     self.mac_mappings_dirty = false;
                 }
             }
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if !self.is_config_ready() {
+            return;
+        }
+        if let Some((target, _)) = self.pending_window_size.take() {
+            let _ = self.save_window_size(target);
+        }
+        if self.dirty {
+            self.save_quiet();
         }
     }
 }

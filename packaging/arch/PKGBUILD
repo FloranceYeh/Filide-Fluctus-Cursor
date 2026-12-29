@@ -1,0 +1,102 @@
+# Maintainer: linnin233 <linnin233@users.noreply.github.com>
+# Builds the full Arch Linux / KDE Plasma 6 Wayland stack from this repository
+# checkout: settings app, KWin side-car engine, KWin effect plugin, KDE tray,
+# desktop entry, icon and tray autostart.
+#
+# Usage:
+#   cd packaging/arch && makepkg -f
+#   sudo pacman -U filide-fluctus-cursor-*.pkg.tar.zst
+#
+# If Rust comes from rustup instead of the Arch `rust` package, skip the
+# makedepends check with `makepkg -f --nodeps`.
+#
+# The build reads the working tree at ../../ (uncommitted changes included);
+# rebuild the plugin after every KWin upgrade because the effect ABI is tied to
+# the installed KWin version.
+
+pkgname=filide-fluctus-cursor
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="Dynamic vector cursor engine for Filide Cursor, with a KDE Plasma 6 Wayland KWin effect"
+arch=('x86_64')
+url="https://github.com/FloranceYeh/Filide-Fluctus-Cursor"
+license=('GPL-3.0-only')
+depends=('glibc' 'libgcc' 'libstdc++' 'kwin' 'qt6-base' 'qt6-declarative' 'kstatusnotifieritem' 'wayland' 'libxkbcommon' 'mesa')
+makedepends=('rust' 'pkgconf' 'gcc' 'libx11' 'libxi' 'libxcursor' 'libxrandr' 'libxinerama')
+optdepends=(
+    'curl: community marketplace HTTPS downloads'
+    'kdialog: KDE native file picker dialogs'
+    'zenity: GTK native file picker dialogs'
+    'xdg-utils: open pack directory from settings'
+)
+install=filide-fluctus-cursor.install
+source=()
+b2sums=()
+options=(!debug)
+
+prepare() {
+    local repo_root="${FLUCTUS_REPO_ROOT:-$startdir/../..}"
+    mkdir -p "$srcdir/filide-fluctus-cursor"
+    tar -C "$repo_root" \
+        --exclude=./target \
+        --exclude=./dist \
+        --exclude=./.git \
+        --exclude=./poc/kwin-effect/build \
+        --exclude=./poc/linux-tray/build \
+        --exclude=./packaging/arch/src \
+        --exclude=./packaging/arch/pkg \
+        --exclude='./packaging/arch/*.pkg.tar*' \
+        -cf - . | tar -C "$srcdir/filide-fluctus-cursor" -xf -
+}
+
+build() {
+    cd "$srcdir/filide-fluctus-cursor"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    cargo build --release --locked -p filide-fluctus-cursor -p cursor-kwin-engine
+    bash poc/kwin-effect/build.sh
+    bash poc/linux-tray/build.sh
+}
+
+package() {
+    cd "$srcdir/filide-fluctus-cursor"
+    local target_dir="$srcdir/target/release"
+
+    install -Dm755 "$target_dir/Filide-Fluctus-Cursor" "$pkgdir/usr/bin/Filide-Fluctus-Cursor"
+    ln -s Filide-Fluctus-Cursor "$pkgdir/usr/bin/filide-fluctus-cursor"
+    install -Dm755 "$target_dir/fluctuscursor-kwin-engine" "$pkgdir/usr/bin/fluctuscursor-kwin-engine"
+    install -Dm755 poc/linux-tray/build/fluctus-cursor-tray "$pkgdir/usr/bin/fluctus-cursor-tray"
+
+    install -Dm755 poc/kwin-effect/build/fluctuscursor.so \
+        "$pkgdir/usr/lib/qt6/plugins/kwin/effects/plugins/fluctuscursor.so"
+
+    install -Dm644 assets/app-icon.png \
+        "$pkgdir/usr/share/icons/hicolor/256x256/apps/filide-fluctus-cursor.png"
+
+    install -d "$pkgdir/usr/share/applications"
+    cat > "$pkgdir/usr/share/applications/filide-fluctus-cursor.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Filide Fluctus Cursor
+Name[zh_CN]=Filide Fluctus Cursor 设置
+Comment=Dynamic vector cursor engine settings and live preview
+Exec=Filide-Fluctus-Cursor --gui %f
+Icon=filide-fluctus-cursor
+Terminal=false
+Categories=Utility;Settings;
+StartupNotify=true
+Keywords=cursor;filide;fluctus;settings;
+EOF
+
+    install -d "$pkgdir/etc/xdg/autostart"
+    cat > "$pkgdir/etc/xdg/autostart/filide-fluctus-cursor-tray.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Filide Fluctus Cursor Tray
+Comment=System tray controls for the Filide Fluctus Cursor KWin effect
+Exec=fluctus-cursor-tray
+Icon=filide-fluctus-cursor
+Terminal=false
+NoDisplay=true
+X-KDE-autostart-after=panel
+EOF
+}

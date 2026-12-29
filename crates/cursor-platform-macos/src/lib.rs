@@ -1,6 +1,6 @@
-//! Explicitly activated macOS cursor prototype.
+//! Native macOS cursor runtime.
 //!
-//! A menu-managed overlay and a standalone timed trial share the same presenter.
+//! A menu-managed overlay and a standalone timed session share the same presenter.
 
 pub mod cursor_hide;
 pub mod cursor_shape;

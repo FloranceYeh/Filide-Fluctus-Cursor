@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod linux_runtime;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_runtime;
@@ -48,6 +50,14 @@ enum LaunchMode {
     },
     #[cfg(target_os = "macos")]
     MacMenu {
+        config: Option<String>,
+    },
+    #[cfg(target_os = "linux")]
+    LinuxX11Prototype {
+        config: Option<String>,
+    },
+    #[cfg(target_os = "linux")]
+    LinuxX11Runtime {
         config: Option<String>,
     },
     #[cfg(windows)]
@@ -106,7 +116,8 @@ fn resolve_config_path(explicit: Option<String>) -> PathBuf {
 }
 
 fn should_open_gui(args: &[String], importing: bool) -> bool {
-    args.iter().any(|a| a == "--gui") || (cfg!(target_os = "macos") && importing)
+    args.iter().any(|a| a == "--gui")
+        || (cfg!(any(target_os = "macos", target_os = "linux")) && importing)
 }
 
 #[cfg(target_os = "macos")]
@@ -188,6 +199,18 @@ fn parse_launch_mode(args: &[String]) -> Result<LaunchMode> {
     #[cfg(target_os = "macos")]
     if menu_launch(args) {
         return Ok(LaunchMode::MacMenu {
+            config: parse_arg(args, "--config"),
+        });
+    }
+    #[cfg(target_os = "linux")]
+    if args.iter().any(|a| a == "--linux-x11-prototype") {
+        return Ok(LaunchMode::LinuxX11Prototype {
+            config: parse_arg(args, "--config"),
+        });
+    }
+    #[cfg(target_os = "linux")]
+    if args.iter().any(|a| a == "--linux-x11-runtime") {
+        return Ok(LaunchMode::LinuxX11Runtime {
             config: parse_arg(args, "--config"),
         });
     }
@@ -281,6 +304,19 @@ fn main() -> Result<()> {
             updater_apply::cleanup_stale_update_artifacts();
             let path = resolve_config_path(config);
             macos_session::run(path)
+        }
+        #[cfg(target_os = "linux")]
+        LaunchMode::LinuxX11Prototype { config } => {
+            logging::init();
+            let path = resolve_config_path(config);
+            let seconds = linux_runtime::parse_seconds(&args)?;
+            linux_runtime::run_x11(path, Some(seconds))
+        }
+        #[cfg(target_os = "linux")]
+        LaunchMode::LinuxX11Runtime { config } => {
+            logging::init();
+            let path = resolve_config_path(config);
+            linux_runtime::run_x11(path, None)
         }
         #[cfg(windows)]
         LaunchMode::Windows { import } => {

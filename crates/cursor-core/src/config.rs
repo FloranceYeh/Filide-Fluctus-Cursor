@@ -477,6 +477,31 @@ impl Default for ScrollAnimConfig {
     }
 }
 
+/// Automatic compatibility behavior when a remote control session (injected mouse
+/// input such as Sunshine / UU Remote / ToDesk / Parsec / RustDesk, or Windows RDP)
+/// is active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemoteControlCompat {
+    /// Never override capture exclusion or display mode for remote sessions.
+    Off,
+    /// Temporarily lift `WDA_EXCLUDEFROMCAPTURE` so remote viewers see the dynamic overlay.
+    #[default]
+    AllowCapture,
+    /// Yield to visible static cursors (`StaticFallback`) for low-latency client-side rendering.
+    StaticCursor,
+}
+
+impl RemoteControlCompat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::AllowCapture => "allow-capture",
+            Self::StaticCursor => "static-cursor",
+        }
+    }
+}
+
 /// User-configurable global shortcuts (empty string disables the binding).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -559,6 +584,11 @@ pub struct Config {
     /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
     #[serde(default)]
     pub exclude_from_capture: bool,
+    /// Automatic compatibility mode when remote control input or an RDP session is active.
+    /// `None` denotes a legacy config predating this field: legacy configs that already enabled
+    /// `exclude_from_capture` preserve strict exclusion (`Off`), while others default to `AllowCapture`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_control_compat: Option<RemoteControlCompat>,
     /// Enable per-shape background pixel inversion for `.ffcpack` paths tagged with `invert`
     /// on supported backends (currently Windows).
     #[serde(default)]
@@ -622,6 +652,7 @@ impl Default for Config {
             associate_ffcpack: true,
             associate_ffmpack: true,
             exclude_from_capture: false,
+            remote_control_compat: Some(RemoteControlCompat::AllowCapture),
             invert_cursor_paths: false,
             invert_cursor_threshold: u8::MAX,
             gui_window_size: None,
@@ -666,6 +697,26 @@ impl Config {
 
     pub fn follows_display_refresh(&self) -> bool {
         self.follow_display_refresh.unwrap_or(false)
+    }
+
+    /// Resolves `remote_control_compat`, preserving strict capture exclusion (`Off`) for
+    /// legacy configs that explicitly enabled `exclude_from_capture` before this field existed.
+    pub fn resolved_remote_control_compat(&self) -> RemoteControlCompat {
+        self.remote_control_compat
+            .unwrap_or(if self.exclude_from_capture {
+                RemoteControlCompat::Off
+            } else {
+                RemoteControlCompat::AllowCapture
+            })
+    }
+
+    /// Performs one-time migration for legacy configs missing `remote_control_compat` so
+    /// subsequent toggles of `exclude_from_capture` stay independent and the migrated choice
+    /// is explicitly persisted on the next save.
+    pub fn migrate_legacy_defaults(&mut self) {
+        if self.remote_control_compat.is_none() {
+            self.remote_control_compat = Some(self.resolved_remote_control_compat());
+        }
     }
 
     /// Manual FPS retains the original cap; automatic mode uses the active monitor.

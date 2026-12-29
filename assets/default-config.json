@@ -9,6 +9,7 @@
   "static_sync_revision": 0,
   "hide_native_cursor": true,
   "exclude_from_capture": false,
+  "remote_control_compat": "allow-capture",
   "invert_cursor_paths": false,
   "invert_cursor_threshold": 255,
   "shell_cursor_fallback": true,

@@ -10,7 +10,6 @@ use crate::widgets::{
 };
 use crate::{IssueTemplate, SettingsApp};
 
-pub(crate) const GITHUB_HOME_URL: &str = "https://github.com/FloranceYeh";
 pub(crate) const REPO_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor";
 pub(crate) const RELEASES_URL: &str =
     "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases";
@@ -19,6 +18,9 @@ pub(crate) const ISSUES_NEW_URL: &str =
 pub(crate) const FILIDE_CURSOR_URL: &str = "https://github.com/FloranceYeh/Filide-Cursor";
 pub(crate) const FILIDE_FONT_URL: &str = "https://github.com/FloranceYeh/Filide-Font";
 pub(crate) const MAX_ISSUE_URL_LEN: usize = 6000;
+const BUG_DESC_PLACEHOLDER: &str = "（请简要描述你遇到的漏洞或异常现象）";
+const FEATURE_DESC_PLACEHOLDER: &str = "（请简要描述你希望新增或改进的功能）";
+const QUESTION_DESC_PLACEHOLDER: &str = "（请简要描述你的疑问或配置问题）";
 
 /// Vector geometry for the rounded trapezoid cursor silhouette (matches `scripts/generate_pack_icons.py`).
 pub(crate) fn rounded_polygon_points(
@@ -123,6 +125,7 @@ pub(crate) fn build_diagnostics_text(
 - 全屏让位 (yield_on_fullscreen): {yield_fs}
 - 提权窗口让位 (yield_on_elevated): {yield_el}
 - 截图/录屏隐藏光标 (exclude_from_capture): {exclude_cap}
+- 远程控制自动兼容 (remote_control_compat): {remote_compat}
 - 局部 2x 超采样 (supersample_2x): {ss2x}
 - 光标包 (.ffcpack): {cursor_packs}
 - 动效包 (.ffmpack): {motion_packs}",
@@ -140,6 +143,7 @@ pub(crate) fn build_diagnostics_text(
         yield_fs = config.yield_on_fullscreen,
         yield_el = config.yield_on_elevated,
         exclude_cap = config.exclude_from_capture,
+        remote_compat = config.resolved_remote_control_compat().as_str(),
         ss2x = config.supersample_2x,
         cursor_packs = format_pack_list(&cursor_packs, "Filide Cursor"),
         motion_packs = format_pack_list(&motion_packs, "Fluctus Motion"),
@@ -154,14 +158,87 @@ pub(crate) fn default_issue_title(template: IssueTemplate) -> &'static str {
     }
 }
 
-pub(crate) fn build_issue_url(title: &str, body: &str) -> String {
+/// GitHub label that should be attached to the new issue for the given template.
+/// The names must exist in the repository so GitHub pre-selects them on the new-issue page.
+pub(crate) fn default_issue_label(template: IssueTemplate) -> &'static str {
+    match template {
+        IssueTemplate::BugReport => "bug",
+        IssueTemplate::FeatureRequest => "enhancement",
+        IssueTemplate::Question => "question",
+    }
+}
+
+pub(crate) fn is_empty_or_default_issue_title(title: &str, template: IssueTemplate) -> bool {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed.eq_ignore_ascii_case(default_issue_title(template).trim())
+        || ["[Bug]", "[Feature]", "[Question]"]
+            .iter()
+            .any(|prefix| trimmed.eq_ignore_ascii_case(prefix))
+}
+
+/// True when the title carries actual user text beyond the template prefix
+/// (e.g. `[Bug] 光标闪烁`). The issue title is a required field: a blank title
+/// or a bare template prefix is not submittable.
+pub(crate) fn has_issue_title(template: IssueTemplate, title: &str) -> bool {
+    !is_empty_or_default_issue_title(title, template)
+}
+
+/// Returns the trimmed title to submit. The title is required: blank or
+/// template-prefix-only titles are rejected by `has_issue_title` before submit
+/// and are never auto-filled from the description.
+pub(crate) fn resolve_issue_title(title: &str) -> String {
+    title.trim().to_owned()
+}
+
+pub(crate) fn build_issue_title_only_url(title: &str, labels: &[&str]) -> String {
+    let trimmed_title = title.trim();
+    let labels_query = labels_query_suffix(labels);
+    if trimmed_title.is_empty() {
+        return match labels_query.strip_prefix('&') {
+            Some(query) => format!("{ISSUES_NEW_URL}?{query}"),
+            None => ISSUES_NEW_URL.to_owned(),
+        };
+    }
+    let url = format!(
+        "{ISSUES_NEW_URL}?title={}{labels_query}",
+        percent_encode_query_value(trimmed_title)
+    );
+    if url.len() > MAX_ISSUE_URL_LEN {
+        ISSUES_NEW_URL.to_owned()
+    } else {
+        url
+    }
+}
+
+fn labels_query_suffix(labels: &[&str]) -> String {
+    let names: Vec<&str> = labels
+        .iter()
+        .map(|label| label.trim())
+        .filter(|label| !label.is_empty())
+        .collect();
+    if names.is_empty() {
+        return String::new();
+    }
+    let encoded = names
+        .iter()
+        .map(|label| percent_encode_query_value(label))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("&labels={encoded}")
+}
+
+pub(crate) fn build_issue_url(title: &str, body: &str, labels: &[&str]) -> String {
     let encoded_body = percent_encode_query_value(body);
+    let labels_query = labels_query_suffix(labels);
     let trimmed_title = title.trim();
     if trimmed_title.is_empty() {
-        format!("{ISSUES_NEW_URL}?body={encoded_body}")
+        format!("{ISSUES_NEW_URL}?body={encoded_body}{labels_query}")
     } else {
         format!(
-            "{ISSUES_NEW_URL}?title={}&body={encoded_body}",
+            "{ISSUES_NEW_URL}?title={}&body={encoded_body}{labels_query}",
             percent_encode_query_value(trimmed_title)
         )
     }
@@ -178,7 +255,7 @@ pub(crate) fn build_issue_template(
     match template {
         IssueTemplate::BugReport => format!(
             "## 问题描述
-（请简要描述你遇到的漏洞或异常现象）
+{BUG_DESC_PLACEHOLDER}
 
 ## 复现步骤
 1.
@@ -193,7 +270,7 @@ pub(crate) fn build_issue_template(
         ),
         IssueTemplate::FeatureRequest => format!(
             "## 功能描述
-（请简要描述你希望新增或改进的功能）
+{FEATURE_DESC_PLACEHOLDER}
 
 ## 使用场景
 （什么情况下会用到这个功能，当前有什么不便）
@@ -207,7 +284,7 @@ pub(crate) fn build_issue_template(
         ),
         IssueTemplate::Question => format!(
             "## 想咨询的问题
-（请简要描述你的疑问或配置问题）
+{QUESTION_DESC_PLACEHOLDER}
 
 ## 已尝试的做法
 （如果已经试过某些设置或排查步骤，可以在这里说明）
@@ -239,7 +316,7 @@ impl SettingsApp {
         // Top Hero card: vector icon + title + version badge + tagline, Star & Releases on next row.
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
-                draw_vector_app_icon(ui, 46.0, tokens);
+                draw_vector_app_icon(ui, 64.0, tokens);
                 ui.add_space(10.0);
 
                 ui.vertical(|ui| {
@@ -266,12 +343,28 @@ impl SettingsApp {
                     });
                     ui.add_space(3.0);
                     ui.label(
-                        egui::RichText::new(
-                            "Windows 动态矢量光标引擎 · 支持 .ffcpack 光标包与 .ffmpack 动效包",
-                        )
-                        .size(12.0)
-                        .color(tokens.on_surface_variant),
+                        egui::RichText::new("多平台动态矢量光标引擎")
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
                     );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new("开源协议：")
+                                .size(12.5)
+                                .color(tokens.on_surface_variant),
+                        );
+                        ui.label(
+                            egui::RichText::new("GPL-3.0-only")
+                                .size(12.5)
+                                .family(semibold_family())
+                                .color(tokens.on_surface),
+                        );
+                        ui.label(
+                            egui::RichText::new("· 作者：FloranceYeh")
+                                .size(12.0)
+                                .color(tokens.on_surface_variant),
+                        );
+                    });
                 });
             });
 
@@ -325,11 +418,6 @@ impl SettingsApp {
                 ui.add_space(8.0);
 
                 for (label, url, hint) in [
-                    (
-                        "GitHub 主页 ↗",
-                        GITHUB_HOME_URL,
-                        "打开 FloranceYeh GitHub 主页",
-                    ),
                     ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
                     ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
                     ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
@@ -389,31 +477,6 @@ impl SettingsApp {
                         }
                     }
                 }
-
-                ui.add_space(6.0);
-
-                if outlined_action_button(
-                    ui,
-                    "复制诊断信息",
-                    egui::vec2(ui.available_width(), 32.0),
-                    10,
-                    tokens,
-                    true,
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
-                .clicked()
-                {
-                    let diagnostics = app.services.diagnostics();
-                    let diag = build_diagnostics_text(
-                        &app.config,
-                        &diagnostics.os_version,
-                        diagnostics.elevated,
-                        diagnostics.system_dpi,
-                    );
-                    ui.ctx().copy_text(diag);
-                    app.issue_feedback = Some("已复制诊断信息到剪贴板".to_owned());
-                }
             });
         };
 
@@ -430,24 +493,6 @@ impl SettingsApp {
                     ui.set_max_width(card_inner_w);
                     ui.set_min_height(card_inner_h);
                     ui.set_max_height(card_inner_h);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            egui::RichText::new("开源协议：")
-                                .size(12.5)
-                                .color(tokens.on_surface_variant),
-                        );
-                        ui.label(
-                            egui::RichText::new("GPL-3.0-only")
-                                .size(12.5)
-                                .family(semibold_family())
-                                .color(tokens.on_surface),
-                        );
-                        ui.label(
-                            egui::RichText::new("· 作者：FloranceYeh")
-                                .size(12.0)
-                                .color(tokens.on_surface_variant),
-                        );
-                    });
 
                     ui.add_space(8.0);
 
@@ -490,21 +535,35 @@ impl SettingsApp {
                             })
                             .hint_text("Issue 标题（必填）"),
                     );
+                    let title_is_valid = has_issue_title(app.issue_template, &app.issue_title);
+
+                    // Make the required state explicit: show a hint under the field until the
+                    // user supplies real title text beyond the template prefix.
+                    if !title_is_valid {
+                        ui.label(
+                            egui::RichText::new("必填：请补充标题内容（不能只保留模板前缀）")
+                                .size(11.0)
+                                .color(tokens.error),
+                        );
+                    }
 
                     ui.add_space(6.0);
 
-                    // Reserve space at the bottom for spacing + submit row (8 + 34 + 6 margin).
-                    let editor_h = (ui.available_height() - 48.0).max(110.0);
+                    // Reserve space for spacing + submit row (8 + 32 + small margin).
+                    // Disable auto-shrink so the feedback editor fills the remaining card
+                    // height and resizes together with the window height.
+                    let editor_h = (ui.available_height() - 46.0).max(160.0);
                     egui::ScrollArea::vertical()
                         .id_salt("about_issue_draft_scroll")
+                        .auto_shrink([false, false])
                         .max_height(editor_h)
                         .min_scrolled_height(editor_h)
                         .show(ui, |ui| {
                             let editor_w = (ui.available_width() - 2.0).max(120.0);
-                            ui.add(
+                            let _draft_resp = ui.add(
                                 egui::TextEdit::multiline(&mut app.issue_draft)
                                     .desired_width(editor_w)
-                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(100.0)))
+                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(120.0)))
                                     .font(egui::FontId::proportional(12.0))
                                     .margin(Margin {
                                         left: 10,
@@ -527,16 +586,27 @@ impl SettingsApp {
                             egui::vec2(104.0, 32.0),
                             16,
                             tokens,
-                            true,
+                            title_is_valid,
                         )
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text("将上方内容编码后打开 GitHub 新建 Issue 页面")
+                        .on_hover_text(if title_is_valid {
+                            "将上方内容编码后打开 GitHub 新建 Issue 页面"
+                        } else {
+                            "请先填写 Issue 标题（不能只保留模板前缀）"
+                        })
                         .clicked()
                         {
-                            let url = build_issue_url(&app.issue_title, &app.issue_draft);
+                            let resolved_title = resolve_issue_title(&app.issue_title);
+                            if resolved_title != app.issue_title {
+                                app.issue_title = resolved_title.clone();
+                            }
+                            let labels = [default_issue_label(app.issue_template)];
+                            let url = build_issue_url(&resolved_title, &app.issue_draft, &labels);
                             if url.len() > MAX_ISSUE_URL_LEN {
                                 ui.ctx().copy_text(app.issue_draft.clone());
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(ISSUES_NEW_URL));
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                    build_issue_title_only_url(&resolved_title, &labels),
+                                ));
                                 app.issue_feedback = Some(
                                     "内容较长，已复制到剪贴板并打开新建 Issue 页面".to_owned(),
                                 );

@@ -39,33 +39,50 @@ pub(crate) struct PendingPackImport {
 
 pub(crate) type StaticCursorKey = (ThemeVariant, [u8; 3], u32, Vec<String>);
 
-pub(crate) fn load_config(path: &PathBuf) -> Result<Config> {
-    let raw = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&raw)?)
+pub(crate) use cursor_platform::{
+    config_file_signature, merge_external_config, ConfigFileSignature, ConfigStoreError,
+};
+
+pub(crate) fn load_config(path: &Path) -> Result<Config> {
+    Ok(cursor_platform::load_config(path)?)
 }
 
-pub(crate) fn save_config(path: &PathBuf, config: &Config) -> Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+pub(crate) fn load_config_with_signature(
+    path: &Path,
+) -> std::result::Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    cursor_platform::load_config_with_signature(path)
+}
 
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)?;
-    let json = serde_json::to_string_pretty(config)?;
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("config.json");
-    let tmp = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
-    fs::write(&tmp, json)?;
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(err.into());
-    }
-    Ok(())
+pub(crate) fn load_config_with_signature_timeout(
+    path: &Path,
+    timeout: std::time::Duration,
+) -> std::result::Result<(Config, Option<ConfigFileSignature>), ConfigStoreError> {
+    cursor_platform::load_config_with_signature_timeout(path, timeout)
+}
+
+#[cfg(test)]
+pub(crate) fn save_config(path: &Path, config: &Config) -> Result<()> {
+    Ok(cursor_platform::save_config_atomic(path, config)?)
+}
+
+#[cfg(test)]
+pub(crate) fn update_config<F>(path: &Path, mutate: F) -> Result<Config>
+where
+    F: FnOnce(Option<Config>) -> Config,
+{
+    Ok(cursor_platform::update_config_atomic(path, mutate)?)
+}
+
+pub(crate) fn update_config_with_signature<F>(
+    path: &Path,
+    mutate: F,
+) -> Result<(Config, Option<ConfigFileSignature>)>
+where
+    F: FnOnce(Option<Config>) -> Config,
+{
+    Ok(cursor_platform::update_config_atomic_with_signature(
+        path, mutate,
+    )?)
 }
 
 pub(crate) fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionRegistry, String) {
