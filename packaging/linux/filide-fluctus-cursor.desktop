@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Filide Fluctus Cursor
+Name[zh_CN]=Filide Fluctus Cursor 设置
+Comment=Dynamic vector cursor engine settings and live preview
+Exec=Filide-Fluctus-Cursor --gui %f
+Icon=filide-fluctus-cursor
+Terminal=false
+Categories=Utility;Settings;
+StartupNotify=true
+Keywords=cursor;filide;fluctus;settings;

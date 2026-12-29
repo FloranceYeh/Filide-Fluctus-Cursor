@@ -24,6 +24,8 @@ use crate::protocol::{
 };
 use crate::shm::SharedFrames;
 
+pub mod hyprland;
+
 const CURSOR_EDGE: u32 = 128;
 const EMBEDDED_DEFAULT_CONFIG: &str = include_str!("../../../assets/default-config.json");
 

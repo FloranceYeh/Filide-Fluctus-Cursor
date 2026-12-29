@@ -6,7 +6,7 @@
 
 项目内置 30 种浅色与深色光标角色，并提供多种移动、切换和交互动效。你可以叠加不同光标包与动效包，自选主题色，启用路径级光标反色，录制特殊光标并映射到喜欢的角色。还支持浏览社区市场、预览并安装社区拓展包。
 
-Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，启动时会自动启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览；在 KDE Plasma 6 Wayland 下另有基于 KWin 效果插件的全局动态光标路线（独立引擎进程 + 薄效果插件 + KDE 托盘），并通过 `packaging/arch/PKGBUILD` 与 `scripts/package-arch.sh` 面向 Arch Linux 构建安装包。其他 Linux 会话暂无系统光标运行时。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)与 [Linux 架构](docs/linux-architecture.md)。
+Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，启动时会自动启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览；在 KDE Plasma 6 Wayland 下另有基于 KWin 效果插件的全局动态光标路线（独立引擎进程 + 薄效果插件 + KDE 托盘），并通过 `packaging/arch/PKGBUILD` 与 `scripts/package-arch.sh` 面向 Arch Linux 构建安装包。Hyprland 提供[实验性全局动效叠加层](#hyprland实验性)。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)与 [Linux 架构](docs/linux-architecture.md)。
 
 > **Fluctus 交流群**　欢迎加入交流QQ群聊 **`1064359794`**，反馈问题、交流包制作与使用心得。
 
@@ -114,6 +114,50 @@ cargo build --release --locked -p filide-fluctus-cursor
 
 macOS 发布包中的 `Filide Fluctus Cursor.app` 以 macOS 11.0 为最低部署目标，使用 ad-hoc 签名，未经 Apple 公证。首次打开可能受到 Gatekeeper 限制。若弹出「未打开“Filide Fluctus Cursor”，Apple 无法验证……」，先点完成/好，再打开**「系统设置」→「隐私与安全性」**，拉到最下面**「安全性」**一栏点击**「仍要打开」**即可；极少数情况下若提示「应用已损坏」，可将软件拖入「应用程序」后在终端执行 `xattr -dr com.apple.quarantine "/Applications/Filide Fluctus Cursor.app"`。
 
+### Hyprland（实验性）
+
+在 Hyprland 会话中运行，无需加载 KWin 插件，也不需要 KDE 托盘。沿用现有引擎的二进制名：
+
+```bash
+cargo build --release --locked -p cursor-kwin-engine
+# 先试用，保留原生光标；按 Ctrl+C 结束
+./target/release/fluctuscursor-kwin-engine --hyprland --overlay-only
+# 正式运行：首帧提交后临时隐藏原生光标
+./target/release/fluctuscursor-kwin-engine --hyprland
+```
+
+使用 Nix 时可运行 `nix build`，然后用 `./result/bin/fluctuscursor-kwin-engine --hyprland` 启动。安装后如需自动启动，在 Hyprland 0.57 的 `hyprland.lua` 中加入 `hl.on("hyprland.start", function() hl.exec_cmd("fluctuscursor-kwin-engine --hyprland") end)`（确保引擎在 `PATH` 中）。
+
+通过 `--gui` 修改的光标包和动效设置会自动重载。普通模式需要启用隐藏原生光标；Ctrl+C 或 SIGTERM 退出时恢复原状态。若进程被强杀导致光标不可见，请运行 `hyprctl reload`。显示器布局变更后需重启引擎。
+
+**限制**：使用 Hyprland IPC 轮询位置和 Wayland layer-shell 叠加普通指针，不读取全局按键、滚轮、应用光标形状或隐藏状态，游戏及锁定指针场景可能显示多余光标。分数缩放下使用逻辑像素渲染，可能不如原生光标清晰。
+
+### Nix / NixOS（x86_64-linux）
+
+启用 Nix 的 `nix-command` 和 `flakes` 后，在仓库根目录运行：
+
+```shell
+nix build        # 构建设置程序、独立引擎、KWin 效果插件和 KDE 托盘，输出到 result/
+nix run . -- --gui
+```
+
+`nix run` 只打开设置，不会把插件安装到当前桌面。要在 NixOS 的 Plasma 6 Wayland 会话中使用全局效果，建议在系统 flake 中添加输入：
+
+```nix
+inputs.fluctus.url = "github:FloranceYeh/Filide-Fluctus-Cursor";
+```
+
+将 `fluctus` 加到 `outputs` 的参数中，并在 `nixosSystem.modules` 列表中加入以下模块：
+
+```nix
+({ pkgs, ... }: {
+  nixpkgs.overlays = [ fluctus.overlays.default ];
+  environment.systemPackages = [ pkgs.filide-fluctus-cursor ];
+})
+```
+
+Overlay 使用系统的 KWin 和 Qt 编译插件，避免与独立 flake 锁定的版本混用。当前插件针对 KWin 6.8.4，其他版本可能需要适配。执行 `sudo nixos-rebuild switch` 后注销并重新登录，在托盘菜单中启用效果。升级 KWin 后也需重新登录。
+
 ## 数据、日志与备份路径
 
 | 平台 | 默认配置目录 | 日志目录 |
@@ -154,13 +198,15 @@ Filide-Fluctus-Cursor/
 │   ├── cursor-platform-win/     # Windows 输入、覆盖层、远程兼容、指纹与系统光标恢复
 │   ├── cursor-platform-macos/   # macOS 输入、光标识别、隐藏与浮层
 │   ├── cursor-platform-linux/   # Linux 会话检测、curl、对话框与 X11 原型运行时
-│   ├── cursor-kwin-engine/      # KDE Plasma Wayland 侧挂引擎（socket + 共享内存帧）
+│   ├── cursor-kwin-engine/      # KDE Plasma Wayland 侧挂引擎与 Hyprland 叠加层
 │   └── cursor-guard/            # Windows 崩溃恢复辅助程序
 ├── poc/
 │   ├── kwin-effect/             # KWin 效果插件（薄显示层）
 │   ├── linux-tray/              # KDE 托盘
 │   └── linux-integration/       # 用户级桌面集成与系统组件安装脚本
 ├── packaging/arch/              # Arch Linux PKGBUILD
+├── packaging/linux/             # Arch 和 Nix 共用的桌面与自启动入口
+├── packaging/nix/               # Nix Flake 软件包定义
 ├── scripts/                     # 打包、调试、图标、宣传图与视频生成工具
 └── docs/                        # 架构、路线图和平台验收说明
 ```

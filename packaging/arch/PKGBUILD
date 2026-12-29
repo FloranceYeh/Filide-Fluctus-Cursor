@@ -72,31 +72,6 @@ package() {
     install -Dm644 assets/app-icon.png \
         "$pkgdir/usr/share/icons/hicolor/256x256/apps/filide-fluctus-cursor.png"
 
-    install -d "$pkgdir/usr/share/applications"
-    cat > "$pkgdir/usr/share/applications/filide-fluctus-cursor.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Filide Fluctus Cursor
-Name[zh_CN]=Filide Fluctus Cursor 设置
-Comment=Dynamic vector cursor engine settings and live preview
-Exec=Filide-Fluctus-Cursor --gui %f
-Icon=filide-fluctus-cursor
-Terminal=false
-Categories=Utility;Settings;
-StartupNotify=true
-Keywords=cursor;filide;fluctus;settings;
-EOF
-
-    install -d "$pkgdir/etc/xdg/autostart"
-    cat > "$pkgdir/etc/xdg/autostart/filide-fluctus-cursor-tray.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Filide Fluctus Cursor Tray
-Comment=System tray controls for the Filide Fluctus Cursor KWin effect
-Exec=fluctus-cursor-tray
-Icon=filide-fluctus-cursor
-Terminal=false
-NoDisplay=true
-X-KDE-autostart-after=panel
-EOF
+    install -Dm644 packaging/linux/filide-fluctus-cursor.desktop -t "$pkgdir/usr/share/applications"
+    install -Dm644 packaging/linux/filide-fluctus-cursor-tray.desktop -t "$pkgdir/etc/xdg/autostart"
 }
