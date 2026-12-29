@@ -526,7 +526,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
         draw,
         lx,
         92,
-        "WINDOWS & MACOS 动态光标引擎 · v2.0.0",
+        "桌面多平台 动态光标引擎 · v2.1.0",
         f_badge,
         bg=(224, 244, 237, 240),
         fg=(5, 120, 87),
@@ -538,7 +538,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
     draw.text((lx, 142), "Filide-Fluctus-Cursor", font=f_title, fill=(22, 34, 30))
     draw.text(
         (lx, 214),
-        "为 Windows 与 macOS 光标注入丝滑物理动画",
+        "为桌面多平台光标注入丝滑物理动画",
         font=f_sub,
         fill=(62, 82, 76),
     )
@@ -581,7 +581,7 @@ def generate_hero_banner(pack: dict[str, Any]) -> None:
             pad_y=7,
         ) + 12
 
-    draw.text((lx, 464), "Windows & macOS 双端 · 原生红绿灯 / 托盘 · 多包叠层热切换", font=f_small, fill=(102, 122, 116))
+    draw.text((lx, 464), "桌面多平台 · 悬浮浮层渲染 · 多包叠层热切换", font=f_small, fill=(102, 122, 116))
 
     # Right showcase glass card (alpha-composited properly)
     card = [726, 62, 1222, 478]
