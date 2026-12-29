@@ -65,6 +65,60 @@ fn cursor_card_meta_parts(
     parts
 }
 
+fn motion_event_label(ev: &str) -> Option<&'static str> {
+    match ev {
+        "move" => Some("移动"),
+        "switch" => Some("切换"),
+        "click" => Some("点击"),
+        "double_click" => Some("双击"),
+        "long_press" => Some("长按"),
+        "scroll" => Some("滚轮"),
+        "finder" => Some("寻找"),
+        "context" => Some("状态"),
+        _ => None,
+    }
+}
+
+/// Build the marketplace card metadata for a motion pack: event coverage,
+/// capability tags, and a version requirement only when incompatible.
+fn motion_card_meta_parts(entry: &marketplace::CommunityPackEntry) -> Vec<String> {
+    let mut parts = Vec::new();
+    if entry.kind != marketplace::CommunityPackKind::Motion {
+        return parts;
+    }
+    let event_labels: Vec<&'static str> = entry
+        .events
+        .iter()
+        .filter_map(|e| motion_event_label(e.as_str()))
+        .collect();
+    if !event_labels.is_empty() {
+        parts.push(format!("覆盖：{}", event_labels.join("/")));
+    }
+    if entry.uses_declarative_waves == Some(true) {
+        parts.push("声明式波形".to_owned());
+    }
+    if entry.uses_physical_inputs == Some(true) {
+        parts.push("物理输入".to_owned());
+    }
+    if entry.uses_effects == Some(true) {
+        parts.push("特效通道".to_owned());
+    }
+    if entry.uses_operators == Some(true) {
+        parts.push("内置算子".to_owned());
+    }
+    if let Some(min_v) = entry
+        .min_ffc_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !marketplace::is_version_compatible(env!("CARGO_PKG_VERSION"), min_v) {
+            parts.push(format!("要求 ≥ v{min_v}"));
+        }
+    }
+    parts
+}
+
 impl SettingsApp {
     pub(crate) fn apply_installed_marketplace_pack(
         &mut self,
@@ -506,6 +560,7 @@ impl SettingsApp {
                     meta_parts.push(format!("{:.1} KB", entry.size_bytes as f64 / 1024.0));
                 }
                 meta_parts.extend(cursor_card_meta_parts(&entry, installed_cursor_stats));
+                meta_parts.extend(motion_card_meta_parts(&entry));
                 if entry.kind != marketplace::CommunityPackKind::Cursor {
                     if let Some(ic) = entry.item_count {
                         meta_parts.push(format!("{ic} 套主题"));
