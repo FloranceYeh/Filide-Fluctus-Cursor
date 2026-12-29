@@ -284,7 +284,14 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                     sw: 0,
                     se: corner_radius,
                 })
-                .inner_margin(Margin::same(0))
+                // Keep the scrolling page content away from the bottom edge so the
+                // rounded bottom-right corner of the shell stays visible.
+                .inner_margin(Margin {
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: i8::try_from(corner_radius).unwrap_or(i8::MAX),
+                })
                 .show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     egui::ScrollArea::vertical()

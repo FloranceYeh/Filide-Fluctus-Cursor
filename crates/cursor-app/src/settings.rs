@@ -1,12 +1,12 @@
 use std::fs;
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 use std::time::SystemTime;
 
 use anyhow::Result;
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 use cursor_core::Config;
 
 const EMBEDDED_DEFAULT_CONFIG: &str = include_str!("../../../assets/default-config.json");
@@ -27,7 +27,7 @@ pub fn ensure_default_config() -> Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 pub fn load_or_default(path: impl AsRef<Path>) -> Result<Config> {
     let p = path.as_ref();
     if !p.exists() {
@@ -64,13 +64,13 @@ pub fn save_config(path: impl AsRef<Path>, config: &Config) -> Result<()> {
 }
 
 /// Lightweight mtime-based config hot-reload watcher (zero extra dependencies).
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 pub struct ConfigWatcher {
     path: PathBuf,
     last_modified: Option<SystemTime>,
 }
 
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 impl ConfigWatcher {
     pub fn new(path: PathBuf) -> Self {
         let last_modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
