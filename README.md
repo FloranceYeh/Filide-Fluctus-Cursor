@@ -67,7 +67,7 @@ Windows 还可在托盘菜单中切换「开机时启动」和「以管理员权
 
 ## 快速构建与测试
 
-以下命令均在仓库根目录运行。项目使用 [Rust stable](rust-toolchain.toml)，工作区声明的最低 Rust 版本为 1.80。macOS 需要 Xcode 或 Xcode Command Line Tools。Ubuntu 的图形库依赖和三端检查命令见 [CI 工作流](.github/workflows/check.yml)。Arch Linux 的构建依赖（`base-devel rust pkgconf kwin qt6-base qt6-declarative kstatusnotifieritem wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama`）、KDE Plasma Wayland 的 KWin 效果插件路线与一键打包脚本（`scripts/package-arch.sh`、`poc/kwin-effect`、`poc/linux-integration`、`packaging/arch/PKGBUILD`）见 [Linux 架构](docs/linux-architecture.md#kde-plasma-waylandkwin-效果插件路线)。Arch Linux CI 见 [Arch Linux checks](.github/workflows/arch.yml)。
+以下命令均在仓库根目录运行。项目使用 [Rust stable](rust-toolchain.toml)，工作区声明的最低 Rust 版本为 1.80。macOS 需要 Xcode 或 Xcode Command Line Tools。Ubuntu / Arch Linux 的依赖和四端检查命令见 [CI 工作流](.github/workflows/check.yml)（含 `Shared workspace on arch-latest`）。Arch Linux 的构建依赖（`base-devel rust pkgconf kwin qt6-base qt6-declarative kstatusnotifieritem wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama`）、KDE Plasma Wayland 的 KWin 效果插件路线与一键打包脚本（`scripts/package-arch.sh`、`poc/kwin-effect`、`poc/linux-integration`、`packaging/arch/PKGBUILD`）见 [Linux 架构](docs/linux-architecture.md#kde-plasma-waylandkwin-效果插件路线)。
 
 ### 运行程序
 
