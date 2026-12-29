@@ -27,7 +27,7 @@ use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer, SceneAnim
 
 use crate::settings::{update_config, ConfigWatcher};
 use crate::windows_tray::{
-    spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent,
+    open_or_focus_settings, spawn_settings_gui_with_import, TrayController, TrayEvent,
 };
 
 const OVERLAY_SIZE: u32 = 384;
@@ -777,13 +777,7 @@ impl AppRuntime {
                 }
                 TrayEvent::OpenSettings => {
                     self.prune_gui_children();
-                    if self.gui_children.is_empty() {
-                        if let Some(child) = spawn_settings_gui(self.config_watcher.path()) {
-                            self.gui_children.push(child);
-                        }
-                    } else {
-                        focus_window_by_title("Filide Fluctus Cursor");
-                    }
+                    open_or_focus_settings(self.config_watcher.path(), &mut self.gui_children);
                 }
                 TrayEvent::Quit => {
                     tracing::info!("quit requested from tray");
