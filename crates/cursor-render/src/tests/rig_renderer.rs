@@ -427,6 +427,11 @@ fn renders_inline_png_bitmap_directly() {
     };
     for ssaa in [false, true] {
         renderer.set_supersample_2x(ssaa);
+        let mut moving = FrameTransform::default();
+        moving.motion_sample.dot_morph = 1.0;
+        renderer.render_frame(CursorKind::Normal, &moving).unwrap();
+        assert_eq!(original, renderer.frame_pixels());
+        assert!(renderer.comet_bounds().is_none());
         renderer
             .render_frame(
                 CursorKind::Normal,

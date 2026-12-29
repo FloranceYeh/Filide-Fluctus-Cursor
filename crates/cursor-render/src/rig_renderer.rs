@@ -27,11 +27,11 @@ use morph::MorphPair;
 #[cfg(test)]
 use morph::{flatten_shape_cmds, polyline_length};
 
-/// Hybrid exact + dynamic renderer powered by code-generated B茅zier control points
+/// Hybrid exact + dynamic renderer powered by code-generated Bézier control points
 /// from `Filide-Cursor/svg/{light,dark}/*.svg`.
 ///
 /// - At rest: 100% exact copy of every original curve, stroke width, color, and opacity.
-/// - In motion: every B茅zier control point deforms smoothly around `CursorRig`
+/// - In motion: every Bézier control point deforms smoothly around `CursorRig`
 ///   according to `MotionStyle`, wheel rotation, and per-button feedback channels.
 /// - On switch (`PathMorph`): GSAP MorphSVG-style uniform arc-length contour morphing
 ///   with cyclic start-point alignment to avoid twisting.
@@ -1287,7 +1287,8 @@ impl CursorRenderer for RigVectorRenderer {
             .morph_from
             .filter(|&k| k != kind)
             .and_then(|k| self.lookup_pack_cursor(k).map(|(c, p)| (k, c, p)));
-        let wants_invert = self.invert_mask_enabled
+        let wants_invert = bitmap.is_none()
+            && self.invert_mask_enabled
             && (cursor.shapes.iter().any(|s| !s.invert.is_none())
                 || source.is_some_and(|(_, c, _)| c.shapes.iter().any(|s| !s.invert.is_none())));
         let mut mask_pix = if wants_invert {
@@ -1314,7 +1315,9 @@ impl CursorRenderer for RigVectorRenderer {
             None
         };
         let mut dot_bounds = None;
-        if transform.motion_sample.dot_morph >= 1.0 {
+        if bitmap.is_some() {
+            // Composite the original bitmap after downsampling the effects below.
+        } else if transform.motion_sample.dot_morph >= 1.0 {
             let radius = transform.motion_sample.dot_radius * scale;
             if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
                 let invert = if mask_pix.is_some() {
