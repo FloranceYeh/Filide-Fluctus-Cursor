@@ -740,33 +740,6 @@ pub(crate) fn render_motion_params(
     let mut changed = false;
     let has_overrides = config.motion_param_overrides.contains_key(&motion.id);
 
-    if !motion.presets.is_empty() || has_overrides {
-        let mut reset_clicked = false;
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            for preset in &motion.presets {
-                if ui.small_button(&preset.name).clicked() {
-                    for (k, v) in &preset.values {
-                        resolved.insert(k.clone(), v.clone());
-                    }
-                    changed = true;
-                }
-            }
-            if has_overrides
-                && ui
-                    .small_button("恢复默认")
-                    .on_hover_text("仅重置当前动效的参数")
-                    .clicked()
-            {
-                reset_clicked = true;
-            }
-        });
-        if reset_clicked {
-            config.motion_param_overrides.remove(&motion.id);
-            return true;
-        }
-    }
-
     let mut current_group: Option<&str> = None;
     for param in &motion.params {
         let group = param
@@ -797,6 +770,38 @@ pub(crate) fn render_motion_params(
             enabled,
             tokens,
         );
+    }
+    if !motion.params.is_empty() || !motion.presets.is_empty() {
+        let mut reset_clicked = false;
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if !motion.presets.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for preset in &motion.presets {
+                        if chip_button(ui, false, &preset.name, tokens).clicked() {
+                            for (k, v) in &preset.values {
+                                resolved.insert(k.clone(), v.clone());
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(has_overrides, |ui| {
+                    if chip_button(ui, false, "恢复默认", tokens)
+                        .on_hover_text("仅重置当前动效的参数")
+                        .clicked()
+                    {
+                        reset_clicked = true;
+                    }
+                });
+            });
+        });
+        if reset_clicked {
+            config.motion_param_overrides.remove(&motion.id);
+            return true;
+        }
     }
     if changed {
         config
