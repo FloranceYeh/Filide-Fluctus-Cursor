@@ -41,7 +41,7 @@ INTERMEDIATE_DIR = Path(
 OUTPUT_DIR = Path(
     "/working_dir/c_2a7398aef04f643a/artifacts/file_generation/ttl=63d/output"
 )
-OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v2.0.0.mp4"
+OUT_MP4 = OUTPUT_DIR / "Filide-Fluctus-Cursor-promo-v2.1.0.mp4"
 OUT_WAV = INTERMEDIATE_DIR / "promo_v7_audio.wav"
 OUT_CONTACT = INTERMEDIATE_DIR / "promo_v7_contact_sheet.png"
 
@@ -588,8 +588,8 @@ def scene1_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
         paste_sprite(tc, emblem, cw * 0.5, 92, shadow_alpha=0.16, shadow_offset=(0, 5))
         td = ImageDraw.Draw(tc)
         draw_text_c(td, cw * 0.5, 196, "Filide Fluctus Cursor", fonts["hero_sm"], (22, 34, 30, 255))
-        draw_text_c(td, cw * 0.5, 246, "让 Windows 与 macOS 光标都「活」起来", fonts["body"], (98, 118, 112, 255))
-        draw_pill_c(td, cw * 0.5, 294, "Windows & macOS 动态光标引擎 · v2.0.0", fonts["small_sb"],
+        draw_text_c(td, cw * 0.5, 246, "让桌面多平台光标都「活」起来", fonts["body"], (98, 118, 112, 255))
+        draw_pill_c(td, cw * 0.5, 294, "桌面多平台 动态光标引擎 · v2.1.0", fonts["small_sb"],
                     (226, 245, 239, 255), tokens["accent"], pad_x=20, pad_y=6)
         paste_sprite(world, tc, W * 0.5, H * 0.5 + (1.0 - pop) * 20, scale_x=card_sc, scale_y=card_sc,
                      shadow_alpha=0.18, shadow_offset=(0, 12))
@@ -953,7 +953,7 @@ def scene7_frame(
             paste_sprite(img, sp, cx, cy, scale_x=kp, scale_y=kp, shadow_alpha=0.14, shadow_offset=(0, 3))
             d = ImageDraw.Draw(img)
 
-        draw_text_c(d, W * 0.5, 636, "多包叠层热切换 · 右键删除 · 免管理员文件关联", fonts["small"], (116, 134, 130, 255))
+        draw_text_c(d, W * 0.5, 636, "多包叠层热切换 · 右键删除 · 拖拽导入", fonts["small"], (116, 134, 130, 255))
     return img
 
 
@@ -1034,10 +1034,10 @@ def scene8_frame(
     draw_pill_c(d, 605, 514, kind, fonts["small_sb"], (226, 245, 239, 255), tokens["accent"], pad_x=18, pad_y=6)
 
     feats = [
-        ("17 个内置模板", "Win: Chromium / OLE 拖放扩展光标"),
-        ("macOS 形状识别", "CGS Seed + 全局光标数据模板匹配"),
+        ("17 个内置模板", "覆盖常见应用与浏览器扩展光标"),
+        ("形状模板匹配", "按尺寸、热点与像素特征自动识别"),
         ("自定义抓拍", "倒计时抓取 · 15 秒自动去重录制"),
-        ("零注入隐藏", "Win: Magnification · Mac: 独立助手"),
+        ("零注入隐藏", "不注入目标进程 · 原生光标隐藏"),
     ]
     for i, (ft, fd) in enumerate(feats):
         y0 = 228 + i * 86
@@ -1056,7 +1056,7 @@ def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
     img = make_soft_bg(tokens, "light", (0.5, 0.45), 0.16)
 
     if local < 3.4:
-        draw_header(img, tokens["accent"], "它其实是一套动态光标引擎", "Windows & macOS 双端原生适配", fonts)
+        draw_header(img, tokens["accent"], "它其实是一套动态光标引擎", "桌面多平台原生适配", fonts)
         hub_x, hub_y = W * 0.5, 412.0
         tilt = math.radians(-16.0)
         cos_t, sin_t = math.cos(tilt), math.sin(tilt)
@@ -1154,7 +1154,7 @@ def scene9_frame(t: float, pack: dict[str, Any], tokens: dict[str, gpa.Rgb], fon
         ou = local - 3.4
         pop = ease_spring_bouncy(clamp01(ou / 0.55))
         stats = [
-            ("双端原生", "Windows & macOS"),
+            ("多平台原生", "桌面多平台"),
             ("一键更新", "应用内自动替换重启"),
             ("全屏避让", "自动休眠 · 不抢画面"),
         ]

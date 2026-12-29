@@ -26,7 +26,7 @@ Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，
 
 ![社区市场，分页浏览、异步预览与一键安装](assets/promo/marketplace-demo.png)
 
-![Windows 与 macOS 光标指纹与形状映射演示](assets/promo/fingerprint-mapping-demo.gif)
+![桌面多平台光标指纹与形状映射演示](assets/promo/fingerprint-mapping-demo.gif)
 
 以上为效果示意。横幅、轮廓变形、点击和种子色演示由 [宣传素材脚本](scripts/generate_promo_assets.py) 生成。另有 [包导入演示脚本](scripts/generate_pack_import_gifs.py) 和 [社区市场宣传图脚本](scripts/generate_marketplace_promo.py)。
 
