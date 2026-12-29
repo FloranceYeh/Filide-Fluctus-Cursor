@@ -49,6 +49,9 @@ Run shared tests and checks from the repository root on Windows, macOS or Linux.
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 
+# Enable the bundled pre-commit rustfmt check (once per clone)
+git config core.hooksPath .githooks
+
 # Tests
 cargo test -p cursor-gui
 cargo test --workspace
