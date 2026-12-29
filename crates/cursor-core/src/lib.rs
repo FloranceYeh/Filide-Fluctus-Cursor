@@ -30,10 +30,12 @@ pub use coordinates::{CoordinateScale, MotionCoordinates};
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{
-    ButtonGestureEvents, ChannelTrack, EventBinding, GestureButton, Interpolation, MotionChannel,
-    MotionDef, MotionEventKind, MotionInput, MotionPack, MotionPivot, MotionRegistry, MotionSample,
-    MoveDriver, ParamKind, ParamOption, ParamSchema, ParamValue, PointerGestureDetector,
-    SlotPlayer, MOTION_PACK_FORMAT_VERSION,
+    ButtonGestureEvents, ChannelTrack, EmitterShape, EmitterSpec, EventBinding, GestureButton,
+    Interpolation, MotionChannel, MotionDef, MotionEventKind, MotionInput, MotionPack,
+    MotionPackCapabilities, MotionPivot, MotionPreset, MotionRegistry, MotionSample, MoveDriver,
+    OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape, ParamKind, ParamOption, ParamSchema,
+    ParamValue, PointerGestureDetector, SlotPlayer, WaveKind, WaveSpec, MAX_EMITTERS_PER_MOTION,
+    MAX_EMITTER_PARTICLES_PER_MOTION, MAX_OVERLAY_PATHS_PER_MOTION, MOTION_PACK_FORMAT_VERSION,
 };
 pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};

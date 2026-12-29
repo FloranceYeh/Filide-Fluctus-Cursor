@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::MotionCurve;
 
 /// Current `.ffmpack` format version.
-pub const MOTION_PACK_FORMAT_VERSION: u32 = 2;
+pub const MOTION_PACK_FORMAT_VERSION: u32 = 3;
+pub const MAX_OVERLAY_PATHS_PER_MOTION: usize = 8;
+pub const MAX_EMITTERS_PER_MOTION: usize = 4;
+pub const MAX_EMITTER_PARTICLES_PER_MOTION: usize = 64;
 
 fn default_format_version_v1() -> u32 {
     1
@@ -178,6 +181,10 @@ pub enum MotionChannel {
     HueShiftDeg,
     RippleOpacity,
     ParticleOpacity,
+    RotateXDeg,
+    RotateYDeg,
+    OverlayProgress,
+    OverlayOpacity,
 }
 
 /// Pivot used by a motion's geometric transform channels.
@@ -405,6 +412,236 @@ impl ChannelTrack {
     }
 }
 
+/// Z-order layer for overlay paths and particle emitters relative to the cursor body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayLayer {
+    Behind,
+    #[default]
+    Front,
+}
+
+/// Stroke line-cap style for overlay paths.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayCap {
+    #[default]
+    Round,
+    Butt,
+    Square,
+}
+
+/// Geometric form of a declarative overlay path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "shape", rename_all = "snake_case")]
+pub enum OverlayShape {
+    Arc {
+        radius: f32,
+        #[serde(default = "default_arc_start_deg")]
+        start_deg: f32,
+        #[serde(default = "default_arc_sweep_deg")]
+        sweep_deg: f32,
+        #[serde(default = "default_one")]
+        squash_y: f32,
+        #[serde(default)]
+        tilt_deg: f32,
+    },
+    Line {
+        from: [f32; 2],
+        to: [f32; 2],
+    },
+}
+
+fn default_arc_start_deg() -> f32 {
+    -90.0
+}
+
+fn default_arc_sweep_deg() -> f32 {
+    360.0
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+fn default_overlay_stroke() -> f32 {
+    2.2
+}
+
+/// Declarative vector overlay path (progress ring, charge bar, beam, or accretion disk).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlayPathSpec {
+    #[serde(flatten)]
+    pub shape: OverlayShape,
+    #[serde(default)]
+    pub layer: OverlayLayer,
+    #[serde(default)]
+    pub anchor: MotionPivot,
+    #[serde(default)]
+    pub offset: [f32; 2],
+    #[serde(default = "default_overlay_stroke")]
+    pub stroke_width: f32,
+    #[serde(default)]
+    pub track_opacity: f32,
+    #[serde(default)]
+    pub cap: OverlayCap,
+    #[serde(default)]
+    pub trim_start: f32,
+    #[serde(default = "default_one")]
+    pub trim_end: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<WaveSpec>,
+}
+
+impl OverlayPathSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
+            return Err("overlay_path offset must be finite".to_owned());
+        }
+        if !self.stroke_width.is_finite() || !(0.1..=24.0).contains(&self.stroke_width) {
+            return Err("overlay_path stroke_width must be in 0.1..=24.0".to_owned());
+        }
+        if !self.track_opacity.is_finite() || !(0.0..=1.0).contains(&self.track_opacity) {
+            return Err("overlay_path track_opacity must be in 0.0..=1.0".to_owned());
+        }
+        if !self.trim_start.is_finite()
+            || !self.trim_end.is_finite()
+            || !(0.0..=1.0).contains(&self.trim_start)
+            || !(0.0..=1.0).contains(&self.trim_end)
+            || self.trim_end < self.trim_start
+        {
+            return Err(
+                "overlay_path trim_start/trim_end must satisfy 0 <= start <= end <= 1".to_owned(),
+            );
+        }
+        match self.shape {
+            OverlayShape::Arc {
+                radius,
+                start_deg,
+                sweep_deg,
+                squash_y,
+                tilt_deg,
+            } => {
+                if !radius.is_finite() || !(1.0..=160.0).contains(&radius) {
+                    return Err("overlay_path arc radius must be in 1.0..=160.0".to_owned());
+                }
+                if !start_deg.is_finite() || !sweep_deg.is_finite() || !tilt_deg.is_finite() {
+                    return Err("overlay_path arc angles must be finite".to_owned());
+                }
+                if !squash_y.is_finite() || !(0.05..=2.0).contains(&squash_y) {
+                    return Err("overlay_path arc squash_y must be in 0.05..=2.0".to_owned());
+                }
+            }
+            OverlayShape::Line { from, to } => {
+                if !from[0].is_finite()
+                    || !from[1].is_finite()
+                    || !to[0].is_finite()
+                    || !to[1].is_finite()
+                {
+                    return Err("overlay_path line endpoints must be finite".to_owned());
+                }
+            }
+        }
+        if let Some(wave) = &self.wave {
+            wave.validate(MotionChannel::OverlayProgress)?;
+        }
+        Ok(())
+    }
+}
+
+/// Particle shape rendered by an [`EmitterSpec`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmitterShape {
+    #[default]
+    Circle,
+    Star,
+    Square,
+    Line,
+}
+
+fn default_emitter_count() -> u8 {
+    8
+}
+
+fn default_emitter_spread() -> f32 {
+    360.0
+}
+
+fn default_emitter_speed_min() -> f32 {
+    8.0
+}
+
+fn default_emitter_speed_max() -> f32 {
+    24.0
+}
+
+fn default_emitter_size_start() -> f32 {
+    1.8
+}
+
+fn default_emitter_size_end() -> f32 {
+    0.4
+}
+
+/// Open-ended deterministic directional particle emitter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmitterSpec {
+    #[serde(default = "default_emitter_count")]
+    pub count: u8,
+    #[serde(default)]
+    pub shape: EmitterShape,
+    #[serde(default)]
+    pub layer: OverlayLayer,
+    #[serde(default)]
+    pub angle_deg: f32,
+    #[serde(default = "default_emitter_spread")]
+    pub spread_deg: f32,
+    #[serde(default = "default_emitter_speed_min")]
+    pub speed_min: f32,
+    #[serde(default = "default_emitter_speed_max")]
+    pub speed_max: f32,
+    #[serde(default = "default_emitter_size_start")]
+    pub size_start: f32,
+    #[serde(default = "default_emitter_size_end")]
+    pub size_end: f32,
+    #[serde(default)]
+    pub gravity_y: f32,
+    #[serde(default)]
+    pub seed: u32,
+}
+
+impl EmitterSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.count == 0 || self.count as usize > MAX_EMITTER_PARTICLES_PER_MOTION {
+            return Err("emitter count must be in 1..=64".to_owned());
+        }
+        for v in [
+            self.angle_deg,
+            self.spread_deg,
+            self.speed_min,
+            self.speed_max,
+            self.size_start,
+            self.size_end,
+            self.gravity_y,
+        ] {
+            if !v.is_finite() {
+                return Err("emitter numeric fields must be finite".to_owned());
+            }
+        }
+        if self.speed_max < self.speed_min {
+            return Err("emitter speed_max must be >= speed_min".to_owned());
+        }
+        if !(0.0..=360.0).contains(&self.spread_deg) {
+            return Err("emitter spread_deg must be in 0.0..=360.0".to_owned());
+        }
+        if !(0.1..=16.0).contains(&self.size_start) || !(0.0..=16.0).contains(&self.size_end) {
+            return Err("emitter size_start/size_end out of range".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// Reusable, time-normalized motion asset decoupled from event bindings and durations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotionDef {
@@ -427,6 +664,10 @@ pub struct MotionDef {
     pub presets: Vec<MotionPreset>,
     #[serde(default)]
     pub channels: BTreeMap<MotionChannel, ChannelTrack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlay_paths: Vec<OverlayPathSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emitters: Vec<EmitterSpec>,
 }
 
 /// Evaluated rig-local transform deltas produced by sampling a `MotionDef`'s channels.
@@ -453,6 +694,10 @@ pub struct MotionSample {
     pub hue_shift_deg: f32,
     pub ripple_opacity: f32,
     pub particle_opacity: f32,
+    pub rotate_x_deg: f32,
+    pub rotate_y_deg: f32,
+    pub overlay_progress: f32,
+    pub overlay_opacity: f32,
 }
 
 impl Default for MotionSample {
@@ -479,6 +724,10 @@ impl Default for MotionSample {
             hue_shift_deg: 0.0,
             ripple_opacity: 0.0,
             particle_opacity: 0.0,
+            rotate_x_deg: 0.0,
+            rotate_y_deg: 0.0,
+            overlay_progress: 0.0,
+            overlay_opacity: 0.0,
         }
     }
 }
@@ -494,6 +743,8 @@ impl MotionSample {
             && self.hue_shift_deg.abs() < 1e-4
             && self.ripple_opacity < 1e-4
             && self.particle_opacity < 1e-4
+            && self.overlay_progress < 1e-4
+            && self.overlay_opacity < 1e-4
     }
 
     pub fn has_neutral_geometry(&self) -> bool {
@@ -510,6 +761,8 @@ impl MotionSample {
             && self.wave_amplitude.abs() < 1e-4
             && (self.wave_frequency - 1.0).abs() < 1e-4
             && self.bend_tail.abs() < 1e-4
+            && self.rotate_x_deg.abs() < 1e-4
+            && self.rotate_y_deg.abs() < 1e-4
     }
 
     /// Fold sampled channels in order: move, scroll, buttons (left, middle, right), context, finder, switch.
@@ -543,6 +796,10 @@ impl MotionSample {
             hue_shift_deg: self.hue_shift_deg + other.hue_shift_deg,
             ripple_opacity: self.ripple_opacity.max(other.ripple_opacity),
             particle_opacity: self.particle_opacity.max(other.particle_opacity),
+            rotate_x_deg: self.rotate_x_deg + other.rotate_x_deg,
+            rotate_y_deg: self.rotate_y_deg + other.rotate_y_deg,
+            overlay_progress: self.overlay_progress.max(other.overlay_progress),
+            overlay_opacity: self.overlay_opacity.max(other.overlay_opacity),
         }
     }
 }
@@ -651,6 +908,10 @@ impl MotionDef {
                 | MotionChannel::HueShiftDeg
                 | MotionChannel::RippleOpacity
                 | MotionChannel::ParticleOpacity
+                | MotionChannel::RotateXDeg
+                | MotionChannel::RotateYDeg
+                | MotionChannel::OverlayProgress
+                | MotionChannel::OverlayOpacity
                 | MotionChannel::TrailOpacity => 0.0,
             };
             let amount = track
@@ -687,6 +948,10 @@ impl MotionDef {
                 MotionChannel::HueShiftDeg => out.hue_shift_deg = value,
                 MotionChannel::RippleOpacity => out.ripple_opacity = value.clamp(0.0, 1.0),
                 MotionChannel::ParticleOpacity => out.particle_opacity = value.clamp(0.0, 1.0),
+                MotionChannel::RotateXDeg => out.rotate_x_deg = value,
+                MotionChannel::RotateYDeg => out.rotate_y_deg = value,
+                MotionChannel::OverlayProgress => out.overlay_progress = value.clamp(0.0, 1.0),
+                MotionChannel::OverlayOpacity => out.overlay_opacity = value.clamp(0.0, 1.0),
                 MotionChannel::TrailOpacity => out.trail_opacity = value.clamp(0.0, 1.0),
             }
         }
@@ -809,13 +1074,39 @@ impl MotionDef {
             if matches!(
                 channel,
                 MotionChannel::RippleOpacity | MotionChannel::ParticleOpacity
-            ) && (self.operator.is_some() || self.applies_to != [MotionEventKind::Click])
+            ) && self.operator.is_some()
             {
                 return Err(format!(
-                    "motion '{}' click effects require a declarative click motion",
+                    "motion '{}' effects require a declarative motion",
                     self.id
                 ));
             }
+        }
+        if self.overlay_paths.len() > MAX_OVERLAY_PATHS_PER_MOTION {
+            return Err(format!(
+                "motion '{}' exceeds max overlay_paths ({MAX_OVERLAY_PATHS_PER_MOTION})",
+                self.id
+            ));
+        }
+        for overlay in &self.overlay_paths {
+            overlay.validate()?;
+        }
+        if self.emitters.len() > MAX_EMITTERS_PER_MOTION {
+            return Err(format!(
+                "motion '{}' exceeds max emitters ({MAX_EMITTERS_PER_MOTION})",
+                self.id
+            ));
+        }
+        let mut total_particles = 0usize;
+        for emitter in &self.emitters {
+            emitter.validate()?;
+            total_particles += emitter.count as usize;
+        }
+        if total_particles > MAX_EMITTER_PARTICLES_PER_MOTION {
+            return Err(format!(
+                "motion '{}' exceeds max total emitter particles ({MAX_EMITTER_PARTICLES_PER_MOTION})",
+                self.id
+            ));
         }
         Ok(())
     }
@@ -872,6 +1163,9 @@ impl MotionPack {
             }
             if motion.operator.is_some() {
                 uses_operators = true;
+            }
+            if !motion.overlay_paths.is_empty() || !motion.emitters.is_empty() {
+                uses_effects = true;
             }
             for (&ch, track) in &motion.channels {
                 if track.input.is_some() {

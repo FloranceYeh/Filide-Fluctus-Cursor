@@ -437,11 +437,19 @@ fn invalid_physical_ranges_and_incompatible_events_are_rejected() -> Result<(), 
             .range = range;
         assert!(motion.validate().is_err());
     }
-    for id in ["kinetic-ink", "click-sparks"] {
-        let mut motion = registry.get(id).ok_or("missing built-in")?.clone();
-        motion.applies_to = vec![MotionEventKind::Context];
-        assert!(motion.validate().is_err());
-    }
+    let mut kinetic = registry
+        .get("kinetic-ink")
+        .ok_or("missing built-in")?
+        .clone();
+    kinetic.applies_to = vec![MotionEventKind::Context];
+    assert!(kinetic.validate().is_err());
+    // Declarative click effects are now unlocked across slots in v3.
+    let mut sparks = registry
+        .get("click-sparks")
+        .ok_or("missing built-in")?
+        .clone();
+    sparks.applies_to = vec![MotionEventKind::LongPress];
+    assert!(sparks.validate().is_ok());
     Ok(())
 }
 
@@ -528,4 +536,80 @@ fn motion_presets_and_param_groups_validate_and_reject_unknown_keys() {
 
     let bad_json = valid_json.replace(r#""period_ms": 600.0"#, r#""unknown_key": 1.0"#);
     assert!(MotionPack::from_json_str(&bad_json).is_err());
+}
+
+#[test]
+fn v3_overlay_paths_emitters_and_faux_3d_channels_validate() -> Result<(), String> {
+    let json = r#"{
+        "format_version": 3,
+        "id": "v3-showcase-test",
+        "name": "V3 Showcase Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "charge-ring",
+                "name": "蓄力波纹环",
+                "applies_to": ["long_press"],
+                "overlay_paths": [
+                    {
+                        "shape": "arc",
+                        "layer": "behind",
+                        "radius": 20.0,
+                        "start_deg": -90.0,
+                        "sweep_deg": 360.0,
+                        "squash_y": 0.45,
+                        "tilt_deg": -20.0,
+                        "stroke_width": 2.6,
+                        "track_opacity": 0.25,
+                        "wave": {
+                            "kind": "sine",
+                            "base": 0.0,
+                            "amplitude": 2.0,
+                            "frequency": 6.0,
+                            "phase": 0.0,
+                            "decay": 0.0
+                        }
+                    },
+                    {
+                        "shape": "line",
+                        "layer": "front",
+                        "from": [-14.0, 18.0],
+                        "to": [14.0, 18.0],
+                        "stroke_width": 2.0
+                    }
+                ],
+                "emitters": [
+                    {
+                        "count": 12,
+                        "shape": "line",
+                        "layer": "front",
+                        "angle_deg": -90.0,
+                        "spread_deg": 35.0,
+                        "speed_min": 12.0,
+                        "speed_max": 32.0,
+                        "size_start": 2.5,
+                        "size_end": 0.3,
+                        "gravity_y": 0.0,
+                        "seed": 42
+                    }
+                ],
+                "channels": {
+                    "overlay_progress": { "keys": [[0.0, 0.0], [1.0, 1.0]] },
+                    "overlay_opacity": { "keys": [[0.0, 1.0], [1.0, 1.0]] },
+                    "rotate_y_deg": { "keys": [[0.0, 0.0], [0.5, 72.0], [1.0, 0.0]] }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(json)?;
+    assert_eq!(pack.format_version, 3);
+    let m = &pack.motions[0];
+    assert_eq!(m.overlay_paths.len(), 2);
+    assert_eq!(m.emitters.len(), 1);
+    let mid = m.sample(0.5, &BTreeMap::new());
+    assert!((mid.overlay_progress - 0.5).abs() < 1e-4);
+    assert!((mid.overlay_opacity - 1.0).abs() < 1e-4);
+    assert!((mid.rotate_y_deg - 72.0).abs() < 1e-3);
+    assert!(pack.capabilities().uses_effects);
+    Ok(())
 }
