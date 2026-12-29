@@ -1,5 +1,7 @@
 # Filide Fluctus Cursor
 
+中文 | [English](README.en.md)
+
 ![Filide Fluctus Cursor Banner](assets/promo/hero-banner.png)
 
 **Filide Fluctus Cursor**（简称 **Fluctus Cursor**）让 [Filide Cursor](https://github.com/FloranceYeh/Filide-Cursor) 的矢量光标随日常操作动起来。指针移动时，光标可以拖曳、弯折或随方向转动；切换光标时可以平滑变形；点击、双击、长按和滚动也都有对应动画。所有效果都能在设置里预览和调整。
