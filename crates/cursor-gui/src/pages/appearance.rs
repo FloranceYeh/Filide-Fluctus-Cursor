@@ -599,7 +599,7 @@ impl SettingsApp {
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!(
-                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n} · 状态循环 {context_n}）"
+                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n} · 状态动画 {context_n}）"
                     ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),

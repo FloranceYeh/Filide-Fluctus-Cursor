@@ -81,7 +81,7 @@ impl ContextPlayer {
             CursorKind::Grabbing => Some("dragging"),
             _ if drag.any() => Some("dragging"),
             _ if snap.buttons.any() => None,
-            CursorKind::Pointer => Some("hover-link"),
+            CursorKind::Pointer if self.bindings.contains_key("hover-link") => Some("hover-link"),
             _ if self.bindings.contains_key("idle") => {
                 let remaining = idle_ms as f64 / 1000.0 - (now - *last);
                 if remaining <= 0.0 {

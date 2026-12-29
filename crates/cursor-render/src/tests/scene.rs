@@ -230,3 +230,28 @@ fn outgoing_anchors_are_preserved_for_morph_and_cleared_on_reset() -> Result<(),
     assert_eq!(frame.transform.source_offsets, Default::default());
     Ok(())
 }
+
+#[test]
+fn idle_still_triggers_on_link_when_hover_link_is_unbound() {
+    let mut cfg = Config {
+        idle_sleep_after_ms: 500,
+        ..Config::default()
+    };
+    cfg.motion_bindings
+        .insert("idle".to_owned(), "context-breathe".to_owned());
+    let mut player = cursor_core::ContextPlayer::default();
+    player.configure(&cfg, &MotionRegistry::with_builtin());
+
+    let mut snap = CursorSnapshot {
+        kind: CursorKind::Pointer,
+        timestamp_sec: 1.0,
+        ..CursorSnapshot::default()
+    };
+    assert!(player
+        .step(&snap, cursor_core::ButtonMask::default(), 500)
+        .is_none());
+    snap.timestamp_sec = 1.6;
+    assert!(player
+        .step(&snap, cursor_core::ButtonMask::default(), 500)
+        .is_some());
+}

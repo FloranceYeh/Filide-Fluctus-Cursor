@@ -184,6 +184,48 @@ enum ButtonAnimTab {
     Right,
     Middle,
     Finder,
+    Context,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContextStateTab {
+    Idle,
+    Dragging,
+    TextSelecting,
+    HoverLink,
+    Busy,
+}
+
+impl ContextStateTab {
+    const fn slot(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Dragging => "dragging",
+            Self::TextSelecting => "text-selecting",
+            Self::HoverLink => "hover-link",
+            Self::Busy => "busy",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Idle => "静止",
+            Self::Dragging => "拖动",
+            Self::TextSelecting => "选择文本",
+            Self::HoverLink => "悬停链接",
+            Self::Busy => "忙碌等待",
+        }
+    }
+
+    const fn trigger_desc(self) -> &'static str {
+        match self {
+            Self::Idle => "鼠标静止达到休眠阈值时持续播放",
+            Self::Dragging => "抓取光标或按住按键拖动超过阈值时持续播放",
+            Self::TextSelecting => "在文本光标下按住左键拖动时持续播放",
+            Self::HoverLink => "悬停在链接手形光标且未按键时持续播放",
+            Self::Busy => "系统处于等待或后台处理光标时持续播放",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,6 +298,7 @@ struct SettingsApp {
     page: NavPage,
     button_tab: ButtonAnimTab,
     button_event_tab: ButtonEventSubTab,
+    context_state_tab: ContextStateTab,
     #[cfg(windows)]
     fp_tab: FingerprintTab,
     #[cfg(target_os = "macos")]
@@ -440,6 +483,7 @@ impl SettingsApp {
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
             button_event_tab: ButtonEventSubTab::Click,
+            context_state_tab: ContextStateTab::Idle,
             #[cfg(windows)]
             fp_tab: FingerprintTab::Custom,
             #[cfg(target_os = "macos")]

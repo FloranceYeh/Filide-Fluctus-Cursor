@@ -94,55 +94,6 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            animation_header(ui, "状态循环", "同一动效在各状态间共用参数", tokens);
-            let motions = self.motion_registry.motions_for(MotionEventKind::Context);
-            for (slot, label) in [
-                ("idle", "静止"),
-                ("dragging", "拖动"),
-                ("text-selecting", "选择文本"),
-                ("hover-link", "悬停链接"),
-                ("busy", "忙碌或等待"),
-            ] {
-                ui.add_space(6.0);
-                let current = self.config.bound_motion_id(slot);
-                let mut selected = motions
-                    .iter()
-                    .copied()
-                    .find(|m| Some(m.id.as_str()) == current);
-                ui.horizontal(|ui| {
-                    field_label(ui, label, tokens);
-                    egui::ComboBox::from_id_salt(slot)
-                        .selected_text(selected.map_or("关闭", |m| m.name.as_str()))
-                        .show_ui(ui, |ui| {
-                            if ui.selectable_label(selected.is_none(), "关闭").clicked() {
-                                self.dirty |= self.config.motion_bindings.remove(slot).is_some();
-                                selected = None;
-                            }
-                            for &motion in &motions {
-                                if ui
-                                    .selectable_label(
-                                        selected.is_some_and(|m| m.id == motion.id),
-                                        &motion.name,
-                                    )
-                                    .clicked()
-                                {
-                                    self.config
-                                        .motion_bindings
-                                        .insert(slot.to_owned(), motion.id.clone());
-                                    selected = Some(motion);
-                                    self.dirty = true;
-                                }
-                            }
-                        });
-                });
-                if let Some(motion) = selected {
-                    self.dirty |= render_motion_params(ui, slot, motion, &mut self.config, tokens);
-                }
-            }
-        });
-
-        ui.add_space(10.0);
-        md3_card(ui, tokens, |ui| {
             animation_header(ui, "回正与响应参数", "", tokens);
             if md3_switch_row(
                 ui,

@@ -7,7 +7,7 @@ use crate::widgets::{
     group_motions_by_source, page_heading, render_motion_params, render_param_schema_row,
     slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
-use crate::{ButtonAnimTab, ButtonEventSubTab, SettingsApp};
+use crate::{ButtonAnimTab, ButtonEventSubTab, ContextStateTab, SettingsApp};
 
 impl SettingsApp {
     pub(crate) fn render_buttons(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
@@ -21,6 +21,7 @@ impl SettingsApp {
                 (ButtonAnimTab::Right, "右键"),
                 (ButtonAnimTab::Middle, "中键"),
                 (ButtonAnimTab::Finder, "寻针动画"),
+                (ButtonAnimTab::Context, "状态动画"),
             ],
             tokens,
         );
@@ -32,7 +33,10 @@ impl SettingsApp {
             self.button_event_tab = ButtonEventSubTab::Click;
         }
 
-        let show_sub_tabs = !matches!(self.button_tab, ButtonAnimTab::Finder);
+        let show_sub_tabs = !matches!(
+            self.button_tab,
+            ButtonAnimTab::Finder | ButtonAnimTab::Context
+        );
         if show_sub_tabs {
             let sub_items: &[(ButtonEventSubTab, &str)] =
                 if self.button_tab == ButtonAnimTab::Middle {
@@ -663,6 +667,120 @@ impl SettingsApp {
                                 .motion_param_overrides
                                 .insert(motion.id.clone(), resolved);
                             self.dirty = true;
+                        }
+                    }
+                });
+            }
+            (ButtonAnimTab::Context, _) => {
+                let state_items = [
+                    (ContextStateTab::Idle, ContextStateTab::Idle.label()),
+                    (ContextStateTab::Dragging, ContextStateTab::Dragging.label()),
+                    (
+                        ContextStateTab::TextSelecting,
+                        ContextStateTab::TextSelecting.label(),
+                    ),
+                    (
+                        ContextStateTab::HoverLink,
+                        ContextStateTab::HoverLink.label(),
+                    ),
+                    (ContextStateTab::Busy, ContextStateTab::Busy.label()),
+                ];
+                sub_tab_bar_compact(ui, &mut self.context_state_tab, &state_items, tokens);
+                ui.add_space(10.0);
+
+                let slot = self.context_state_tab.slot();
+                let context_groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
+                    group_motions_by_source(&self.motion_registry, MotionEventKind::Context)
+                        .into_iter()
+                        .map(|(src, ms)| (src, ms.into_iter().cloned().collect()))
+                        .collect();
+                let fallback_motion_id = context_groups
+                    .first()
+                    .and_then(|(_, ms)| ms.first())
+                    .map(|m| m.id.clone());
+                let bound_id = self
+                    .config
+                    .bound_motion_id(slot)
+                    .map(str::to_owned)
+                    .filter(|id| {
+                        context_groups
+                            .iter()
+                            .any(|(_, ms)| ms.iter().any(|m| &m.id == id))
+                    });
+                let mut enabled = bound_id.is_some();
+                let mut selected_motion_id = bound_id.or_else(|| fallback_motion_id.clone());
+
+                md3_card(ui, tokens, |ui| {
+                    animation_header(
+                        ui,
+                        self.context_state_tab.label(),
+                        "鼠标处于以下状态时持续循环播放",
+                        tokens,
+                    );
+                    if md3_switch_row(
+                        ui,
+                        "启用状态动画",
+                        self.context_state_tab.trigger_desc(),
+                        &mut enabled,
+                        tokens,
+                    ) {
+                        if enabled {
+                            if let Some(id) = selected_motion_id.clone() {
+                                self.config.motion_bindings.insert(slot.to_owned(), id);
+                            }
+                        } else {
+                            self.config.motion_bindings.remove(slot);
+                        }
+                        self.dirty = true;
+                    }
+                    if enabled {
+                        for (group_idx, (pack_source, motions)) in context_groups.iter().enumerate()
+                        {
+                            ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
+                            let items: Vec<(usize, &str)> = motions
+                                .iter()
+                                .enumerate()
+                                .map(|(i, m)| (i, m.name.as_str()))
+                                .collect();
+                            let selected_idx = selected_motion_id
+                                .as_deref()
+                                .and_then(|id| motions.iter().position(|m| m.id == id));
+                            if let Some(clicked) = dashed_collapsible_chip_box(
+                                ui,
+                                &format!("context_motion_chips_{slot}_{pack_source}"),
+                                &items,
+                                selected_idx,
+                                pack_source,
+                                tokens,
+                            ) {
+                                let new_id = motions[clicked].id.clone();
+                                selected_motion_id = Some(new_id.clone());
+                                self.config.motion_bindings.insert(slot.to_owned(), new_id);
+                                self.dirty = true;
+                            }
+                        }
+
+                        if let Some(motion) = selected_motion_id.as_deref().and_then(|id| {
+                            context_groups
+                                .iter()
+                                .flat_map(|(_, ms)| ms.iter())
+                                .find(|m| m.id == id)
+                        }) {
+                            let shared_elsewhere =
+                                ["idle", "dragging", "text-selecting", "hover-link", "busy"]
+                                    .into_iter()
+                                    .any(|other| {
+                                        other != slot
+                                            && self.config.bound_motion_id(other)
+                                                == Some(motion.id.as_str())
+                                    });
+                            if render_motion_params(ui, slot, motion, &mut self.config, tokens) {
+                                self.dirty = true;
+                            }
+                            if shared_elsewhere && !motion.params.is_empty() {
+                                ui.add_space(4.0);
+                                slider_label(ui, "同一动效在多个状态间共用参数", tokens);
+                            }
                         }
                     }
                 });
