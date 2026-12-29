@@ -107,6 +107,8 @@ impl SettingsApp {
         let scale = (4.16 * self.config.cursor_size_scale).clamp(0.5, 8.0);
         self.preview_renderer.set_theme(self.config.theme);
         self.preview_renderer
+            .set_supersample_2x(self.config.supersample_2x);
+        self.preview_renderer
             .set_seed_color(self.config.cursor_seed_color);
         self.preview_renderer.set_base_scale(scale);
         let (w, h) = self.preview_renderer.frame_size();
@@ -162,6 +164,8 @@ impl SettingsApp {
         );
         if frame.active || snap.buttons.any() {
             ui.ctx().request_repaint();
+        } else if let Some(delay) = self.preview_scene.idle_delay() {
+            ui.ctx().request_repaint_after(delay);
         }
     }
 }

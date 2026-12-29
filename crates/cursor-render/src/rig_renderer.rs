@@ -200,6 +200,16 @@ impl RigVectorRenderer {
             .map_or_else(|| kind.is_radial(), |(c, _)| c.is_radial(kind))
     }
 
+    pub(crate) fn theme(&self) -> ThemeVariant {
+        self.theme
+    }
+
+    pub(crate) fn anchors(&self, kind: CursorKind) -> &[cursor_core::RigAnchor] {
+        self.lookup_pack_cursor(kind)
+            .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
+            .map_or(&[], |(cursor, _)| cursor.rig_anchors.as_slice())
+    }
+
     /// Returns the resolved geometric rig for `kind` from its effective pack (hotspot, center, axis).
     pub fn cursor_rig(&self, kind: CursorKind) -> CursorRig {
         self.lookup_pack_cursor(kind)
@@ -233,14 +243,23 @@ impl RigVectorRenderer {
     }
 
     fn lookup_pack_cursor(&self, kind: CursorKind) -> Option<(&PackCursor, &PackPalette)> {
-        for pack in self.extra_packs.iter().rev() {
-            if let Some(c) = pack.lookup(self.theme, kind) {
-                return Some((c, &pack.palette));
-            }
-        }
-        self.default_pack
-            .lookup(self.theme, kind)
-            .map(|c| (c, &self.default_pack.palette))
+        Self::lookup_in_packs(&self.extra_packs, &self.default_pack, self.theme, kind)
+    }
+
+    fn lookup_in_packs<'a>(
+        extra_packs: &'a [CursorPack],
+        default_pack: &'a CursorPack,
+        theme: ThemeVariant,
+        kind: CursorKind,
+    ) -> Option<(&'a PackCursor, &'a PackPalette)> {
+        extra_packs
+            .iter()
+            .rev()
+            .chain(std::iter::once(default_pack))
+            .find_map(|pack| {
+                pack.lookup(theme, kind)
+                    .map(|cursor| (cursor, &pack.palette))
+            })
     }
 
     fn resolve_color(
@@ -425,7 +444,7 @@ impl RigVectorRenderer {
             ),
             (t.center_sample, rig.center),
         ] {
-            if ms.is_neutral() {
+            if ms.has_neutral_geometry() {
                 continue;
             }
             let rel = out - pivot;
@@ -487,28 +506,33 @@ impl RigVectorRenderer {
         palette: &PackPalette,
         rig: CursorRig,
         is_radial: bool,
+        offsets: cursor_core::RigOffsets,
         transform: &FrameTransform,
         xf: Transform,
         dirty_2x: &mut Option<[f32; 4]>,
     ) {
-        for shape in &cursor.shapes {
+        for (index, shape) in cursor.shapes.iter().enumerate() {
+            let deform = |point| {
+                Self::deform_pt(point, rig, transform, is_radial)
+                    + offsets.offset(&cursor.rig_anchors, index, point, rig.hotspot)
+            };
             let mut pb = PathBuilder::new();
             for &cmd in &shape.cmds {
                 match cmd {
                     PackCmd::MoveTo { p: [x, y] } => {
-                        let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
+                        let p = deform(Vec2::new(x, y));
                         pb.move_to(p.x, p.y);
                     }
                     PackCmd::LineTo { p: [x, y] } => {
-                        let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
+                        let p = deform(Vec2::new(x, y));
                         pb.line_to(p.x, p.y);
                     }
                     PackCmd::QuadTo {
                         c: [qx, qy],
                         p: [x, y],
                     } => {
-                        let qc = Self::deform_pt(Vec2::new(qx, qy), rig, transform, is_radial);
-                        let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
+                        let qc = deform(Vec2::new(qx, qy));
+                        let p = deform(Vec2::new(x, y));
                         pb.quad_to(qc.x, qc.y, p.x, p.y);
                     }
                     PackCmd::CubicTo {
@@ -516,9 +540,9 @@ impl RigVectorRenderer {
                         c2: [c2x, c2y],
                         p: [x, y],
                     } => {
-                        let c1 = Self::deform_pt(Vec2::new(c1x, c1y), rig, transform, is_radial);
-                        let c2 = Self::deform_pt(Vec2::new(c2x, c2y), rig, transform, is_radial);
-                        let p = Self::deform_pt(Vec2::new(x, y), rig, transform, is_radial);
+                        let c1 = deform(Vec2::new(c1x, c1y));
+                        let c2 = deform(Vec2::new(c2x, c2y));
+                        let p = deform(Vec2::new(x, y));
                         pb.cubic_to(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
                     }
                     PackCmd::Close => pb.close(),
@@ -584,6 +608,11 @@ impl RigVectorRenderer {
                 palette,
                 cursor.resolved_rig(),
                 cursor.is_radial(kind),
+                if switching && t == 0.0 {
+                    transform.source_offsets
+                } else {
+                    transform.rig_offsets
+                },
                 transform,
                 xf,
                 dirty_2x,
@@ -604,16 +633,25 @@ impl RigVectorRenderer {
         // Deform each end in its own rig, then interpolate in hotspot-relative space.
         // This keeps both endpoint poses continuous even when one ignores rotation.
         let hotspot = Vec2::new(hx, hy);
-        let point = |a, b| {
-            if !switching {
-                return Self::deform_pt(b, to_rig, transform, to_radial);
-            }
-            let a = Self::deform_pt(a, from_rig, transform, from_radial) - from_rig.hotspot;
-            let b = Self::deform_pt(b, to_rig, transform, to_radial) - to_rig.hotspot;
-            hotspot + a.lerp(b, t)
-        };
         let dot_colors = self.dot_colors(to_palette);
         for (index, layer) in pair.layers.iter().enumerate() {
+            let point = |a, b| {
+                let target = Self::deform_pt(b, to_rig, transform, to_radial)
+                    + transform
+                        .rig_offsets
+                        .offset(&to.rig_anchors, layer.shape, b, to_rig.hotspot);
+                if !switching {
+                    return target;
+                }
+                let source = Self::deform_pt(a, from_rig, transform, from_radial)
+                    + transform.source_offsets.offset(
+                        &from.rig_anchors,
+                        layer.shape,
+                        a,
+                        from_rig.hotspot,
+                    );
+                hotspot + (source - from_rig.hotspot).lerp(target - to_rig.hotspot, t)
+            };
             let Some(path) = layer.path(point, hotspot, transform.motion_sample, index == 0) else {
                 continue;
             };
@@ -686,13 +724,14 @@ impl Ink {
         pixmap: &mut Pixmap,
         mask: Option<&mut Pixmap>,
         opacity: f32,
+        hue: f32,
         draw: impl Fn(&mut Pixmap, &Paint),
     ) {
         let alpha = (self.alpha * opacity * 255.0).round() as u8;
         if alpha == 0 {
             return;
         }
-        let [r, g, b] = self.rgb;
+        let [r, g, b] = shift_hue(self.rgb, hue);
         let mut paint = Paint::default();
         paint.set_color_rgba8(r, g, b, alpha);
         draw(pixmap, &paint);
@@ -706,7 +745,7 @@ impl Ink {
                 return;
             }
             paint.blend_mode = tiny_skia::BlendMode::Plus;
-            let [r, g, b] = self.invert_rgb;
+            let [r, g, b] = shift_hue(self.invert_rgb, hue);
             paint.set_color_rgba8(r, g, b, (f32::from(alpha) * self.invert).round() as u8);
         }
         draw(mask, &paint);
@@ -804,30 +843,117 @@ impl Style {
         xf: Transform,
         dirty: &mut Option<[f32; 4]>,
     ) {
-        let pad = self.width * xf.sx.abs().max(xf.sy.abs()) * 0.5 + 4.0;
+        let hue = transform.motion_sample.hue_shift_deg;
+        let width = self.width * transform.motion_sample.stroke_scale.min(8.0);
+        let pad = width * xf.sx.abs().max(xf.sy.abs()) * 0.5 + 4.0;
         expand_transformed_bounds(dirty, path.bounds(), xf, pad);
         let opacity =
             transform.opacity * transform.motion_sample.opacity * transform.center_sample.opacity;
-        self.fill
-            .draw(pixmap, mask.as_deref_mut(), opacity, |target, paint| {
+        self.fill.draw(
+            pixmap,
+            mask.as_deref_mut(),
+            opacity,
+            hue,
+            |target, paint| {
                 target.fill_path(path, paint, FillRule::Winding, xf, None);
-            });
-        if self.stroke.alpha > 0.0 && self.width > 0.0 {
+            },
+        );
+        if self.stroke.alpha > 0.0 && width > 0.0 {
             let dash = self.dash.and_then(|d| {
                 let total = d.on + d.off;
                 let u = (transform.time_sec as f32 / d.period_sec.max(0.1)).rem_euclid(1.0);
                 StrokeDash::new(vec![d.on, d.off], u * total)
             });
             let stroke = Stroke {
-                width: self.width,
+                width,
                 line_cap: LineCap::Round,
                 line_join: LineJoin::Round,
                 dash,
                 ..Default::default()
             };
-            self.stroke.draw(pixmap, mask, opacity, |target, paint| {
-                target.stroke_path(path, paint, &stroke, xf, None);
-            });
+            self.stroke
+                .draw(pixmap, mask, opacity, hue, |target, paint| {
+                    target.stroke_path(path, paint, &stroke, xf, None);
+                });
+        }
+    }
+}
+
+// Rotate HSV hue, preserving the original black level and chroma.
+fn shift_hue(rgb: [u8; 3], degrees: f32) -> [u8; 3] {
+    if degrees == 0.0 {
+        return rgb;
+    }
+    let [r, g, b] = rgb.map(f32::from);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let chroma = max - min;
+    if chroma == 0.0 {
+        return rgb;
+    }
+    let sector = if max == r {
+        (g - b) / chroma
+    } else if max == g {
+        2.0 + (b - r) / chroma
+    } else {
+        4.0 + (r - g) / chroma
+    };
+    let h = (sector + degrees / 60.0).rem_euclid(6.0);
+    let x = chroma * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
+    let shifted = match h as u8 {
+        0 => [chroma, x, 0.0],
+        1 => [x, chroma, 0.0],
+        2 => [0.0, chroma, x],
+        3 => [0.0, x, chroma],
+        4 => [x, 0.0, chroma],
+        _ => [chroma, 0.0, x],
+    };
+    shifted.map(|v| (v + min).round() as u8)
+}
+
+/// Only the color surface is passed to this layer, never the inversion mask.
+fn draw_clicks(
+    target: &mut Pixmap,
+    transform: &FrameTransform,
+    color: [u8; 3],
+    center: Vec2,
+    size: f32,
+    density: f32,
+    dirty: &mut Option<[f32; 4]>,
+) {
+    let [r, g, b] = shift_hue(color, transform.motion_sample.hue_shift_deg);
+    let xf = Transform::identity();
+    let mut paint = Paint::default();
+    for click in transform.clicks {
+        let origin = center + click.offset * density;
+        let u = click.progress.clamp(0.0, 1.0);
+        let radius = (3.0 + 19.0 * u * (2.0 - u)) * size;
+        let alpha = |value: f32| (255.0 * transform.opacity * value).round() as u8;
+        if click.ripple > 0.0 {
+            if let Some(path) = PathBuilder::from_circle(origin.x, origin.y, radius) {
+                paint.set_color_rgba8(r, g, b, alpha(click.ripple));
+                let stroke = Stroke {
+                    width: size * (1.8 - u),
+                    ..Default::default()
+                };
+                target.stroke_path(&path, &paint, &stroke, xf, None);
+                expand_transformed_bounds(dirty, path.bounds(), xf, stroke.width + 1.0);
+            }
+        }
+        if click.particles > 0.0 {
+            // One batched path per button. Positions depend only on playback time.
+            let mut sparks = PathBuilder::new();
+            for i in 0..8 {
+                let angle = i as f32 * std::f32::consts::FRAC_PI_4 + 0.24;
+                let distance = radius * if i % 2 == 0 { 1.23 } else { 0.78 };
+                let p = origin + Vec2::from_angle(angle) * distance;
+                sparks.push_circle(p.x, p.y, size * (1.45 - u));
+            }
+            if let Some(path) = sparks.finish() {
+                paint.set_color_rgba8(r, g, b, alpha(click.particles));
+                target.fill_path(&path, &paint, FillRule::Winding, xf, None);
+                expand_transformed_bounds(dirty, path.bounds(), xf, 1.0);
+            }
         }
     }
 }
@@ -986,7 +1112,7 @@ impl CursorRenderer for RigVectorRenderer {
         kind: CursorKind,
         transform: &FrameTransform,
     ) -> Result<(), RenderError> {
-        // A trail borrows screen-relative history, so never cache a trailing frame.
+        // Screen-space effects borrow per-frame data and bypass the pose cache.
         // Only dashed shapes read time_sec; identical non-dashed poses are exact pixel matches.
         let time_sensitive = |k| {
             self.lookup_pack_cursor(k)
@@ -999,9 +1125,10 @@ impl CursorRenderer for RigVectorRenderer {
                     }
                 })
         };
-        let key = transform.trail.is_empty().then(|| {
+        let key = (!transform.has_screen_effects()).then(|| {
             let mut pose: FrameTransform<'static> = FrameTransform {
                 trail: &[],
+                clicks: &[],
                 ..*transform
             };
             if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
@@ -1016,51 +1143,22 @@ impl CursorRenderer for RigVectorRenderer {
         self.has_invert_mask = false;
         self.pixmap.fill(Color::TRANSPARENT);
 
-        let Some((resolved_cursor, _resolved_palette)) = self
-            .lookup_pack_cursor(kind)
-            .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
-        else {
+        let lookup =
+            |kind| Self::lookup_in_packs(&self.extra_packs, &self.default_pack, self.theme, kind);
+        let Some((cursor, palette)) = lookup(kind).or_else(|| lookup(CursorKind::Normal)) else {
             return Ok(());
         };
 
-        // Optional bitmap compatibility path: draw directly at hotspot without vector deformation or recoloring.
-        if let Some(bmp) = resolved_cursor.bitmap.clone() {
-            let hotspot = resolved_cursor.hotspot;
-            let canvas_size = self.active_pack().canvas_size.max(1.0);
-            let (frame_idx, frame_b64) = select_bitmap_frame(&bmp, transform.time_sec);
+        // Keep only the raster metadata. An animated bitmap can contain many encoded PNGs.
+        let bitmap = cursor.bitmap.as_ref().map(|bmp| {
+            let (frame_idx, frame_b64) = select_bitmap_frame(bmp, transform.time_sec);
             let cache_key = (kind, frame_idx);
             self.bitmap_cache
                 .entry(cache_key)
                 .or_insert_with(|| decode_bitmap_pixmap(frame_b64));
-            if let Some(Some(src)) = self.bitmap_cache.get(&cache_key) {
-                let logical_w = bmp.size.map(|s| s[0]).unwrap_or(canvas_size).max(1.0);
-                let logical_h = bmp.size.map(|s| s[1]).unwrap_or(canvas_size).max(1.0);
-                let sx = (logical_w * self.raster_scale()) / src.width().max(1) as f32;
-                let sy = (logical_h * self.raster_scale()) / src.height().max(1) as f32;
-                let cx = self.pixmap.width() as f32 * 0.5
-                    + transform.hotspot.x * self.output_scale.factor();
-                let cy = self.pixmap.height() as f32 * 0.5
-                    + transform.hotspot.y * self.output_scale.factor();
-                let tx = cx - hotspot[0] * self.raster_scale();
-                let ty = cy - hotspot[1] * self.raster_scale();
-                let xf = Transform::from_scale(sx, sy).post_translate(tx, ty);
-                let paint = PixmapPaint {
-                    opacity: transform.opacity.clamp(0.0, 1.0),
-                    quality: if bmp.pixelated {
-                        FilterQuality::Nearest
-                    } else {
-                        FilterQuality::Bilinear
-                    },
-                    ..PixmapPaint::default()
-                };
-                self.pixmap
-                    .draw_pixmap(0, 0, src.as_ref(), &paint, xf, None);
-            }
-            self.last_pose = key;
-            return Ok(());
-        }
-
-        let use_ssaa = self.supersample_2x;
+            (cache_key, cursor.hotspot, bmp.size, bmp.pixelated)
+        });
+        let use_ssaa = self.supersample_2x && (bitmap.is_none() || transform.has_screen_effects());
         let ssaa_scale = if use_ssaa { 2.0 } else { 1.0 };
 
         let mut target = if use_ssaa {
@@ -1088,36 +1186,29 @@ impl CursorRenderer for RigVectorRenderer {
         };
 
         let mut cached_invert_mask = self.invert_mask_pixmap.take();
-        // Borrow resolved geometry after taking the drawing target; no per-frame pack clones.
-        let Some((cursor, palette)) = self
-            .lookup_pack_cursor(kind)
-            .or_else(|| self.lookup_pack_cursor(CursorKind::Normal))
-        else {
-            // Preserve the allocated drawing surface if cursor resolution ever changes.
-            if use_ssaa {
-                self.ssaa_pixmap = Some(target);
-            } else {
-                self.pixmap = target;
-            }
-            self.invert_mask_pixmap = cached_invert_mask;
-            return Err(RenderError::Backend(
-                "resolved cursor unavailable".to_owned(),
-            ));
-        };
         let mut dirty_bounds: Option<[f32; 4]> = None;
 
         let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5
             + transform.hotspot * self.output_scale.factor() * ssaa_scale;
         let scale = (transform.scale * self.raster_scale() * ssaa_scale).max(0.05);
-        if !transform.trail.is_empty() {
+        if transform.has_screen_effects() {
             let (accent, _) = self.dot_colors(palette);
             draw_trail(
                 &mut target,
                 transform,
-                accent,
+                shift_hue(accent, transform.motion_sample.hue_shift_deg),
                 self.raster_scale(),
                 self.output_scale.factor(),
                 ssaa_scale,
+                &mut dirty_bounds,
+            );
+            draw_clicks(
+                &mut target,
+                transform,
+                accent,
+                center,
+                self.raster_scale() * ssaa_scale,
+                self.output_scale.factor() * ssaa_scale,
                 &mut dirty_bounds,
             );
         }
@@ -1126,10 +1217,13 @@ impl CursorRenderer for RigVectorRenderer {
             .filter(|&k| k != kind)
             .and_then(|k| self.lookup_pack_cursor(k).map(|(c, p)| (k, c, p)));
         let mut finished_mask: Option<Pixmap> = None;
-        if transform.motion_sample.dot_morph >= 1.0 {
+        if bitmap.is_some() {
+            // Composite the original bitmap after downsampling the effects below.
+        } else if transform.motion_sample.dot_morph >= 1.0 {
             let radius = transform.motion_sample.dot_radius * scale;
             if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
                 let (fill, edge) = self.dot_colors(palette);
+                let fill = shift_hue(fill, transform.motion_sample.hue_shift_deg);
                 let opacity = (transform.opacity
                     * transform.motion_sample.opacity
                     * transform.center_sample.opacity
@@ -1146,15 +1240,17 @@ impl CursorRenderer for RigVectorRenderer {
                 );
                 paint.set_color_rgba8(edge[0], edge[1], edge[2], opacity);
                 let stroke = Stroke {
-                    width: 1.25 * scale,
+                    width: 1.25 * scale * transform.motion_sample.stroke_scale.min(8.0),
                     ..Default::default()
                 };
-                target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                if stroke.width > 0.0 {
+                    target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                }
                 expand_transformed_bounds(
                     &mut dirty_bounds,
                     path.bounds(),
                     Transform::identity(),
-                    scale + 2.0,
+                    stroke.width * 0.5 + 2.0,
                 );
             }
         } else if source.is_some() || transform.motion_sample.dot_morph > 0.0 {
@@ -1226,6 +1322,7 @@ impl CursorRenderer for RigVectorRenderer {
                 palette,
                 cursor.resolved_rig(),
                 cursor.is_radial(kind),
+                transform.rig_offsets,
                 transform,
                 xf,
                 &mut dirty_bounds,
@@ -1306,6 +1403,35 @@ impl CursorRenderer for RigVectorRenderer {
         } else {
             self.pixmap = target;
         }
+        // Optional bitmap compatibility path: draw directly at hotspot without vector deformation or recoloring.
+        if let Some((cache_key, hotspot, size, pixelated)) = bitmap {
+            let canvas_size = self.active_pack().canvas_size.max(1.0);
+            if let Some(Some(src)) = self.bitmap_cache.get(&cache_key) {
+                let logical_w = size.map(|s| s[0]).unwrap_or(canvas_size).max(1.0);
+                let logical_h = size.map(|s| s[1]).unwrap_or(canvas_size).max(1.0);
+                let sx = (logical_w * self.raster_scale()) / src.width().max(1) as f32;
+                let sy = (logical_h * self.raster_scale()) / src.height().max(1) as f32;
+                let cx = self.pixmap.width() as f32 * 0.5
+                    + transform.hotspot.x * self.output_scale.factor();
+                let cy = self.pixmap.height() as f32 * 0.5
+                    + transform.hotspot.y * self.output_scale.factor();
+                let tx = cx - hotspot[0] * self.raster_scale();
+                let ty = cy - hotspot[1] * self.raster_scale();
+                let xf = Transform::from_scale(sx, sy).post_translate(tx, ty);
+                let paint = PixmapPaint {
+                    opacity: (transform.opacity * transform.motion_sample.opacity).clamp(0.0, 1.0),
+                    quality: if pixelated {
+                        FilterQuality::Nearest
+                    } else {
+                        FilterQuality::Bilinear
+                    },
+                    ..PixmapPaint::default()
+                };
+                self.pixmap
+                    .draw_pixmap(0, 0, src.as_ref(), &paint, xf, None);
+            }
+        }
+
         self.last_pose = key;
         Ok(())
     }

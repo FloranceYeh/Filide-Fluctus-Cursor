@@ -1,4 +1,5 @@
 //! Shared desktop and settings-preview input animations.
+use crate::transform::ClickEffect;
 use crate::{FrameTransform, RigVectorRenderer};
 use cursor_core::{
     ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionRegistry, MotionStyle,
@@ -8,6 +9,9 @@ use cursor_core::{
 #[derive(Debug, Default)]
 pub struct PointerAnimator {
     pub movement: MovePlayer,
+    pub(crate) context: cursor_core::ContextPlayer,
+    // At most one burst per physical button. Retain storage between frames.
+    clicks: Vec<ClickEffect>,
     inertia: VisualInertia,
     heading_angle: f32,
     heading_vel: f32,
@@ -23,6 +27,7 @@ pub struct PointerAnimator {
 struct ButtonPlayers {
     spring: Spring1D,
     click: SlotPlayer,
+    origin: glam::Vec2,
     double: SlotPlayer,
     long: SlotPlayer,
 }
@@ -31,8 +36,10 @@ impl PointerAnimator {
     /// Discard input and trail history while retaining the configured move binding.
     pub fn reset(&mut self) {
         self.movement.reset();
+        self.context.reset();
         *self = Self {
             movement: std::mem::take(&mut self.movement),
+            context: std::mem::take(&mut self.context),
             ..Default::default()
         };
     }
@@ -176,7 +183,14 @@ impl PointerAnimator {
         }
         frame.angle_rad = self.heading_angle + frame.scroll_angle;
         self.step_buttons(snap, dt, config, registry, &mut frame);
-        let active = self.movement.is_active()
+        let context = self
+            .context
+            .step(snap, self.gestures.dragging(), config.idle_sleep_after_ms);
+        if let Some((sample, pivot)) = context {
+            frame.apply_sample(sample, pivot);
+        }
+        let active = context.is_some()
+            || self.movement.is_active()
             || self.scroll_spinner.is_moving()
             || self.scroll_player.is_active()
             || self.buttons.iter().any(|button| {
@@ -190,6 +204,7 @@ impl PointerAnimator {
             || (follow_enabled && !config.inertia.heading_hold && self.heading_angle.abs() > 0.008)
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
+        frame.clicks = &self.clicks;
         (frame, active)
     }
 
@@ -201,6 +216,7 @@ impl PointerAnimator {
         registry: &MotionRegistry,
         frame: &mut FrameTransform,
     ) {
+        self.clicks.clear();
         let click = &config.click_feedback;
         let gesture = &config.gestures;
         let energy = click.rebound_energy.clamp(0.0, 4.0) * 0.1;
@@ -282,6 +298,7 @@ impl PointerAnimator {
                 players.long.cancel();
                 players.double.trigger(220, 1.0);
             } else if single.is_some() && events.clicked {
+                players.origin = snap.position;
                 players.click.trigger(180, 1.0);
             }
             if long.is_some() && events.long_press_triggered {
@@ -301,6 +318,14 @@ impl PointerAnimator {
                 };
                 if let Some((u, _)) = player.step(dt) {
                     let sample = motion.sample(u, &config.effective_motion_params(motion));
+                    if sample.ripple_opacity > 0.0 || sample.particle_opacity > 0.0 {
+                        self.clicks.push(ClickEffect {
+                            offset: players.origin - snap.position,
+                            progress: u,
+                            ripple: sample.ripple_opacity,
+                            particles: sample.particle_opacity,
+                        });
+                    }
                     frame.apply_sample(sample, motion.pivot);
                 }
             }

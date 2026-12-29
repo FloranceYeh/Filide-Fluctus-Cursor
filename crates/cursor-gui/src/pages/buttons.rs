@@ -248,57 +248,33 @@ impl SettingsApp {
             (ButtonAnimTab::Left, ButtonEventSubTab::Click) => {
                 self.dirty |= button_anim_card(
                     ui,
-                    "left_anim",
                     "click_left",
                     "左键单击",
                     "主要点按与拖拽触发",
                     &click_groups,
-                    &mut self.config.motion_bindings,
-                    &mut self.config.click_feedback.left,
-                    &mut self.config.click_feedback.left_curve,
-                    &mut self.config.click_feedback.left_strength,
-                    self.config.click_feedback.rebound_energy,
-                    &mut self.preview_renderer,
-                    self.config.theme,
-                    self.config.cursor_seed_color,
+                    &mut self.config,
                     tokens,
                 );
             }
             (ButtonAnimTab::Right, ButtonEventSubTab::Click) => {
                 self.dirty |= button_anim_card(
                     ui,
-                    "right_anim",
                     "click_right",
                     "右键单击",
                     "菜单呼出与次要操作",
                     &click_groups,
-                    &mut self.config.motion_bindings,
-                    &mut self.config.click_feedback.right,
-                    &mut self.config.click_feedback.right_curve,
-                    &mut self.config.click_feedback.right_strength,
-                    self.config.click_feedback.rebound_energy,
-                    &mut self.preview_renderer,
-                    self.config.theme,
-                    self.config.cursor_seed_color,
+                    &mut self.config,
                     tokens,
                 );
             }
             (ButtonAnimTab::Middle, ButtonEventSubTab::Click) => {
                 self.dirty |= button_anim_card(
                     ui,
-                    "middle_anim",
                     "click_middle",
                     "中键单击",
                     "滚轮按下与中键操作",
                     &click_groups,
-                    &mut self.config.motion_bindings,
-                    &mut self.config.click_feedback.middle,
-                    &mut self.config.click_feedback.middle_curve,
-                    &mut self.config.click_feedback.middle_strength,
-                    self.config.click_feedback.rebound_energy,
-                    &mut self.preview_renderer,
-                    self.config.theme,
-                    self.config.cursor_seed_color,
+                    &mut self.config,
                     tokens,
                 );
             }

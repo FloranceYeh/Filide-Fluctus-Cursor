@@ -3,6 +3,84 @@ use serde::{Deserialize, Serialize};
 
 use crate::CursorKind;
 
+pub const MAX_ANCHORS: usize = 8;
+
+/// Radial influence in pack coordinates, limited to the listed vector layers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RigAnchor {
+    pub position: [f32; 2],
+    pub radius: f32,
+    pub shapes: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<usize>,
+    pub response_speed: f32,
+    pub damping: f32,
+    pub max_offset: f32,
+}
+
+impl RigAnchor {
+    pub(crate) fn valid(&self, index: usize, shape_count: usize) -> bool {
+        self.position.iter().all(|v| v.is_finite())
+            && self.radius.is_finite()
+            && self.radius > 0.0
+            && !self.shapes.is_empty()
+            && self.shapes.len() <= shape_count
+            && self.shapes.iter().all(|&i| i < shape_count)
+            && self.parent.map_or(true, |parent| parent < index)
+            && (1.0..=38.0).contains(&self.response_speed)
+            && (0.28..=1.2).contains(&self.damping)
+            && (0.0..=24.0).contains(&self.max_offset)
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct RigOffsets([Vec2; MAX_ANCHORS]);
+
+impl RigOffsets {
+    pub fn offset(&self, anchors: &[RigAnchor], shape: usize, point: Vec2, hotspot: Vec2) -> Vec2 {
+        let mut offset = Vec2::ZERO;
+        for (anchor, &delta) in anchors.iter().zip(&self.0) {
+            if delta == Vec2::ZERO || !anchor.shapes.contains(&shape) {
+                continue;
+            }
+            let distance = point.distance(Vec2::from_array(anchor.position));
+            let weight = (1.0 - distance / anchor.radius.max(0.001)).clamp(0.0, 1.0);
+            offset += delta * weight * weight * (3.0 - 2.0 * weight);
+        }
+        // Pin the hotspot and prevent crossing it even with overlapping influences.
+        if offset != Vec2::ZERO {
+            offset = offset.clamp_length_max(point.distance(hotspot) * 0.5);
+        }
+        offset
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct SecondaryRig {
+    springs: [crate::VisualInertia; MAX_ANCHORS],
+}
+
+impl SecondaryRig {
+    pub fn step(&mut self, anchors: &[RigAnchor], velocity: Vec2, dt: f32) -> RigOffsets {
+        let mut offsets = RigOffsets::default();
+        for (i, (spring, anchor)) in self.springs.iter_mut().zip(anchors).enumerate() {
+            let amount = spring.step_tuned(velocity, dt, anchor.response_speed, anchor.damping);
+            let inherited = anchor
+                .parent
+                .and_then(|p| offsets.0.get(p))
+                .copied()
+                .unwrap_or_default();
+            if spring.is_settled(0.001) && velocity.length_squared() < 1.0 {
+                spring.reset();
+                offsets.0[i] = inherited;
+            } else {
+                offsets.0[i] = inherited + amount.clamp_length_max(1.0) * anchor.max_offset;
+            }
+        }
+        offsets
+    }
+}
+
 /// Geometric reference frame for a cursor shape.
 /// All rotations, scales, squeezes, and inertia drags are defined relative to this rig.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

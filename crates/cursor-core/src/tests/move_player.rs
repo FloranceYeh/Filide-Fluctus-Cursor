@@ -1,5 +1,6 @@
 use super::*;
-use crate::MotionPack;
+use crate::{MotionPack, ParamValue};
+use std::collections::BTreeMap;
 
 #[allow(clippy::expect_used)]
 fn setup(id: &str) -> (Config, MotionRegistry, MovePlayer) {
@@ -132,4 +133,57 @@ fn overrides_warps_and_disable_clear_trail_state() {
     assert!(!player.is_bound());
     assert!(!player.is_active());
     assert!(player.step(&snap, 0.01).is_neutral());
+}
+
+#[test]
+fn direct_inputs_use_shortest_signed_turn_and_clear_after_stop() {
+    let (_, _, mut player) = setup("kinetic-ink");
+    let mut snap = CursorSnapshot::default();
+    let v = |angle: f32| Vec2::from_angle(angle.to_radians()) * 800.0;
+    let first = advance(&mut player, &mut snap, v(179.0), 0.01);
+    assert!((first.scale_along - 1.08).abs() < 1e-5);
+    assert_eq!(first.stroke_scale, 1.0);
+    assert_eq!(first.hue_shift_deg, 0.0);
+    let turn = advance(&mut player, &mut snap, v(-179.0), 0.01);
+    assert!((turn.hue_shift_deg - 65.0 * 200.0 / 900.0).abs() < 0.001);
+    assert!(turn.shear > 0.0 && turn.stroke_scale > 1.0);
+    let reverse = advance(&mut player, &mut snap, v(179.0), 0.01);
+    assert!((turn.shear + reverse.shear).abs() < 1e-5);
+    let stop = advance(&mut player, &mut snap, Vec2::ZERO, 0.01);
+    assert_eq!(stop.stroke_scale, 1.32);
+    assert_eq!(stop.shear, 0.0);
+    assert!(player.is_active());
+    assert!(advance(&mut player, &mut snap, Vec2::ZERO, 0.01).is_neutral());
+    assert!(!player.is_active());
+    advance(&mut player, &mut snap, v(30.0), 0.3);
+    assert_eq!(
+        advance(&mut player, &mut snap, v(-90.0), 0.01).stroke_scale,
+        1.0
+    );
+}
+
+#[test]
+fn physical_curve_runs_below_threshold_in_mixed_motion() -> Result<(), String> {
+    let mut registry = MotionRegistry::with_builtin();
+    registry.register_pack(MotionPack::from_json_str(
+        r#"{
+        "name":"mixed", "motions":[{"name":"mixed", "id":"mixed", "applies_to":["move"],
+        "move_driver":"threshold", "channels":{
+            "opacity":{"input":"speed", "range":[0,400], "keys":[[0,1],[1,0.5]]},
+            "rotate_deg":{"keys":[[0,10],[1,45]]}
+        }}]}"#,
+    )?);
+    let mut config = Config::default();
+    config.motion_bindings.insert("move".into(), "mixed".into());
+    let mut player = MovePlayer::default();
+    player.configure(&config, &registry);
+    let sample = advance(
+        &mut player,
+        &mut CursorSnapshot::default(),
+        Vec2::X * 200.0,
+        0.01,
+    );
+    assert_eq!(sample.opacity, 0.75);
+    assert_eq!(sample.rotate_deg, 0.0);
+    Ok(())
 }

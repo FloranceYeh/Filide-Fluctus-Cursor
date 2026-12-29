@@ -350,6 +350,30 @@ fn renders_inline_png_bitmap_directly() {
         .chunks_exact(4)
         .any(|p| p[0] > 200 && p[1] < 20 && p[2] < 20 && p[3] > 200);
     assert!(has_red, "expected rendered red bitmap pixels");
+    let original = px.to_vec();
+    let effect = crate::transform::ClickEffect {
+        offset: Vec2::ZERO,
+        progress: 0.5,
+        ripple: 1.0,
+        particles: 1.0,
+    };
+    for ssaa in [false, true] {
+        renderer.set_supersample_2x(ssaa);
+        renderer
+            .render_frame(
+                CursorKind::Normal,
+                &FrameTransform {
+                    clicks: &[effect],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_ne!(original, renderer.frame_pixels());
+        renderer
+            .render_frame(CursorKind::Normal, &FrameTransform::default())
+            .unwrap();
+        assert_eq!(original, renderer.frame_pixels());
+    }
 }
 
 #[test]
@@ -598,6 +622,53 @@ fn opposite_winding_and_shifted_curve_start_preserve_a_hole() -> Result<(), Rend
         assert_eq!(alpha(48), 0, "hole at {t}");
         assert_eq!(alpha(38), 255, "upper curve at {t}");
         assert_eq!(alpha(58), 255, "lower curve at {t}");
+    }
+    Ok(())
+}
+
+#[test]
+fn mapped_ink_changes_stroke_coverage_and_hue_for_both_pivots() -> Result<(), RenderError> {
+    use cursor_core::MotionSample;
+    assert_eq!(shift_hue([200, 50, 50], -120.0), [50, 50, 200]);
+    assert_eq!(shift_hue([127; 3], 45.0), [127; 3]);
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
+    let mut pack = renderer.active_pack().clone();
+    let normal = pack
+        .cursors
+        .light
+        .get_mut(&CursorKind::Normal)
+        .ok_or_else(|| RenderError::Backend("missing normal cursor".into()))?;
+    normal.shapes.truncate(1);
+    let shape = &mut normal.shapes[0];
+    shape.stroke = Some(ColorRef::Rgb([255, 0, 0]));
+    shape.fill = None;
+    shape.recolorable = false;
+    shape.invert = cursor_core::InvertTarget::Stroke;
+    renderer.set_pack(pack);
+    for ssaa in [false, true] {
+        renderer.set_supersample_2x(ssaa);
+        let mut pose = FrameTransform::default();
+        let coverage = |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u32::from(p[3])).sum::<u32>();
+        renderer.render_frame(CursorKind::Normal, &pose)?;
+        let original = coverage(renderer.frame_pixels());
+        assert!(original > 0);
+        for pivot in [MotionPivot::Hotspot, MotionPivot::VisualCenter] {
+            pose.apply_sample(
+                MotionSample {
+                    stroke_scale: 1.25,
+                    hue_shift_deg: 60.0,
+                    ..Default::default()
+                },
+                pivot,
+            );
+        }
+        renderer.render_frame(CursorKind::Normal, &pose)?;
+        assert!(coverage(renderer.frame_pixels()) > original);
+        assert!(renderer
+            .frame_pixels()
+            .chunks_exact(4)
+            .any(|p| p == [0, 255, 0, 255]));
+        assert_eq!(renderer.invert_mask(), Some(renderer.frame_pixels()));
     }
     Ok(())
 }

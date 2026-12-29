@@ -212,7 +212,7 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
             pace == PaceMode::Active,
             true,
         ) {
-            let late_latch = frame.transform.trail.is_empty();
+            let late_latch = !frame.transform.has_screen_effects();
             renderer.render_frame(frame.kind, &frame.transform)?;
             let (w, h) = renderer.frame_size();
             presenter.present_cursor(CursorFrame {

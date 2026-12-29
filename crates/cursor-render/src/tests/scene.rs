@@ -1,4 +1,5 @@
 use super::*;
+use crate::CursorRenderer;
 use cursor_core::{MotionPack, MotionPivot, ThemeVariant};
 use glam::Vec2;
 
@@ -78,5 +79,154 @@ fn wake_preserves_new_input_and_finishes_old_playback() -> Result<(), crate::Ren
         .transform;
     assert!(pose.morph_from.is_none());
     assert!(pose.motion_sample.is_neutral(), "{pose:?}");
+    Ok(())
+}
+
+#[test]
+fn context_priority_drag_latching_and_loop_reentry() -> Result<(), String> {
+    let mut config = Config::default();
+    let mut registry = MotionRegistry::with_builtin();
+    for (i, slot) in cursor_core::context::CONTEXT_SLOTS.into_iter().enumerate() {
+        let id = i + 1;
+        registry.register_pack(MotionPack::from_json_str(&format!(r#"{{"name":"{slot}","motions":[{{
+            "id":"{slot}","name":"{slot}","applies_to":["context"],
+            "channels":{{"hue_shift_deg":{{"keys":[[0,{id}]]}},"opacity":{{"keys":[[0,1],[0.5,0.5],[1,1]]}}}}
+        }}]}}"#))?);
+        config.motion_bindings.insert(slot.into(), slot.into());
+    }
+    config.transition.enabled = false;
+    let renderer =
+        RigVectorRenderer::new(96, 96, ThemeVariant::Light).map_err(|e| e.to_string())?;
+    let mut scene = SceneAnimator::new(&config, &registry);
+    let mut snap = CursorSnapshot::default();
+    let mut step = |kind, down, x, dt: f32| {
+        snap.timestamp_sec += f64::from(dt);
+        snap.kind = kind;
+        snap.buttons.left = down;
+        snap.position.x = x;
+        let frame = scene.step(&snap, dt, &config, &registry, &renderer);
+        frame.transform.motion_sample
+    };
+    use CursorKind::*;
+    assert_eq!(step(Normal, false, 0.0, 0.01).hue_shift_deg, 0.0);
+    assert_eq!(step(Normal, false, 0.0, 0.15).hue_shift_deg, 1.0);
+    assert!((step(Normal, false, 0.0, 1.8).opacity - 0.5).abs() < 1e-5);
+    assert_eq!(step(Pointer, false, 0.0, 0.01).hue_shift_deg, 4.0);
+    assert_eq!(step(Pointer, true, 0.0, 0.01).hue_shift_deg, 0.0);
+    assert_eq!(step(Text, true, 1.0, 0.01).hue_shift_deg, 0.0);
+    assert_eq!(step(Text, true, 40.0, 0.01).hue_shift_deg, 3.0);
+    assert_eq!(step(VerticalText, true, 0.0, 0.01).hue_shift_deg, 3.0);
+    assert_eq!(step(Normal, true, 0.0, 0.01).hue_shift_deg, 2.0);
+    assert_eq!(step(Wait, true, 0.0, 0.01).hue_shift_deg, 5.0);
+    assert_eq!(step(Progress, false, 0.0, 0.01).hue_shift_deg, 5.0);
+    assert_eq!(step(Grabbing, false, 0.0, 0.01).hue_shift_deg, 2.0);
+    assert_eq!(step(Normal, false, 0.0, 0.01).hue_shift_deg, 0.0);
+    assert!(scene.idle_delay().is_some());
+    config.motion_bindings.clear();
+    scene.configure(&config, &registry);
+    assert!(scene.idle_delay().is_none());
+    // Flush the last release spring before the pacer returns to idle.
+    snap.timestamp_sec += 3.0;
+    assert!(scene.step(&snap, 3.0, &config, &registry, &renderer).active);
+    snap.timestamp_sec += 0.01;
+    assert!(
+        !scene
+            .step(&snap, 0.01, &config, &registry, &renderer)
+            .active
+    );
+    Ok(())
+}
+
+#[test]
+fn clicks_stay_at_press_location_without_touching_invert_mask() -> Result<(), crate::RenderError> {
+    let mut config = Config::default();
+    config
+        .motion_bindings
+        .insert("click_left".into(), "click-sparks".into());
+    let registry = MotionRegistry::with_builtin();
+    for ssaa in [false, true] {
+        let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
+        renderer.set_supersample_2x(ssaa);
+        let mut scene = SceneAnimator::new(&config, &registry);
+        let mut snap = CursorSnapshot::default();
+        snap.buttons.left = true;
+        let first = scene.step(&snap, 0.01, &config, &registry, &renderer);
+        assert_eq!(first.transform.clicks[0].offset, Vec2::ZERO);
+        snap.position.x = 30.0;
+        snap.timestamp_sec = 0.04;
+        let frame = scene.step(&snap, 0.04, &config, &registry, &renderer);
+        assert!(frame.active && frame.transform.has_screen_effects());
+        assert_eq!(frame.transform.hotspot, Vec2::ZERO);
+        assert_eq!(frame.transform.clicks.len(), 1);
+        let click = frame.transform.clicks[0];
+        assert_eq!(click.offset, -snap.position);
+        assert!(click.ripple > 0.0 && click.particles > 0.0);
+        let base = FrameTransform {
+            clicks: &[],
+            ..frame.transform
+        };
+        renderer.render_frame(frame.kind, &base)?;
+        let before = renderer.frame_pixels().to_vec();
+        let mask = renderer.invert_mask().map(<[u8]>::to_vec);
+        assert!(mask.is_some());
+        for (ripple, particles) in [(0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
+            let clicks = [crate::transform::ClickEffect {
+                ripple,
+                particles,
+                ..click
+            }];
+            renderer.render_frame(
+                frame.kind,
+                &FrameTransform {
+                    clicks: &clicks,
+                    ..base
+                },
+            )?;
+            assert_ne!(before.as_slice(), renderer.frame_pixels());
+            assert_eq!(renderer.invert_mask(), mask.as_deref());
+        }
+        snap.timestamp_sec += 1.0;
+        snap.buttons.left = false;
+        let finished = scene.step(&snap, 1.0, &config, &registry, &renderer);
+        assert!(!finished.transform.has_screen_effects());
+        renderer.render_frame(finished.kind, &finished.transform)?;
+        assert_eq!(renderer.frame_pixels(), before);
+    }
+    Ok(())
+}
+
+#[test]
+fn outgoing_anchors_are_preserved_for_morph_and_cleared_on_reset() -> Result<(), crate::RenderError>
+{
+    let config = Config::default();
+    let registry = MotionRegistry::with_builtin();
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Dark)?;
+    let mut scene = SceneAnimator::new(&config, &registry);
+    scene.reset_transition(CursorKind::Help);
+    let mut snap = CursorSnapshot {
+        kind: CursorKind::Help,
+        velocity: Vec2::X * 900.0,
+        ..Default::default()
+    };
+    let frame = scene.step(&snap, 0.04, &config, &registry, &renderer);
+    let offset = frame.transform.rig_offsets;
+    assert_ne!(offset, Default::default());
+    renderer.render_frame(frame.kind, &frame.transform)?;
+    let deformed = renderer.frame_pixels().to_vec();
+    renderer.render_frame(
+        frame.kind,
+        &FrameTransform {
+            rig_offsets: Default::default(),
+            ..frame.transform
+        },
+    )?;
+    assert_ne!(deformed, renderer.frame_pixels());
+    snap.kind = CursorKind::Normal;
+    let frame = scene.step(&snap, 0.01, &config, &registry, &renderer);
+    assert_eq!(frame.transform.source_offsets, offset);
+    assert_eq!(frame.transform.rig_offsets, Default::default());
+    scene.reset_pointer();
+    let frame = scene.step(&snap, 0.01, &config, &registry, &renderer);
+    assert_eq!(frame.transform.source_offsets, Default::default());
     Ok(())
 }

@@ -90,13 +90,14 @@ fn clamps_float_override_and_rejects_invalid_bounds() {
 fn builtin_fluctus_motion_pack_is_valid_and_complete() {
     let pack = MotionPack::builtin();
     assert_eq!(pack.name, "Fluctus Motion");
-    assert_eq!(pack.motions_for(MotionEventKind::Move).len(), 4);
+    assert_eq!(pack.motions_for(MotionEventKind::Move).len(), 5);
     assert_eq!(pack.motions_for(MotionEventKind::Switch).len(), 4);
-    assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 4);
+    assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 5);
     assert_eq!(pack.motions_for(MotionEventKind::Scroll).len(), 1);
     assert_eq!(pack.motions_for(MotionEventKind::Finder).len(), 1);
     assert_eq!(pack.motions_for(MotionEventKind::DoubleClick).len(), 1);
     assert_eq!(pack.motions_for(MotionEventKind::LongPress).len(), 1);
+    assert_eq!(pack.motions_for(MotionEventKind::Context).len(), 2);
     assert_eq!(pack.presets.len(), 13);
     for binding in pack.presets.values() {
         assert!(
@@ -111,7 +112,7 @@ fn builtin_fluctus_motion_pack_is_valid_and_complete() {
 #[allow(clippy::expect_used)]
 fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
     let mut registry = MotionRegistry::with_builtin();
-    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 4);
+    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 5);
 
     let left = registry
         .preset("click_left")
@@ -171,7 +172,7 @@ fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
     .expect("override pack");
     registry.register_pack(override_pack);
     assert_eq!(registry.get("squeeze").expect("squeeze").name, "强力收缩");
-    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 5);
+    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 6);
 }
 
 #[test]
@@ -395,4 +396,32 @@ fn slot_player_hold_stays_at_end_until_released() {
     assert!(!p.is_active());
     assert!(!p.is_holding());
     assert!(p.step(0.01).is_none());
+}
+
+#[test]
+fn invalid_physical_ranges_and_incompatible_events_are_rejected() -> Result<(), String> {
+    let registry = MotionRegistry::with_builtin();
+    let mut motion = registry
+        .get("kinetic-ink")
+        .ok_or("missing kinetic motion")?
+        .clone();
+    for range in [
+        None,
+        Some([1.0, 1.0]),
+        Some([9.0, 2.0]),
+        Some([0.0, f32::INFINITY]),
+    ] {
+        motion
+            .channels
+            .get_mut(&MotionChannel::ScaleAlong)
+            .ok_or("scale")?
+            .range = range;
+        assert!(motion.validate().is_err());
+    }
+    for id in ["kinetic-ink", "click-sparks"] {
+        let mut motion = registry.get(id).ok_or("missing built-in")?.clone();
+        motion.applies_to = vec![MotionEventKind::Context];
+        assert!(motion.validate().is_err());
+    }
+    Ok(())
 }

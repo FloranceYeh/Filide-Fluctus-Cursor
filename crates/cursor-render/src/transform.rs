@@ -3,11 +3,23 @@ use cursor_core::{
 };
 use glam::Vec2;
 
+/// A bounded press burst, positioned relative to this frame's pointer in logical units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClickEffect {
+    pub offset: Vec2,
+    pub progress: f32,
+    pub ripple: f32,
+    pub particles: f32,
+}
+
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameTransform<'a> {
     /// Screen-relative offsets in logical animation units. Radii use pack units.
     pub trail: &'a [TrailPoint],
+    pub clicks: &'a [ClickEffect],
+    pub rig_offsets: cursor_core::RigOffsets,
+    pub source_offsets: cursor_core::RigOffsets,
     /// Hotspot displacement from the frame center, in logical animation units.
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
@@ -49,6 +61,11 @@ pub struct FrameTransform<'a> {
 }
 
 impl FrameTransform<'_> {
+    /// Screen-space history must be submitted at the input position it was sampled at.
+    pub fn has_screen_effects(&self) -> bool {
+        !self.trail.is_empty() || !self.clicks.is_empty()
+    }
+
     /// Fold in playback order. Each slot chooses its own pivot.
     pub(crate) fn apply_sample(&mut self, sample: MotionSample, pivot: MotionPivot) {
         if pivot == MotionPivot::VisualCenter {
@@ -70,6 +87,10 @@ impl FrameTransform<'_> {
             // Keep global opacity, screen translation, and dot/trail channels strictly once.
             let global_part = MotionSample {
                 opacity: sample.opacity,
+                stroke_scale: sample.stroke_scale,
+                hue_shift_deg: sample.hue_shift_deg,
+                ripple_opacity: sample.ripple_opacity,
+                particle_opacity: sample.particle_opacity,
                 translate_screen_x: sample.translate_screen_x,
                 translate_screen_y: sample.translate_screen_y,
                 dot_morph: sample.dot_morph,
@@ -103,6 +124,9 @@ impl Default for FrameTransform<'_> {
     fn default() -> Self {
         Self {
             trail: &[],
+            clicks: &[],
+            rig_offsets: Default::default(),
+            source_offsets: Default::default(),
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
             angle_rad: 0.0,

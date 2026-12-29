@@ -1,8 +1,6 @@
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionRegistry, MotionStyle,
-    ThemeVariant,
 };
-use cursor_render::RigVectorRenderer;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, semibold_family, Md3Tokens};
@@ -582,32 +580,40 @@ pub(crate) fn curve_selector(
     changed
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn button_anim_card(
     ui: &mut egui::Ui,
-    id_salt: &str,
     slot_key: &str,
     title: &str,
     subtitle: &str,
     click_groups: &[(String, Vec<&cursor_core::MotionDef>)],
-    motion_bindings: &mut std::collections::BTreeMap<String, String>,
-    action: &mut ButtonAction,
-    curve: &mut MotionCurve,
-    strength: &mut f32,
-    _rebound: f32,
-    _renderer: &mut RigVectorRenderer,
-    _theme: ThemeVariant,
-    _seed: [u8; 3],
+    config: &mut Config,
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
     md3_card(ui, tokens, |ui| {
         animation_header(ui, title, subtitle, tokens);
-        let default_action = match id_salt {
-            "middle_anim" => ButtonAction::Squeeze,
-            "right_anim" => ButtonAction::Secondary,
-            _ => ButtonAction::Primary,
+        let feedback = &mut config.click_feedback;
+        let (action, curve, strength, default_action) = match slot_key {
+            "click_middle" => (
+                &mut feedback.middle,
+                &mut feedback.middle_curve,
+                &mut feedback.middle_strength,
+                ButtonAction::Squeeze,
+            ),
+            "click_right" => (
+                &mut feedback.right,
+                &mut feedback.right_curve,
+                &mut feedback.right_strength,
+                ButtonAction::Secondary,
+            ),
+            _ => (
+                &mut feedback.left,
+                &mut feedback.left_curve,
+                &mut feedback.left_strength,
+                ButtonAction::Primary,
+            ),
         };
+        let motion_bindings = &mut config.motion_bindings;
         let mut enabled = *action != ButtonAction::None;
         if md3_switch_row(ui, "启用点击动画", "", &mut enabled, tokens) {
             *action = if enabled {
@@ -641,7 +647,7 @@ pub(crate) fn button_anim_card(
                 .and_then(|id| motions.iter().position(|m| m.id == id));
             if let Some(clicked_idx) = dashed_collapsible_chip_box(
                 ui,
-                &format!("btn_action_chips_{id_salt}_{pack_source}"),
+                &format!("btn_action_chips_{slot_key}_{pack_source}"),
                 &items,
                 selected_idx,
                 pack_source,
@@ -659,7 +665,19 @@ pub(crate) fn button_anim_card(
             }
         }
         ui.add_space(6.0);
-        changed |= curve_field(ui, "响应曲线", id_salt, curve, tokens, curve_preview);
+        if let Some(motion) = click_groups
+            .iter()
+            .flat_map(|(_, group)| group.iter().copied())
+            .find(|m| {
+                Some(m.id.as_str()) == selected_motion_id.as_deref()
+                    && m.operator.is_none()
+                    && !m.channels.is_empty()
+            })
+        {
+            changed |= render_motion_params(ui, slot_key, motion, config, tokens);
+            return;
+        }
+        changed |= curve_field(ui, "响应曲线", slot_key, curve, tokens, curve_preview);
         ui.add_space(6.0);
         field_label(ui, "强度", tokens);
         changed |= ui

@@ -3,6 +3,7 @@
 //! OS-agnostic simulation, policy, and configuration types for Filide-Fluctus-Cursor.
 
 pub mod config;
+pub mod context;
 pub mod coordinates;
 pub mod finder;
 pub mod inertia;
@@ -24,14 +25,15 @@ pub use config::{
     InertiaConfig, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig, ThemeVariant,
     TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
+pub use context::ContextPlayer;
 pub use coordinates::{CoordinateScale, MotionCoordinates};
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
 pub use motion_pack::{
     ButtonGestureEvents, ChannelTrack, EventBinding, GestureButton, Interpolation, MotionChannel,
-    MotionDef, MotionEventKind, MotionPack, MotionPivot, MotionRegistry, MotionSample, MoveDriver,
-    ParamKind, ParamOption, ParamSchema, ParamValue, PointerGestureDetector, SlotPlayer,
-    MOTION_PACK_FORMAT_VERSION,
+    MotionDef, MotionEventKind, MotionInput, MotionPack, MotionPivot, MotionRegistry, MotionSample,
+    MoveDriver, ParamKind, ParamOption, ParamSchema, ParamValue, PointerGestureDetector,
+    SlotPlayer, MOTION_PACK_FORMAT_VERSION,
 };
 pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};
@@ -42,7 +44,10 @@ pub use pack::{
 };
 pub use policy::{resolve_display_mode, CursorDisplayMode, VisibilityContext};
 pub use presentation::PresentationGate;
-pub use rig::{AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot};
+pub use rig::{
+    AnimationTrack, CursorPose, CursorRig, EasingFn, MotionPrimitive, Pivot, RigAnchor, RigOffsets,
+    SecondaryRig,
+};
 pub use scroll::ScrollSpinner;
 pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;

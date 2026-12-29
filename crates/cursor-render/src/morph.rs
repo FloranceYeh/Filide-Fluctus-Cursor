@@ -11,6 +11,7 @@ pub(super) struct MorphPair {
 
 #[derive(Debug)]
 pub(super) struct MorphLayer {
+    pub(super) shape: usize,
     paths: Vec<ContourPair>,
     pub(super) from: Style,
     pub(super) to: Style,
@@ -300,6 +301,7 @@ impl MorphPair {
                 pair_contours(&left, &right)
             };
             let mut layer = MorphLayer {
+                shape: i,
                 paths,
                 from: a
                     .map(|s| Style::resolve(renderer, s, from_palette))
@@ -322,6 +324,7 @@ impl MorphPair {
                     };
                     layers.push(layer);
                     layer = MorphLayer {
+                        shape: i,
                         paths: surplus,
                         from,
                         to,

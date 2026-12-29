@@ -168,6 +168,8 @@ pub struct PackCursor {
     pub radial: Option<bool>,
     #[serde(default)]
     pub shapes: Vec<PackShape>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rig_anchors: Vec<crate::RigAnchor>,
     /// Optional inline raster bitmap (takes precedence over `shapes`).
     /// Rendered directly at `hotspot` without vector deformation or recoloring.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -529,6 +531,15 @@ impl CursorPack {
         }
         for (theme_name, map) in [("light", &self.cursors.light), ("dark", &self.cursors.dark)] {
             for (kind, cursor) in map {
+                if cursor.rig_anchors.len() > crate::rig::MAX_ANCHORS
+                    || cursor
+                        .rig_anchors
+                        .iter()
+                        .enumerate()
+                        .any(|(i, a)| !a.valid(i, cursor.shapes.len()) || cursor.bitmap.is_some())
+                {
+                    return Err(format!("invalid rig_anchors for {theme_name}.{kind:?}"));
+                }
                 if !cursor.hotspot[0].is_finite() || !cursor.hotspot[1].is_finite() {
                     return Err(format!(
                         "invalid hotspot for {theme_name}.{kind:?}: must be finite"

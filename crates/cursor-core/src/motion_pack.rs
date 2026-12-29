@@ -18,6 +18,7 @@ pub enum MotionEventKind {
     LongPress,
     Scroll,
     Finder,
+    Context,
 }
 
 /// Selectable option for an `enum` motion parameter.
@@ -167,6 +168,10 @@ pub enum MotionChannel {
     Opacity,
     DotMorph,
     TrailOpacity,
+    StrokeScale,
+    HueShiftDeg,
+    RippleOpacity,
+    ParticleOpacity,
 }
 
 /// Pivot used by a motion's geometric transform channels.
@@ -195,11 +200,31 @@ pub enum MoveDriver {
     Threshold,
 }
 
+/// Instantaneous input in logical px/s, logical px/s² or signed degrees/s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionInput {
+    Speed,
+    Acceleration,
+    AngularVelocity,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Kinematics {
+    pub speed: f32,
+    pub acceleration: f32,
+    pub angular_velocity: f32,
+}
+
 /// Keyframe curve bound to a single `MotionChannel`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChannelTrack {
     /// Sorted `[u, value]` keyframes where `u` is normalized progress in `0.0..=1.0`.
     pub keys: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<MotionInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f32; 2]>,
     #[serde(default)]
     pub interpolation: Interpolation,
     /// Optional `float` parameter key scaling deviation from neutral (`1.0` for scale/opacity, `0.0` otherwise).
@@ -236,6 +261,15 @@ impl ChannelTrack {
     }
 
     pub fn validate(&self, channel: MotionChannel) -> Result<(), String> {
+        match (self.input, self.range) {
+            (None, None) => {}
+            (Some(_), Some([min, max])) if min < max && (max - min).is_finite() => {}
+            _ => {
+                return Err(format!(
+                    "channel '{channel:?}' needs an input and increasing finite range"
+                ))
+            }
+        }
         if self.keys.is_empty() {
             return Err(format!(
                 "channel '{channel:?}' must have at least one keyframe"
@@ -301,6 +335,10 @@ pub struct MotionSample {
     pub dot_morph: f32,
     pub dot_radius: f32,
     pub trail_opacity: f32,
+    pub stroke_scale: f32,
+    pub hue_shift_deg: f32,
+    pub ripple_opacity: f32,
+    pub particle_opacity: f32,
 }
 
 impl Default for MotionSample {
@@ -323,6 +361,10 @@ impl Default for MotionSample {
             dot_morph: 0.0,
             dot_radius: 5.0,
             trail_opacity: 0.0,
+            stroke_scale: 1.0,
+            hue_shift_deg: 0.0,
+            ripple_opacity: 0.0,
+            particle_opacity: 0.0,
         }
     }
 }
@@ -330,6 +372,17 @@ impl Default for MotionSample {
 impl MotionSample {
     /// Returns `true` when every channel is at its neutral identity value.
     pub fn is_neutral(&self) -> bool {
+        self.has_neutral_geometry()
+            && (self.opacity - 1.0).abs() < 1e-4
+            && self.dot_morph < 1e-4
+            && self.trail_opacity < 1e-4
+            && (self.stroke_scale - 1.0).abs() < 1e-4
+            && self.hue_shift_deg.abs() < 1e-4
+            && self.ripple_opacity < 1e-4
+            && self.particle_opacity < 1e-4
+    }
+
+    pub fn has_neutral_geometry(&self) -> bool {
         (self.scale_along - 1.0).abs() < 1e-4
             && (self.scale_across - 1.0).abs() < 1e-4
             && (self.scale_uniform - 1.0).abs() < 1e-4
@@ -343,12 +396,9 @@ impl MotionSample {
             && self.wave_amplitude.abs() < 1e-4
             && (self.wave_frequency - 1.0).abs() < 1e-4
             && self.bend_tail.abs() < 1e-4
-            && (self.opacity - 1.0).abs() < 1e-4
-            && self.dot_morph < 1e-4
-            && self.trail_opacity < 1e-4
     }
 
-    /// Fold sampled channels in order: move, scroll, buttons (left, middle, right), finder, switch.
+    /// Fold sampled channels in order: move, scroll, buttons (left, middle, right), context, finder, switch.
     /// Scale, frequency and opacity multiply. Offsets, angles, shear, wave amplitude and bend
     /// add without intermediate saturation. Opacities and dot progress are sampled in [0, 1].
     /// Strongest trail and dot win independently. Equal dots keep the earlier slot's radius.
@@ -375,6 +425,25 @@ impl MotionSample {
                 self.dot_radius
             },
             trail_opacity: self.trail_opacity.max(other.trail_opacity),
+            stroke_scale: self.stroke_scale * other.stroke_scale,
+            hue_shift_deg: self.hue_shift_deg + other.hue_shift_deg,
+            ripple_opacity: self.ripple_opacity.max(other.ripple_opacity),
+            particle_opacity: self.particle_opacity.max(other.particle_opacity),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ResolvedMotion {
+    pub motion: MotionDef,
+    pub params: BTreeMap<String, ParamValue>,
+}
+
+impl ResolvedMotion {
+    pub fn float(&self, key: &str, fallback: f32) -> f32 {
+        match self.params.get(key) {
+            Some(ParamValue::Float(v)) => *v,
+            _ => fallback,
         }
     }
 }
@@ -417,6 +486,15 @@ impl MotionDef {
     /// Tracks referencing an `amount` float parameter scale deviation relative to the channel's
     /// neutral value (`1.0` for scale/opacity, `0.0` for translation/rotation/bend).
     pub fn sample(&self, u: f32, resolved_params: &BTreeMap<String, ParamValue>) -> MotionSample {
+        self.sample_tracks(u, resolved_params, None)
+    }
+
+    pub(crate) fn sample_tracks(
+        &self,
+        u: f32,
+        resolved_params: &BTreeMap<String, ParamValue>,
+        inputs: Option<Kinematics>,
+    ) -> MotionSample {
         let mut out = MotionSample::default();
         let u = u.clamp(0.0, 1.0);
         for (channel, track) in &self.channels {
@@ -425,11 +503,25 @@ impl MotionDef {
                     continue;
                 }
             }
-            let raw = track.sample_normalized(u);
+            let progress = match (inputs, track.input, track.range) {
+                (Some(values), Some(input), Some([min, max])) => {
+                    let value = match input {
+                        MotionInput::Speed => values.speed,
+                        MotionInput::Acceleration => values.acceleration,
+                        MotionInput::AngularVelocity => values.angular_velocity,
+                    };
+                    ((value - min) / (max - min)).clamp(0.0, 1.0)
+                }
+                // Legacy move tracks contribute nothing at rest, including in mixed motions.
+                (Some(_), None, _) if u == 0.0 => continue,
+                _ => u,
+            };
+            let raw = track.sample_normalized(progress);
             let neutral = match channel {
                 MotionChannel::ScaleAlong
                 | MotionChannel::ScaleAcross
                 | MotionChannel::ScaleUniform
+                | MotionChannel::StrokeScale
                 | MotionChannel::Opacity => 1.0,
                 MotionChannel::WaveFrequency => 1.0,
                 MotionChannel::TranslateAlong
@@ -442,6 +534,9 @@ impl MotionDef {
                 | MotionChannel::WaveAmplitude
                 | MotionChannel::BendTail
                 | MotionChannel::DotMorph
+                | MotionChannel::HueShiftDeg
+                | MotionChannel::RippleOpacity
+                | MotionChannel::ParticleOpacity
                 | MotionChannel::TrailOpacity => 0.0,
             };
             let amount = track
@@ -474,6 +569,10 @@ impl MotionDef {
                         out.dot_radius = radius.clamp(1.0, 32.0);
                     }
                 }
+                MotionChannel::StrokeScale => out.stroke_scale = value.clamp(0.0, 8.0),
+                MotionChannel::HueShiftDeg => out.hue_shift_deg = value,
+                MotionChannel::RippleOpacity => out.ripple_opacity = value.clamp(0.0, 1.0),
+                MotionChannel::ParticleOpacity => out.particle_opacity = value.clamp(0.0, 1.0),
                 MotionChannel::TrailOpacity => out.trail_opacity = value.clamp(0.0, 1.0),
             }
         }
@@ -519,6 +618,24 @@ impl MotionDef {
             }
             param_kinds.insert(param.key.as_str(), &param.kind);
         }
+        if self.applies_to_event(MotionEventKind::Context) {
+            if self.operator.is_some() || self.channels.is_empty() {
+                return Err(format!(
+                    "motion '{}' context requires declarative channels",
+                    self.id
+                ));
+            }
+            if let Some(kind) = param_kinds.get("period_ms") {
+                if !matches!(kind, ParamKind::Float { min, max, default, .. }
+                    if *min >= 100.0 && *max <= 60000.0 && (*min..=*max).contains(default))
+                {
+                    return Err(format!(
+                        "motion '{}' period_ms must be a float within 100..=60000",
+                        self.id
+                    ));
+                }
+            }
+        }
         for param in &self.params {
             for cond in &param.enabled_when {
                 let trimmed = cond.trim();
@@ -554,6 +671,24 @@ impl MotionDef {
         }
         for (channel, track) in &self.channels {
             track.validate(*channel)?;
+            if track.input.is_some()
+                && (self.operator.is_some() || self.applies_to != [MotionEventKind::Move])
+            {
+                return Err(format!(
+                    "motion '{}' physical inputs require a declarative move motion",
+                    self.id
+                ));
+            }
+            if matches!(
+                channel,
+                MotionChannel::RippleOpacity | MotionChannel::ParticleOpacity
+            ) && (self.operator.is_some() || self.applies_to != [MotionEventKind::Click])
+            {
+                return Err(format!(
+                    "motion '{}' click effects require a declarative click motion",
+                    self.id
+                ));
+            }
         }
         Ok(())
     }
@@ -878,6 +1013,15 @@ pub struct PointerGestureDetector {
 }
 
 impl PointerGestureDetector {
+    /// A drag stays latched until the corresponding button is released.
+    pub fn dragging(&self) -> crate::ButtonMask {
+        crate::ButtonMask {
+            left: self.left.drag_cancelled,
+            middle: self.middle.drag_cancelled,
+            right: self.right.drag_cancelled,
+        }
+    }
+
     pub fn reset(&mut self) {
         *self = Self::default();
     }
