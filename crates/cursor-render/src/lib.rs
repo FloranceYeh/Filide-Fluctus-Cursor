@@ -1,5 +1,6 @@
 //! Rendering backend abstraction and frame transform pipeline.
 
+pub mod budget;
 pub mod cache;
 pub mod color_palette;
 pub mod cursor_geometry;
@@ -9,6 +10,10 @@ pub use scene::{SceneAnimator, SceneFrame};
 pub mod rig_renderer;
 pub mod transform;
 
+pub use budget::{
+    compute_alpha_dirty_rect, BudgetReport, BudgetScenario, DirtyRect, FrameBudget,
+    FrameBudgetTracker, FrameSample, PlatformCapabilitiesHint, PlatformDegradationPolicy,
+};
 pub use cache::GeometryCache;
 pub use pointer::PointerAnimator;
 pub use rig_renderer::RigVectorRenderer;

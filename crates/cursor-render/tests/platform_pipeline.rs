@@ -95,7 +95,7 @@ fn packs_input_animation_render_and_presentation_work_without_native_apis(
             height,
             pixels: renderer.frame_pixels(),
             position: (snap.position.x as f64, snap.position.y as f64),
-            late_latch: frame.transform.trail.is_empty(),
+            late_latch: !frame.transform.has_screen_effects(),
         })?;
     }
     assert_eq!(presenter.frames, 180);

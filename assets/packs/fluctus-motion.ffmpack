@@ -5,6 +5,58 @@
   "author": "Filide-Fluctus-Cursor",
   "motions": [
     {
+      "id": "kinetic-ink",
+      "name": "动感墨迹",
+      "description": "随速度拉伸，加速时描边变粗，转向时改变倾斜和色相。",
+      "applies_to": ["move"],
+      "params": [
+        { "key": "amount", "type": "float", "label": "响应强度", "default": 1, "min": 0, "max": 2, "step": 0.05, "unit": "×" }
+      ],
+      "channels": {
+        "scale_along": { "input": "speed", "range": [0, 1600], "keys": [[0, 1], [1, 1.16]], "amount": "amount" },
+        "stroke_scale": { "input": "acceleration", "range": [0, 48000], "keys": [[0, 1], [1, 1.32]], "amount": "amount" },
+        "shear": { "input": "angular_velocity", "range": [-900, 900], "keys": [[0, -0.12], [0.5, 0], [1, 0.12]], "amount": "amount" },
+        "hue_shift_deg": { "input": "angular_velocity", "range": [-900, 900], "keys": [[0, -65], [0.5, 0], [1, 65]], "amount": "amount" }
+      }
+    },
+    {
+      "id": "click-sparks",
+      "name": "微光涟漪",
+      "applies_to": ["click"],
+      "params": [
+        { "key": "ripple", "type": "bool", "label": "扩散涟漪", "default": true },
+        { "key": "sparks", "type": "bool", "label": "微光粒子", "default": true }
+      ],
+      "channels": {
+        "ripple_opacity": { "when": "ripple", "keys": [[0, 0.95], [0.45, 0.6], [1, 0]] },
+        "particle_opacity": { "when": "sparks", "keys": [[0, 0], [0.22, 1], [1, 0]] }
+      }
+    },
+    {
+      "id": "context-breathe",
+      "name": "轻柔呼吸",
+      "applies_to": ["context"],
+      "params": [
+        { "key": "period_ms", "type": "float", "label": "呼吸周期", "default": 1800, "min": 400, "max": 5000, "step": 50, "unit": " ms" }
+      ],
+      "channels": {
+        "scale_uniform": { "interpolation": "smoothstep", "keys": [[0, 1], [0.5, 1.08], [1, 1]] },
+        "opacity": { "interpolation": "smoothstep", "keys": [[0, 1], [0.5, 0.75], [1, 1]] }
+      }
+    },
+    {
+      "id": "context-pulse",
+      "name": "描边脉冲",
+      "applies_to": ["context"],
+      "params": [
+        { "key": "period_ms", "type": "float", "label": "脉冲周期", "default": 900, "min": 300, "max": 5000, "step": 50, "unit": " ms" }
+      ],
+      "channels": {
+        "stroke_scale": { "interpolation": "smoothstep", "keys": [[0, 1], [0.4, 1.32], [1, 1]] },
+        "hue_shift_deg": { "interpolation": "smoothstep", "keys": [[0, 0], [0.4, 45], [1, 0]] }
+      }
+    },
+    {
       "id": "anchored-drag",
       "name": "锚定拖拽",
       "description": "热点锁定，尾部随速度阻尼滞后。",

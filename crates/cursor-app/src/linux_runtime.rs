@@ -167,7 +167,7 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
         }
         let now = Instant::now();
         let now_sec = now.duration_since(start).as_secs_f64();
-        let dt = now.duration_since(last).as_secs_f32().clamp(0.001, 0.05);
+        let dt = now.duration_since(last).as_secs_f32();
         last = now;
         if run_seconds.is_some_and(|seconds| now_sec >= seconds as f64) {
             break;
@@ -212,7 +212,7 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
             pace == PaceMode::Active,
             true,
         ) {
-            let late_latch = frame.transform.trail.is_empty();
+            let late_latch = !frame.transform.has_screen_effects();
             renderer.render_frame(frame.kind, &frame.transform)?;
             let (w, h) = renderer.frame_size();
             presenter.present_cursor(CursorFrame {

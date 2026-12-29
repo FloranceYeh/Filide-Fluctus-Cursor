@@ -1,11 +1,50 @@
-/// Bound the semi-implicit Euler step for slow or irregular frame intervals.
-pub(crate) fn spring_substeps(dt: f32, omega: f32) -> (u32, f32) {
-    let max_step = (1.0_f32 / 120.0).min(0.4 / omega);
-    let steps = (dt / max_step).ceil().max(1.0) as u32;
-    (steps, dt / steps as f32)
+/// Exact state transition for x'' + 2*z*w*x' + w^2*x = 0, relative to equilibrium.
+/// Evaluate the coefficients once for both axes. Separate real roots avoid cosh overflow
+/// when an overdamped spring resumes after a long sleep.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SpringStep {
+    pub position: f32,
+    pub cross: f32,
+    pub acceleration: f32,
+    pub velocity: f32,
 }
 
-/// Critically- or under-damped 1D spring for click compression and rebound animations.
+impl SpringStep {
+    pub fn new(dt: f32, omega: f32, damping: f32) -> Self {
+        let t = f64::from(dt);
+        let w = f64::from(omega);
+        let decay = f64::from(damping) * w;
+        let freq = (w * w - decay * decay).abs().sqrt();
+        let (cos, cross) = if damping > 1.0 {
+            let slow = ((-decay + freq) * t).exp();
+            let fast = ((-decay - freq) * t).exp();
+            ((slow + fast) * 0.5, (slow - fast) * 0.5 / freq)
+        } else {
+            let envelope = (-decay * t).exp();
+            if damping == 1.0 {
+                (envelope, envelope * t)
+            } else {
+                let (sin, cos) = (freq * t).sin_cos();
+                (envelope * cos, envelope * sin / freq)
+            }
+        };
+        Self {
+            position: (cos + decay * cross) as f32,
+            cross: cross as f32,
+            acceleration: (-w * w * cross) as f32,
+            velocity: (cos - decay * cross) as f32,
+        }
+    }
+
+    pub fn advance(self, offset: f32, velocity: f32) -> (f32, f32) {
+        (
+            self.position * offset + self.cross * velocity,
+            self.acceleration * offset + self.velocity * velocity,
+        )
+    }
+}
+
+/// Damped 1D spring for click compression and rebound animations.
 #[derive(Debug, Clone, Copy)]
 pub struct Spring1D {
     pub value: f32,
@@ -37,18 +76,13 @@ impl Spring1D {
     /// Advances the spring toward `target`.
     /// `omega` is angular frequency (rad/s); `damping` is the damping ratio (1.0 = critical).
     pub fn step(&mut self, target: f32, dt: f32, omega: f32, damping: f32) -> f32 {
-        let clamped_dt = dt.clamp(0.0, 0.05);
-        if clamped_dt <= 0.0 {
+        if dt <= 0.0 || !dt.is_finite() || (self.value == target && self.velocity == 0.0) {
             return self.value;
         }
-        let w = omega.clamp(1.0, 60.0);
-        let z = damping.clamp(0.1, 2.0);
-        let (steps, h) = spring_substeps(clamped_dt, w);
-        for _ in 0..steps {
-            let accel = (target - self.value) * (w * w) - self.velocity * (2.0 * z * w);
-            self.velocity += accel * h;
-            self.value += self.velocity * h;
-        }
+        let step = SpringStep::new(dt, omega.clamp(1.0, 60.0), damping.clamp(0.1, 2.0));
+        let (offset, velocity) = step.advance(self.value - target, self.velocity);
+        self.value = target + offset;
+        self.velocity = velocity;
         self.value
     }
 

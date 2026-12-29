@@ -544,7 +544,7 @@ pub struct Config {
     /// Ordered list of enabled external `.ffmpack` motion pack paths (later overrides earlier).
     #[serde(default)]
     pub enabled_motion_packs: Vec<String>,
-    /// Selected motion ID per event slot (`"move"`, `"switch"`, `"click_left"`, `"click_middle"`, `"click_right"`, `"scroll"`).
+    /// Selected motion ID per event or context slot (`"move"`, `"switch"`, `"click_left"`, `"click_middle"`, `"click_right"`, `"scroll"`).
     #[serde(default)]
     pub motion_bindings: BTreeMap<String, String>,
     /// Per-motion parameter overrides keyed by `motion_id -> param_key -> ParamValue`.

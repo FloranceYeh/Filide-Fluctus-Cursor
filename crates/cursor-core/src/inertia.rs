@@ -9,7 +9,7 @@ pub struct VisualInertia {
 
 impl VisualInertia {
     pub fn amount(&self) -> Vec2 {
-        self.amount
+        self.amount.clamp_length_max(1.35)
     }
 
     pub fn reset(&mut self) {
@@ -32,9 +32,8 @@ impl VisualInertia {
         response_speed: f32,
         damping_ratio: f32,
     ) -> Vec2 {
-        let delta = dt.clamp(0.0, 0.05);
-        if delta <= 0.0 {
-            return self.amount;
+        if dt <= 0.0 || !dt.is_finite() || !pointer_velocity.is_finite() {
+            return self.amount();
         }
 
         let speed = pointer_velocity.length();
@@ -46,20 +45,14 @@ impl VisualInertia {
 
         let omega = response_speed.clamp(1.0, 38.0);
         let damping = damping_ratio.clamp(0.28, 1.2);
-        let (steps, h) = crate::spring::spring_substeps(delta, omega);
-        for _ in 0..steps {
-            let accel =
-                (target - self.amount) * (omega * omega) - self.velocity * (2.0 * damping * omega);
-            self.velocity += accel * h;
-            self.amount += self.velocity * h;
+        let offset = self.amount - target;
+        if offset != Vec2::ZERO || self.velocity != Vec2::ZERO {
+            let step = crate::spring::SpringStep::new(dt, omega, damping);
+            self.amount = target + offset * step.position + self.velocity * step.cross;
+            self.velocity = offset * step.acceleration + self.velocity * step.velocity;
         }
-
-        let len = self.amount.length();
-        if len > 1.35 {
-            self.amount = self.amount.normalize() * 1.35;
-            self.velocity *= 0.7;
-        }
-        self.amount
+        // Bound the visible lag only. Clipping state at frame boundaries changes rebound by Hz.
+        self.amount()
     }
 
     /// Converts normalized lag vector into pixel drag offset anchored at the hotspot.

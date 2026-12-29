@@ -23,3 +23,27 @@ fn sensitivity_scales_trigger_threshold() {
     assert!(!low.is_triggered());
     assert!(high.is_triggered());
 }
+
+#[test]
+fn small_high_refresh_samples_accumulate_and_long_gaps_clear_history() {
+    let mut finder = PointerFinder::new(0.56, 2);
+    let mut x = 0.0;
+    let mut time = 0.0;
+    finder.update(Vec2::ZERO, time, 4.0, true);
+    for dx in [3.0, -3.0, 3.0] {
+        for _ in 0..12 {
+            time += 1.0 / 240.0;
+            x += dx;
+            finder.update(Vec2::X * x, time, 4.0, true);
+        }
+    }
+    assert!(finder.is_triggered());
+    let mut split = finder.clone();
+    for i in 1..=20 {
+        split.update(Vec2::X * x, time + f64::from(i) / 240.0, 4.0, true);
+    }
+    finder.update(Vec2::X * x, time + 1.0 / 12.0, 4.0, true);
+    assert!((finder.scale() - split.scale()).abs() < 1e-5);
+    assert_eq!(finder.update(Vec2::ZERO, time + 1.0, 4.0, true), 1.0);
+    assert!(!finder.is_triggered());
+}

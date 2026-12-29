@@ -569,6 +569,10 @@ impl SettingsApp {
                 .motion_registry
                 .motions_for(MotionEventKind::Scroll)
                 .len();
+            let context_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Context)
+                .len();
             let (active_motion_label, active_motion_ver) = self
                 .config
                 .motion_pack_path
@@ -595,7 +599,7 @@ impl SettingsApp {
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!(
-                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n}）"
+                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n} · 状态动画 {context_n}）"
                     ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),

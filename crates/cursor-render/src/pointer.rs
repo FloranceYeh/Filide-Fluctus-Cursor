@@ -1,14 +1,17 @@
 //! Shared desktop and settings-preview input animations.
+use crate::transform::ClickEffect;
 use crate::{FrameTransform, RigVectorRenderer};
 use cursor_core::{
-    ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionPivot, MotionRegistry,
-    MotionStyle, MovePlayer, PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D,
-    VisualInertia,
+    ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionRegistry, MotionStyle,
+    MovePlayer, PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D, VisualInertia,
 };
 
 #[derive(Debug, Default)]
 pub struct PointerAnimator {
     pub movement: MovePlayer,
+    pub(crate) context: cursor_core::ContextPlayer,
+    // At most one burst per physical button. Retain storage between frames.
+    clicks: Vec<ClickEffect>,
     inertia: VisualInertia,
     heading_angle: f32,
     heading_vel: f32,
@@ -24,6 +27,7 @@ pub struct PointerAnimator {
 struct ButtonPlayers {
     spring: Spring1D,
     click: SlotPlayer,
+    origin: glam::Vec2,
     double: SlotPlayer,
     long: SlotPlayer,
 }
@@ -32,8 +36,10 @@ impl PointerAnimator {
     /// Discard input and trail history while retaining the configured move binding.
     pub fn reset(&mut self) {
         self.movement.reset();
+        self.context.reset();
         *self = Self {
             movement: std::mem::take(&mut self.movement),
+            context: std::mem::take(&mut self.context),
             ..Default::default()
         };
     }
@@ -53,17 +59,12 @@ impl PointerAnimator {
             ..Default::default()
         };
         if overlay_visible {
-            frame.motion_sample = self.movement.step(snap, dt);
-            if let Some(motion) = config
-                .effective_motion_id("move")
-                .and_then(|id| registry.get(id))
-            {
-                frame.motion_pivot = motion.pivot;
-            }
+            let sample = self.movement.step(snap, dt);
+            frame.apply_sample(sample, self.movement.pivot());
         } else {
             self.movement.reset();
         }
-        let lag = {
+        {
             let (omega_scale, damping) = config.inertia.curve.spring_tuning();
             let vel = if config.inertia.enabled
                 && config.inertia.style != MotionStyle::Off
@@ -78,8 +79,8 @@ impl PointerAnimator {
                 dt,
                 config.inertia.response_speed * omega_scale,
                 damping,
-            )
-        };
+            );
+        }
         let drag_offset = self
             .inertia
             .resolve_drag_offset(config.inertia.strength, config.inertia.max_drag_px);
@@ -174,7 +175,7 @@ impl PointerAnimator {
                     let mut sample = motion.sample(u, &config.effective_motion_params(motion));
                     sample.rotate_deg *= sign;
                     sample.bend_tail *= sign;
-                    apply_sample(&mut frame, sample, motion.pivot);
+                    frame.apply_sample(sample, motion.pivot);
                 }
             } else {
                 self.scroll_player.cancel();
@@ -182,7 +183,14 @@ impl PointerAnimator {
         }
         frame.angle_rad = self.heading_angle + frame.scroll_angle;
         self.step_buttons(snap, dt, config, registry, &mut frame);
-        let active = self.movement.is_active()
+        let context = self
+            .context
+            .step(snap, self.gestures.dragging(), config.idle_sleep_after_ms);
+        if let Some((sample, pivot)) = context {
+            frame.apply_sample(sample, pivot);
+        }
+        let active = context.is_some()
+            || self.movement.is_active()
             || self.scroll_spinner.is_moving()
             || self.scroll_player.is_active()
             || self.buttons.iter().any(|button| {
@@ -192,10 +200,11 @@ impl PointerAnimator {
                     || !button.spring.is_settled(0.0, 0.005)
             })
             || snap.velocity.length_squared() > 1.0
-            || lag.length_squared() > 1e-5
+            || !self.inertia.is_settled(0.003)
             || (follow_enabled && !config.inertia.heading_hold && self.heading_angle.abs() > 0.008)
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
+        frame.clicks = &self.clicks;
         (frame, active)
     }
 
@@ -207,6 +216,7 @@ impl PointerAnimator {
         registry: &MotionRegistry,
         frame: &mut FrameTransform,
     ) {
+        self.clicks.clear();
         let click = &config.click_feedback;
         let gesture = &config.gestures;
         let energy = click.rebound_energy.clamp(0.0, 4.0) * 0.1;
@@ -288,6 +298,7 @@ impl PointerAnimator {
                 players.long.cancel();
                 players.double.trigger(220, 1.0);
             } else if single.is_some() && events.clicked {
+                players.origin = snap.position;
                 players.click.trigger(180, 1.0);
             }
             if long.is_some() && events.long_press_triggered {
@@ -307,7 +318,15 @@ impl PointerAnimator {
                 };
                 if let Some((u, _)) = player.step(dt) {
                     let sample = motion.sample(u, &config.effective_motion_params(motion));
-                    apply_sample(frame, sample, motion.pivot);
+                    if sample.ripple_opacity > 0.0 || sample.particle_opacity > 0.0 {
+                        self.clicks.push(ClickEffect {
+                            offset: players.origin - snap.position,
+                            progress: u,
+                            ripple: sample.ripple_opacity,
+                            particles: sample.particle_opacity,
+                        });
+                    }
+                    frame.apply_sample(sample, motion.pivot);
                 }
             }
             let (omega, damping) = curve.spring_tuning();
@@ -326,22 +345,6 @@ impl PointerAnimator {
                     ButtonAction::None => {}
                 }
             }
-        }
-    }
-}
-
-fn apply_sample(frame: &mut FrameTransform, sample: cursor_core::MotionSample, pivot: MotionPivot) {
-    match pivot {
-        MotionPivot::Hotspot => frame.motion_sample = frame.motion_sample.combine(&sample),
-        MotionPivot::VisualCenter => {
-            frame.center_sample = frame.center_sample.combine(&sample);
-            let common = cursor_core::MotionSample {
-                dot_morph: sample.dot_morph,
-                dot_radius: sample.dot_radius,
-                trail_opacity: sample.trail_opacity,
-                ..Default::default()
-            };
-            frame.motion_sample = frame.motion_sample.combine(&common);
         }
     }
 }

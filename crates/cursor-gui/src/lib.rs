@@ -40,13 +40,13 @@ use std::time::Instant;
 
 use cursor_core::{
     Config, CursorKind, MotionEventKind, MotionPack, MotionRegistry, ThemeVariant,
-    TransitionAnimator, TransitionCenterMode, TransitionConfig, TransitionStyle,
+    TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 #[cfg(windows)]
 use cursor_platform_win::fingerprint_store::{custom_fingerprints_path, FingerprintConfigFile};
 #[cfg(windows)]
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{PointerAnimator, RenderError, RigVectorRenderer};
+use cursor_render::{RenderError, RigVectorRenderer, SceneAnimator};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
     apply_md3_theme, curve_preview, md3_card, md3_switch_row, semibold_family, LayoutTokens,
@@ -184,6 +184,48 @@ enum ButtonAnimTab {
     Right,
     Middle,
     Finder,
+    Context,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContextStateTab {
+    Idle,
+    Dragging,
+    TextSelecting,
+    HoverLink,
+    Busy,
+}
+
+impl ContextStateTab {
+    const fn slot(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Dragging => "dragging",
+            Self::TextSelecting => "text-selecting",
+            Self::HoverLink => "hover-link",
+            Self::Busy => "busy",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Idle => "静止",
+            Self::Dragging => "拖动",
+            Self::TextSelecting => "选择文本",
+            Self::HoverLink => "悬停链接",
+            Self::Busy => "忙碌等待",
+        }
+    }
+
+    const fn trigger_desc(self) -> &'static str {
+        match self {
+            Self::Idle => "鼠标静止达到休眠阈值时持续播放",
+            Self::Dragging => "抓取光标或按住按键拖动超过阈值时持续播放",
+            Self::TextSelecting => "在文本光标下按住左键拖动时持续播放",
+            Self::HoverLink => "悬停在链接手形光标且未按键时持续播放",
+            Self::Busy => "系统处于等待或后台处理光标时持续播放",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,6 +298,7 @@ struct SettingsApp {
     page: NavPage,
     button_tab: ButtonAnimTab,
     button_event_tab: ButtonEventSubTab,
+    context_state_tab: ContextStateTab,
     #[cfg(windows)]
     fp_tab: FingerprintTab,
     #[cfg(target_os = "macos")]
@@ -287,8 +330,7 @@ struct SettingsApp {
     preview_kind: CursorKind,
     preview_renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
-    preview_transition: TransitionAnimator,
-    preview_pointer: PointerAnimator,
+    preview_scene: SceneAnimator,
     preview_input: preview::PreviewInput,
     preview_texture: Option<egui::TextureHandle>,
     show_hotspot: bool,
@@ -397,10 +439,7 @@ impl SettingsApp {
         apply_packs_to_renderer_gui(&mut preview_renderer, &init_cursor_paths);
         let init_motion_paths = config.active_motion_pack_paths();
         let (motion_registry, _) = load_motion_registry_paths_for_gui(&init_motion_paths);
-        let mut preview_pointer = PointerAnimator::default();
-        preview_pointer
-            .movement
-            .configure(&config, &motion_registry);
+        let preview_scene = SceneAnimator::new(&config, &motion_registry);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_static_key = (
@@ -444,6 +483,7 @@ impl SettingsApp {
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
             button_event_tab: ButtonEventSubTab::Click,
+            context_state_tab: ContextStateTab::Idle,
             #[cfg(windows)]
             fp_tab: FingerprintTab::Custom,
             #[cfg(target_os = "macos")]
@@ -475,8 +515,7 @@ impl SettingsApp {
             preview_kind: CursorKind::Normal,
             preview_renderer,
             motion_registry,
-            preview_transition: TransitionAnimator::new(CursorKind::Normal),
-            preview_pointer,
+            preview_scene,
             preview_input: preview::PreviewInput::default(),
             preview_texture: None,
             show_hotspot: false,
@@ -691,8 +730,7 @@ impl SettingsApp {
             let (motion_registry, _) = load_motion_registry_paths_for_gui(&active_motion);
             self.motion_registry = motion_registry;
         }
-        self.preview_pointer
-            .movement
+        self.preview_scene
             .configure(&self.config, &self.motion_registry);
         let static_key = self.current_static_key();
         self.last_seen_static = static_key.clone();
@@ -1339,8 +1377,7 @@ impl SettingsApp {
     fn save(&mut self) {
         match self.persist_merged_config() {
             Ok(()) => {
-                self.preview_pointer
-                    .movement
+                self.preview_scene
                     .configure(&self.config, &self.motion_registry);
                 if !self.status_updated_this_frame {
                     self.status_text = "已自动保存并热重载".to_owned();
@@ -1515,6 +1552,7 @@ impl SettingsApp {
                     }
                 });
             });
+            self.preview_response_graph(ui, tokens);
         });
 
         ui.add_space(8.0);
@@ -1533,6 +1571,9 @@ impl SettingsApp {
                     self.config.transition.style = TransitionStyle::PathMorph;
                 }
                 self.dirty = true;
+            }
+            if !self.config.transition.enabled {
+                return;
             }
 
             ui.add_space(8.0);

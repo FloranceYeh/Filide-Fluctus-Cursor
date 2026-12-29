@@ -1,8 +1,6 @@
 use cursor_core::{
     ButtonAction, Config, CursorKind, MotionCurve, MotionEventKind, MotionRegistry, MotionStyle,
-    ThemeVariant,
 };
-use cursor_render::RigVectorRenderer;
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, semibold_family, Md3Tokens};
@@ -582,32 +580,40 @@ pub(crate) fn curve_selector(
     changed
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn button_anim_card(
     ui: &mut egui::Ui,
-    id_salt: &str,
     slot_key: &str,
     title: &str,
     subtitle: &str,
     click_groups: &[(String, Vec<&cursor_core::MotionDef>)],
-    motion_bindings: &mut std::collections::BTreeMap<String, String>,
-    action: &mut ButtonAction,
-    curve: &mut MotionCurve,
-    strength: &mut f32,
-    _rebound: f32,
-    _renderer: &mut RigVectorRenderer,
-    _theme: ThemeVariant,
-    _seed: [u8; 3],
+    config: &mut Config,
     tokens: Md3Tokens,
 ) -> bool {
     let mut changed = false;
     md3_card(ui, tokens, |ui| {
         animation_header(ui, title, subtitle, tokens);
-        let default_action = match id_salt {
-            "middle_anim" => ButtonAction::Squeeze,
-            "right_anim" => ButtonAction::Secondary,
-            _ => ButtonAction::Primary,
+        let feedback = &mut config.click_feedback;
+        let (action, curve, strength, default_action) = match slot_key {
+            "click_middle" => (
+                &mut feedback.middle,
+                &mut feedback.middle_curve,
+                &mut feedback.middle_strength,
+                ButtonAction::Squeeze,
+            ),
+            "click_right" => (
+                &mut feedback.right,
+                &mut feedback.right_curve,
+                &mut feedback.right_strength,
+                ButtonAction::Secondary,
+            ),
+            _ => (
+                &mut feedback.left,
+                &mut feedback.left_curve,
+                &mut feedback.left_strength,
+                ButtonAction::Primary,
+            ),
         };
+        let motion_bindings = &mut config.motion_bindings;
         let mut enabled = *action != ButtonAction::None;
         if md3_switch_row(ui, "启用点击动画", "", &mut enabled, tokens) {
             *action = if enabled {
@@ -616,6 +622,9 @@ pub(crate) fn button_anim_card(
                 ButtonAction::None
             };
             changed = true;
+        }
+        if !enabled {
+            return;
         }
         ui.add_space(4.0);
         let mut selected_motion_id = motion_bindings
@@ -641,7 +650,7 @@ pub(crate) fn button_anim_card(
                 .and_then(|id| motions.iter().position(|m| m.id == id));
             if let Some(clicked_idx) = dashed_collapsible_chip_box(
                 ui,
-                &format!("btn_action_chips_{id_salt}_{pack_source}"),
+                &format!("btn_action_chips_{slot_key}_{pack_source}"),
                 &items,
                 selected_idx,
                 pack_source,
@@ -659,7 +668,19 @@ pub(crate) fn button_anim_card(
             }
         }
         ui.add_space(6.0);
-        changed |= curve_field(ui, "响应曲线", id_salt, curve, tokens, curve_preview);
+        if let Some(motion) = click_groups
+            .iter()
+            .flat_map(|(_, group)| group.iter().copied())
+            .find(|m| {
+                Some(m.id.as_str()) == selected_motion_id.as_deref()
+                    && m.operator.is_none()
+                    && !m.channels.is_empty()
+            })
+        {
+            changed |= render_motion_params(ui, slot_key, motion, config, tokens);
+            return;
+        }
+        changed |= curve_field(ui, "响应曲线", slot_key, curve, tokens, curve_preview);
         ui.add_space(6.0);
         field_label(ui, "强度", tokens);
         changed |= ui
@@ -717,7 +738,25 @@ pub(crate) fn render_motion_params(
 ) -> bool {
     let mut resolved = config.effective_motion_params(motion);
     let mut changed = false;
+    let has_overrides = config.motion_param_overrides.contains_key(&motion.id);
+
+    let mut current_group: Option<&str> = None;
     for param in &motion.params {
+        let group = param
+            .group
+            .as_deref()
+            .map(str::trim)
+            .filter(|g| !g.is_empty());
+        if group.is_some() && group != current_group {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(group.unwrap_or_default())
+                    .size(12.0)
+                    .family(semibold_family())
+                    .color(tokens.primary),
+            );
+            current_group = group;
+        }
         ui.add_space(6.0);
         let enabled = param.is_enabled(&resolved);
         let entry = resolved
@@ -731,6 +770,38 @@ pub(crate) fn render_motion_params(
             enabled,
             tokens,
         );
+    }
+    if !motion.params.is_empty() || !motion.presets.is_empty() {
+        let mut reset_clicked = false;
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if !motion.presets.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for preset in &motion.presets {
+                        if chip_button(ui, false, &preset.name, tokens).clicked() {
+                            for (k, v) in &preset.values {
+                                resolved.insert(k.clone(), v.clone());
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(has_overrides, |ui| {
+                    if chip_button(ui, false, "恢复默认", tokens)
+                        .on_hover_text("仅重置当前动效的参数")
+                        .clicked()
+                    {
+                        reset_clicked = true;
+                    }
+                });
+            });
+        });
+        if reset_clicked {
+            config.motion_param_overrides.remove(&motion.id);
+            return true;
+        }
     }
     if changed {
         config

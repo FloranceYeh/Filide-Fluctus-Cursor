@@ -8,6 +8,7 @@ pub struct PointerFinder {
     window_sec: f64,
     required_reversals: usize,
     last_pos: Option<Vec2>,
+    last_time: Option<f64>,
     last_dir_x: i8,
     reversals: VecDeque<f64>,
     scale: f32,
@@ -25,6 +26,7 @@ impl PointerFinder {
             window_sec: window_sec.max(0.2),
             required_reversals: required_reversals.max(2),
             last_pos: None,
+            last_time: None,
             last_dir_x: 0,
             reversals: VecDeque::new(),
             scale: 1.0,
@@ -37,6 +39,8 @@ impl PointerFinder {
 
     pub fn interrupt(&mut self) {
         self.reversals.clear();
+        self.last_pos = None;
+        self.last_time = None;
         self.last_dir_x = 0;
         self.scale = 1.0;
     }
@@ -62,6 +66,11 @@ impl PointerFinder {
             return 1.0;
         }
 
+        let dt = now_sec - self.last_time.unwrap_or(now_sec);
+        if dt < 0.0 || dt > self.window_sec {
+            self.interrupt();
+        }
+        self.last_time = Some(now_sec);
         while let Some(&ts) = self.reversals.front() {
             if now_sec - ts > self.window_sec {
                 self.reversals.pop_front();
@@ -81,15 +90,22 @@ impl PointerFinder {
                 }
                 self.last_dir_x = dir_x;
             }
+            // Accumulate sub-threshold samples on high-refresh desktops.
+            if delta.abs().max_element() > min_dx {
+                self.last_pos = Some(pos);
+            }
+        } else {
+            self.last_pos = Some(pos);
         }
-        self.last_pos = Some(pos);
 
         let target = if self.reversals.len() >= self.required_reversals {
             max_scale.clamp(1.0, 7.0)
         } else {
             1.0
         };
-        self.scale += (target - self.scale) * 0.25;
+        // Preserve the original 25% response at 60 Hz.
+        let blend = 1.0 - 0.75_f32.powf(dt.max(0.0) as f32 * 60.0);
+        self.scale += (target - self.scale) * blend;
         if (self.scale - 1.0).abs() < 0.01 && target == 1.0 {
             self.scale = 1.0;
         }
