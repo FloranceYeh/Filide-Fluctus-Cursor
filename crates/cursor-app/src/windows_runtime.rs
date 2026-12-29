@@ -1059,9 +1059,8 @@ impl AppRuntime {
             pace == PaceMode::Active,
             true,
         ) {
-            // A trail stores screen-relative offsets from this sample. Keep that common anchor
-            // when trailing, otherwise latch the latest hotspot after rasterization and DIB copy.
-            let late_latch = scene_frame.transform.trail.is_empty();
+            // Keep trails and clicks anchored to the position used when sampling them.
+            let late_latch = !scene_frame.transform.has_screen_effects();
             self.renderer
                 .set_invert_mask_enabled(self.config.invert_cursor_paths);
             self.renderer

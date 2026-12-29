@@ -131,7 +131,7 @@ impl TransitionAnimator {
         style: TransitionStyle,
         center_of: impl Fn(CursorKind) -> Vec2,
     ) -> TransitionFrame {
-        let dt = dt.clamp(0.0, 0.05);
+        let dt = dt.max(0.0);
         if !cfg.enabled || style == TransitionStyle::Off {
             self.to_kind = target;
             self.elapsed_ms = cfg.shape_duration_ms() as f32;

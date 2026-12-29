@@ -1,16 +1,16 @@
-use cursor_core::InvertTarget;
+use super::Style;
 use glam::Vec2;
-use tiny_skia::{BlendMode, FillRule, Paint, Path, Pixmap, Stroke, Transform};
+use tiny_skia::{FillRule, Path, Pixmap, Stroke, Transform};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct DotKey {
     pub center: Vec2,
     pub radius: f32,
-    pub scale: f32,
+    pub stroke_width: f32,
     pub fill: [u8; 3],
     pub edge: [u8; 3],
     pub opacity: u8,
-    pub invert: InvertTarget,
+    pub invert: [f32; 2],
 }
 
 /// The path and its antialiased outline usually stay identical throughout a
@@ -29,7 +29,7 @@ pub(super) struct DotStamp {
 impl DotStamp {
     pub fn new(key: DotKey, path: &Path, width: u32, height: u32) -> Option<Self> {
         let bounds = path.bounds();
-        let pad = key.scale + 2.0;
+        let pad = key.stroke_width * 0.5 + 2.0;
         let x = (bounds.left() - pad).floor() as u32;
         let y = (bounds.top() - pad).floor() as u32;
         let w = ((bounds.right() + pad).ceil() as u32)
@@ -41,27 +41,29 @@ impl DotStamp {
         let mut fill = Pixmap::new(w, h)?;
         let mut edge = Pixmap::new(w, h)?;
         let xf = Transform::from_translate(-(x as f32), -(y as f32));
-        let mut paint = Paint::default();
-        let [r, g, b] = key.fill;
-        paint.set_color_rgba8(r, g, b, key.opacity);
-        fill.fill_path(path, &paint, FillRule::Winding, xf, None);
-        let [r, g, b] = key.edge;
-        paint.set_color_rgba8(r, g, b, key.opacity);
-        let stroke = Stroke {
-            width: 1.25 * key.scale,
-            ..Default::default()
-        };
-        edge.stroke_path(path, &paint, &stroke, xf, None);
-        let mask = if key.invert.inverts_fill() {
-            let mut layer = fill.clone();
-            if !key.invert.inverts_stroke() {
-                paint.blend_mode = BlendMode::Clear;
-            }
-            layer.stroke_path(path, &paint, &stroke, xf, None);
-            Some(layer)
+        let style = Style::dot((key.fill, key.edge), key.invert);
+        let opacity = f32::from(key.opacity) / 255.0;
+        let mut mask = if key.invert == [0.0; 2] {
+            None
         } else {
-            key.invert.inverts_stroke().then(|| edge.clone())
+            Some(Pixmap::new(w, h)?)
         };
+        style
+            .fill
+            .draw(&mut fill, mask.as_mut(), opacity, 0.0, |dst, paint| {
+                dst.fill_path(path, paint, FillRule::Winding, xf, None);
+            });
+        if key.stroke_width > 0.0 {
+            let stroke = Stroke {
+                width: key.stroke_width,
+                ..Default::default()
+            };
+            style
+                .stroke
+                .draw(&mut edge, mask.as_mut(), opacity, 0.0, |dst, paint| {
+                    dst.stroke_path(path, paint, &stroke, xf, None);
+                });
+        }
         Some(Self {
             key,
             x: x as usize,
@@ -112,7 +114,7 @@ impl DotStamp {
 #[test]
 #[allow(clippy::expect_used)]
 fn cached_layers_preserve_original_blend_rounding() {
-    use tiny_skia::PathBuilder;
+    use tiny_skia::{Paint, PathBuilder};
 
     let center = Vec2::new(24.0, 24.0);
     let path = PathBuilder::from_circle(center.x, center.y, 6.25).expect("circle");
@@ -120,11 +122,11 @@ fn cached_layers_preserve_original_blend_rounding() {
         let key = DotKey {
             center,
             radius: 6.25,
-            scale: 1.25,
+            stroke_width: 1.25 * 1.25,
             fill: [5, 150, 105],
             edge: [255; 3],
             opacity,
-            invert: InvertTarget::Fill,
+            invert: [1.0, 0.0],
         };
         let stamp = DotStamp::new(key, &path, 48, 48).expect("stamp");
         let mut reference = Pixmap::new(48, 48).expect("target");
@@ -145,7 +147,7 @@ fn cached_layers_preserve_original_blend_rounding() {
         );
         paint.set_color_rgba8(255, 255, 255, opacity);
         let stroke = Stroke {
-            width: 1.25 * key.scale,
+            width: key.stroke_width,
             ..Default::default()
         };
         reference.stroke_path(&path, &paint, &stroke, Transform::identity(), None);

@@ -90,13 +90,14 @@ fn clamps_float_override_and_rejects_invalid_bounds() {
 fn builtin_fluctus_motion_pack_is_valid_and_complete() {
     let pack = MotionPack::builtin();
     assert_eq!(pack.name, "Fluctus Motion");
-    assert_eq!(pack.motions_for(MotionEventKind::Move).len(), 4);
+    assert_eq!(pack.motions_for(MotionEventKind::Move).len(), 5);
     assert_eq!(pack.motions_for(MotionEventKind::Switch).len(), 4);
-    assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 4);
+    assert_eq!(pack.motions_for(MotionEventKind::Click).len(), 5);
     assert_eq!(pack.motions_for(MotionEventKind::Scroll).len(), 1);
     assert_eq!(pack.motions_for(MotionEventKind::Finder).len(), 1);
     assert_eq!(pack.motions_for(MotionEventKind::DoubleClick).len(), 1);
     assert_eq!(pack.motions_for(MotionEventKind::LongPress).len(), 1);
+    assert_eq!(pack.motions_for(MotionEventKind::Context).len(), 2);
     assert_eq!(pack.presets.len(), 13);
     for binding in pack.presets.values() {
         assert!(
@@ -111,7 +112,7 @@ fn builtin_fluctus_motion_pack_is_valid_and_complete() {
 #[allow(clippy::expect_used)]
 fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
     let mut registry = MotionRegistry::with_builtin();
-    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 4);
+    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 5);
 
     let left = registry
         .preset("click_left")
@@ -171,7 +172,7 @@ fn evaluator_scales_amounts_gates_when_and_registry_overrides() {
     .expect("override pack");
     registry.register_pack(override_pack);
     assert_eq!(registry.get("squeeze").expect("squeeze").name, "强力收缩");
-    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 5);
+    assert_eq!(registry.motions_for(MotionEventKind::Click).len(), 6);
 }
 
 #[test]
@@ -183,6 +184,9 @@ fn motion_sample_combine_and_neutral_check() {
         rotate_deg: 10.0,
         translate_along: 2.0,
         opacity: 0.8,
+        dot_morph: 0.75,
+        dot_radius: 6.0,
+        trail_opacity: 0.2,
         ..Default::default()
     };
     let b = MotionSample {
@@ -190,6 +194,9 @@ fn motion_sample_combine_and_neutral_check() {
         rotate_deg: -3.0,
         translate_across: -1.5,
         opacity: 0.5,
+        dot_morph: 0.75,
+        dot_radius: 4.0,
+        trail_opacity: 0.6,
         ..Default::default()
     };
     let combined = a.combine(&b);
@@ -199,6 +206,9 @@ fn motion_sample_combine_and_neutral_check() {
     assert!((combined.translate_along - 2.0).abs() < 1e-4);
     assert!((combined.translate_across + 1.5).abs() < 1e-4);
     assert!((combined.opacity - 0.4).abs() < 1e-4);
+    assert_eq!(combined.dot_radius, 6.0);
+    assert_eq!(b.combine(&a).dot_radius, 4.0);
+    assert_eq!(combined.trail_opacity, 0.6);
 }
 
 #[test]
@@ -386,4 +396,117 @@ fn slot_player_hold_stays_at_end_until_released() {
     assert!(!p.is_active());
     assert!(!p.is_holding());
     assert!(p.step(0.01).is_none());
+}
+
+#[test]
+fn invalid_physical_ranges_and_incompatible_events_are_rejected() -> Result<(), String> {
+    let registry = MotionRegistry::with_builtin();
+    let mut motion = registry
+        .get("kinetic-ink")
+        .ok_or("missing kinetic motion")?
+        .clone();
+    for range in [
+        None,
+        Some([1.0, 1.0]),
+        Some([9.0, 2.0]),
+        Some([0.0, f32::INFINITY]),
+    ] {
+        motion
+            .channels
+            .get_mut(&MotionChannel::ScaleAlong)
+            .ok_or("scale")?
+            .range = range;
+        assert!(motion.validate().is_err());
+    }
+    for id in ["kinetic-ink", "click-sparks"] {
+        let mut motion = registry.get(id).ok_or("missing built-in")?.clone();
+        motion.applies_to = vec![MotionEventKind::Context];
+        assert!(motion.validate().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn declarative_wave_tracks_sample_and_validate() -> Result<(), String> {
+    let json = r#"{
+        "format_version": 2,
+        "id": "wave-test",
+        "name": "Wave Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "wobble",
+                "name": "Wobble",
+                "applies_to": ["context"],
+                "channels": {
+                    "rotate_deg": {
+                        "wave": {
+                            "kind": "damped_sine",
+                            "base": 0.0,
+                            "amplitude": 10.0,
+                            "frequency": 2.0,
+                            "phase": 0.0,
+                            "decay": 1.5
+                        }
+                    }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(json)?;
+    let m = &pack.motions[0];
+    let s0 = m.sample(0.0, &BTreeMap::new());
+    let s1 = m.sample(0.125, &BTreeMap::new());
+    assert!(s0.rotate_deg.abs() < 1e-4);
+    assert!(s1.rotate_deg > 5.0);
+
+    let caps = pack.capabilities();
+    assert_eq!(caps.motion_count, 1);
+    assert!(caps.uses_declarative_waves);
+    assert!(!caps.uses_operators);
+    assert_eq!(caps.events, vec![MotionEventKind::Context]);
+    Ok(())
+}
+
+#[test]
+fn motion_presets_and_param_groups_validate_and_reject_unknown_keys() {
+    let valid_json = r#"{
+        "format_version": 2,
+        "id": "preset-test",
+        "name": "Preset Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "pulse",
+                "name": "Pulse",
+                "applies_to": ["context"],
+                "params": [
+                    {
+                        "key": "period_ms",
+                        "label": "周期",
+                        "group": "节奏",
+                        "type": "float",
+                        "default": 1200.0,
+                        "min": 100.0,
+                        "max": 5000.0
+                    }
+                ],
+                "presets": [
+                    {
+                        "name": "轻快",
+                        "values": { "period_ms": 600.0 }
+                    }
+                ],
+                "channels": {
+                    "scale_uniform": {
+                        "keys": [[0.0, 1.0], [0.5, 1.1], [1.0, 1.0]]
+                    }
+                }
+            }
+        ]
+    }"#;
+    assert!(MotionPack::from_json_str(valid_json).is_ok());
+
+    let bad_json = valid_json.replace(r#""period_ms": 600.0"#, r#""unknown_key": 1.0"#);
+    assert!(MotionPack::from_json_str(&bad_json).is_err());
 }

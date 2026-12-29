@@ -1,6 +1,6 @@
 use super::*;
-use cursor_core::{Config, MotionRegistry, ThemeVariant};
-use cursor_render::{PointerAnimator, RigVectorRenderer};
+use cursor_core::{Config, CursorKind, MotionRegistry, ThemeVariant};
+use cursor_render::{RigVectorRenderer, SceneAnimator};
 use egui::{pos2, vec2, Event, PointerButton, Pos2};
 
 fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
@@ -212,10 +212,10 @@ fn short_clicks_render_feedback_for_all_three_buttons() -> Result<(), cursor_ren
             &mut preview,
             vec![button(pos, key, true), button(pos, key, false)],
         );
-        let mut animator = PointerAnimator::default();
-        let (frame, active) = animator.step(&snap, 0.016, &config, &registry, &renderer, true);
-        assert!(active);
-        renderer.render_frame(snap.kind, &frame)?;
+        let mut animator = SceneAnimator::new(&config, &registry);
+        let frame = animator.step(&snap, 0.016, &config, &registry, &renderer);
+        assert!(frame.active);
+        renderer.render_frame(frame.kind, &frame.transform)?;
         assert!(renderer.frame_pixels() != original, "{key:?} click missing");
         assert!(!preview_frame(&ctx, &mut preview, vec![]).0.buttons.any());
     }
@@ -245,15 +245,14 @@ fn preview_drag_drives_extra_trail_and_cancels_long_press() -> anyhow::Result<()
         config.motion_bindings.insert(slot.into(), id.into());
     }
     let renderer = RigVectorRenderer::new(FRAME_SIZE, FRAME_SIZE, ThemeVariant::Light)?;
-    let mut animator = PointerAnimator::default();
-    animator.movement.configure(&config, &registry);
+    let mut animator = SceneAnimator::new(&config, &registry);
     let mut time = 0.0;
     let mut step = |events| {
         let (mut snap, _, _) = preview_frame(&ctx, &mut preview, events);
         time += 0.016;
         snap.timestamp_sec = time;
-        let (frame, _) = animator.step(&snap, 0.016, &config, &registry, &renderer, true);
-        (frame.motion_sample, frame.trail.len())
+        let frame = animator.step(&snap, 0.016, &config, &registry, &renderer);
+        (frame.transform.motion_sample, frame.transform.trail.len())
     };
     let pos = pos2(70.0, 70.0);
     let press = button(pos, PointerButton::Primary, true);

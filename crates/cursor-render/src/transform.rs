@@ -3,6 +3,15 @@ use cursor_core::{
 };
 use glam::Vec2;
 
+/// A bounded press burst, positioned relative to this frame's pointer in logical units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClickEffect {
+    pub offset: Vec2,
+    pub progress: f32,
+    pub ripple: f32,
+    pub particles: f32,
+}
+
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameTransform<'a> {
@@ -10,6 +19,9 @@ pub struct FrameTransform<'a> {
     pub trail: &'a [TrailPoint],
     /// Optional trail-only tint. The hotspot keeps its normal palette and inversion.
     pub trail_color: Option<[u8; 3]>,
+    pub clicks: &'a [ClickEffect],
+    pub rig_offsets: cursor_core::RigOffsets,
+    pub source_offsets: cursor_core::RigOffsets,
     /// Hotspot displacement from the frame center, in logical animation units.
     pub hotspot: Vec2,
     pub drag_offset: Vec2,
@@ -31,9 +43,9 @@ pub struct FrameTransform<'a> {
     pub morph_t: f32,
     /// Visual center relative to the pointer in unscaled viewBox units.
     pub switch_center: Option<Vec2>,
-    /// Only switch channels pivot around the visual center.
+    /// Local geometry from all slots that pivot around the visual center.
     pub center_sample: MotionSample,
-    /// Pivot selected by the event motion definition for its sample.
+    /// Pivot for direct renderer callers. Scene composition keeps this at the hotspot.
     pub motion_pivot: MotionPivot,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
@@ -44,21 +56,21 @@ pub struct FrameTransform<'a> {
     pub secondary_press: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::RotateTap`.
     pub rotate_tap_press: f32,
-    /// Composed declarative motion-pack channel deltas evaluated for the current frame.
+    /// Hotspot geometry plus screen-space and appearance channels shared by both pivots.
     pub motion_sample: MotionSample,
     /// Monotonic time in seconds (drives continuous aurora sweeps on `Wait`/`Progress`).
     pub time_sec: f64,
 }
 
 impl FrameTransform<'_> {
-    pub fn with_transition(mut self, frame: TransitionFrame) -> Self {
-        self.switch_scale = frame.scale_xy;
-        self.morph_from = frame.morph_from;
-        self.morph_t = frame.morph_t;
-        self.switch_center = frame.center_offset;
-        self.opacity *= frame.opacity;
-        let sample = frame.sample;
-        if self.switch_center.is_some() || frame.pivot == MotionPivot::VisualCenter {
+    /// Screen-space history must be submitted at the input position it was sampled at.
+    pub fn has_screen_effects(&self) -> bool {
+        !self.trail.is_empty() || !self.clicks.is_empty()
+    }
+
+    /// Fold in playback order. Each slot chooses its own pivot.
+    pub(crate) fn apply_sample(&mut self, sample: MotionSample, pivot: MotionPivot) {
+        if pivot == MotionPivot::VisualCenter {
             let center_part = MotionSample {
                 scale_uniform: sample.scale_uniform,
                 scale_along: sample.scale_along,
@@ -77,6 +89,10 @@ impl FrameTransform<'_> {
             // Keep global opacity, screen translation, and dot/trail channels strictly once.
             let global_part = MotionSample {
                 opacity: sample.opacity,
+                stroke_scale: sample.stroke_scale,
+                hue_shift_deg: sample.hue_shift_deg,
+                ripple_opacity: sample.ripple_opacity,
+                particle_opacity: sample.particle_opacity,
                 translate_screen_x: sample.translate_screen_x,
                 translate_screen_y: sample.translate_screen_y,
                 dot_morph: sample.dot_morph,
@@ -88,6 +104,20 @@ impl FrameTransform<'_> {
         } else {
             self.motion_sample = self.motion_sample.combine(&sample);
         }
+    }
+
+    pub fn with_transition(mut self, frame: TransitionFrame) -> Self {
+        self.switch_scale = frame.scale_xy;
+        self.morph_from = frame.morph_from;
+        self.morph_t = frame.morph_t;
+        self.switch_center = frame.center_offset;
+        self.opacity *= frame.opacity;
+        let pivot = if self.switch_center.is_some() {
+            MotionPivot::VisualCenter
+        } else {
+            frame.pivot
+        };
+        self.apply_sample(frame.sample, pivot);
         self
     }
 }
@@ -97,6 +127,9 @@ impl Default for FrameTransform<'_> {
         Self {
             trail: &[],
             trail_color: None,
+            clicks: &[],
+            rig_offsets: Default::default(),
+            source_offsets: Default::default(),
             hotspot: Vec2::ZERO,
             drag_offset: Vec2::ZERO,
             angle_rad: 0.0,

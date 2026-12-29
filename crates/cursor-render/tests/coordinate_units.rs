@@ -155,9 +155,13 @@ fn bitmap_hotspot_size_and_cache_follow_output_scale() -> TestResult {
 #[test]
 fn mac_points_and_windows_pixels_produce_identical_scene_transforms() -> TestResult {
     let mut config = Config::default();
-    config
-        .motion_bindings
-        .insert("move".into(), "extra-comet".into());
+    for (slot, id) in [
+        ("move", "extra-comet"),
+        ("click_left", "click-sparks"),
+        ("text-selecting", "context-pulse"),
+    ] {
+        config.motion_bindings.insert(slot.into(), id.into());
+    }
     let mut registry = MotionRegistry::with_builtin();
     registry.register_pack(MotionPack::from_json_str(include_str!(
         "../../../assets/packs/fluctus-extra.ffmpack"
@@ -169,11 +173,17 @@ fn mac_points_and_windows_pixels_produce_identical_scene_transforms() -> TestRes
         let mut mac_scene = SceneAnimator::new(&config, &registry);
         let mut windows_scene = SceneAnimator::new(&config, &registry);
         let mut trail_seen = false;
+        let mut click_seen = false;
+        let mut selection_seen = false;
         for tick in 0..60 {
             let input = CursorSnapshot {
                 position: Vec2::new(-300.0 + tick as f32 * 8.0, -100.0),
                 velocity: Vec2::new(960.0, 0.0),
                 timestamp_sec: tick as f64 / 120.0,
+                buttons: cursor_core::ButtonMask {
+                    left: (20..55).contains(&tick),
+                    ..Default::default()
+                },
                 kind: if tick < 30 {
                     CursorKind::Normal
                 } else {
@@ -196,8 +206,10 @@ fn mac_points_and_windows_pixels_produce_identical_scene_transforms() -> TestRes
             assert_eq!(mac_frame.kind, windows_frame.kind);
             assert_eq!(mac_frame.transform, windows_frame.transform);
             trail_seen |= !mac_frame.transform.trail.is_empty();
+            click_seen |= mac_frame.transform.clicks.iter().any(|c| c.offset.x < 0.0);
+            selection_seen |= mac_frame.transform.motion_sample.stroke_scale > 1.0;
         }
-        assert!(trail_seen);
+        assert!(trail_seen && click_seen && selection_seen);
     }
     Ok(())
 }

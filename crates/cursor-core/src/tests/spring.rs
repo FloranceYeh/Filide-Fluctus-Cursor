@@ -40,17 +40,25 @@ fn click_presets_settle_at_low_and_jittered_update_rates() {
 }
 
 #[test]
-fn default_high_refresh_keeps_original_single_step() {
-    let mut s = Spring1D {
-        value: 0.2,
-        velocity: 1.5,
-    };
-    let dt = 1.0 / 144.0;
-    let w = 30.0_f32;
-    let z = 0.78_f32;
-    let expected_v = s.velocity + ((1.0 - s.value) * w * w - s.velocity * 2.0 * z * w) * dt;
-    let expected = s.value + expected_v * dt;
-    s.step(1.0, dt, w, z);
-    assert!((s.value - expected).abs() < 1e-6);
-    assert!((s.velocity - expected_v).abs() < 1e-6);
+fn exact_step_matches_critical_solution_and_frame_partitions() {
+    let mut critical = Spring1D::default();
+    critical.step(1.0, 0.1, 10.0, 1.0);
+    assert!((critical.value - (1.0 - 2.0 / std::f32::consts::E)).abs() < 1e-6);
+    assert!((critical.velocity - 10.0 / std::f32::consts::E).abs() < 1e-6);
+
+    for damping in [0.1, 0.78, 0.99999, 1.0, 1.00001, 2.0] {
+        let mut whole = Spring1D {
+            value: 0.2,
+            velocity: 1.5,
+        };
+        let mut split = whole;
+        whole.step(1.0, 0.125, 30.0, damping);
+        for _ in 0..18 {
+            split.step(1.0, 1.0 / 144.0, 30.0, damping);
+        }
+        assert!((whole.value - split.value).abs() < 1e-6);
+        assert!((whole.velocity - split.velocity).abs() < 1e-5);
+        whole.step(0.0, 3600.0, 30.0, damping);
+        assert!(whole.is_settled(0.0, 1e-6));
+    }
 }

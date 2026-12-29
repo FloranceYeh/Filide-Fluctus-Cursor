@@ -114,11 +114,40 @@ fn shortest_arc_return_avoids_whip_across_180_degrees() {
     let mut s = ScrollSpinner {
         angle_deg: 175.0,
         target_deg: 190.0,
-        velocity_deg: 0.0,
+        ..Default::default()
     };
     let a = s.step(0.016, &cfg).to_degrees();
     assert!(
         (a - 175.0).abs() < 20.0,
         "expected smooth motion near 175 deg without whip, got {a}"
     );
+}
+
+#[test]
+fn return_crossing_half_turn_is_independent_of_frame_partition() {
+    for curve in crate::MotionCurve::ALL {
+        let cfg = ScrollAnimConfig {
+            curve,
+            unlimited: true,
+            unwind_turns: false,
+            auto_return: true,
+            ..Default::default()
+        };
+        let mut whole = ScrollSpinner {
+            angle_deg: 179.0,
+            target_deg: 190.0,
+            velocity_deg: 600.0,
+            ..Default::default()
+        };
+        let mut split = whole;
+        whole.step(0.125, &cfg);
+        for _ in 0..30 {
+            split.step(1.0 / 240.0, &cfg);
+        }
+        assert!(
+            (whole.angle_rad() - split.angle_rad()).abs() < 1e-5,
+            "{curve:?}"
+        );
+        assert!((whole.velocity_deg - split.velocity_deg).abs() < 0.01);
+    }
 }

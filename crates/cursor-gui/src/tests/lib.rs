@@ -18,7 +18,7 @@ fn extra_import_activates_and_replaces_the_same_motion_pack() -> Result<(), Stri
     );
     let registry = MotionRegistry::with_optional_pack_path(Some(&path))?;
     assert_eq!(registry.source_of("extra-comet"), Some("Fluctus Extra"));
-    assert_eq!(registry.motions_for(MotionEventKind::Move).len(), 6);
+    assert_eq!(registry.motions_for(MotionEventKind::Move).len(), 7);
     fs::remove_file(dest).map_err(|e| e.to_string())?;
     fs::remove_dir(dir).map_err(|e| e.to_string())?;
     Ok(())
@@ -404,6 +404,14 @@ fn shared_settings_pages_render_with_an_injected_backend() {
         )),
         ..Default::default()
     };
+    for (slot, id) in [
+        ("click_left", "click-sparks"),
+        ("move", "kinetic-ink"),
+        ("idle", "context-breathe"),
+        ("busy", "context-pulse"),
+    ] {
+        app.config.motion_bindings.insert(slot.into(), id.into());
+    }
     let _ = ctx.run(raw.clone(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             app.render_appearance(ui, tokens);

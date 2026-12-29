@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2026-12-29
+
+### Added
+- **Community marketplace motion pack capability tags**: Added optional `events`, `uses_physical_inputs`, `uses_declarative_waves`, `uses_effects`, and `uses_operators` parsing to `CommunityPackEntry`, displaying compact event coverage, capability labels, and minimum version warnings (only when incompatible) on motion pack cards.
+
+## [2.2.0] - 2026-12-29
+
+### Added
+- **Motion engine Phase 1 (composition & stability)**: Unified desktop runtime and settings preview on `SceneAnimator` with explicit `MotionSample` slot ordering and clamping; switched spring, inertia, and scroll solvers to analytical solutions with 720 Hz fixed sub-stepping for move filtering; hardened `PathMorph` pairing and interpolation for high-curvature contours, mismatched subpath counts, and invert masks; added 60 / 144 / 240 Hz replay tests.
+- **Motion engine Phase 2 (secondary motion, context loops & physics inputs)**: Added optional `rig_anchors` for per-part secondary damping with parent inheritance; added five context state slots (`busy`, `text-selecting`, `dragging`, `hover-link`, `idle`); added `click` ripple/particle effect channels and `move` physical input mapping (`speed`, `acceleration`, `angular_velocity`).
+- **Motion engine Phase 3 (`.ffmpack` v2 & authoring primitives)**: Added `format_version: 2` declarative `WaveSpec` tracks (`sine`, `triangle`, `damped_sine`, `pulse`) while preserving full `format_version: 1` compatibility; added `ParamSchema::group`, `MotionDef::presets` with key validation, and `MotionPackCapabilities` / `MotionPack::capabilities()`.
+- **Motion engine Phase 4 (performance budgets, dirty rects & degradation policy)**: Added `DirtyRect` / `compute_alpha_dirty_rect`, `BudgetScenario` / `FrameBudgetTracker`, and `PlatformCapabilitiesHint` / `PlatformDegradationPolicy` in `cursor-render`.
+- **Live preview response trajectory graph**: Added a rolling 120-frame target input vs. actual motion response chart at the bottom of the preview card.
+
+### Changed
+- **Unified event & card collapse behavior**: Moved context loops from Move Animation into Event Animations as a dedicated Context tab using collapsible dashed chip boxes, and hid detailed settings across all animation cards when their enable switch is turned off.
+- **Unified motion reset & preset controls**: Restyled `render_motion_params` presets and reset buttons with `chip_button` in a fixed right-aligned footer row (disabled when no overrides exist) to eliminate vertical layout jumps while dragging sliders.
+
+### Fixed
+- **`idle` context fallback**: Fixed unbound `hover-link` blocking `idle` state loop playback.
+
 ## [2.1.1] - 2026-12-29
 
 ### Changed

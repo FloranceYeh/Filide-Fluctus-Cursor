@@ -425,15 +425,17 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
             scale = next_scale;
             renderer = timings.measure("rebuild", || make_renderer(&config, &packs, scale))?;
         }
-        timings.measure("render", || {
+        let late_latch = timings.measure("render", || {
             let frame = scene.step(
                 &motion,
-                elapsed.as_secs_f32().clamp(0.001, 0.05),
+                elapsed.as_secs_f32(),
                 &config,
                 &motion_registry,
                 &renderer,
             );
-            renderer.render_frame(frame.kind, &frame.transform)
+            renderer
+                .render_frame(frame.kind, &frame.transform)
+                .map(|_| !frame.transform.has_screen_effects())
         })?;
         let (width, height) = renderer.frame_size();
         timings.measure("present", || {
@@ -442,9 +444,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
                 height,
                 pixels: renderer.frame_pixels(),
                 position: (sample.position.x as f64, sample.position.y as f64),
-                // Trails can lag visually; move the uploaded frame to the latest
-                // sampled hardware position at presentation time as well.
-                late_latch: true,
+                late_latch,
             })
         })?;
         // Acquire the hide count only after the replacement frame was uploaded.

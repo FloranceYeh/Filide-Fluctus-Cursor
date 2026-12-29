@@ -26,6 +26,9 @@ impl SettingsApp {
                 }
                 self.dirty = true;
             }
+            if !self.config.inertia.enabled {
+                return;
+            }
 
             ui.add_space(10.0);
             field_label(ui, "移动动画种类", tokens);
@@ -139,6 +142,10 @@ impl SettingsApp {
                 tokens,
             ) {
                 self.dirty = true;
+            }
+
+            if !self.config.inertia.enabled {
+                return;
             }
 
             if self

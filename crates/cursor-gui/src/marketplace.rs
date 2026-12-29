@@ -109,6 +109,16 @@ pub struct CommunityPackEntry {
     #[serde(default)]
     pub preset_count: Option<usize>,
     #[serde(default)]
+    pub events: Vec<String>,
+    #[serde(default)]
+    pub uses_physical_inputs: Option<bool>,
+    #[serde(default)]
+    pub uses_declarative_waves: Option<bool>,
+    #[serde(default)]
+    pub uses_effects: Option<bool>,
+    #[serde(default)]
+    pub uses_operators: Option<bool>,
+    #[serde(default)]
     pub motion_names: Vec<String>,
     #[serde(default)]
     pub description: Option<String>,

@@ -51,6 +51,7 @@ fn rect_cursor(pts: [[f32; 2]; 4], explicit_axis: Option<[f32; 2]>) -> PackCurso
         center: Some([16.0, 16.0]),
         axis: explicit_axis,
         radial: None,
+        rig_anchors: Vec::new(),
         bitmap: None,
         shapes: vec![PackShape {
             cmds: vec![
@@ -256,4 +257,51 @@ fn pack_capabilities_derive_seed_and_path_invert() {
             supports_path_invert: true,
         }
     );
+}
+
+#[test]
+fn layered_rig_rejects_bad_parents_and_keeps_unbound_shapes_still() -> Result<(), String> {
+    let mut pack = CursorPack::from_json_str(include_str!(
+        "../../../../assets/packs/filide-cursor.ffcpack"
+    ))
+    .map_err(|e| e.to_string())?;
+    pack.validate()?;
+    let help = pack.cursors.light.get(&CursorKind::Help).ok_or("help")?;
+    let anchors = &help.rig_anchors;
+    let hotspot = Vec2::from_array(help.hotspot);
+    let point = Vec2::from_array(anchors[1].position);
+    let mut reference = None;
+    for rate in [60, 144, 240] {
+        let mut rig = crate::SecondaryRig::default();
+        let mut pose = crate::RigOffsets::default();
+        for _ in 0..rate / 6 {
+            pose = rig.step(anchors, Vec2::X * 900.0, 1.0 / rate as f32);
+        }
+        assert_eq!(pose.offset(anchors, 2, hotspot, hotspot), Vec2::ZERO);
+        assert_eq!(pose.offset(anchors, 0, point, hotspot), Vec2::ZERO);
+        let child = pose.offset(anchors, 2, point, hotspot);
+        assert!(child.x < -anchors[0].max_offset);
+        assert!(child.distance(*reference.get_or_insert(child)) < 1e-5);
+        assert_eq!(
+            rig.step(anchors, Vec2::ZERO, 3.0),
+            crate::RigOffsets::default()
+        );
+    }
+    pack.cursors
+        .light
+        .get_mut(&CursorKind::Help)
+        .ok_or("help")?
+        .rig_anchors[0]
+        .parent = Some(1);
+    assert!(pack.validate().is_err());
+    let anchor = &mut pack
+        .cursors
+        .light
+        .get_mut(&CursorKind::Help)
+        .ok_or("help")?
+        .rig_anchors[0];
+    anchor.parent = None;
+    anchor.shapes = vec![99];
+    assert!(pack.validate().is_err());
+    Ok(())
 }

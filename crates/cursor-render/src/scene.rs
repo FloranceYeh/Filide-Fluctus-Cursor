@@ -17,6 +17,12 @@ pub struct SceneAnimator {
     pointer: PointerAnimator,
     finder: PointerFinder,
     transition: TransitionAnimator,
+    last_input: CursorSnapshot,
+    secondary: cursor_core::SecondaryRig,
+    rig_key: Option<(CursorKind, u64, cursor_core::ThemeVariant)>,
+    last_offsets: cursor_core::RigOffsets,
+    source_offsets: cursor_core::RigOffsets,
+    was_active: bool,
 }
 
 impl SceneAnimator {
@@ -28,6 +34,12 @@ impl SceneAnimator {
                 config.finder.required_reversals,
             ),
             transition: TransitionAnimator::new(CursorKind::Normal),
+            last_input: CursorSnapshot::default(),
+            secondary: Default::default(),
+            rig_key: None,
+            last_offsets: Default::default(),
+            source_offsets: Default::default(),
+            was_active: false,
         };
         scene.configure(config, registry);
         scene
@@ -38,7 +50,13 @@ impl SceneAnimator {
             config.finder.required_reversals,
         );
         self.pointer.movement.configure(config, registry);
+        self.pointer.context.configure(config, registry);
     }
+    /// One delayed wake-up for event-driven previews while an idle binding is pending.
+    pub fn idle_delay(&self) -> Option<std::time::Duration> {
+        self.pointer.context.idle_delay()
+    }
+
     pub fn reset_finder(&mut self, config: &Config) {
         self.finder = PointerFinder::new(
             config.finder.window_ms as f64 / 1000.0,
@@ -47,9 +65,14 @@ impl SceneAnimator {
     }
     pub fn reset_pointer(&mut self) {
         self.pointer.reset();
+        self.rig_key = None;
+        self.was_active = false;
+        self.last_input.buttons = Default::default();
     }
     pub fn reset_transition(&mut self, kind: CursorKind) {
         self.transition = TransitionAnimator::new(kind);
+        self.last_input.kind = kind;
+        self.rig_key = None;
     }
 
     /// Input position and velocity must use logical animation units.
@@ -61,6 +84,38 @@ impl SceneAnimator {
         registry: &MotionRegistry,
         renderer: &RigVectorRenderer,
     ) -> SceneFrame<'a> {
+        // A waking event was just observed. Age the previous pose first so the idle
+        // interval cannot consume a fresh click, wheel impulse or cursor switch.
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        let fresh_input = snap.buttons != self.last_input.buttons
+            || snap.wheel_delta != 0
+            || snap.kind != self.last_input.kind
+            || snap.position != self.last_input.position;
+        let dt = if dt > 0.05 && fresh_input {
+            let first_frame = 1.0 / 60.0;
+            let idle = dt - first_frame;
+            let previous = CursorSnapshot {
+                velocity: Default::default(),
+                wheel_delta: 0,
+                timestamp_sec: snap.timestamp_sec - f64::from(first_frame),
+                ..self.last_input
+            };
+            let (pose, _) = self
+                .pointer
+                .step(&previous, idle, config, registry, renderer, true);
+            self.transition
+                .update_bound(previous.kind, idle, config, registry, |kind| {
+                    renderer.center_offset(kind, pose.angle_rad)
+                });
+            self.pointer.movement.reset_velocity();
+            self.last_offsets =
+                self.secondary
+                    .step(renderer.anchors(previous.kind), Default::default(), idle);
+            first_frame
+        } else {
+            dt
+        };
+        self.last_input = *snap;
         let now_sec = snap.timestamp_sec;
         let (mut transform, pointer_active) = self
             .pointer
@@ -107,7 +162,32 @@ impl SceneAnimator {
             .update_bound(snap.kind, dt, config, registry, |kind| {
                 renderer.center_offset(kind, transform.angle_rad)
             });
+        // Freeze the outgoing local pose for path interpolation. A new pack or theme
+        // may reuse a shape index for a completely different component.
+        let key = (tr.kind, renderer.pack_revision(), renderer.theme());
+        if self.rig_key != Some(key) || !config.inertia.enabled {
+            self.source_offsets = if config.inertia.enabled
+                && self.rig_key.is_some_and(|(kind, rev, theme)| {
+                    Some(kind) == tr.morph_from && rev == key.1 && theme == key.2
+                }) {
+                self.last_offsets
+            } else {
+                Default::default()
+            };
+            self.secondary = Default::default();
+            self.rig_key = Some(key);
+        }
+        if tr.morph_from.is_some() {
+            transform.source_offsets = self.source_offsets;
+        }
+        if config.inertia.enabled {
+            transform.rig_offsets =
+                self.secondary
+                    .step(renderer.anchors(tr.kind), snap.velocity, dt);
+        }
+        self.last_offsets = transform.rig_offsets;
         let active = pointer_active
+            || self.last_offsets != Default::default()
             || tr.active
             || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
             || raw_finder_scale > 1.01;
@@ -117,13 +197,19 @@ impl SceneAnimator {
             let span = (finder_max_scale - 1.0).max(0.1);
             let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
             let sample = motion.sample(u, &config.effective_motion_params(motion));
-            transform.motion_sample = transform.motion_sample.combine(&sample);
+            transform.apply_sample(sample, motion.pivot);
         }
         transform.scale = finder_scale;
+        // Publish a clean frame even when the next tick arrives after the idle timeout.
+        let was_active = std::mem::replace(&mut self.was_active, active);
         SceneFrame {
             kind: tr.kind,
             transform: transform.with_transition(tr),
-            active,
+            active: active || was_active,
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/scene.rs"]
+mod tests;
