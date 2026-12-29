@@ -77,7 +77,7 @@ poc/linux-tray/build.sh         # -> poc/linux-tray/build/fluctus-cursor-tray
 poc/linux-integration/install.sh
 sudo poc/linux-integration/install-system.sh
 
-# One-command Arch Linux .pkg.tar.zst build & verification (also run by .github/workflows/check.yml and .github/workflows/release.yml)
+# One-command Arch Linux .pkg.tar.zst build & verification (also run by .github/workflows/release.yml)
 ./scripts/package-arch.sh
 ```
 

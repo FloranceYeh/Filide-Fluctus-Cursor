@@ -53,6 +53,9 @@ jobs:
             kwin qt6-base qt6-declarative kstatusnotifieritem \
             wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama
           echo "FFC_GIT_SHA=${GITHUB_SHA:0:8}" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: arch
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Check all targets
@@ -73,17 +76,17 @@ jobs:
             poc/linux-tray/build.sh \
             poc/linux-integration/install.sh \
             poc/linux-integration/install-system.sh
-      - name: Build and verify Arch Linux package
+      - name: Build KWin effect plugin and KDE tray
         run: |
-          useradd -m builder
-          mkdir -p dist
-          chown builder:builder dist
-          runuser -u builder -- env FFC_GIT_SHA="$FFC_GIT_SHA" ./scripts/package-arch.sh --out-dir "$PWD/dist"
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Filide-Fluctus-Cursor-archlinux-x86_64
-          if-no-files-found: error
-          path: |
-            dist/Filide-Fluctus-Cursor-*-archlinux-x86_64.pkg.tar.zst
-            dist/Filide-Fluctus-Cursor-*-archlinux-x86_64.pkg.tar.zst.sha256
+          poc/kwin-effect/build.sh
+          test -f poc/kwin-effect/build/fluctuscursor.so
+          if ldd poc/kwin-effect/build/fluctuscursor.so | grep -F "not found"; then
+            echo "Missing shared library dependency for fluctuscursor.so" >&2
+            exit 1
+          fi
+          poc/linux-tray/build.sh
+          test -x poc/linux-tray/build/fluctus-cursor-tray
+          if ldd poc/linux-tray/build/fluctus-cursor-tray | grep -F "not found"; then
+            echo "Missing shared library dependency for fluctus-cursor-tray" >&2
+            exit 1
+          fi
