@@ -1,0 +1,29 @@
+[package]
+name = "cursor-kwin-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "cursor_kwin_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fluctuscursor-kwin-engine"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+cursor-core.workspace = true
+cursor-platform.workspace = true
+cursor-platform-linux.workspace = true
+cursor-render.workspace = true
+glam.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

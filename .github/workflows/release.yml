@@ -139,8 +139,41 @@ jobs:
             dist/${{ env.ARCHIVE }}.zip
             dist/${{ env.ARCHIVE }}.zip.sha256
 
+  build-arch:
+    name: Build archlinux-x86_64
+    needs: version
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCHIVE: Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-archlinux-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            rust pkgconf \
+            kwin qt6-base qt6-declarative kstatusnotifieritem \
+            wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama
+          echo "FFC_GIT_SHA=${GITHUB_SHA:0:8}" >> "$GITHUB_ENV"
+      - name: Build, test, and verify Arch Linux package
+        run: |
+          useradd -m builder
+          mkdir -p dist
+          chown builder:builder dist
+          runuser -u builder -- env FFC_GIT_SHA="$FFC_GIT_SHA" ./scripts/package-arch.sh --version "$VERSION" --out-dir "$PWD/dist" --run-tests
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Filide-Fluctus-Cursor-archlinux-x86_64
+          if-no-files-found: error
+          path: |
+            dist/${{ env.ARCHIVE }}.pkg.tar.zst
+            dist/${{ env.ARCHIVE }}.pkg.tar.zst.sha256
+
   publish:
-    needs: [version, build]
+    needs: [version, build, build-arch]
     if: github.event_name == 'push' || inputs.publish_release
     runs-on: windows-latest
     permissions:
@@ -237,3 +270,5 @@ jobs:
             dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-windows-x64.zip.sha256
             dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-macos-universal.zip
             dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-macos-universal.zip.sha256
+            dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-archlinux-x86_64.pkg.tar.zst
+            dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-archlinux-x86_64.pkg.tar.zst.sha256

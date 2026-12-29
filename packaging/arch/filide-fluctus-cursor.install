@@ -1,0 +1,17 @@
+post_install() {
+    cat <<'EOF'
+==> Filide Fluctus Cursor installed.
+
+Enable the KWin effect in your desktop session:
+  kwriteconfig6 --file kwinrc --group Plugins --key fluctuscursorEnabled true
+  qdbus6 org.kde.KWin /Effects loadEffect fluctuscursor
+
+The effect plugin is compiled for the KWin version installed at build time.
+Rebuild and reinstall this package after KWin upgrades, and restart KWin /
+relogin to load a rebuilt plugin (a running kwin keeps the old .so in memory).
+EOF
+}
+
+post_upgrade() {
+    post_install
+}

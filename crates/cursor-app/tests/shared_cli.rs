@@ -20,6 +20,8 @@ fn reports_backend_stage_and_cursor_capability() -> std::io::Result<()> {
     for (session, backend) in cases {
         let output = app()
             .env("XDG_SESSION_TYPE", session)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
             .arg("--capabilities")
             .output()?;
         assert!(output.status.success(), "{output:?}");

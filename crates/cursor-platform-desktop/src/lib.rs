@@ -70,12 +70,7 @@ impl PlatformServices for DesktopServices {
         }
         #[cfg(target_os = "linux")]
         {
-            let id = match std::env::var("XDG_SESSION_TYPE").as_deref() {
-                Ok("x11") => BackendId::LinuxX11,
-                Ok("wayland") => BackendId::LinuxWayland,
-                _ => BackendId::LinuxUnknown,
-            };
-            return BackendDescriptor::native_runtime_planned(id);
+            return cursor_platform_linux::services::LinuxServices.backend();
         }
         #[allow(unreachable_code)]
         BackendDescriptor::shared_only(BackendId::Unsupported)
@@ -85,26 +80,33 @@ impl PlatformServices for DesktopServices {
         AppPaths::discover()
     }
     fn capabilities(&self) -> PlatformCapabilities {
-        let base = {
-            #[cfg(windows)]
-            {
-                cursor_platform_win::services::WindowsServices.capabilities()
+        #[cfg(target_os = "linux")]
+        {
+            cursor_platform_linux::services::LinuxServices.capabilities()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let base = {
+                #[cfg(windows)]
+                {
+                    cursor_platform_win::services::WindowsServices.capabilities()
+                }
+                #[cfg(not(windows))]
+                {
+                    PlatformCapabilities::default()
+                }
+            };
+            PlatformCapabilities {
+                cursor_overlay: cfg!(any(windows, target_os = "macos")),
+                cursor_fingerprints: cfg!(target_os = "macos") || base.cursor_fingerprints,
+                file_dialogs: cfg!(any(windows, target_os = "macos")),
+                https: cfg!(any(windows, target_os = "macos")),
+                in_app_update: cfg!(any(
+                    all(windows, target_arch = "x86_64"),
+                    target_os = "macos"
+                )),
+                ..base
             }
-            #[cfg(not(windows))]
-            {
-                PlatformCapabilities::default()
-            }
-        };
-        PlatformCapabilities {
-            cursor_overlay: cfg!(any(windows, target_os = "macos")),
-            cursor_fingerprints: cfg!(target_os = "macos") || base.cursor_fingerprints,
-            file_dialogs: cfg!(any(windows, target_os = "macos")),
-            https: cfg!(any(windows, target_os = "macos")),
-            in_app_update: cfg!(any(
-                all(windows, target_arch = "x86_64"),
-                target_os = "macos"
-            )),
-            ..base
         }
     }
     fn diagnostics(&self) -> PlatformDiagnostics {
@@ -112,7 +114,11 @@ impl PlatformServices for DesktopServices {
         {
             cursor_platform_win::services::WindowsServices.diagnostics()
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            cursor_platform_linux::services::LinuxServices.diagnostics()
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             PlatformDiagnostics {
                 os_version: std::env::consts::OS.into(),
@@ -135,8 +141,11 @@ impl PlatformServices for DesktopServices {
                 }
             })
         }
-        #[cfg(not(windows))]
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            cursor_platform_linux::services::LinuxServices.http_get_bytes(url, max_bytes)
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = (url, max_bytes);
             Err(ServiceError::Unsupported("HTTPS"))
@@ -168,7 +177,11 @@ impl PlatformServices for DesktopServices {
                 _ => dialog.pick_file(),
             })
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(target_os = "linux")]
+        {
+            cursor_platform_linux::services::LinuxServices.pick_file(kind)
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = kind;
             Err(ServiceError::Unsupported("file dialogs"))
@@ -268,11 +281,17 @@ mod tests {
             services.capabilities().cursor_overlay,
             cfg!(any(windows, target_os = "macos"))
         );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            services.capabilities().https,
+            cursor_platform_linux::http::is_available()
+        );
+        #[cfg(not(target_os = "linux"))]
         assert_eq!(
             services.capabilities().https,
             cfg!(any(windows, target_os = "macos"))
         );
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             assert!(matches!(
                 services.http_get_bytes("https://example.com", 1),

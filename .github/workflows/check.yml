@@ -38,3 +38,55 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Report native capabilities
         run: cargo run -p filide-fluctus-cursor --locked -- --capabilities
+
+  arch:
+    name: Shared workspace on arch-latest
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            rust pkgconf \
+            kwin qt6-base qt6-declarative kstatusnotifieritem \
+            wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama
+          echo "FFC_GIT_SHA=${GITHUB_SHA:0:8}" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: arch
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Check all targets
+        run: cargo check --workspace --all-targets --locked
+      - name: Run shared and backend tests
+        run: cargo test --workspace --locked
+      - name: Run Clippy without warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Report native capabilities
+        run: cargo run -p filide-fluctus-cursor --locked -- --capabilities
+      - name: Syntax-check Arch packaging and helper scripts
+        run: |
+          bash -n \
+            scripts/package-arch.sh \
+            packaging/arch/PKGBUILD \
+            packaging/arch/filide-fluctus-cursor.install \
+            poc/kwin-effect/build.sh \
+            poc/linux-tray/build.sh \
+            poc/linux-integration/install.sh \
+            poc/linux-integration/install-system.sh
+      - name: Build KWin effect plugin and KDE tray
+        run: |
+          poc/kwin-effect/build.sh
+          test -f poc/kwin-effect/build/fluctuscursor.so
+          if ldd poc/kwin-effect/build/fluctuscursor.so | grep -F "not found"; then
+            echo "Missing shared library dependency for fluctuscursor.so" >&2
+            exit 1
+          fi
+          poc/linux-tray/build.sh
+          test -x poc/linux-tray/build/fluctus-cursor-tray
+          if ldd poc/linux-tray/build/fluctus-cursor-tray | grep -F "not found"; then
+            echo "Missing shared library dependency for fluctus-cursor-tray" >&2
+            exit 1
+          fi
