@@ -9,7 +9,10 @@ use crate::pack_io::{
     load_motion_registry_paths_for_gui, scan_motion_packs_dir, scan_packs_dir,
 };
 use crate::seed_color_picker;
-use crate::widgets::{chip_button, field_label, pack_chip_button, page_heading, section_caption};
+use crate::widgets::{
+    chip_button, field_label, notice_box, pack_chip_button, page_heading, section_caption,
+    NoticeSeverity,
+};
 use crate::SettingsApp;
 
 impl SettingsApp {
@@ -55,6 +58,17 @@ impl SettingsApp {
                     tokens,
                 ) {
                     self.dirty = true;
+                }
+                if self.config.shell_cursor_fallback
+                    && self.system_cursor_base_size.is_some_and(|size| size > 32)
+                {
+                    ui.add_space(4.0);
+                    notice_box(
+                        ui,
+                        "检测到 Windows 鼠标指针大小大于默认，管理员或系统窗口的静态光标会被系统放大。建议将 Windows 指针大小调回最小档，并改用下方「全局光标大小」。",
+                        NoticeSeverity::Warning,
+                        tokens,
+                    );
                 }
             }
             ui.add_space(8.0);

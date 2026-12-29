@@ -14,6 +14,8 @@ pub(crate) struct TestServices {
     pub responses: HashMap<String, Vec<u8>>,
     pub requests: Mutex<Vec<(String, usize)>>,
     pub fail_dialog: bool,
+    pub static_cursor_install: bool,
+    pub cursor_base_size: Option<u32>,
 }
 
 impl TestServices {
@@ -23,6 +25,8 @@ impl TestServices {
             responses: HashMap::new(),
             requests: Mutex::new(Vec::new()),
             fail_dialog: false,
+            static_cursor_install: false,
+            cursor_base_size: None,
         }
     }
 }
@@ -33,6 +37,7 @@ impl PlatformServices for TestServices {
             https: true,
             file_dialogs: true,
             in_app_update: true,
+            static_cursor_install: self.static_cursor_install,
             ..Default::default()
         }
     }
@@ -73,5 +78,8 @@ impl PlatformServices for TestServices {
     }
     fn open_folder(&self, _: &Path) -> Result<(), ServiceError> {
         Err(ServiceError::Unsupported("test folder"))
+    }
+    fn system_cursor_base_size(&self) -> Option<u32> {
+        self.cursor_base_size
     }
 }
