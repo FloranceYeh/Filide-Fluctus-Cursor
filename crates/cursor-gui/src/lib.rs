@@ -1552,6 +1552,7 @@ impl SettingsApp {
                     }
                 });
             });
+            self.preview_response_graph(ui, tokens);
         });
 
         ui.add_space(8.0);
