@@ -13,9 +13,9 @@
 - `cursor-platform` 保存 `CursorInput`、`CursorPresenter`、`PlatformServices`、能力、诊断、目录和后端描述契约。
 - `cursor-platform-desktop` 负责按宿主系统组合服务。Windows 后端继续保留现有运行时、租约、守护进程、提权、DPI、shell 策略和恢复逻辑。
 - `cursor-gui` 通过注入的服务完成共享设置、包导入、市场校验和预览。原生设置页面按目标编译。
-- macOS 和 Linux 已经可以构建共享 GUI、读取配置和运行窗口内预览。macOS 增加单独的实验入口，两者的正式桌面接管能力仍未开放。
+- macOS 和 Linux 已经可以构建共享 GUI、读取配置和运行窗口内预览。macOS 已提供菜单栏常驻运行时与桌面动态光标，Linux 的正式桌面接管能力仍未开放。
 
-`BackendDescriptor` 是后端状态的预留接口。它区分 Windows、macOS、Linux X11、Linux Wayland 和未知 Linux 会话，也区分共享层可用、原生后端计划中和原生运行时可用。后续原生实现应挂在已有的 `CursorInput` 与 `CursorPresenter` 边界上，不把窗口句柄或平台事件类型带入 `cursor-core`、`cursor-render` 或共享 GUI。
+`BackendDescriptor` 是后端状态的预留接口。它区分 Windows、macOS、Linux X11、Linux Wayland 和未知 Linux 会话，也区分共享层可用、原生后端计划中、原生运行时实验性和原生运行时可用。后续原生实现应挂在已有的 `CursorInput` 与 `CursorPresenter` 边界上，不把窗口句柄或平台事件类型带入 `cursor-core`、`cursor-render` 或共享 GUI。
 
 ## 里程碑
 
@@ -40,11 +40,11 @@
 
 ### M2 macOS 原生后端
 
-状态为原型可运行，正式接管和恢复待验收。详见 [本机验证记录](macos-rebuild.md)。
+状态为已完成：`BackendStage::NativeRuntimeAvailable`，菜单栏常驻运行时与动态光标已接入，`cursor_overlay: true`。详见 [本机验证记录](macos-rebuild.md)。
 
 - 已接入独立 `cursor-platform-macos` 后端、共享包、动画、透明窗口、角色匹配和正常退出恢复。
-- 验证真实窗口热区、逻辑点与 Retina 缩放、热点和多屏坐标。
-- 验证后台隐藏可靠性，处理权限变化、应用切换、Space、睡眠唤醒和异常退出恢复。
+- 持续验证真实窗口热区、逻辑点与 Retina 缩放、热点和多屏坐标。
+- 持续验证后台隐藏可靠性，处理权限变化、应用切换、Space、睡眠唤醒和异常退出恢复。
 - 在 Intel Mac 和 Apple Silicon 上分别完成真机验收。
 
 ### M3 Linux X11 原生后端
@@ -93,11 +93,11 @@
 
 ## 当前验证边界
 
-本轮已验证共享算法、真实内置包、动画光栅化、GUI 注入服务、目录解析、错误和取消处理，以及 Windows、macOS、Linux 目标的构建路径。Intel Mac 已验证限时原型的模板轮换、未知角色回退和隐藏计数释放。macOS 的视觉与交互验收、Linux 桌面接管、真实 Windows、X11、Wayland 桌面完整运行验收仍待完成。
+本轮已验证共享算法、真实内置包、动画光栅化、GUI 注入服务、目录解析、错误和取消处理，以及 Windows、macOS、Linux 目标的构建路径。Intel Mac 已验证限时运行的模板轮换、未知角色回退和隐藏计数释放。macOS 的更多真机场景验收、Linux 桌面接管、真实 Windows、X11、Wayland 桌面完整运行验收仍待完成。
 
 ## M0 变更与回退记录
 
-2026-12-27 在 `refactor/macos-platform` 上从 `v1.6.1`（`9f9ea1c`）开始拆分。旧实验分支 `feat/macos` 的 `be5aa04` 仅作参考。下表按提交顺序排列，每次依赖变化都附带对应的 `Cargo.lock`。
+2026-12-27 在 `refactor/macos-platform` 上从 `v1.6.1`（`9f9ea1c`）开始拆分。旧分支 `feat/macos` 的 `be5aa04` 仅作参考。下表按提交顺序排列，每次依赖变化都附带对应的 `Cargo.lock`。
 
 | 提交 | 范围 | 回退时的依赖 |
 | --- | --- | --- |
@@ -138,11 +138,11 @@ git diff --cached --exit-code 9f9ea1c -- && git commit -m "revert: roll back the
 
 后续里程碑在各自的提交说明中记录变更范围、验证环境、未覆盖场景和回退依赖。将原生光标接管与恢复作为同一验收单元，单独记录真机结果。
 
-## M2 原型回退记录
+## M2 回退记录
 
-当前实现已把 macOS 原型接入菜单栏常驻流程：菜单进程管理设置子进程和渲染子进程，设置窗口关闭不会结束渲染，退出路径通过关闭控制管道释放隐藏助手并恢复系统光标。`BackendStage::NativeRuntimeExperimental` 和 `cursor_overlay: true` 表示该能力已接入但仍需真实桌面场景验收，不代表所有 macOS 版本都已稳定支持。
+当前实现已把 macOS 原生运行时接入菜单栏常驻流程：菜单进程管理设置子进程和渲染子进程，设置窗口关闭不会结束渲染，退出路径通过关闭控制管道释放隐藏助手并恢复系统光标。`BackendStage::NativeRuntimeAvailable` 和 `cursor_overlay: true` 表示该能力已作为正式运行时接入；跨应用映射、私有隐藏接口与多屏场景仍需按系统版本持续验证，详见 [macOS 后端验证](macos-rebuild.md)。
 
-2026-12-27 的 `a6f1672` 在 `de4bcbe` 上加入独立后端、实验入口和依赖锁定。后续的 `test(macos): exercise pack loading, role transitions and cursor release` 加入独立测试窗口、脚本与验收文档。需要整体撤销时先停止原型，确认工作区干净并检查后续依赖，再按从新到旧的顺序分别用 `git revert` 撤销测试与实现。仅停用原型时省略 `--macos-prototype` 即可。
+2026-12-27 的 `a6f1672` 在 `de4bcbe` 上加入独立后端、限时入口和依赖锁定。后续的 `test(macos): exercise pack loading, role transitions and cursor release` 加入独立测试窗口、脚本与验收文档。需要整体撤销时先停止运行时，确认工作区干净并检查后续依赖，再按从新到旧的顺序分别用 `git revert` 撤销测试与实现。仅停用限时入口时省略 `--macos-prototype` 即可。
 
 ## 仓库格式与 lint 维护记录
 

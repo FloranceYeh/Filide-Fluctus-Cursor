@@ -66,7 +66,7 @@ impl PlatformServices for DesktopServices {
         }
         #[cfg(target_os = "macos")]
         {
-            return BackendDescriptor::native_runtime_experimental(BackendId::MacOs);
+            return BackendDescriptor::native_runtime_available(BackendId::MacOs);
         }
         #[cfg(target_os = "linux")]
         {
@@ -260,7 +260,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         assert_eq!(
             backend,
-            BackendDescriptor::native_runtime_experimental(BackendId::MacOs)
+            BackendDescriptor::native_runtime_available(BackendId::MacOs)
         );
         #[cfg(target_os = "linux")]
         assert_eq!(

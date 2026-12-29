@@ -29,7 +29,7 @@ fn reports_backend_stage_and_cursor_capability() -> std::io::Result<()> {
         assert!(report.contains(backend), "{report}");
         #[cfg(target_os = "macos")]
         {
-            assert!(report.contains("NativeRuntimeExperimental"), "{report}");
+            assert!(report.contains("NativeRuntimeAvailable"), "{report}");
             assert!(report.contains("cursor_overlay: true"), "{report}");
         }
         #[cfg(target_os = "linux")]
