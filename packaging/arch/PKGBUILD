@@ -21,20 +21,31 @@ pkgdesc="Dynamic vector cursor engine for Filide Cursor, with a KDE Plasma 6 Way
 arch=('x86_64')
 url="https://github.com/FloranceYeh/Filide-Fluctus-Cursor"
 license=('GPL-3.0-only')
-depends=('glibc' 'gcc-libs' 'kwin' 'qt6-base' 'qt6-declarative' 'kstatusnotifieritem' 'wayland' 'libxkbcommon' 'mesa')
+depends=('glibc' 'libgcc' 'libstdc++' 'kwin' 'qt6-base' 'qt6-declarative' 'kstatusnotifieritem' 'wayland' 'libxkbcommon' 'mesa')
 makedepends=('rust' 'pkgconf' 'gcc' 'libx11' 'libxi' 'libxcursor' 'libxrandr' 'libxinerama')
+optdepends=(
+    'curl: community marketplace HTTPS downloads'
+    'kdialog: KDE native file picker dialogs'
+    'zenity: GTK native file picker dialogs'
+    'xdg-utils: open pack directory from settings'
+)
 install=filide-fluctus-cursor.install
 source=()
 b2sums=()
 options=(!debug)
 
 prepare() {
+    local repo_root="${FLUCTUS_REPO_ROOT:-$startdir/../..}"
     mkdir -p "$srcdir/filide-fluctus-cursor"
-    tar -C "$startdir/../.." \
+    tar -C "$repo_root" \
         --exclude=./target \
+        --exclude=./dist \
         --exclude=./.git \
         --exclude=./poc/kwin-effect/build \
         --exclude=./poc/linux-tray/build \
+        --exclude=./packaging/arch/src \
+        --exclude=./packaging/arch/pkg \
+        --exclude='./packaging/arch/*.pkg.tar*' \
         -cf - . | tar -C "$srcdir/filide-fluctus-cursor" -xf -
 }
 

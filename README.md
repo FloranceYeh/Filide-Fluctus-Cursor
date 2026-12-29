@@ -67,7 +67,7 @@ Windows 还可在托盘菜单中切换「开机时启动」和「以管理员权
 
 ## 快速构建与测试
 
-以下命令均在仓库根目录运行。项目使用 [Rust stable](rust-toolchain.toml)，工作区声明的最低 Rust 版本为 1.80。macOS 需要 Xcode 或 Xcode Command Line Tools。Ubuntu 的图形库依赖和三端检查命令见 [CI 工作流](.github/workflows/check.yml)。Arch Linux 的构建依赖（`base-devel rust pkgconf kwin qt6-base qt6-declarative kstatusnotifieritem wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama`）、KDE Plasma Wayland 的 KWin 效果插件路线与安装脚本（`poc/kwin-effect`、`poc/linux-integration`、`packaging/arch/PKGBUILD`）见 [Linux 架构](docs/linux-architecture.md#kde-plasma-waylandkwin-效果插件路线)。Arch Linux KDE 构件检查见 [Arch Linux KDE CI](.github/workflows/linux-arch-kde.yml)。
+以下命令均在仓库根目录运行。项目使用 [Rust stable](rust-toolchain.toml)，工作区声明的最低 Rust 版本为 1.80。macOS 需要 Xcode 或 Xcode Command Line Tools。Ubuntu 的图形库依赖和三端检查命令见 [CI 工作流](.github/workflows/check.yml)。Arch Linux 的构建依赖（`base-devel rust pkgconf kwin qt6-base qt6-declarative kstatusnotifieritem wayland libxkbcommon mesa libx11 libxi libxcursor libxrandr libxinerama`）、KDE Plasma Wayland 的 KWin 效果插件路线与一键打包脚本（`scripts/package-arch.sh`、`poc/kwin-effect`、`poc/linux-integration`、`packaging/arch/PKGBUILD`）见 [Linux 架构](docs/linux-architecture.md#kde-plasma-waylandkwin-效果插件路线)。Arch Linux CI 见 [Arch Linux checks](.github/workflows/arch.yml)。
 
 ### 运行程序
 
@@ -102,7 +102,7 @@ cargo build --release --locked -p filide-fluctus-cursor
 
 本地构建的主程序位于 `target/release/`，Windows 文件名为 `Filide-Fluctus-Cursor.exe`，macOS 和 Linux 为 `Filide-Fluctus-Cursor`。系统光标接管、托盘和菜单栏行为需要在对应系统上验证。
 
-[Release 工作流](.github/workflows/release.yml) 为 Windows x64 和 macOS Universal 2（Intel 与 Apple Silicon）生成 ZIP 和 SHA-256 校验文件。手动运行时取消勾选 `publish_release` 可仅构建产物。推送与 Cargo 版本匹配的 `vX.Y.Z` 标签会触发发布。Linux 目前需从源码构建；KDE Plasma 6 Wayland 可额外构建 KWin 效果插件、引擎与托盘（见 [Linux 架构](docs/linux-architecture.md#kde-plasma-waylandkwin-效果插件路线) 与 `packaging/arch/PKGBUILD`）。
+[Release 工作流](.github/workflows/release.yml) 为 Windows x64、macOS Universal 2（Intel 与 Apple Silicon）以及 Arch Linux x86_64（`.pkg.tar.zst`）生成安装包与 SHA-256 校验文件。手动运行时取消勾选 `publish_release` 可仅构建产物。推送与 Cargo 版本匹配的 `vX.Y.Z` 标签会触发发布。在 Arch Linux 本机也可一条命令运行 `./scripts/package-arch.sh` 生成并校验 `dist/Filide-Fluctus-Cursor-v<版本>-archlinux-x86_64.pkg.tar.zst`（注意 KWin 效果插件 ABI 绑定编译时的 KWin 版本，系统升级 KWin 后需重新运行打包并安装）。其他 Linux 发行版目前需从源码构建。
 
 macOS 发布包中的 `Filide Fluctus Cursor.app` 以 macOS 11.0 为最低部署目标，使用 ad-hoc 签名，未经 Apple 公证。首次打开可能受到 Gatekeeper 限制。若弹出「未打开“Filide Fluctus Cursor”，Apple 无法验证……」，先点完成/好，再打开**「系统设置」→「隐私与安全性」**，拉到最下面**「安全性」**一栏点击**「仍要打开」**即可；极少数情况下若提示「应用已损坏」，可将软件拖入「应用程序」后在终端执行 `xattr -dr com.apple.quarantine "/Applications/Filide Fluctus Cursor.app"`。
 

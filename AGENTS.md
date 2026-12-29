@@ -73,9 +73,12 @@ cargo build --release --locked -p cursor-kwin-engine
 poc/kwin-effect/build.sh        # manual moc + g++ build -> poc/kwin-effect/build/fluctuscursor.so
 poc/linux-tray/build.sh         # -> poc/linux-tray/build/fluctus-cursor-tray
 
-# Desktop integration (user level), system pieces need root (or use packaging/arch/PKGBUILD)
+# Desktop integration (user level), system pieces need root (or use ./scripts/package-arch.sh / packaging/arch/PKGBUILD)
 poc/linux-integration/install.sh
 sudo poc/linux-integration/install-system.sh
+
+# One-command Arch Linux .pkg.tar.zst build & verification (also run by .github/workflows/arch.yml and .github/workflows/release.yml)
+./scripts/package-arch.sh
 ```
 
 ## Coding Conventions & Lints

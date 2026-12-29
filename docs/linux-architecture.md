@@ -209,7 +209,11 @@ cp target/release/Filide-Fluctus-Cursor ~/.local/bin/Filide-Fluctus-Cursor
 # 系统级组件：引擎与 KWin 效果插件（需要 root）
 sudo poc/linux-integration/install-system.sh
 
-# 或使用 Arch 包（在仓库 checkout 内构建，安装 /usr/bin、KWin 插件目录、系统 .desktop/autostart）
+# 或一键构建并校验 Arch Linux 安装包（输出到 dist/Filide-Fluctus-Cursor-v<版本>-archlinux-x86_64.pkg.tar.zst 及 .sha256）
+./scripts/package-arch.sh
+sudo pacman -U dist/Filide-Fluctus-Cursor-v*-archlinux-x86_64.pkg.tar.zst
+
+# 也可以直接在 packaging/arch 内调用 makepkg（使用 Arch 的 rust 包；若使用 rustup 加 --nodeps）
 cd packaging/arch && makepkg -f && sudo pacman -U filide-fluctus-cursor-*.pkg.tar.zst
 ```
 
