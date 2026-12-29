@@ -8,3 +8,5 @@
 Thumbs.db
 /.vscode/
 /.idea/
+/poc/kwin-effect/build/
+/poc/linux-tray/build/

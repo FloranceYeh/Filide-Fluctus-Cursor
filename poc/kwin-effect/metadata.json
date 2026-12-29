@@ -1,0 +1,9 @@
+{
+    "KPlugin": {
+        "Name": "Fluctus Cursor",
+        "Description": "Replaces the system cursor with the Filide Fluctus dynamic vector cursor",
+        "Category": "Appearance",
+        "License": "GPL-3.0-only",
+        "EnabledByDefault": false
+    }
+}
