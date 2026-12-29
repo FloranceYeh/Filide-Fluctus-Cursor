@@ -3,7 +3,7 @@ use eframe::egui::{self};
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::widgets::format_recorded_hotkey;
-use crate::widgets::{page_heading, section_caption, slider_label};
+use crate::widgets::{field_label, page_heading, section_caption};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::HotkeySlot;
 use crate::SettingsApp;
@@ -111,7 +111,7 @@ impl SettingsApp {
             ui.add_space(10.0);
         }
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "性能与避让", tokens);
+            section_caption(ui, "性能", tokens);
             let mut follow = self.config.follows_display_refresh();
             if !macos_runtime
                 && md3_switch_row(
@@ -125,7 +125,7 @@ impl SettingsApp {
                 self.config.follow_display_refresh = Some(follow);
                 self.dirty = true;
             }
-            slider_label(ui, "刷新率上限 (FPS)", tokens);
+            field_label(ui, "刷新率上限 (FPS)", tokens);
             if ui
                 .add_enabled(
                     macos_runtime || !follow,
@@ -138,7 +138,7 @@ impl SettingsApp {
                 self.dirty = true;
             }
             if !macos_runtime {
-                slider_label(ui, "静止休眠延迟", tokens);
+                field_label(ui, "静止休眠延迟", tokens);
                 if ui
                     .add(
                         egui::Slider::new(&mut self.config.idle_sleep_after_ms, 50..=500)

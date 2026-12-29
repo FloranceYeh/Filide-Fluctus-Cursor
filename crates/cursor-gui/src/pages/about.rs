@@ -10,7 +10,6 @@ use crate::widgets::{
 };
 use crate::{IssueTemplate, SettingsApp};
 
-pub(crate) const GITHUB_HOME_URL: &str = "https://github.com/FloranceYeh";
 pub(crate) const REPO_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor";
 pub(crate) const RELEASES_URL: &str =
     "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases";
@@ -241,7 +240,7 @@ impl SettingsApp {
         // Top Hero card: vector icon + title + version badge + tagline, Star & Releases on next row.
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
-                draw_vector_app_icon(ui, 46.0, tokens);
+                draw_vector_app_icon(ui, 64.0, tokens);
                 ui.add_space(10.0);
 
                 ui.vertical(|ui| {
@@ -268,12 +267,28 @@ impl SettingsApp {
                     });
                     ui.add_space(3.0);
                     ui.label(
-                        egui::RichText::new(
-                            "Windows 动态矢量光标引擎 · 支持 .ffcpack 光标包与 .ffmpack 动效包",
-                        )
-                        .size(12.0)
-                        .color(tokens.on_surface_variant),
+                        egui::RichText::new("多平台动态矢量光标引擎")
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
                     );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new("开源协议：")
+                                .size(12.5)
+                                .color(tokens.on_surface_variant),
+                        );
+                        ui.label(
+                            egui::RichText::new("GPL-3.0-only")
+                                .size(12.5)
+                                .family(semibold_family())
+                                .color(tokens.on_surface),
+                        );
+                        ui.label(
+                            egui::RichText::new("· 作者：FloranceYeh")
+                                .size(12.0)
+                                .color(tokens.on_surface_variant),
+                        );
+                    });
                 });
             });
 
@@ -327,11 +342,6 @@ impl SettingsApp {
                 ui.add_space(8.0);
 
                 for (label, url, hint) in [
-                    (
-                        "GitHub 主页 ↗",
-                        GITHUB_HOME_URL,
-                        "打开 FloranceYeh GitHub 主页",
-                    ),
                     ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
                     ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
                     ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
@@ -391,31 +401,6 @@ impl SettingsApp {
                         }
                     }
                 }
-
-                ui.add_space(6.0);
-
-                if outlined_action_button(
-                    ui,
-                    "复制诊断信息",
-                    egui::vec2(ui.available_width(), 32.0),
-                    10,
-                    tokens,
-                    true,
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("复制当前环境诊断信息（不含本地绝对路径）")
-                .clicked()
-                {
-                    let diagnostics = app.services.diagnostics();
-                    let diag = build_diagnostics_text(
-                        &app.config,
-                        &diagnostics.os_version,
-                        diagnostics.elevated,
-                        diagnostics.system_dpi,
-                    );
-                    ui.ctx().copy_text(diag);
-                    app.issue_feedback = Some("已复制诊断信息到剪贴板".to_owned());
-                }
             });
         };
 
@@ -432,24 +417,6 @@ impl SettingsApp {
                     ui.set_max_width(card_inner_w);
                     ui.set_min_height(card_inner_h);
                     ui.set_max_height(card_inner_h);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            egui::RichText::new("开源协议：")
-                                .size(12.5)
-                                .color(tokens.on_surface_variant),
-                        );
-                        ui.label(
-                            egui::RichText::new("GPL-3.0-only")
-                                .size(12.5)
-                                .family(semibold_family())
-                                .color(tokens.on_surface),
-                        );
-                        ui.label(
-                            egui::RichText::new("· 作者：FloranceYeh")
-                                .size(12.0)
-                                .color(tokens.on_surface_variant),
-                        );
-                    });
 
                     ui.add_space(8.0);
 
@@ -495,10 +462,13 @@ impl SettingsApp {
 
                     ui.add_space(6.0);
 
-                    // Reserve space at the bottom for spacing + submit row (8 + 34 + 6 margin).
-                    let editor_h = (ui.available_height() - 48.0).max(110.0);
+                    // Reserve space for spacing + submit row (8 + 32 + small margin).
+                    // Disable auto-shrink so the feedback editor fills the remaining card
+                    // height and resizes together with the window height.
+                    let editor_h = (ui.available_height() - 46.0).max(160.0);
                     egui::ScrollArea::vertical()
                         .id_salt("about_issue_draft_scroll")
+                        .auto_shrink([false, false])
                         .max_height(editor_h)
                         .min_scrolled_height(editor_h)
                         .show(ui, |ui| {
@@ -506,7 +476,7 @@ impl SettingsApp {
                             ui.add(
                                 egui::TextEdit::multiline(&mut app.issue_draft)
                                     .desired_width(editor_w)
-                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(100.0)))
+                                    .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(120.0)))
                                     .font(egui::FontId::proportional(12.0))
                                     .margin(Margin {
                                         left: 10,

@@ -34,7 +34,7 @@ pub(crate) fn animation_header(ui: &mut egui::Ui, title: &str, subtitle: &str, t
             egui::RichText::new(title)
                 .size(16.0)
                 .family(semibold_family())
-                .color(tokens.on_surface),
+                .color(tokens.primary),
         );
         if !subtitle.is_empty() {
             ui.label(

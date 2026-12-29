@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-commit hook: keep staged Rust sources formatted so CI's
+# `cargo fmt --all --check` never fails on formatting.
+#
+# Enable once per clone:
+#   git config core.hooksPath .githooks
+
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "pre-commit: cargo not found, skipping rustfmt check." >&2
+    exit 0
+fi
+
+if ! cargo fmt --all --check; then
+    echo "" >&2
+    echo "pre-commit: Rust formatting check failed (cargo fmt --all --check)." >&2
+    echo "pre-commit: run 'cargo fmt --all', stage the changed files, then commit again." >&2
+    exit 1
+fi

@@ -13,6 +13,16 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
+### 提交前自动格式化
+
+仓库内置了 pre-commit 钩子 `.githooks/pre-commit`，提交时会执行 `cargo fmt --all --check`，格式不合格会直接阻止提交。每个克隆只需启用一次：
+
+```shell
+git config core.hooksPath .githooks
+```
+
+如果不想启用钩子，也可以在提交前手动运行 `cargo fmt --all`。
+
 ### 调试模式与自动重启
 
 从仓库根目录启动源码监听，保存改动后会增量构建并在成功时重启调试程序；Linux 可传 `--gui` 打开设置窗口。
