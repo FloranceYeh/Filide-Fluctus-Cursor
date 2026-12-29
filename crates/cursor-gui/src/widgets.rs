@@ -623,6 +623,9 @@ pub(crate) fn button_anim_card(
             };
             changed = true;
         }
+        if !enabled {
+            return;
+        }
         ui.add_space(4.0);
         let mut selected_motion_id = motion_bindings
             .get(slot_key)

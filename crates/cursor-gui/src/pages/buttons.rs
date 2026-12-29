@@ -193,6 +193,9 @@ impl SettingsApp {
                 if md3_switch_row(ui, enable_label, "", btn_enabled, tokens) {
                     app.dirty = true;
                 }
+                if !*btn_enabled {
+                    return;
+                }
                 if let Some(hold_flag) = btn_hold {
                     ui.add_space(2.0);
                     if md3_switch_row(
@@ -417,6 +420,9 @@ impl SettingsApp {
                     ) {
                         self.dirty = true;
                     }
+                    if !self.config.scroll.enabled {
+                        return;
+                    }
                     for (group_idx, (pack_source, motions)) in scroll_groups.iter().enumerate() {
                         ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
                         let items: Vec<(usize, &str)> = motions
@@ -589,6 +595,9 @@ impl SettingsApp {
                         tokens,
                     ) {
                         self.dirty = true;
+                    }
+                    if !self.config.finder.enabled {
+                        return;
                     }
                     for (group_idx, (pack_source, motions)) in finder_groups.iter().enumerate() {
                         ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
