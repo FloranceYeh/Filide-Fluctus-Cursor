@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-core"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "glam",
  "serde",
@@ -802,14 +802,14 @@ dependencies = [
 
 [[package]]
 name = "cursor-guard"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cursor-platform-win",
 ]
 
 [[package]]
 name = "cursor-gui"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -835,7 +835,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "cursor-kwin-engine"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "cursor-core",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-platform"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cursor-core",
  "rustix 1.1.7",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-platform-desktop"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cursor-core",
  "cursor-platform",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-platform-linux"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cursor-core",
  "cursor-platform",
@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-platform-macos"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cc",
  "cursor-core",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-platform-win"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cursor-core",
  "cursor-platform",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-render"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "cursor-core",
  "cursor-platform",
@@ -1265,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "filide-fluctus-cursor"
-version = "2.0.3"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "cursor-core",

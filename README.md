@@ -6,7 +6,7 @@
 
 项目内置 30 种浅色与深色光标角色，并提供多种移动、切换和交互动效。你可以叠加不同光标包与动效包，自选主题色，启用路径级光标反色，录制特殊光标并映射到喜欢的角色。还支持浏览社区市场、预览并安装社区拓展包。
 
-Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏运行时，启动时会自动尝试启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览；在 KDE Plasma 6 Wayland 下另有基于 KWin 效果插件的全局动态光标路线（独立引擎进程 + 薄效果插件 + KDE 托盘），其他 Linux 会话暂无系统光标运行时。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)与 [Linux 架构](docs/linux-architecture.md)。
+Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏运行时，启动时会自动尝试启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览；在 KDE Plasma 6 Wayland 下另有基于 KWin 效果插件的全局动态光标路线（独立引擎进程 + 薄效果插件 + KDE 托盘），并通过 `packaging/arch/PKGBUILD` 与 `scripts/package-arch.sh` 面向 Arch Linux 构建安装包。其他 Linux 会话暂无系统光标运行时。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)与 [Linux 架构](docs/linux-architecture.md)。
 
 > **Fluctus 交流群**　欢迎加入交流QQ群聊 **`1064359794`**，反馈问题、交流包制作与使用心得。
 
@@ -42,10 +42,16 @@ Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏
   - **按键、滚轮与寻针**　左、中、右键可分别绑定单击、双击和长按动效。滚轮旋转可设置角度与回正方式。快速来回晃动鼠标可触发寻针放大。
 - **实时预览**　在「光标预览」中切换光标角色，在预览框内点击、按住左键拖动或滚动滚轮来测试动效。「显示热点标记」会在预览中用十字准星标出光标作用点。
 - **指纹映射**　Windows 和 macOS 可抓取第三方应用的特殊光标并指定替代角色，支持倒计时抓取和 15 秒自动去重录制。Windows 还会从本机 `ole32.dll` 采样多种 DPI 下的拖放光标，用于识别系统拖放状态。
+- **Windows 桌面适配**　覆盖层按指针所在显示器的 DPI 渲染，可跟随屏幕刷新率，并可在全屏或高权限窗口中避让。通过「主题与拓展」中的「同步静态光标」可生成静态回退光标，非居中热点的静态回退光标会按可见像素与热点裁切，避免被固定画布截断。
+- **远程控制兼容（Windows）**　同时开启「截图 / 录屏时隐藏光标」和隐藏系统原生光标时，远程桌面（RDP）或持续注入式鼠标移动（Sunshine、UU远程、ToDesk、向日葵、RustDesk、Parsec 等）可能看不到指针。可在「辅助与性能」→「远程控制自动兼容」选择处理方式：
+  - **放行捕获（推荐，`allow-capture`）**：检测到远程会话时临时放行捕获，让远端看到动态光标，回到本机物理鼠标移动后自动恢复。
+  - **切回静态光标（`static-cursor`）**：远程会话期间改用可见的静态光标，便于远端客户端低延迟绘制指针。
+  - **关闭（`off`）**：不做自动兼容，严格遵循捕获排除设置。旧配置若此前已开启捕获排除，迁移时默认保持「关闭」以免意外暴露动态光标。
+- **设置、诊断与更新**　设置窗口支持拖动边缘缩放，macOS 使用原生窗口按钮。配置文件由 `config_store` 以跨进程锁与原子写入保存，设置窗口与运行时并发写入时按字段三方合并；读取失败或锁冲突时保留原文件并自动重试，界面显示恢复提示。「关于」页提供版本信息、开源协议与作者、Star / Releases 入口、打开配置目录，以及「漏洞报告」「功能请求」「使用咨询」模板。模板的「运行环境（自动填写）」会自动写入版本号、系统版本、管理员权限、系统 DPI、配置项与当前启用的包列表（不含本地路径）；提交 Issue 前必须填写包含实际内容的标题（只留模板前缀会被拦截），打开新建 Issue 页面时会附带对应的 `bug` / `enhancement` / `question` 标签。「应用更新」可从 GitHub Releases 检查稳定版本，也可启用打开设置时自动检查；下载的更新会校验 SHA-256，Windows x64 可自动替换程序，macOS 在应用目录可写时支持自动替换 `.app`，否则会准备好经校验的新版应用供手动替换。
 
 ## 社区拓展包
 
-- **在线安装（Windows / macOS）**　在「社区市场」浏览、预览和下载 [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) 中的包。安装时会核对 SHA-256、检查包格式。
+- **在线安装（Windows / macOS）**　在「社区市场」浏览、预览和下载 [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) 中的包。安装时会核对 SHA-256、检查包格式，并在索引声明最低版本时检查兼容性。光标包卡片显示浅色/深色角色数量与能力标签（支持种子色 / 固定配色、支持反色）。
 - **本地导入（三端）**　将 `.ffcpack` 或 `.ffmpack` 拖入设置窗口，确认后导入并启用。也可以启动时传入 `--gui --import <包路径>`。Windows 和 macOS 还可在「主题与拓展」中选择文件。Windows 启用文件关联后可双击导入。
 - **制作与投稿**　参阅 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md)、[动效包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md)、[AI Agent 开发指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/ai-agent-pack-guide.md) 和 [社区包投稿模板](https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml)。
 
