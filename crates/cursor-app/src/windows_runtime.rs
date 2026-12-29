@@ -918,6 +918,16 @@ impl AppRuntime {
             );
             self.shell_guard
                 .set_cursor_scale(self.dpi_scale * self.config.cursor_size_scale);
+            if self.config.shell_cursor_fallback {
+                if let Err(err) = self.rebuild_synced_static_cursors() {
+                    tracing::error!(
+                        ?err,
+                        "failed to rebuild synced static cursors after DPI change"
+                    );
+                } else if self.last_mode == Some(CursorDisplayMode::StaticFallback) {
+                    self.last_mode = None;
+                }
+            }
         }
         let mut motion = self.motion_coordinates.normalize(
             &snap,
@@ -1211,25 +1221,20 @@ impl AppRuntime {
     }
 
     fn rebuild_synced_static_cursors(&mut self) -> Result<()> {
-        let scale = (self.dpi_scale * self.config.cursor_size_scale).clamp(0.5, 4.0);
-        let size = ((48.0 * scale).round() as u32).clamp(32, 160);
-        let mut static_renderer = RigVectorRenderer::new(size, size, self.config.theme)?;
+        let mut static_renderer =
+            RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, self.config.theme)?;
         let cursor_paths = self.config.active_cursor_pack_paths();
         apply_packs_to_renderer(&mut static_renderer, &cursor_paths);
         static_renderer.set_seed_color(self.config.cursor_seed_color);
-        static_renderer.set_base_scale(scale);
-        let rest = FrameTransform::default();
+        static_renderer.set_supersample_2x(self.config.supersample_2x);
+        static_renderer.set_base_scale(self.config.cursor_size_scale);
+        static_renderer.set_output_scale(
+            cursor_core::CoordinateScale::new(self.dpi_scale)
+                .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
+        );
         let mut images = Vec::with_capacity(CursorKind::ALL_STANDARD.len());
         for kind in CursorKind::ALL_STANDARD {
-            static_renderer.render_frame(kind, &rest)?;
-            images.push(StaticCursorImage {
-                kind,
-                width: size,
-                height: size,
-                hotspot_x: size / 2,
-                hotspot_y: size / 2,
-                rgba: static_renderer.frame_pixels().to_vec(),
-            });
+            images.push(render_static_cursor_image(&mut static_renderer, kind)?);
         }
         self.synced_static_cursors = Some(images);
         Ok(())
@@ -1349,6 +1354,23 @@ fn sync_motion_file_association(enabled: bool) {
 
 #[cfg(not(windows))]
 fn sync_motion_file_association(_enabled: bool) {}
+
+fn render_static_cursor_image(
+    renderer: &mut RigVectorRenderer,
+    kind: CursorKind,
+) -> Result<StaticCursorImage> {
+    let rest = FrameTransform::default();
+    renderer.render_frame(kind, &rest)?;
+    let (w, h) = renderer.frame_size();
+    Ok(StaticCursorImage::from_rendered_frame(
+        kind,
+        w,
+        h,
+        renderer.frame_pixels(),
+        w / 2,
+        h / 2,
+    ))
+}
 
 fn load_motion_registry_paths(paths: &[String]) -> MotionRegistry {
     let (registry, errors) = MotionRegistry::with_pack_paths(paths);

@@ -491,6 +491,9 @@ fn restore_registry_cursors(
     Ok(())
 }
 
+const MIN_STATIC_CURSOR_SIZE: u32 = 32;
+const MAX_STATIC_CURSOR_SIZE: u32 = 256;
+
 /// Rendered RGBA static cursor image used to synchronize Windows fallback cursors in memory.
 #[derive(Debug, Clone)]
 pub struct StaticCursorImage {
@@ -500,6 +503,174 @@ pub struct StaticCursorImage {
     pub hotspot_x: u32,
     pub hotspot_y: u32,
     pub rgba: Vec<u8>,
+}
+
+impl StaticCursorImage {
+    /// Crops a rendered RGBA frame around its non-transparent pixels and hotspot so
+    /// off-center hotspots (such as top-left pointer packs) are never clipped by a
+    /// fixed center-anchored canvas, while preserving exact pixel-relative hotspot alignment.
+    pub fn from_rendered_frame(
+        kind: CursorKind,
+        src_w: u32,
+        src_h: u32,
+        src_rgba: &[u8],
+        src_hotspot_x: u32,
+        src_hotspot_y: u32,
+    ) -> Self {
+        let empty = || Self {
+            kind,
+            width: MIN_STATIC_CURSOR_SIZE,
+            height: MIN_STATIC_CURSOR_SIZE,
+            hotspot_x: MIN_STATIC_CURSOR_SIZE / 2,
+            hotspot_y: MIN_STATIC_CURSOR_SIZE / 2,
+            rgba: vec![
+                0u8;
+                (MIN_STATIC_CURSOR_SIZE as usize) * (MIN_STATIC_CURSOR_SIZE as usize) * 4
+            ],
+        };
+
+        let Some(expected_len) = (src_w as usize)
+            .checked_mul(src_h as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+        else {
+            return empty();
+        };
+        if src_w == 0 || src_h == 0 || src_rgba.len() < expected_len {
+            return empty();
+        }
+
+        let hx = src_hotspot_x.min(src_w - 1);
+        let hy = src_hotspot_y.min(src_h - 1);
+
+        let mut min_x = src_w;
+        let mut min_y = src_h;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut found = false;
+
+        let stride = (src_w as usize) * 4;
+        for y in 0..src_h {
+            let row = &src_rgba[(y as usize) * stride..(y as usize + 1) * stride];
+            for x in 0..src_w {
+                if row[(x as usize) * 4 + 3] > 0 {
+                    if x < min_x {
+                        min_x = x;
+                    }
+                    if x > max_x {
+                        max_x = x;
+                    }
+                    if y < min_y {
+                        min_y = y;
+                    }
+                    if y > max_y {
+                        max_y = y;
+                    }
+                    found = true;
+                }
+            }
+        }
+
+        if !found {
+            return empty();
+        }
+
+        // Keep the hotspot inside the cropped image even when the visible ink is offset from it.
+        min_x = min_x.min(hx).saturating_sub(1);
+        min_y = min_y.min(hy).saturating_sub(1);
+        max_x = max_x.max(hx).saturating_add(1).min(src_w - 1);
+        max_y = max_y.max(hy).saturating_add(1).min(src_h - 1);
+
+        let content_w = max_x - min_x + 1;
+        let content_h = max_y - min_y + 1;
+        let max_dim = content_w.max(content_h);
+
+        if max_dim <= MAX_STATIC_CURSOR_SIZE {
+            let side = max_dim.max(MIN_STATIC_CURSOR_SIZE);
+            let pad_x = (side - content_w) / 2;
+            let pad_y = (side - content_h) / 2;
+            let dst_stride = (side as usize) * 4;
+            let copy_bytes = (content_w as usize) * 4;
+            let mut rgba = vec![0u8; dst_stride * (side as usize)];
+
+            for row_idx in 0..content_h {
+                let src_off = ((min_y + row_idx) as usize) * stride + (min_x as usize) * 4;
+                let dst_off = ((pad_y + row_idx) as usize) * dst_stride + (pad_x as usize) * 4;
+                rgba[dst_off..dst_off + copy_bytes]
+                    .copy_from_slice(&src_rgba[src_off..src_off + copy_bytes]);
+            }
+
+            Self {
+                kind,
+                width: side,
+                height: side,
+                hotspot_x: pad_x + (hx - min_x),
+                hotspot_y: pad_y + (hy - min_y),
+                rgba,
+            }
+        } else {
+            let side = MAX_STATIC_CURSOR_SIZE;
+            let scale = side as f32 / max_dim as f32;
+            let dst_w = ((content_w as f32) * scale).round().clamp(1.0, side as f32) as u32;
+            let dst_h = ((content_h as f32) * scale).round().clamp(1.0, side as f32) as u32;
+            let pad_x = (side - dst_w) / 2;
+            let pad_y = (side - dst_h) / 2;
+            let dst_stride = (side as usize) * 4;
+            let mut rgba = vec![0u8; dst_stride * (side as usize)];
+
+            let sample_px = |sx: u32, sy: u32| -> [f32; 4] {
+                let off = (sy as usize) * stride + (sx as usize) * 4;
+                [
+                    src_rgba[off] as f32,
+                    src_rgba[off + 1] as f32,
+                    src_rgba[off + 2] as f32,
+                    src_rgba[off + 3] as f32,
+                ]
+            };
+
+            for dy in 0..dst_h {
+                let fy = ((dy as f32 + 0.5) / scale - 0.5).clamp(0.0, (content_h - 1) as f32);
+                let y0 = fy.floor() as u32;
+                let y1 = (y0 + 1).min(content_h - 1);
+                let wy = fy - y0 as f32;
+                for dx in 0..dst_w {
+                    let fx = ((dx as f32 + 0.5) / scale - 0.5).clamp(0.0, (content_w - 1) as f32);
+                    let x0 = fx.floor() as u32;
+                    let x1 = (x0 + 1).min(content_w - 1);
+                    let wx = fx - x0 as f32;
+
+                    let p00 = sample_px(min_x + x0, min_y + y0);
+                    let p10 = sample_px(min_x + x1, min_y + y0);
+                    let p01 = sample_px(min_x + x0, min_y + y1);
+                    let p11 = sample_px(min_x + x1, min_y + y1);
+
+                    let dst_off =
+                        ((pad_y + dy) as usize) * dst_stride + ((pad_x + dx) as usize) * 4;
+                    for c in 0..4 {
+                        let top = p00[c] + (p10[c] - p00[c]) * wx;
+                        let bot = p01[c] + (p11[c] - p01[c]) * wx;
+                        let val = top + (bot - top) * wy;
+                        rgba[dst_off + c] = val.round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+
+            let hotspot_x = (pad_x as f32 + ((hx - min_x) as f32) * scale)
+                .round()
+                .clamp(0.0, (side - 1) as f32) as u32;
+            let hotspot_y = (pad_y as f32 + ((hy - min_y) as f32) * scale)
+                .round()
+                .clamp(0.0, (side - 1) as f32) as u32;
+
+            Self {
+                kind,
+                width: side,
+                height: side,
+                hotspot_x,
+                hotspot_y,
+                rgba,
+            }
+        }
+    }
 }
 
 #[cfg(windows)]

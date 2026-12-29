@@ -440,3 +440,82 @@ fn exclude_toggle_after_failure_preserves_external_edits_and_respects_visible_st
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn static_fallback_renders_off_center_pack_without_clipping() -> Result<()> {
+    let pack_json = r##"{
+        "schema_version": 1,
+        "name": "OffCenterTest",
+        "version": "1.0.0",
+        "author": "Test",
+        "canvas_size": 32.0,
+        "palette": {
+            "supports_seed": false,
+            "default_seed": [5, 150, 105]
+        },
+        "cursors": {
+            "light": {
+                "normal": {
+                    "hotspot": [2.0, 2.0],
+                    "center": [16.0, 16.0],
+                    "shapes": [
+                        {
+                            "fill": "#112233",
+                            "cmds": [
+                                { "op": "M", "p": [0.0, 0.0] },
+                                { "op": "L", "p": [32.0, 0.0] },
+                                { "op": "L", "p": [32.0, 32.0] },
+                                { "op": "L", "p": [0.0, 32.0] },
+                                { "op": "Z" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            "dark": {}
+        }
+    }"##;
+    let pack = cursor_core::CursorPack::from_json_str(pack_json)
+        .map_err(|err| anyhow::anyhow!("failed to parse test pack: {err}"))?;
+
+    for dpi_scale in [1.0f32, 2.0f32] {
+        let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, ThemeVariant::Light)?;
+        renderer.set_pack(pack.clone());
+        renderer.set_base_scale(1.0);
+        renderer.set_output_scale(
+            cursor_core::CoordinateScale::new(dpi_scale)
+                .ok_or_else(|| anyhow::anyhow!("invalid scale"))?,
+        );
+
+        let img = render_static_cursor_image(&mut renderer, CursorKind::Normal)?;
+        assert_eq!(img.width, img.height);
+        assert!(img.width <= 256);
+
+        let stride = (img.width as usize) * 4;
+        let max_offset = (29.0 * dpi_scale).round() as i32;
+        let min_offset = (-dpi_scale).round() as i32;
+        // All four corners relative to hotspot must be opaque (under the old 48x48 centered
+        // canvas, +24..+30 at 1x DPI were clipped to transparent).
+        for (dx, dy) in [
+            (min_offset, min_offset),
+            (max_offset, min_offset),
+            (min_offset, max_offset),
+            (max_offset, max_offset),
+        ] {
+            let px = img.hotspot_x as i32 + dx;
+            let py = img.hotspot_y as i32 + dy;
+            assert!(
+                px >= 0 && py >= 0 && (px as u32) < img.width && (py as u32) < img.height,
+                "dpi={dpi_scale} corner ({dx},{dy}) out of bounds ({px},{py}) for {}x{}",
+                img.width,
+                img.height
+            );
+            let alpha = img.rgba[(py as usize) * stride + (px as usize) * 4 + 3];
+            assert!(
+                alpha > 200,
+                "dpi={dpi_scale} corner ({dx},{dy}) clipped (alpha={alpha})"
+            );
+        }
+    }
+    Ok(())
+}
