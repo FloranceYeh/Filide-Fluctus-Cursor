@@ -385,7 +385,7 @@ fn gesture_detector_double_click_and_long_press() {
 #[allow(clippy::expect_used)]
 fn slot_player_hold_stays_at_end_until_released() {
     let mut p = SlotPlayer::default();
-    p.trigger_with_hold(100, 1.0, true);
+    p.trigger_with_release(100, 80, 1.0, true);
     let _ = p.step(0.05);
     assert!(p.is_active());
     assert!(!p.is_holding());
@@ -393,9 +393,28 @@ fn slot_player_hold_stays_at_end_until_released() {
     assert_eq!(held.0, 1.0);
     assert!(p.is_holding());
     p.release_hold();
-    assert!(!p.is_active());
+    assert!(p.is_active());
     assert!(!p.is_holding());
-    assert!(p.step(0.01).is_none());
+    assert!(p.is_reversing());
+    let mid = p.step(0.04).expect("should rewind smoothly");
+    assert!((mid.0 - 0.5).abs() < 0.05);
+    assert!(p.step(0.05).is_none());
+    assert!(!p.is_active());
+    assert!(!p.is_reversing());
+}
+
+#[test]
+fn slot_player_release_midway_rewinds_from_current_progress() -> Result<(), String> {
+    let mut p = SlotPlayer::default();
+    p.trigger_with_release(100, 100, 1.0, true);
+    let forward = p.step(0.05).ok_or("forward halfway")?;
+    assert!((forward.0 - 0.5).abs() < 0.02);
+    p.release_hold();
+    assert!(p.is_reversing());
+    let back = p.step(0.025).ok_or("rewind halfway from 0.5")?;
+    assert!((back.0 - 0.25).abs() < 0.03);
+    assert!(p.step(0.03).is_none());
+    Ok(())
 }
 
 #[test]

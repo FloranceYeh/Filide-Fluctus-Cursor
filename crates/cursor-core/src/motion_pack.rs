@@ -1064,10 +1064,12 @@ impl MotionRegistry {
 pub struct SlotPlayer {
     elapsed_sec: f32,
     duration_sec: f32,
+    release_duration_sec: f32,
     sign: f32,
     active: bool,
     hold: bool,
     holding: bool,
+    reversing: bool,
 }
 
 impl SlotPlayer {
@@ -1078,21 +1080,46 @@ impl SlotPlayer {
 
     /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`.
     pub fn trigger_with_hold(&mut self, duration_ms: u32, sign: f32, hold: bool) {
+        let release_ms = ((duration_ms as f32) * 0.6).round() as u32;
+        self.trigger_with_release(duration_ms, release_ms, sign, hold);
+    }
+
+    /// Starts playback with an explicit release/rewind duration for held motions.
+    pub fn trigger_with_release(
+        &mut self,
+        duration_ms: u32,
+        release_ms: u32,
+        sign: f32,
+        hold: bool,
+    ) {
         self.elapsed_sec = 0.0;
         self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
+        self.release_duration_sec = (release_ms.max(40) as f32) / 1000.0;
         self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
         self.active = true;
         self.hold = hold;
         self.holding = false;
+        self.reversing = false;
     }
 
-    /// Releases a held animation back to idle (smoothly clearing hold state).
+    /// Releases a held animation by smoothly rewinding from the current progress `u` back to `0.0`.
     pub fn release_hold(&mut self) {
-        if self.hold {
+        if self.hold && self.active {
+            let cur_u = if self.holding {
+                1.0
+            } else {
+                (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0)
+            };
             self.hold = false;
             self.holding = false;
-            self.elapsed_sec = 0.0;
-            self.active = false;
+            if cur_u <= 1e-4 {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                self.reversing = false;
+            } else {
+                self.elapsed_sec = cur_u * self.release_duration_sec;
+                self.reversing = true;
+            }
         }
     }
 
@@ -1102,6 +1129,7 @@ impl SlotPlayer {
         self.active = false;
         self.hold = false;
         self.holding = false;
+        self.reversing = false;
     }
 
     pub fn is_active(&self) -> bool {
@@ -1112,16 +1140,32 @@ impl SlotPlayer {
         self.holding
     }
 
+    pub fn is_reversing(&self) -> bool {
+        self.reversing
+    }
+
     pub fn sign(&self) -> f32 {
         self.sign
     }
 
-    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing or held, `None` when settled.
+    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing, held, or rewinding.
     pub fn step(&mut self, dt: f32) -> Option<(f32, f32)> {
         if !self.active {
             return None;
         }
-        self.elapsed_sec += dt.max(0.0);
+        let step_dt = dt.max(0.0);
+        if self.reversing {
+            self.elapsed_sec -= step_dt;
+            if self.elapsed_sec <= 0.0 {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                self.reversing = false;
+                return None;
+            }
+            let u = (self.elapsed_sec / self.release_duration_sec.max(0.04)).clamp(0.0, 1.0);
+            return Some((u, self.sign));
+        }
+        self.elapsed_sec += step_dt;
         let u = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
         if self.elapsed_sec >= self.duration_sec {
             if self.hold {
