@@ -1,12 +1,14 @@
-use super::Config;
+use super::{Config, RemoteControlCompat};
 
 #[test]
 fn older_config_defaults_startup_to_disabled() {
+    let cfg = serde_json::from_str::<Config>(r#"{"schema_version":2}"#);
     assert!(matches!(
-        serde_json::from_str::<Config>(r#"{"schema_version":2}"#),
+        cfg,
         Ok(Config {
             launch_on_startup: false,
             exclude_from_capture: false,
+            remote_control_compat: None,
             associate_ffcpack: true,
             associate_ffmpack: true,
             auto_check_updates: true,
@@ -15,6 +17,43 @@ fn older_config_defaults_startup_to_disabled() {
             ..
         })
     ));
+    if let Ok(cfg) = cfg {
+        assert_eq!(
+            cfg.resolved_remote_control_compat(),
+            RemoteControlCompat::AllowCapture
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn legacy_config_with_capture_exclusion_preserves_strict_behavior() {
+    let legacy_strict: Config =
+        serde_json::from_str(r#"{"schema_version":2,"exclude_from_capture":true}"#).unwrap();
+    assert_eq!(legacy_strict.remote_control_compat, None);
+    assert_eq!(
+        legacy_strict.resolved_remote_control_compat(),
+        RemoteControlCompat::Off
+    );
+
+    let explicit: Config = serde_json::from_str(
+        r#"{"schema_version":2,"exclude_from_capture":true,"remote_control_compat":"allow-capture"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        explicit.resolved_remote_control_compat(),
+        RemoteControlCompat::AllowCapture
+    );
+
+    let fresh = Config::default();
+    assert_eq!(
+        fresh.remote_control_compat,
+        Some(RemoteControlCompat::AllowCapture)
+    );
+    assert_eq!(
+        fresh.resolved_remote_control_compat(),
+        RemoteControlCompat::AllowCapture
+    );
 }
 
 #[test]

@@ -123,6 +123,7 @@ pub(crate) fn build_diagnostics_text(
 - 全屏让位 (yield_on_fullscreen): {yield_fs}
 - 提权窗口让位 (yield_on_elevated): {yield_el}
 - 截图/录屏隐藏光标 (exclude_from_capture): {exclude_cap}
+- 远程控制自动兼容 (remote_control_compat): {remote_compat}
 - 局部 2x 超采样 (supersample_2x): {ss2x}
 - 光标包 (.ffcpack): {cursor_packs}
 - 动效包 (.ffmpack): {motion_packs}",
@@ -140,6 +141,7 @@ pub(crate) fn build_diagnostics_text(
         yield_fs = config.yield_on_fullscreen,
         yield_el = config.yield_on_elevated,
         exclude_cap = config.exclude_from_capture,
+        remote_compat = config.resolved_remote_control_compat().as_str(),
         ss2x = config.supersample_2x,
         cursor_packs = format_pack_list(&cursor_packs, "Filide Cursor"),
         motion_packs = format_pack_list(&motion_packs, "Fluctus Motion"),

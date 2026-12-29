@@ -21,8 +21,8 @@ pub mod transition;
 
 pub use config::{
     ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig,
-    InertiaConfig, MotionCurve, MotionStyle, ScrollAnimConfig, ThemeVariant, TransitionCenterMode,
-    TransitionConfig, TransitionStyle,
+    InertiaConfig, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig, ThemeVariant,
+    TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 pub use coordinates::{CoordinateScale, MotionCoordinates};
 pub use finder::PointerFinder;

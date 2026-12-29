@@ -70,6 +70,10 @@ impl SettingsApp {
         &mut self,
         outcome: marketplace::InstalledPackOutcome,
     ) {
+        if !self.is_config_ready() {
+            self.set_status("配置文件尚未加载完成，暂无法启用已安装资源包");
+            return;
+        }
         let dest_str = outcome.path.to_string_lossy().into_owned();
         match outcome.entry.kind {
             marketplace::CommunityPackKind::Cursor => {
@@ -110,6 +114,10 @@ impl SettingsApp {
         name: &str,
         enable: bool,
     ) {
+        if !self.is_config_ready() {
+            self.set_status("配置文件尚未加载完成，暂无法修改资源包启用状态");
+            return;
+        }
         match kind {
             marketplace::CommunityPackKind::Cursor => {
                 let mut list = self.config.active_cursor_pack_paths();

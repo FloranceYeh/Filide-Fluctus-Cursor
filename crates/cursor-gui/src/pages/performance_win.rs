@@ -1,8 +1,9 @@
+use cursor_core::RemoteControlCompat;
 use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
-use crate::widgets::{chip_button, hotkey_row, section_caption};
+use crate::widgets::{chip_button, field_label, hotkey_row, section_caption};
 use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 
 impl SettingsApp {
@@ -204,11 +205,79 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "截图 / 录屏时隐藏光标",
-                "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标",
+                "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标；会同时作用于所有基于系统捕获的画面（含 Sunshine、UU远程、ToDesk、会议共享等）",
                 &mut self.config.exclude_from_capture,
                 tokens,
             ) {
                 self.dirty = true;
+            }
+            ui.add_space(6.0);
+            field_label(ui, "远程控制自动兼容", tokens);
+            let current_compat = self.config.resolved_remote_control_compat();
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    (RemoteControlCompat::AllowCapture, "放行捕获（推荐）"),
+                    (RemoteControlCompat::StaticCursor, "切回静态光标"),
+                    (RemoteControlCompat::Off, "关闭"),
+                ] {
+                    if chip_button(ui, current_compat == mode, label, tokens).clicked()
+                        && (current_compat != mode
+                            || self.config.remote_control_compat != Some(mode))
+                    {
+                        self.config.remote_control_compat = Some(mode);
+                        self.dirty = true;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let compat_hint = match current_compat {
+                RemoteControlCompat::AllowCapture => {
+                    "检测到远程桌面 (RDP) 或持续注入式鼠标移动（如 Sunshine、UU远程、ToDesk、向日葵、RustDesk、Parsec）时，自动临时放行捕获让远端可见动态光标；回到本机移动物理鼠标后自动恢复。注意：非 RDP 场景为启发式识别，若本机鼠标宏或自动化脚本持续模拟移动光标也可能短暂触发（纯连点与触控/手写笔已过滤）。"
+                }
+                RemoteControlCompat::StaticCursor => {
+                    "检测到远程桌面 (RDP) 或持续注入式鼠标移动时，自动切回可见静态光标，便于远端客户端本地低延迟绘制指针；回到本机移动物理鼠标后自动恢复。注意：非 RDP 场景为启发式识别，持续模拟鼠标移动的本地宏也可能短暂触发。"
+                }
+                RemoteControlCompat::Off => {
+                    "不对远程控制或远程桌面会话做自动兼容处理，严格遵循上方「截图 / 录屏时隐藏光标」开关。"
+                }
+            };
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(compat_hint)
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
+            if self.config.hide_native_cursor && self.config.exclude_from_capture {
+                ui.add_space(6.0);
+                let is_off = current_compat == RemoteControlCompat::Off;
+                let (stroke_color, text_color, notice) = if is_off {
+                    (
+                        tokens.error,
+                        tokens.error,
+                        "兼容性警告：当前已隐藏系统原生光标且关闭了远程自动兼容，开启此项后 Sunshine、UU远程、ToDesk、会议共享等画面中将完全看不到光标。可通过系统托盘右键菜单或下方快捷键随时切换。",
+                    )
+                } else {
+                    (
+                        tokens.outline_variant,
+                        tokens.on_surface_variant,
+                        "提示：纯画面共享（如 OBS、会议共享且无远程操控）或部分远程软件的驱动级游戏鼠标模式不会触发自动兼容，此时可通过系统托盘右键菜单或下方快捷键快速切换。",
+                    )
+                };
+                egui::Frame::new()
+                    .fill(tokens.surface_container_high)
+                    .stroke(egui::Stroke::new(1.0_f32, stroke_color))
+                    .corner_radius(egui::CornerRadius::same(10))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(notice).size(11.5).color(text_color),
+                            )
+                            .wrap(),
+                        );
+                    });
             }
             ui.add_space(4.0);
             let mut hide_tray = self.config.hide_tray_icon;

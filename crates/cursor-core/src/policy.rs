@@ -8,6 +8,7 @@ pub struct VisibilityContext {
     pub protected_shell: bool,
     pub elevated_window: bool,
     pub fullscreen_app: bool,
+    pub remote_static_fallback: bool,
     pub cursor_hidden: bool,
     pub cursor_kind: CursorKind,
 }
@@ -35,7 +36,12 @@ pub fn resolve_display_mode(ctx: VisibilityContext) -> CursorDisplayMode {
     if ctx.cursor_kind == CursorKind::UnknownCustom {
         return CursorDisplayMode::YieldToNative;
     }
-    if ctx.secure_desktop || ctx.protected_shell || ctx.elevated_window || ctx.fullscreen_app {
+    if ctx.secure_desktop
+        || ctx.protected_shell
+        || ctx.elevated_window
+        || ctx.fullscreen_app
+        || ctx.remote_static_fallback
+    {
         return CursorDisplayMode::StaticFallback;
     }
     CursorDisplayMode::DynamicOverlay

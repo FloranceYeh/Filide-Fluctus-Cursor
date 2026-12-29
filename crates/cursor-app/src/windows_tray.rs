@@ -21,6 +21,7 @@ pub enum TrayEvent {
 #[allow(clippy::enum_variant_names)]
 enum TrayCommand {
     SetPaused(bool),
+    SetExcludeFromCapture(bool),
     SetAutostart(bool),
     SetElevated(bool),
     SetVisible(bool),
@@ -41,7 +42,7 @@ pub struct TrayController {
 
 impl Default for TrayController {
     fn default() -> Self {
-        Self::new(false, true, HotkeyConfig::default())
+        Self::new(false, false, true, HotkeyConfig::default())
     }
 }
 
@@ -59,10 +60,21 @@ fn pause_menu_label(paused: bool, hotkey: &str) -> String {
     }
 }
 
+fn exclude_capture_menu_label(hotkey: &str) -> String {
+    let base = "截图/录屏时隐藏光标";
+    let trimmed = hotkey.trim();
+    if trimmed.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base} ({trimmed})")
+    }
+}
+
 impl TrayController {
     #[cfg(windows)]
     pub fn new(
         autostart_enabled: bool,
+        exclude_from_capture_enabled: bool,
         initial_visible: bool,
         initial_hotkeys: HotkeyConfig,
     ) -> Self {
@@ -79,7 +91,17 @@ impl TrayController {
 
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);
-                let toggle_pause = MenuItem::new(pause_menu_label(false, &initial_hotkeys.toggle_pause), true, None);
+                let toggle_pause = MenuItem::new(
+                    pause_menu_label(false, &initial_hotkeys.toggle_pause),
+                    true,
+                    None,
+                );
+                let toggle_exclude_capture = tray_icon::menu::CheckMenuItem::new(
+                    exclude_capture_menu_label(&initial_hotkeys.toggle_exclude_from_capture),
+                    true,
+                    exclude_from_capture_enabled,
+                    None,
+                );
                 let toggle_autostart = tray_icon::menu::CheckMenuItem::new(
                     "开机时启动",
                     true,
@@ -97,6 +119,7 @@ impl TrayController {
 
                 let open_settings_id = open_settings.id().clone();
                 let toggle_pause_id = toggle_pause.id().clone();
+                let toggle_exclude_capture_id = toggle_exclude_capture.id().clone();
                 let toggle_autostart_id = toggle_autostart.id().clone();
                 let toggle_elevation_id = toggle_elevation.id().clone();
                 let toggle_theme_id = toggle_theme.id().clone();
@@ -104,6 +127,7 @@ impl TrayController {
 
                 let _ = menu.append(&open_settings);
                 let _ = menu.append(&toggle_pause);
+                let _ = menu.append(&toggle_exclude_capture);
                 let _ = menu.append(&toggle_autostart);
                 let _ = menu.append(&toggle_elevation);
                 let _ = menu.append(&toggle_theme);
@@ -312,6 +336,9 @@ impl TrayController {
                                     &current_pause_label,
                                 ));
                             }
+                            TrayCommand::SetExcludeFromCapture(enabled) => {
+                                toggle_exclude_capture.set_checked(enabled);
+                            }
                             TrayCommand::SetAutostart(enabled) => {
                                 toggle_autostart.set_checked(enabled);
                             }
@@ -328,6 +355,9 @@ impl TrayController {
                                 toggle_pause.set_text(pause_menu_label(
                                     current_paused,
                                     &current_pause_label,
+                                ));
+                                toggle_exclude_capture.set_text(exclude_capture_menu_label(
+                                    &cfg.toggle_exclude_from_capture,
                                 ));
                                 apply_hotkeys(
                                     hotkey_manager.as_ref(),
@@ -348,6 +378,8 @@ impl TrayController {
                             Some(TrayEvent::OpenSettings)
                         } else if event.id == toggle_pause_id {
                             Some(TrayEvent::TogglePause)
+                        } else if event.id == toggle_exclude_capture_id {
+                            Some(TrayEvent::ToggleExcludeFromCapture)
                         } else if event.id == toggle_autostart_id {
                             Some(TrayEvent::ToggleAutostart)
                         } else if event.id == toggle_elevation_id {
@@ -383,6 +415,7 @@ impl TrayController {
     #[cfg(not(windows))]
     pub fn new(
         _autostart_enabled: bool,
+        _exclude_from_capture_enabled: bool,
         _initial_visible: bool,
         _initial_hotkeys: HotkeyConfig,
     ) -> Self {
@@ -408,6 +441,14 @@ impl TrayController {
         if let Some(command_tx) = &self.command_tx {
             if let Err(err) = command_tx.send(TrayCommand::SetPaused(paused)) {
                 tracing::warn!(?err, "failed to update tray pause menu label");
+            }
+        }
+    }
+
+    pub fn set_exclude_from_capture(&self, enabled: bool) {
+        if let Some(command_tx) = &self.command_tx {
+            if let Err(err) = command_tx.send(TrayCommand::SetExcludeFromCapture(enabled)) {
+                tracing::warn!(?err, "failed to update tray capture-exclude check state");
             }
         }
     }

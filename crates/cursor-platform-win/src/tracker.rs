@@ -4,6 +4,7 @@ use cursor_core::{ButtonMask, CursorKind, CursorSnapshot};
 use glam::Vec2;
 
 use crate::fingerprint::{capture_hcursor_fingerprint, FingerprintRegistry};
+use crate::remote::PointerActivityDelta;
 use crate::PlatformError;
 
 /// Upper bound on cached custom `HCURSOR -> CursorKind` classifications.
@@ -84,7 +85,45 @@ impl CursorTracker {
         self.last_source_is_custom = false;
         #[cfg(windows)]
         if let Some(hook) = &self.wheel_hook {
+            hook.set_watch_physical(false);
             let _ = hook.take_delta();
+            let _ = hook.take_pointer_activity();
+        }
+    }
+
+    /// Enables or disables remote injected pointer tracking in the low-level hook.
+    pub fn set_track_remote_pointer(&self, enabled: bool) {
+        #[cfg(windows)]
+        if let Some(hook) = &self.wheel_hook {
+            hook.set_track_remote(enabled);
+        }
+        #[cfg(not(windows))]
+        let _ = enabled;
+    }
+
+    /// Enables or disables counting local physical mouse events in the low-level hook.
+    pub fn set_watch_physical_pointer(&self, watch: bool) {
+        #[cfg(windows)]
+        if let Some(hook) = &self.wheel_hook {
+            hook.set_watch_physical(watch);
+        }
+        #[cfg(not(windows))]
+        let _ = watch;
+    }
+
+    /// Drains injected vs. physical pointer activity observed by the low-level mouse hook.
+    pub fn take_pointer_activity(&self) -> PointerActivityDelta {
+        #[cfg(windows)]
+        {
+            self.wheel_hook
+                .as_ref()
+                .map_or_else(PointerActivityDelta::default, |hook| {
+                    hook.take_pointer_activity()
+                })
+        }
+        #[cfg(not(windows))]
+        {
+            PointerActivityDelta::default()
         }
     }
 
