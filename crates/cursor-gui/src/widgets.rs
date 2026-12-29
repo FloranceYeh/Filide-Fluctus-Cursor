@@ -738,7 +738,52 @@ pub(crate) fn render_motion_params(
 ) -> bool {
     let mut resolved = config.effective_motion_params(motion);
     let mut changed = false;
+    let has_overrides = config.motion_param_overrides.contains_key(&motion.id);
+
+    if !motion.presets.is_empty() || has_overrides {
+        let mut reset_clicked = false;
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            for preset in &motion.presets {
+                if ui.small_button(&preset.name).clicked() {
+                    for (k, v) in &preset.values {
+                        resolved.insert(k.clone(), v.clone());
+                    }
+                    changed = true;
+                }
+            }
+            if has_overrides
+                && ui
+                    .small_button("恢复默认")
+                    .on_hover_text("仅重置当前动效的参数")
+                    .clicked()
+            {
+                reset_clicked = true;
+            }
+        });
+        if reset_clicked {
+            config.motion_param_overrides.remove(&motion.id);
+            return true;
+        }
+    }
+
+    let mut current_group: Option<&str> = None;
     for param in &motion.params {
+        let group = param
+            .group
+            .as_deref()
+            .map(str::trim)
+            .filter(|g| !g.is_empty());
+        if group.is_some() && group != current_group {
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(group.unwrap_or_default())
+                    .size(12.0)
+                    .family(semibold_family())
+                    .color(tokens.primary),
+            );
+            current_group = group;
+        }
         ui.add_space(6.0);
         let enabled = param.is_enabled(&resolved);
         let entry = resolved

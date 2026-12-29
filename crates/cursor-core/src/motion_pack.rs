@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 use crate::MotionCurve;
 
 /// Current `.ffmpack` format version.
-pub const MOTION_PACK_FORMAT_VERSION: u32 = 1;
+pub const MOTION_PACK_FORMAT_VERSION: u32 = 2;
+
+fn default_format_version_v1() -> u32 {
+    1
+}
 
 /// Coarse event categories a motion asset can declare compatibility with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -60,6 +64,8 @@ pub struct ParamSchema {
     pub label: String,
     /// Optional parent `bool` parameter conditions (AND semantics).
     /// `"flag"` requires `flag == true`; `"!flag"` requires `flag == false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     #[serde(default)]
     pub enabled_when: Vec<String>,
     #[serde(flatten)]
@@ -217,10 +223,110 @@ pub(crate) struct Kinematics {
 }
 
 /// Keyframe curve bound to a single `MotionChannel`.
+/// Built-in zero-side-effect declarative wave operators for `.ffmpack` v2 tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaveKind {
+    Sine,
+    Triangle,
+    DampedSine,
+    Pulse,
+}
+
+/// Parametric waveform evaluated over normalized progress `u` in `0.0..=1.0`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WaveSpec {
+    pub kind: WaveKind,
+    #[serde(default)]
+    pub base: f32,
+    pub amplitude: f32,
+    #[serde(default = "default_wave_frequency")]
+    pub frequency: f32,
+    #[serde(default)]
+    pub phase: f32,
+    #[serde(default)]
+    pub decay: f32,
+}
+
+fn default_wave_frequency() -> f32 {
+    1.0
+}
+
+impl WaveSpec {
+    pub fn sample(&self, u: f32) -> f32 {
+        let u = u.clamp(0.0, 1.0);
+        let tau = std::f32::consts::TAU;
+        let angle = tau * (self.frequency * u + self.phase);
+        let wave = match self.kind {
+            WaveKind::Sine => angle.sin(),
+            WaveKind::Triangle => {
+                let p = (self.frequency * u + self.phase).rem_euclid(1.0);
+                if p < 0.25 {
+                    p * 4.0
+                } else if p < 0.75 {
+                    2.0 - p * 4.0
+                } else {
+                    p * 4.0 - 4.0
+                }
+            }
+            WaveKind::DampedSine => (-self.decay * u).exp() * angle.sin(),
+            WaveKind::Pulse => (std::f32::consts::PI * u).sin().max(0.0) * (-self.decay * u).exp(),
+        };
+        let value = self.base + self.amplitude * wave;
+        if value.is_finite() {
+            value
+        } else {
+            self.base
+        }
+    }
+
+    pub fn validate(&self, channel: MotionChannel) -> Result<(), String> {
+        if !self.base.is_finite()
+            || !self.amplitude.is_finite()
+            || !self.frequency.is_finite()
+            || !self.phase.is_finite()
+            || !self.decay.is_finite()
+        {
+            return Err(format!(
+                "channel '{channel:?}' wave must use finite numbers"
+            ));
+        }
+        if self.frequency < 0.0 || self.decay < 0.0 {
+            return Err(format!(
+                "channel '{channel:?}' wave frequency and decay must be non-negative"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Named parameter preset declared on a `MotionDef`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotionPreset {
+    pub name: String,
+    #[serde(default)]
+    pub values: BTreeMap<String, ParamValue>,
+}
+
+/// Automatically derived capability summary for a `.ffmpack` motion pack.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MotionPackCapabilities {
+    pub motion_count: usize,
+    pub events: Vec<MotionEventKind>,
+    pub uses_physical_inputs: bool,
+    pub uses_declarative_waves: bool,
+    pub uses_effects: bool,
+    pub uses_operators: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChannelTrack {
     /// Sorted `[u, value]` keyframes where `u` is normalized progress in `0.0..=1.0`.
+    #[serde(default)]
     pub keys: Vec<[f32; 2]>,
+    /// Optional declarative wave operator (when present, overrides keyframe interpolation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<WaveSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<MotionInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -238,6 +344,9 @@ pub struct ChannelTrack {
 impl ChannelTrack {
     /// Samples the track at normalized time u in 0.0..=1.0.
     pub fn sample_normalized(&self, u: f32) -> f32 {
+        if let Some(wave) = self.wave {
+            return wave.sample(u);
+        }
         let Some(&first) = self.keys.first() else {
             return 0.0;
         };
@@ -270,7 +379,10 @@ impl ChannelTrack {
                 ))
             }
         }
-        if self.keys.is_empty() {
+        if let Some(wave) = self.wave {
+            wave.validate(channel)?;
+        }
+        if self.wave.is_none() && self.keys.is_empty() {
             return Err(format!(
                 "channel '{channel:?}' must have at least one keyframe"
             ));
@@ -311,6 +423,8 @@ pub struct MotionDef {
     pub move_driver: MoveDriver,
     #[serde(default)]
     pub params: Vec<ParamSchema>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<MotionPreset>,
     #[serde(default)]
     pub channels: BTreeMap<MotionChannel, ChannelTrack>,
 }
@@ -636,6 +750,19 @@ impl MotionDef {
                 }
             }
         }
+        for preset in &self.presets {
+            if preset.name.trim().is_empty() {
+                return Err(format!("motion '{}' has empty preset name", self.id));
+            }
+            for key in preset.values.keys() {
+                if !param_kinds.contains_key(key.as_str()) {
+                    return Err(format!(
+                        "motion '{}' preset '{}' references unknown parameter '{key}'",
+                        self.id, preset.name
+                    ));
+                }
+            }
+        }
         for param in &self.params {
             for cond in &param.enabled_when {
                 let trimmed = cond.trim();
@@ -707,7 +834,7 @@ pub struct EventBinding {
 /// Top-level `.ffmpack` motion pack document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotionPack {
-    #[serde(default = "default_format_version")]
+    #[serde(default = "default_format_version_v1")]
     pub format_version: u32,
     pub name: String,
     #[serde(default = "default_motion_pack_version")]
@@ -722,10 +849,6 @@ pub struct MotionPack {
     pub presets: BTreeMap<String, EventBinding>,
 }
 
-fn default_format_version() -> u32 {
-    MOTION_PACK_FORMAT_VERSION
-}
-
 fn default_motion_pack_version() -> String {
     "1.0.0".to_owned()
 }
@@ -735,6 +858,48 @@ pub const BUILTIN_MOTION_PACK_JSON: &str =
     include_str!("../../../assets/packs/fluctus-motion.ffmpack");
 
 impl MotionPack {
+    pub fn capabilities(&self) -> MotionPackCapabilities {
+        let mut events = Vec::new();
+        let mut uses_physical_inputs = false;
+        let mut uses_declarative_waves = false;
+        let mut uses_effects = false;
+        let mut uses_operators = false;
+        for motion in &self.motions {
+            for &ev in &motion.applies_to {
+                if !events.contains(&ev) {
+                    events.push(ev);
+                }
+            }
+            if motion.operator.is_some() {
+                uses_operators = true;
+            }
+            for (&ch, track) in &motion.channels {
+                if track.input.is_some() {
+                    uses_physical_inputs = true;
+                }
+                if track.wave.is_some() {
+                    uses_declarative_waves = true;
+                }
+                if matches!(
+                    ch,
+                    MotionChannel::TrailOpacity
+                        | MotionChannel::RippleOpacity
+                        | MotionChannel::ParticleOpacity
+                ) {
+                    uses_effects = true;
+                }
+            }
+        }
+        MotionPackCapabilities {
+            motion_count: self.motions.len(),
+            events,
+            uses_physical_inputs,
+            uses_declarative_waves,
+            uses_effects,
+            uses_operators,
+        }
+    }
+
     /// Loads the embedded default Fluctus Motion pack.
     #[allow(clippy::expect_used)]
     pub fn builtin() -> Self {

@@ -67,6 +67,16 @@
 - **可视时间轴与曲线编辑器**：在 `cursor-gui` 的预览模块中加入响应曲线可视化与关键帧/阻尼曲线实时对比（目标轨迹 vs 实际光标轨迹），降低动效包制作与调优门槛。
 - **动效能力标签与市场元数据**：对齐光标包的 `PackCapabilities` 机制，在 `Fluctus-Community-Packs` 索引中为动效包补充事件覆盖范围、是否依赖骨骼/路径变形、性能开销评级等元数据。
 
+#### 阶段三进展与验收
+
+已完成核心格式与创作基础能力，并保持对 `format_version: 1` 的完全兼容：
+
+- **`.ffmpack` v2 声明式波形算子**：`ChannelTrack` 新增可选 `wave: Option<WaveSpec>`（支持 `sine`、`triangle`、`damped_sine`、`pulse`，零副作用且校验有限/非负约束），同时允许 `format_version: 1` 与 `2`。
+- **参数分组、推荐预设与局部恢复默认**：`ParamSchema` 新增可选 `group`，`MotionDef` 新增可选 `presets: Vec<MotionPreset>`（校验预设键存在）；`cursor-gui` 的 `render_motion_params` 支持渲染分组小标题、一键应用预设按钮与仅重置当前动效的「恢复默认」按钮。
+- **动效包能力汇总**：新增 `MotionPackCapabilities` 与 `MotionPack::capabilities()`，自动汇总事件覆盖、物理输入、声明式波形、特效通道与算子使用情况。
+
+待后续迭代项：可视时间轴/响应曲线编辑器与社区市场 `index.json` 动效能力标签接入。
+
 ### 阶段四：性能预算与跨平台一致性（持续贯穿）
 保证「开启动效 = 几乎零感知开销」。
 

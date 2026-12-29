@@ -425,3 +425,88 @@ fn invalid_physical_ranges_and_incompatible_events_are_rejected() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn declarative_wave_tracks_sample_and_validate() -> Result<(), String> {
+    let json = r#"{
+        "format_version": 2,
+        "id": "wave-test",
+        "name": "Wave Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "wobble",
+                "name": "Wobble",
+                "applies_to": ["context"],
+                "channels": {
+                    "rotate_deg": {
+                        "wave": {
+                            "kind": "damped_sine",
+                            "base": 0.0,
+                            "amplitude": 10.0,
+                            "frequency": 2.0,
+                            "phase": 0.0,
+                            "decay": 1.5
+                        }
+                    }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(json)?;
+    let m = &pack.motions[0];
+    let s0 = m.sample(0.0, &BTreeMap::new());
+    let s1 = m.sample(0.125, &BTreeMap::new());
+    assert!(s0.rotate_deg.abs() < 1e-4);
+    assert!(s1.rotate_deg > 5.0);
+
+    let caps = pack.capabilities();
+    assert_eq!(caps.motion_count, 1);
+    assert!(caps.uses_declarative_waves);
+    assert!(!caps.uses_operators);
+    assert_eq!(caps.events, vec![MotionEventKind::Context]);
+    Ok(())
+}
+
+#[test]
+fn motion_presets_and_param_groups_validate_and_reject_unknown_keys() {
+    let valid_json = r#"{
+        "format_version": 2,
+        "id": "preset-test",
+        "name": "Preset Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "pulse",
+                "name": "Pulse",
+                "applies_to": ["context"],
+                "params": [
+                    {
+                        "key": "period_ms",
+                        "label": "周期",
+                        "group": "节奏",
+                        "type": "float",
+                        "default": 1200.0,
+                        "min": 100.0,
+                        "max": 5000.0
+                    }
+                ],
+                "presets": [
+                    {
+                        "name": "轻快",
+                        "values": { "period_ms": 600.0 }
+                    }
+                ],
+                "channels": {
+                    "scale_uniform": {
+                        "keys": [[0.0, 1.0], [0.5, 1.1], [1.0, 1.0]]
+                    }
+                }
+            }
+        ]
+    }"#;
+    assert!(MotionPack::from_json_str(valid_json).is_ok());
+
+    let bad_json = valid_json.replace(r#""period_ms": 600.0"#, r#""unknown_key": 1.0"#);
+    assert!(MotionPack::from_json_str(&bad_json).is_err());
+}
