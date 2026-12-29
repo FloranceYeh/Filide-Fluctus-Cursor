@@ -6,7 +6,7 @@
 
 项目内置 30 种浅色与深色光标角色，并提供多种移动、切换和交互动效。你可以叠加不同光标包与动效包，自选主题色，启用路径级光标反色，录制特殊光标并映射到喜欢的角色。还支持浏览社区市场、预览并安装社区拓展包。
 
-Windows 提供完整的系统光标运行时。macOS 提供实验性的菜单栏运行时，启动时会自动尝试启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览；在 KDE Plasma 6 Wayland 下另有基于 KWin 效果插件的全局动态光标路线（独立引擎进程 + 薄效果插件 + KDE 托盘），并通过 `packaging/arch/PKGBUILD` 与 `scripts/package-arch.sh` 面向 Arch Linux 构建安装包。其他 Linux 会话暂无系统光标运行时。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)与 [Linux 架构](docs/linux-architecture.md)。
+Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，启动时会自动启用动态光标。Linux 可使用设置、管理本地包并体验窗口内预览；在 KDE Plasma 6 Wayland 下另有基于 KWin 效果插件的全局动态光标路线（独立引擎进程 + 薄效果插件 + KDE 托盘），并通过 `packaging/arch/PKGBUILD` 与 `scripts/package-arch.sh` 面向 Arch Linux 构建安装包。其他 Linux 会话暂无系统光标运行时。平台支持范围和后端状态见[跨平台架构说明](docs/platform-architecture.md)与 [Linux 架构](docs/linux-architecture.md)。
 
 > **Fluctus 交流群**　欢迎加入交流QQ群聊 **`1064359794`**，反馈问题、交流包制作与使用心得。
 

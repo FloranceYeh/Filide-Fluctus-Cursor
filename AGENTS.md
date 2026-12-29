@@ -4,7 +4,7 @@ Guidance for coding agents working in **Filide Fluctus Cursor**.
 
 ## Project Overview
 
-- **Product**: Dynamic cursor engine with shared *Fluctus* motion, packs, rendering and GUI for **Filide Cursor**. The production desktop runtime is Windows-only. macOS has an experimental menu-bar runtime; Linux has the shared settings/preview foundation, an X11 prototype runtime, and a KDE Plasma 6 Wayland route (KWin effect plugin + separate Rust engine + KDE tray). See `docs/platform-architecture.md` and `docs/linux-architecture.md`.
+- **Product**: Dynamic cursor engine with shared *Fluctus* motion, packs, rendering and GUI for **Filide Cursor**. The production desktop runtime covers Windows and macOS (Windows full runtime, macOS menu-bar runtime); Linux has the shared settings/preview foundation, an X11 prototype runtime, and a KDE Plasma 6 Wayland route (KWin effect plugin + separate Rust engine + KDE tray). See `docs/platform-architecture.md` and `docs/linux-architecture.md`.
 - **License**: `GPL-3.0-only`
 - **Toolchain**: Rust `stable` (`rust-version = "1.80"`, edition `2021`), components `rustfmt`, `clippy` (see `rust-toolchain.toml`).
 - **Brand casing**:

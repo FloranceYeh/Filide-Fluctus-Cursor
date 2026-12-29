@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **GUI copy & layout**: Refreshed the 「关于」 page hero layout (larger app icon, unified tagline, open-source license/author row) and the 「辅助与性能」 page section captions (`性能` / `避让`), and kept section headers using the theme primary color.
 - **README & docs**: Documented path-level invert, Windows desktop adaptation, remote-control compatibility, config store, issue-form requirements, the KDE Plasma 6 Wayland route, and Arch Linux packaging in `README.md`.
+- **macOS runtime status**: Promoted macOS from `NativeRuntimeExperimental` to `NativeRuntimeAvailable` (`BackendStage::NativeRuntimeAvailable`, `cursor_overlay: true`), and updated README, `AGENTS.md`, `docs/platform-architecture.md`, `docs/roadmap.md` (M2 complete) and `docs/macos-rebuild.md` to describe the menu-bar runtime as a standard runtime instead of experimental/prototype.
 - **Repository tooling**: Added the rustfmt pre-commit hook (`.githooks/pre-commit`).
 
 ### Fixed
