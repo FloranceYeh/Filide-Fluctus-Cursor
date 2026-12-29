@@ -111,15 +111,20 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
         Some(96),
     );
     assert!(question.contains("## 想咨询的问题"));
-    let url = build_issue_url("[Bug] 光标闪烁", "内容");
+    let url = build_issue_url("[Bug] 光标闪烁", "内容", &["bug"]);
     assert_eq!(
         url,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9"
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9&labels=bug"
     );
-    let url_no_title = build_issue_url("   ", "内容");
+    let url_no_title = build_issue_url("   ", "内容", &["bug"]);
     assert_eq!(
         url_no_title,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?body=%E5%86%85%E5%AE%B9"
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?body=%E5%86%85%E5%AE%B9&labels=bug"
+    );
+    let url_no_labels = build_issue_url("[Bug] 光标闪烁", "内容", &[]);
+    assert_eq!(
+        url_no_labels,
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9"
     );
     assert!(template.contains("fluctus-extra.ffmpack"));
     assert!(!template.contains("Alice"));
@@ -127,139 +132,59 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
 }
 
 #[test]
-fn auto_fill_issue_title_derives_summary_without_overriding_manual_titles() {
-    let bug_body = "\
-## 问题描述
-指针移动到屏幕下方（包括任务栏）的时候会从原来的动态指针变成不全的静态贴图
-
-## 复现步骤
-1. 移动到任务栏
-";
-    let expected =
-        "[Bug] 指针移动到屏幕下方（包括任务栏）的时候会从原来的动态指针变成不全的静态贴图";
-    for title in ["[Bug] ", "[Bug]", "   "] {
-        assert_eq!(
-            resolve_issue_title(IssueTemplate::BugReport, title, bug_body),
-            expected
-        );
-    }
-    assert_eq!(
-        auto_fill_issue_title(IssueTemplate::BugReport, bug_body),
-        expected
-    );
-
-    // Manual titles (with or without template prefix) are always preserved.
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::BugReport, "[Bug] 光标闪烁", bug_body),
-        "[Bug] 光标闪烁"
-    );
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::BugReport, "自定义标题", bug_body),
-        "自定义标题"
-    );
-
-    // Unedited template ignores placeholder text, steps, and environment info.
-    let unedited = build_issue_template(
+fn issue_title_is_required_and_never_auto_filled_from_description() {
+    // The issue title is required: a blank title or a bare template prefix is
+    // rejected by `has_issue_title`, and `resolve_issue_title` only trims.
+    for template in [
         IssueTemplate::BugReport,
-        &Config::default(),
-        "Windows 11",
-        Some(false),
-        Some(96),
-    );
-    assert_eq!(
-        extract_issue_summary(IssueTemplate::BugReport, &unedited),
-        None
-    );
-    let unedited_with_steps = "\
-## 问题描述
-（请简要描述你遇到的漏洞或异常现象）
-
-## 复现步骤
-1. 打开设置
-
-## 运行环境（自动填写）
-- 版本: v2.0.3
-";
-    assert_eq!(
-        extract_issue_summary(IssueTemplate::BugReport, unedited_with_steps),
-        None
-    );
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::BugReport, "[Bug] ", unedited_with_steps),
-        "[Bug]"
-    );
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::BugReport, "   ", unedited_with_steps),
-        ""
-    );
-
-    // User text after or on the same line as placeholder is extracted cleanly.
-    let after_placeholder = "\
-## 问题描述
-（请简要描述你遇到的漏洞或异常现象）
-拖放图片时指针变成默认样式。
-";
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::BugReport, "[Bug] ", after_placeholder),
-        "[Bug] 拖放图片时指针变成默认样式"
-    );
-    let inline_placeholder = "\
-## 问题描述
-（请简要描述你遇到的漏洞或异常现象）  光标在任务栏闪烁，
-";
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::BugReport, "[Bug] ", inline_placeholder),
-        "[Bug] 光标在任务栏闪烁"
-    );
-
-    // FeatureRequest and Question templates use their own headings and preserve '?/？'.
-    let feature_body = "\
-## 功能描述
-1. 光标轮廓的颜色自定义，
-2. 提高帧率
-";
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::FeatureRequest, "[Feature] ", feature_body),
-        "[Feature] 光标轮廓的颜色自定义"
-    );
-    let question_body = "\
-## 想咨询的问题
-如何导入第三方光标包？
-";
-    assert_eq!(
-        resolve_issue_title(IssueTemplate::Question, "[Question] ", question_body),
-        "[Question] 如何导入第三方光标包？"
-    );
-
-    // List markers without spaces are stripped, while version numbers remain intact.
-    assert_eq!(
-        extract_issue_summary(IssueTemplate::BugReport, "## 问题描述\n1.指针移动\n"),
-        Some("指针移动".to_owned())
-    );
-    assert_eq!(
-        extract_issue_summary(IssueTemplate::BugReport, "## 问题描述\n2.0.3 启动崩溃\n"),
-        Some("2.0.3 启动崩溃".to_owned())
-    );
-    assert_eq!(
-        extract_issue_summary(IssueTemplate::BugReport, "## 问题描述\n1.6.1 更新失败\n"),
-        Some("1.6.1 更新失败".to_owned())
-    );
-
-    // Long multi-byte UTF-8 descriptions truncate safely by char count.
-    let long_desc = format!("## 问题描述\n{}\n", "光".repeat(80));
-    let summary = extract_issue_summary(IssueTemplate::BugReport, &long_desc);
-    assert!(summary.is_some());
-    if let Some(s) = summary {
-        assert!(s.chars().count() <= MAX_AUTO_ISSUE_TITLE_CHARS);
-        assert!(s.ends_with('…'));
+        IssueTemplate::FeatureRequest,
+        IssueTemplate::Question,
+    ] {
+        for title in [
+            "",
+            "   ",
+            default_issue_title(template),
+            default_issue_title(template).trim(),
+        ] {
+            assert!(
+                !has_issue_title(template, title),
+                "{template:?} title {title:?} should be rejected as missing"
+            );
+            assert_eq!(resolve_issue_title(title), title.trim());
+        }
     }
 
-    // Fallback title-only URL omits query when title is empty.
+    // Real title text (with or without template prefix) passes the required check.
+    for title in ["[Bug] 光标闪烁", "自定义标题", "[Bug] 光标闪烁 "] {
+        assert!(
+            has_issue_title(IssueTemplate::BugReport, title),
+            "{title:?} should count as a valid title"
+        );
+        assert_eq!(resolve_issue_title(title), title.trim());
+    }
+
+    // Fallback title-only URL omits query when title is empty and no labels are requested.
     assert_eq!(
-        build_issue_title_only_url("[Bug] 光标闪烁"),
+        build_issue_title_only_url("[Bug] 光标闪烁", &[]),
         "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81"
     );
-    assert_eq!(build_issue_title_only_url("   "), ISSUES_NEW_URL);
+    assert_eq!(build_issue_title_only_url("   ", &[]), ISSUES_NEW_URL);
+
+    // The template label is appended so GitHub pre-selects it on the new-issue page.
+    assert_eq!(
+        build_issue_title_only_url("[Bug] 光标闪烁", &[default_issue_label(IssueTemplate::BugReport)]),
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&labels=bug"
+    );
+    assert_eq!(
+        build_issue_title_only_url("   ", &[default_issue_label(IssueTemplate::BugReport)]),
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?labels=bug"
+    );
+    assert_eq!(default_issue_label(IssueTemplate::BugReport), "bug");
+    assert_eq!(
+        default_issue_label(IssueTemplate::FeatureRequest),
+        "enhancement"
+    );
+    assert_eq!(default_issue_label(IssueTemplate::Question), "question");
 }
 
 #[test]
