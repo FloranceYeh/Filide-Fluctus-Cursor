@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QProcess>
 #include <QPointF>
+#include <QPointer>
 #include <QSizeF>
 #include <QSocketNotifier>
 #include <QString>
@@ -68,7 +69,7 @@ private:
 
     QProcess m_engine;
 
-    ImageItem *m_item = nullptr;
+    QPointer<ImageItem> m_item;
     QSizeF m_logicalSize;
 
     double m_scale = 1.0;

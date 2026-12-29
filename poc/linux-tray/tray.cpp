@@ -62,7 +62,7 @@ QDBusMessage callEffects(const QString &method, const QVariantList &arguments)
     QDBusMessage message =
         QDBusMessage::createMethodCall(kKWinService, kEffectsPath, kEffectsInterface, method);
     message.setArguments(arguments);
-    return QDBusConnection::sessionBus().call(message, QDBus::Block, 1500);
+    return QDBusConnection::sessionBus().call(message, QDBus::Block, 3000);
 }
 
 bool isEffectLoaded()
@@ -134,16 +134,19 @@ int main(int argc, char **argv)
         item.setIconByName(QStringLiteral("input-mouse"));
     }
 
-    QMenu menu;
-    QAction *openAction = menu.addAction(QStringLiteral("打开设置"));
-    QAction *toggleAction = menu.addAction(QStringLiteral("暂停动态光标"));
-    QAction *autostartAction = menu.addAction(QStringLiteral("开机自动启动托盘"));
+    item.setStandardActionsEnabled(false);
+
+    // KStatusNotifierItem takes ownership of the context menu and deletes it in its destructor.
+    auto *menu = new QMenu();
+    QAction *openAction = menu->addAction(QStringLiteral("打开设置"));
+    QAction *toggleAction = menu->addAction(QStringLiteral("暂停动态光标"));
+    QAction *autostartAction = menu->addAction(QStringLiteral("开机自动启动托盘"));
     autostartAction->setCheckable(true);
     autostartAction->setChecked(QFileInfo::exists(autostartPath()));
-    menu.addSeparator();
-    QAction *quitAction = menu.addAction(QStringLiteral("退出托盘"));
+    menu->addSeparator();
+    QAction *quitAction = menu->addAction(QStringLiteral("退出并还原光标"));
 
-    const auto refreshToggle = [&toggleAction]() {
+    const auto refreshToggle = [toggleAction]() {
         const bool connected = QDBusConnection::sessionBus().isConnected();
         toggleAction->setEnabled(connected);
         if (!connected) {
@@ -154,7 +157,7 @@ int main(int argc, char **argv)
                                   ? QStringLiteral("暂停动态光标（恢复原生光标）")
                                   : QStringLiteral("恢复动态光标"));
     };
-    QObject::connect(&menu, &QMenu::aboutToShow, &app, refreshToggle);
+    QObject::connect(menu, &QMenu::aboutToShow, &app, refreshToggle);
     refreshToggle();
 
     QObject::connect(openAction, &QAction::triggered, &app, [&item]() {
@@ -168,7 +171,7 @@ int main(int argc, char **argv)
         QProcess::startDetached(binary, {QStringLiteral("--gui")});
     });
 
-    QObject::connect(toggleAction, &QAction::triggered, &app, [&]() {
+    QObject::connect(toggleAction, &QAction::triggered, &app, [&item, refreshToggle]() {
         const bool loaded = isEffectLoaded();
         if (!setEffectLoaded(!loaded)) {
             item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
@@ -182,14 +185,19 @@ int main(int argc, char **argv)
         setAutostart(checked);
     });
 
-    QObject::connect(quitAction, &QAction::triggered, &app, &QApplication::quit);
+    QObject::connect(quitAction, &QAction::triggered, &app, [&app]() {
+        if (QDBusConnection::sessionBus().isConnected() && isEffectLoaded()) {
+            setEffectLoaded(false);
+        }
+        app.quit();
+    });
 
     QObject::connect(&item, &KStatusNotifierItem::activateRequested, &app,
                      [openAction](bool /*active*/, const QPoint & /*pos*/) {
                          openAction->trigger();
                      });
 
-    item.setContextMenu(&menu);
+    item.setContextMenu(menu);
     item.setStatus(KStatusNotifierItem::Active);
 
     return app.exec();
