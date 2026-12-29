@@ -1,5 +1,6 @@
 use cursor_core::{
-    CursorKind, MotionPivot, MotionSample, MotionStyle, TrailPoint, TransitionFrame,
+    CursorKind, EmitterSpec, MotionPivot, MotionSample, MotionStyle, OverlayPathSpec, TrailPoint,
+    TransitionFrame,
 };
 use glam::Vec2;
 
@@ -12,12 +13,33 @@ pub struct ClickEffect {
     pub particles: f32,
 }
 
+/// Active declarative overlay path draw command for this frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveOverlay {
+    pub offset: Vec2,
+    pub progress: f32,
+    pub overlay_progress: f32,
+    pub opacity: f32,
+    pub spec: OverlayPathSpec,
+}
+
+/// Active declarative particle emitter draw command for this frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveEmitter {
+    pub offset: Vec2,
+    pub progress: f32,
+    pub opacity: f32,
+    pub spec: EmitterSpec,
+}
+
 /// Per-frame visual transform computed from spring, inertia, and finder outputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameTransform<'a> {
     /// Screen-relative offsets in logical animation units. Radii use pack units.
     pub trail: &'a [TrailPoint],
     pub clicks: &'a [ClickEffect],
+    pub overlays: &'a [ActiveOverlay],
+    pub emitters: &'a [ActiveEmitter],
     pub rig_offsets: cursor_core::RigOffsets,
     pub source_offsets: cursor_core::RigOffsets,
     /// Hotspot displacement from the frame center, in logical animation units.
@@ -63,7 +85,10 @@ pub struct FrameTransform<'a> {
 impl FrameTransform<'_> {
     /// Screen-space history must be submitted at the input position it was sampled at.
     pub fn has_screen_effects(&self) -> bool {
-        !self.trail.is_empty() || !self.clicks.is_empty()
+        !self.trail.is_empty()
+            || !self.clicks.is_empty()
+            || !self.overlays.is_empty()
+            || !self.emitters.is_empty()
     }
 
     /// Fold in playback order. Each slot chooses its own pivot.
@@ -74,6 +99,8 @@ impl FrameTransform<'_> {
                 scale_along: sample.scale_along,
                 scale_across: sample.scale_across,
                 rotate_deg: sample.rotate_deg,
+                rotate_x_deg: sample.rotate_x_deg,
+                rotate_y_deg: sample.rotate_y_deg,
                 shear: sample.shear,
                 translate_along: sample.translate_along,
                 translate_across: sample.translate_across,
@@ -91,6 +118,8 @@ impl FrameTransform<'_> {
                 hue_shift_deg: sample.hue_shift_deg,
                 ripple_opacity: sample.ripple_opacity,
                 particle_opacity: sample.particle_opacity,
+                overlay_progress: sample.overlay_progress,
+                overlay_opacity: sample.overlay_opacity,
                 translate_screen_x: sample.translate_screen_x,
                 translate_screen_y: sample.translate_screen_y,
                 dot_morph: sample.dot_morph,
@@ -125,6 +154,8 @@ impl Default for FrameTransform<'_> {
         Self {
             trail: &[],
             clicks: &[],
+            overlays: &[],
+            emitters: &[],
             rig_offsets: Default::default(),
             source_offsets: Default::default(),
             hotspot: Vec2::ZERO,

@@ -1,5 +1,5 @@
 //! Shared desktop and settings-preview input animations.
-use crate::transform::ClickEffect;
+use crate::transform::{ActiveEmitter, ActiveOverlay, ClickEffect};
 use crate::{FrameTransform, RigVectorRenderer};
 use cursor_core::{
     ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionRegistry, MotionStyle,
@@ -12,6 +12,8 @@ pub struct PointerAnimator {
     pub(crate) context: cursor_core::ContextPlayer,
     // At most one burst per physical button. Retain storage between frames.
     clicks: Vec<ClickEffect>,
+    overlays: Vec<ActiveOverlay>,
+    emitters: Vec<ActiveEmitter>,
     inertia: VisualInertia,
     heading_angle: f32,
     heading_vel: f32,
@@ -205,6 +207,8 @@ impl PointerAnimator {
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
         frame.clicks = &self.clicks;
+        frame.overlays = &self.overlays;
+        frame.emitters = &self.emitters;
         (frame, active)
     }
 
@@ -217,6 +221,8 @@ impl PointerAnimator {
         frame: &mut FrameTransform,
     ) {
         self.clicks.clear();
+        self.overlays.clear();
+        self.emitters.clear();
         let click = &config.click_feedback;
         let gesture = &config.gestures;
         let energy = click.rebound_energy.clamp(0.0, 4.0) * 0.1;
@@ -224,7 +230,12 @@ impl PointerAnimator {
             config
                 .effective_motion_id(slot)
                 .and_then(|id| registry.get(id))
-                .filter(|m| m.operator.is_none() && !m.channels.is_empty())
+                .filter(|m| {
+                    m.operator.is_none()
+                        && (!m.channels.is_empty()
+                            || !m.overlay_paths.is_empty()
+                            || !m.emitters.is_empty())
+                })
         };
         for (
             players,
@@ -318,13 +329,56 @@ impl PointerAnimator {
                 };
                 if let Some((u, _)) = player.step(dt) {
                     let sample = motion.sample(u, &config.effective_motion_params(motion));
+                    let offset = players.origin - snap.position;
                     if sample.ripple_opacity > 0.0 || sample.particle_opacity > 0.0 {
                         self.clicks.push(ClickEffect {
-                            offset: players.origin - snap.position,
+                            offset,
                             progress: u,
                             ripple: sample.ripple_opacity,
                             particles: sample.particle_opacity,
                         });
+                    }
+                    if !motion.overlay_paths.is_empty() || !motion.emitters.is_empty() {
+                        let has_overlay_progress = motion
+                            .channels
+                            .contains_key(&cursor_core::MotionChannel::OverlayProgress);
+                        let has_overlay_opacity = motion
+                            .channels
+                            .contains_key(&cursor_core::MotionChannel::OverlayOpacity);
+                        let overlay_progress = if has_overlay_progress {
+                            sample.overlay_progress.clamp(0.0, 1.0)
+                        } else {
+                            u.clamp(0.0, 1.0)
+                        };
+                        let overlay_opacity = if has_overlay_opacity {
+                            sample.overlay_opacity.clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        let emitter_opacity = if has_overlay_opacity {
+                            sample.overlay_opacity.clamp(0.0, 1.0)
+                        } else if sample.particle_opacity > 0.0 {
+                            sample.particle_opacity.clamp(0.0, 1.0)
+                        } else {
+                            (1.0 - u).clamp(0.0, 1.0)
+                        };
+                        for spec in &motion.overlay_paths {
+                            self.overlays.push(ActiveOverlay {
+                                offset,
+                                progress: u,
+                                overlay_progress,
+                                opacity: overlay_opacity,
+                                spec: spec.clone(),
+                            });
+                        }
+                        for spec in &motion.emitters {
+                            self.emitters.push(ActiveEmitter {
+                                offset,
+                                progress: u,
+                                opacity: emitter_opacity,
+                                spec: spec.clone(),
+                            });
+                        }
                     }
                     frame.apply_sample(sample, motion.pivot);
                 }

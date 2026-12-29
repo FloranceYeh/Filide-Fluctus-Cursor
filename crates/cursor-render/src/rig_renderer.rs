@@ -1,6 +1,7 @@
 use cursor_core::{
-    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, MotionPivot, MotionStyle, PackBitmap,
-    PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
+    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterShape, MotionPivot,
+    MotionStyle, OverlayCap, OverlayLayer, OverlayShape, PackBitmap, PackCmd, PackCursor,
+    PackPalette, PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -450,12 +451,23 @@ impl RigVectorRenderer {
             let rel = out - pivot;
             let along = rel.dot(rig.axis);
             let across = rel.dot(perp_axis);
-            let a =
-                along * ms.scale_along * ms.scale_uniform + across * ms.shear + ms.translate_along;
+            let foreshorten_along = if ms.rotate_x_deg.abs() > 1e-4 {
+                ms.rotate_x_deg.to_radians().cos().abs().max(0.05)
+            } else {
+                1.0
+            };
+            let foreshorten_across = if ms.rotate_y_deg.abs() > 1e-4 {
+                ms.rotate_y_deg.to_radians().cos().abs().max(0.05)
+            } else {
+                1.0
+            };
+            let a = along * ms.scale_along * ms.scale_uniform * foreshorten_along
+                + across * ms.shear
+                + ms.translate_along;
             let tail = (along / 20.0).clamp(0.0, 1.0);
             let phase = (along / 20.0 * ms.wave_frequency).sin() * ms.wave_amplitude;
             let twist = (rel.length() / 32.0).clamp(0.0, 1.0) * ms.twist_deg;
-            let b = across * ms.scale_across * ms.scale_uniform
+            let b = across * ms.scale_across * ms.scale_uniform * foreshorten_across
                 + ms.translate_across
                 + ms.bend_tail * tail * tail
                 + phase;
@@ -958,6 +970,221 @@ fn draw_clicks(
     }
 }
 
+fn emitter_hash(seed: u32, index: u32, salt: u32) -> f32 {
+    let mut x = seed ^ index.wrapping_mul(0x9e37_79b9) ^ salt.wrapping_mul(0x85eb_ca6b);
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    (x as f32) / (u32::MAX as f32)
+}
+
+fn build_overlay_subpath(
+    spec: &cursor_core::OverlayPathSpec,
+    origin: Vec2,
+    size: f32,
+    t_start: f32,
+    t_end: f32,
+) -> Option<tiny_skia::Path> {
+    if t_end <= t_start + 1e-4 {
+        return None;
+    }
+    let mut builder = PathBuilder::new();
+    match spec.shape {
+        OverlayShape::Arc {
+            radius,
+            start_deg,
+            sweep_deg,
+            squash_y,
+            tilt_deg,
+        } => {
+            let steps = if spec.wave.is_some() { 96 } else { 64 };
+            let tilt = tilt_deg.to_radians();
+            let (sin_t, cos_t) = tilt.sin_cos();
+            let r_base = radius * size;
+            for i in 0..=steps {
+                let frac = i as f32 / steps as f32;
+                let t = t_start + (t_end - t_start) * frac;
+                let wave_off = spec.wave.map_or(0.0, |w| w.sample(t) * size);
+                let theta = (start_deg + sweep_deg * t).to_radians();
+                let (s, c) = theta.sin_cos();
+                let r = (r_base + wave_off).max(0.5);
+                let ex = c * r;
+                let ey = s * r * squash_y;
+                let px = origin.x + ex * cos_t - ey * sin_t;
+                let py = origin.y + ex * sin_t + ey * cos_t;
+                if i == 0 {
+                    builder.move_to(px, py);
+                } else {
+                    builder.line_to(px, py);
+                }
+            }
+        }
+        OverlayShape::Line { from, to } => {
+            let p0 = origin + Vec2::new(from[0], from[1]) * size;
+            let p1 = origin + Vec2::new(to[0], to[1]) * size;
+            let delta = p1 - p0;
+            let len = delta.length();
+            if len < 1e-3 {
+                return None;
+            }
+            let normal = Vec2::new(-delta.y / len, delta.x / len);
+            let steps = if spec.wave.is_some() { 48 } else { 1 };
+            for i in 0..=steps {
+                let frac = i as f32 / steps as f32;
+                let t = t_start + (t_end - t_start) * frac;
+                let wave_off = spec.wave.map_or(0.0, |w| w.sample(t) * size);
+                let p = p0 + delta * t + normal * wave_off;
+                if i == 0 {
+                    builder.move_to(p.x, p.y);
+                } else {
+                    builder.line_to(p.x, p.y);
+                }
+            }
+        }
+    }
+    builder.finish()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_overlays_and_emitters(
+    target: &mut Pixmap,
+    transform: &FrameTransform,
+    layer: OverlayLayer,
+    color: [u8; 3],
+    center: Vec2,
+    visual_center_offset: Vec2,
+    size: f32,
+    density: f32,
+    dirty: &mut Option<[f32; 4]>,
+) {
+    let [r, g, b] = shift_hue(color, transform.motion_sample.hue_shift_deg);
+    let xf = Transform::identity();
+    let mut paint = Paint::default();
+
+    for overlay in transform.overlays {
+        if overlay.spec.layer != layer || overlay.opacity <= 0.001 {
+            continue;
+        }
+        let anchor_off = if overlay.spec.anchor == MotionPivot::VisualCenter {
+            visual_center_offset * size
+        } else {
+            Vec2::ZERO
+        };
+        let origin = center
+            + overlay.offset * density
+            + anchor_off
+            + Vec2::new(overlay.spec.offset[0], overlay.spec.offset[1]) * size;
+        let line_cap = match overlay.spec.cap {
+            OverlayCap::Round => LineCap::Round,
+            OverlayCap::Butt => LineCap::Butt,
+            OverlayCap::Square => LineCap::Square,
+        };
+        let stroke = Stroke {
+            width: (overlay.spec.stroke_width * size).max(0.5),
+            line_cap,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        let t_start = overlay.spec.trim_start.clamp(0.0, 1.0);
+        let t_end = overlay.spec.trim_end.clamp(t_start, 1.0);
+        if overlay.spec.track_opacity > 0.001 {
+            if let Some(path) = build_overlay_subpath(&overlay.spec, origin, size, t_start, t_end) {
+                let alpha =
+                    (255.0 * transform.opacity * overlay.opacity * overlay.spec.track_opacity)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                paint.set_color_rgba8(r, g, b, alpha);
+                target.stroke_path(&path, &paint, &stroke, xf, None);
+                expand_transformed_bounds(dirty, path.bounds(), xf, stroke.width + 1.0);
+            }
+        }
+        let cur_end = t_start + (t_end - t_start) * overlay.overlay_progress.clamp(0.0, 1.0);
+        if cur_end > t_start + 1e-4 {
+            if let Some(path) = build_overlay_subpath(&overlay.spec, origin, size, t_start, cur_end)
+            {
+                let alpha = (255.0 * transform.opacity * overlay.opacity)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                paint.set_color_rgba8(r, g, b, alpha);
+                target.stroke_path(&path, &paint, &stroke, xf, None);
+                expand_transformed_bounds(dirty, path.bounds(), xf, stroke.width + 1.0);
+            }
+        }
+    }
+
+    for emitter in transform.emitters {
+        if emitter.spec.layer != layer || emitter.opacity <= 0.001 {
+            continue;
+        }
+        let origin = center + emitter.offset * density;
+        let u = emitter.progress.clamp(0.0, 1.0);
+        let alpha = (255.0 * transform.opacity * emitter.opacity)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        paint.set_color_rgba8(r, g, b, alpha);
+        let half_spread = emitter.spec.spread_deg * 0.5;
+        let mut builder = PathBuilder::new();
+        for i in 0..emitter.spec.count as u32 {
+            let h_ang = emitter_hash(emitter.spec.seed, i, 1);
+            let h_spd = emitter_hash(emitter.spec.seed, i, 2);
+            let angle = (emitter.spec.angle_deg - half_spread + h_ang * emitter.spec.spread_deg)
+                .to_radians();
+            let dir = Vec2::from_angle(angle);
+            let speed =
+                emitter.spec.speed_min + (emitter.spec.speed_max - emitter.spec.speed_min) * h_spd;
+            let p = origin
+                + dir * (speed * u * size)
+                + Vec2::new(0.0, 0.5 * emitter.spec.gravity_y * u * u * size);
+            let sz = (emitter.spec.size_start
+                + (emitter.spec.size_end - emitter.spec.size_start) * u)
+                .max(0.2)
+                * size;
+            match emitter.spec.shape {
+                EmitterShape::Circle => {
+                    builder.push_circle(p.x, p.y, sz);
+                }
+                EmitterShape::Square => {
+                    if let Some(rect) =
+                        tiny_skia::Rect::from_xywh(p.x - sz, p.y - sz, sz * 2.0, sz * 2.0)
+                    {
+                        builder.push_rect(rect);
+                    }
+                }
+                EmitterShape::Star => {
+                    let inner = sz * 0.35;
+                    for k in 0..8 {
+                        let a = k as f32 * std::f32::consts::FRAC_PI_4 + angle;
+                        let rad = if k % 2 == 0 { sz * 1.4 } else { inner };
+                        let sp = p + Vec2::from_angle(a) * rad;
+                        if k == 0 {
+                            builder.move_to(sp.x, sp.y);
+                        } else {
+                            builder.line_to(sp.x, sp.y);
+                        }
+                    }
+                    builder.close();
+                }
+                EmitterShape::Line => {
+                    let perp = Vec2::new(-dir.y, dir.x) * (sz * 0.35);
+                    let tail = p - dir * (sz * 2.2);
+                    let head = p + dir * (sz * 2.2);
+                    builder.move_to(tail.x + perp.x, tail.y + perp.y);
+                    builder.line_to(head.x + perp.x, head.y + perp.y);
+                    builder.line_to(head.x - perp.x, head.y - perp.y);
+                    builder.line_to(tail.x - perp.x, tail.y - perp.y);
+                    builder.close();
+                }
+            }
+        }
+        if let Some(path) = builder.finish() {
+            target.fill_path(&path, &paint, FillRule::Winding, xf, None);
+            expand_transformed_bounds(dirty, path.bounds(), xf, 1.5);
+        }
+    }
+}
+
 /// Draw into the cleared background. Max coverage keeps overlapping joins and
 /// nearby samples from forming brighter beads at high polling rates.
 fn draw_trail(
@@ -1129,6 +1356,8 @@ impl CursorRenderer for RigVectorRenderer {
             let mut pose: FrameTransform<'static> = FrameTransform {
                 trail: &[],
                 clicks: &[],
+                overlays: &[],
+                emitters: &[],
                 ..*transform
             };
             if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
@@ -1191,12 +1420,16 @@ impl CursorRenderer for RigVectorRenderer {
         let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5
             + transform.hotspot * self.output_scale.factor() * ssaa_scale;
         let scale = (transform.scale * self.raster_scale() * ssaa_scale).max(0.05);
+        let (overlay_accent, _) = self.dot_colors(palette);
+        let visual_center_offset = {
+            let rig = cursor.resolved_rig();
+            rig.center - rig.hotspot
+        };
         if transform.has_screen_effects() {
-            let (accent, _) = self.dot_colors(palette);
             draw_trail(
                 &mut target,
                 transform,
-                shift_hue(accent, transform.motion_sample.hue_shift_deg),
+                shift_hue(overlay_accent, transform.motion_sample.hue_shift_deg),
                 self.raster_scale(),
                 self.output_scale.factor(),
                 ssaa_scale,
@@ -1205,8 +1438,19 @@ impl CursorRenderer for RigVectorRenderer {
             draw_clicks(
                 &mut target,
                 transform,
-                accent,
+                overlay_accent,
                 center,
+                self.raster_scale() * ssaa_scale,
+                self.output_scale.factor() * ssaa_scale,
+                &mut dirty_bounds,
+            );
+            draw_overlays_and_emitters(
+                &mut target,
+                transform,
+                OverlayLayer::Behind,
+                overlay_accent,
+                center,
+                visual_center_offset,
                 self.raster_scale() * ssaa_scale,
                 self.output_scale.factor() * ssaa_scale,
                 &mut dirty_bounds,
@@ -1328,6 +1572,20 @@ impl CursorRenderer for RigVectorRenderer {
                 &mut dirty_bounds,
             );
             finished_mask = mask_pix;
+        }
+
+        if !transform.overlays.is_empty() || !transform.emitters.is_empty() {
+            draw_overlays_and_emitters(
+                &mut target,
+                transform,
+                OverlayLayer::Front,
+                overlay_accent,
+                center,
+                visual_center_offset,
+                self.raster_scale() * ssaa_scale,
+                self.output_scale.factor() * ssaa_scale,
+                &mut dirty_bounds,
+            );
         }
 
         if let Some(m) = finished_mask {
