@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-12-29
+
+### Changed
+- **Settings warning box**: Extracted a reusable notice box component in `cursor-gui` and reused the warning style for the Windows `CursorBaseSize > 32` hint while keeping severity variants reachable on non-Windows builds.
+- **Promo assets wording**: Removed Windows/macOS-specific wording from generated promo assets.
+
+### Fixed
+- **Windows multi-monitor static fallback cursor scaling**: Rendered synced static fallback cursors using system DPI instead of per-monitor DPI so they no longer shrink on lower-DPI secondary monitors, without introducing blurry bitmap downscaling.
+- **Windows `CursorBaseSize` detection in GUI**: Forwarded `system_cursor_base_size()` through desktop services so the settings page displays the warning when Windows's pointer size is set above the default (`32`).
+- **Promo video script output path**: Output generated promo videos to the repository `dist/` directory instead of a hardcoded temporary path.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added

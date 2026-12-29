@@ -173,9 +173,9 @@ Rust 引擎（crates/cursor-kwin-engine，fluctuscursor-kwin-engine）
 ```
 
 - **传输**：Unix socket `$XDG_RUNTIME_DIR/fluctuscursor-kwin-<kwinpid>.sock`（效果为服务端、引擎为客户端，`[u32 type][u32 len][payload]` 小端分帧；效果→引擎 MOTION/BUTTON/AXIS/KIND/SUSPEND/RESUME/SCALE，引擎→效果 FRAME_READY/YIELD）与共享内存 `$XDG_RUNTIME_DIR/fluctuscursor-kwin-<kwinpid>.shm`（64 字节头 + 3 个 262144 字节槽位，预乘 RGBA8，`seq % 3` 选槽）。
-- **让位规则**：锁屏、`SUSPEND`、未知自定义光标形状或用户关闭 `hide_native_cursor` 时，引擎发送 `YIELD`，效果恢复系统光标并隐藏叠加项；引擎断开或效果析构时同样恢复系统光标。
+- **让位与层级**：锁屏、`SUSPEND`、未知自定义光标形状或用户关闭 `hide_native_cursor` 时，引擎发送 `YIELD`，效果恢复系统光标并隐藏叠加项；引擎断开或效果析构时同样恢复系统光标。效果的 `ImageItem` 层级置于 `WorkspaceScene::cursorItem()` 之上（`z > 1`），保证在桌面概览 / 窗口视图等全屏 `QuickSceneEffect` 叠加层以及拖拽图标之上依然可见。
 - **崩溃隔离**：引擎是独立进程，崩溃或重启不会带走 `kwin_wayland`；效果析构时先关闭 socket 让引擎以 0 退出，再等待/终止子进程。
-- **设置**：共享 GUI（`Filide-Fluctus-Cursor --gui`）直接编辑 `~/.config/FilideFluctusCursor/default-config.json`，运行的引擎会在约 1 秒内热重载。托盘 `fluctus-cursor-tray` 提供打开设置、暂停/恢复动态光标（KWin DBus `org.kde.KWin /Effects` `loadEffect`/`unloadEffect`）、开机自启与退出。
+- **设置**：共享 GUI（`Filide-Fluctus-Cursor --gui`）直接编辑 `~/.config/FilideFluctusCursor/default-config.json`，运行的引擎会在约 1 秒内热重载。托盘 `fluctus-cursor-tray` 提供打开设置、暂停/恢复动态光标（KWin DBus `org.kde.KWin /Effects` `loadEffect`/`unloadEffect`）、开机自启与退出并还原光标（退出前卸载当前会话的 `fluctuscursor` 效果以恢复原生光标）。
 
 ### Arch Linux 构建依赖
 

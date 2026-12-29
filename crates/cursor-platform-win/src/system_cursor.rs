@@ -491,6 +491,61 @@ fn restore_registry_cursors(
     Ok(())
 }
 
+/// Returns Windows's configured base cursor size (`HKCU\Control Panel\Cursors\CursorBaseSize`),
+/// defaulting to `32` if unset, unreadable, or running on a non-Windows platform.
+pub fn system_cursor_base_size() -> u32 {
+    #[cfg(windows)]
+    {
+        use windows::core::w;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+            REG_DWORD, REG_VALUE_TYPE,
+        };
+
+        let mut hkey = HKEY::default();
+        // SAFETY: Opening HKCU\Control Panel\Cursors with read-only access.
+        let status = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                w!("Control Panel\\Cursors"),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+        };
+        if status.is_err() {
+            return 32;
+        }
+
+        let mut value: u32 = 32;
+        let mut byte_len = std::mem::size_of::<u32>() as u32;
+        let mut reg_type = REG_VALUE_TYPE::default();
+        // SAFETY: `value` is a writable 4-byte buffer matching `byte_len`.
+        let query = unsafe {
+            RegQueryValueExW(
+                hkey,
+                w!("CursorBaseSize"),
+                None,
+                Some(&mut reg_type),
+                Some((&mut value as *mut u32).cast::<u8>()),
+                Some(&mut byte_len),
+            )
+        };
+        // SAFETY: `hkey` was successfully opened by `RegOpenKeyExW`.
+        let _ = unsafe { RegCloseKey(hkey) };
+
+        if query.is_ok() && reg_type == REG_DWORD && byte_len == 4 {
+            value.clamp(32, 256)
+        } else {
+            32
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        32
+    }
+}
+
 const MIN_STATIC_CURSOR_SIZE: u32 = 32;
 const MAX_STATIC_CURSOR_SIZE: u32 = 256;
 

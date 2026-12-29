@@ -297,6 +297,8 @@ struct SettingsApp {
     issue_draft: String,
     issue_feedback: Option<String>,
     static_sync_prompt_visible: bool,
+    /// Last observed Windows `CursorBaseSize` (None when unavailable on this platform).
+    system_cursor_base_size: Option<u32>,
     last_synced_static: Option<StaticCursorKey>,
     last_seen_static: StaticCursorKey,
     pending_import: Option<PendingPackImport>,
@@ -423,6 +425,7 @@ impl SettingsApp {
             diagnostics.system_dpi,
         );
         let resolved_win_size = config.resolved_gui_window_size();
+        let system_cursor_base_size = services.system_cursor_base_size();
         #[cfg(windows)]
         let last_fp_mtime = fs::metadata(&fp_path).ok().and_then(|m| m.modified().ok());
         Ok(Self {
@@ -482,6 +485,7 @@ impl SettingsApp {
             issue_draft,
             issue_feedback: None,
             static_sync_prompt_visible: false,
+            system_cursor_base_size,
             last_synced_static: initial_synced_static,
             last_seen_static: initial_static_key,
             pending_import: None,

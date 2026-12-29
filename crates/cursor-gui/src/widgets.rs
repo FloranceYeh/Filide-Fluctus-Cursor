@@ -1044,3 +1044,34 @@ pub(crate) fn pack_chip_button(
         .min_size(egui::vec2(0.0, 28.0));
     ui.add(button)
 }
+
+/// Inline notice box used for compatibility warnings and hints. `severity` picks the
+/// error (warning) or neutral (hint) styling; the red-bordered warning matches the
+/// remote-control compatibility notice so important warnings look the same everywhere.
+/// `Hint` is only constructed inside the Windows-only performance page, so the enum
+/// must stay referenced on every platform to avoid dead-code warnings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeSeverity {
+    Warning,
+    Hint,
+}
+
+pub(crate) fn notice_box(
+    ui: &mut egui::Ui,
+    text: &str,
+    severity: NoticeSeverity,
+    tokens: Md3Tokens,
+) {
+    let (stroke_color, text_color) = match severity {
+        NoticeSeverity::Warning => (tokens.error, tokens.error),
+        NoticeSeverity::Hint => (tokens.outline_variant, tokens.on_surface_variant),
+    };
+    egui::Frame::new()
+        .fill(tokens.surface_container_high)
+        .stroke(Stroke::new(1.0_f32, stroke_color))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(text_color)).wrap());
+        });
+}

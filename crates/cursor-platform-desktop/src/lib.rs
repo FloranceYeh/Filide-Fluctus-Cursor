@@ -244,6 +244,17 @@ impl PlatformServices for DesktopServices {
         #[cfg(not(target_os = "macos"))]
         Err(ServiceError::Unsupported("cursor shape change tracking"))
     }
+
+    fn system_cursor_base_size(&self) -> Option<u32> {
+        #[cfg(windows)]
+        {
+            cursor_platform_win::services::WindowsServices.system_cursor_base_size()
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -316,5 +327,17 @@ mod tests {
             normalize_windows_explorer_path(r"C:\plain\path"),
             r"C:\plain\path"
         );
+    }
+
+    #[test]
+    fn system_cursor_base_size_is_forwarded_on_windows_only() {
+        let services = native_services();
+        #[cfg(windows)]
+        assert_eq!(
+            services.system_cursor_base_size(),
+            Some(cursor_platform_win::system_cursor::system_cursor_base_size())
+        );
+        #[cfg(not(windows))]
+        assert_eq!(services.system_cursor_base_size(), None);
     }
 }

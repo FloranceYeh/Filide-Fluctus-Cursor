@@ -3,7 +3,9 @@ use cursor_platform_win::shell_guard::BUILTIN_PROTECTED_SHELL_CLASSES;
 use eframe::egui::{self};
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
-use crate::widgets::{chip_button, field_label, hotkey_row, section_caption};
+use crate::widgets::{
+    chip_button, field_label, hotkey_row, notice_box, section_caption, NoticeSeverity,
+};
 use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 
 impl SettingsApp {
@@ -252,32 +254,18 @@ impl SettingsApp {
             if self.config.hide_native_cursor && self.config.exclude_from_capture {
                 ui.add_space(6.0);
                 let is_off = current_compat == RemoteControlCompat::Off;
-                let (stroke_color, text_color, notice) = if is_off {
+                let (severity, notice) = if is_off {
                     (
-                        tokens.error,
-                        tokens.error,
+                        NoticeSeverity::Warning,
                         "兼容性警告：当前已隐藏系统原生光标且关闭了远程自动兼容，开启此项后 Sunshine、UU远程、ToDesk、会议共享等画面中将完全看不到光标。可通过系统托盘右键菜单或下方快捷键随时切换。",
                     )
                 } else {
                     (
-                        tokens.outline_variant,
-                        tokens.on_surface_variant,
+                        NoticeSeverity::Hint,
                         "提示：纯画面共享（如 OBS、会议共享且无远程操控）或部分远程软件的驱动级游戏鼠标模式不会触发自动兼容，此时可通过系统托盘右键菜单或下方快捷键快速切换。",
                     )
                 };
-                egui::Frame::new()
-                    .fill(tokens.surface_container_high)
-                    .stroke(egui::Stroke::new(1.0_f32, stroke_color))
-                    .corner_radius(egui::CornerRadius::same(10))
-                    .inner_margin(egui::Margin::symmetric(10, 8))
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(notice).size(11.5).color(text_color),
-                            )
-                            .wrap(),
-                        );
-                    });
+                notice_box(ui, notice, severity, tokens);
             }
             ui.add_space(4.0);
             let mut hide_tray = self.config.hide_tray_icon;

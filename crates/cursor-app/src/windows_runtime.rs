@@ -923,16 +923,8 @@ impl AppRuntime {
             );
             self.shell_guard
                 .set_cursor_scale(self.dpi_scale * self.config.cursor_size_scale);
-            if self.config.shell_cursor_fallback {
-                if let Err(err) = self.rebuild_synced_static_cursors() {
-                    tracing::error!(
-                        ?err,
-                        "failed to rebuild synced static cursors after DPI change"
-                    );
-                } else if self.last_mode == Some(CursorDisplayMode::StaticFallback) {
-                    self.last_mode = None;
-                }
-            }
+            // Synced static cursors follow system DPI (not per-monitor DPI), so moving between
+            // monitors with different scaling does not shrink them on the lower-DPI display.
         }
         let mut motion = self.motion_coordinates.normalize(
             &snap,
@@ -1233,9 +1225,13 @@ impl AppRuntime {
         static_renderer.set_seed_color(self.config.cursor_seed_color);
         static_renderer.set_supersample_2x(self.config.supersample_2x);
         static_renderer.set_base_scale(self.config.cursor_size_scale);
+        // Multi-monitor static fallback sizing follows system DPI rather than shrinking to a
+        // secondary monitor's lower DPI.
+        let system_dpi_scale =
+            (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         static_renderer.set_output_scale(
-            cursor_core::CoordinateScale::new(self.dpi_scale)
-                .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
+            cursor_core::CoordinateScale::new(system_dpi_scale)
+                .ok_or_else(|| anyhow::anyhow!("invalid system DPI scale"))?,
         );
         let mut images = Vec::with_capacity(CursorKind::ALL_STANDARD.len());
         for kind in CursorKind::ALL_STANDARD {

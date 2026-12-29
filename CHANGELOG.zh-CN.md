@@ -1,0 +1,239 @@
+# 更新日志
+
+本文件记录项目的所有重要变更。
+
+格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [2.1.2] - 2026-12-29
+
+### 新增
+- **中英文 README 与中文更新日志**：新增英文版 `README.en.md` 并在 `README.md` 顶部添加语言切换链接；新增完整中文版 `CHANGELOG.zh-CN.md`。
+
+### 变更
+- **Release 发布说明提取顺序**：`.github/workflows/release.yml` 改为优先从 `CHANGELOG.zh-CN.md` 提取对应版本的发布说明，若未找到对应章节则回退至 `CHANGELOG.md`。
+
+### 修复
+- **Linux KDE 托盘退出与总览界面光标层级**：将传给 `KStatusNotifierItem::setContextMenu` 的 `QMenu` 改为堆分配以修复退出时的 `SIGSEGV`，禁用重复的默认菜单项，退出前通过 D-Bus 卸载 `fluctuscursor` KWin 效果插件以干净还原系统光标，并将 KWin D-Bus 超时提升至 3000 ms。将 `FluctusCursorEffect` 的 `ImageItem` 置于 `WorkspaceScene::cursorItem()` 之上（`z = max(1, cursorZ) + 1`），确保动态光标在桌面总览、窗口视图等全屏 QuickSceneEffect 界面以及拖放图标上方依然可见。
+
+## [2.1.1] - 2026-12-29
+
+### 变更
+- **设置页提示框组件**：在 `cursor-gui` 中抽取可复用的提示框组件，并将 Windows `CursorBaseSize > 32` 提示统一到红色警告样式，同时确保非 Windows 构建下各严重度枚举保持可达。
+- **宣传素材文案**：移除生成宣传素材中的 Windows/macOS 平台限定措辞。
+
+### 修复
+- **Windows 多屏静态回退光标缩放**：同步静态回退光标改为按系统 DPI 而非当前显示器 DPI 渲染，避免在更低 DPI 的副屏上变小，且不再做会导致发糊的位图预缩小。
+- **GUI 中 Windows `CursorBaseSize` 转发**：通过桌面服务层转发 `system_cursor_base_size()`，使设置页在 Windows 鼠标指针大小大于默认（`32`）时能够正确显示提示。
+- **宣传视频输出路径**：`generate_promo_video.py` 改为输出到仓库 `dist/` 目录，不再使用硬编码的临时路径。
+
+## [2.1.0] - 2026-12-29
+
+### 新增
+- **Linux 后端、KDE Plasma 6 Wayland 路线与 Arch Linux 打包**：新增 `cursor-platform-linux`（会话检测、系统 `curl` HTTPS、`kdialog`/`zenity` 对话框与 X11 原型运行时）以及供 KWin 效果插件调用的 `cursor-kwin-engine` 侧挂引擎（Unix socket + 共享内存帧），并配套 KDE 托盘、桌面集成脚本、`packaging/arch/PKGBUILD` 与一键打包脚本 `scripts/package-arch.sh`。Release 工作流现已构建并发布 Arch Linux `archlinux-x86_64` 安装包（`pkg.tar.zst` + SHA-256），Arch Linux 检查已接入跨平台 CI。
+- **Windows 远程控制自动兼容**：新增 `RemoteControlCompat`（`allow-capture` / `static-cursor` / `off`），解决开启捕获排除后在 RDP 或持续注入式鼠标移动（Sunshine、UU远程、ToDesk、向日葵、RustDesk、Parsec 等）环境下远端光标不可见的问题。配套托盘与设置开关、诊断信息输出，以及对旧版已开启捕获排除配置的一次性迁移（默认保持严格排除）。
+- **共享原子配置存储**：新增 `config_store`，提供跨进程 OS 文件锁（Windows `share_mode(0)`、Unix `flock`）、临时文件原子替换写入与三方字段合并，避免 GUI 与运行时并发保存丢失更新或因读取错误覆盖有效配置。锁冲突或短暂读取失败时 GUI 会显示恢复提示并自动重试，同时保护原文件。
+- **Issue 标题必填与标签预设**：「关于」页 Issue 表单现要求填写真实标题（拦截空标题或仅含模板前缀的标题），并在打开 GitHub 新建 Issue 页面时自动附加对应的 `bug` / `enhancement` / `question` 标签。
+
+### 变更
+- **GUI 文案与布局**：刷新「关于」页头部布局（更大应用图标、统一副标题、开源协议/作者行）和「辅助与性能」页分组标题（`性能` / `避让`），并保持分组标题使用主题主色。
+- **README 与文档**：在 `README.md` 中补充路径级反色、Windows 桌面适配、远程控制兼容、配置存储、Issue 表单要求、KDE Plasma 6 Wayland 路线与 Arch Linux 打包说明。
+- **macOS 运行时状态**：将 macOS 从 `NativeRuntimeExperimental` 升级为 `NativeRuntimeAvailable`（`cursor_overlay: true`），并同步更新 README、`AGENTS.md`、`docs/platform-architecture.md`、`docs/roadmap.md`（M2 完成）与 `docs/macos-rebuild.md`。
+- **仓库工具**：新增 `rustfmt` pre-commit 钩子（`.githooks/pre-commit`）。
+
+### 修复
+- **Windows 静态回退光标裁切**：偏心静态回退光标（如左上角热点光标包）改为按可见像素与热点包围盒裁切，不再被固定居中画布截断。
+- **Windows 远程兼容稳定性**：修复并发与状态一致性问题（先持久化再应用、保存失败回滚、原子指针活动追踪，以及配置签名校验防止 GUI/运行时 TOCTOU 偏差）。
+- **GUI 与运行时启动**：增加启动配置加载冲突防护与显式重试状态，稳定远程输入压力测试，并使「关于」页 Issue 编辑器高度与设置窗口同步。
+
+## [2.0.3] - 2026-12-28
+
+### 新增
+- **路径级光标反色（`invert`）**：为 `.ffcpack` 新增逐形状 `invert` 目标（`none` / `fill` / `stroke` / `both`），Windows 覆盖层可按标注路径下方真实背景像素实时反色；内置 Filide Cursor 包已标记 30 条可反色路径。
+- **光标包能力汇总**：在「主题与拓展」→「光标包能力」中统一展示当前生效光标包的「支持种子色 / 固定配色」与「支持反色」状态。
+- **社区市场光标包详情**：光标包卡片新增浅/深色光标数量（如 `亮色 30 + 暗色 30`）和能力标签（`支持种子色` / `固定配色` / `支持反色`）；仅当当前客户端版本不兼容时才显示最低版本要求。
+
+### 变更
+- **能力文案与卡片布局**：将反色能力文案统一为「支持反色」，拆分外观包卡片为可复用行并统一样式，对齐「全局光标大小」标题字重。
+- **Windows 覆盖层性能**：收紧反色捕获矩形，并仅在启用 `invert_cursor_paths` 时执行掩码计算。
+
+### 修复
+- **Windows 应用内更新完整性级别**：在暂存更新包与 `.bak` 回滚副本上保留原可执行文件的强制完整性标签，避免在低完整性目录解压后以 Low IL 启动；受污染的可执行文件会自动提升回 Medium IL，并增加启动完整性守卫弹窗提示。
+- **Windows 覆盖层自捕获**：关闭捕获排除时避免自捕获闪烁。
+- **渲染与轮廓变形**：`PathMorph` 过渡期间保持反色遮罩并避免描边透明度短暂下降。
+
+## [2.0.1] - 2026-12-28
+
+### 新增
+- **打开设置窗口全局快捷键（`open_gui`）**：Windows 与 macOS 新增可配置的全局快捷键以打开或聚焦设置窗口（默认未绑定），并接入现有快捷键冲突检测与菜单提示。
+- **隐藏托盘 / 菜单栏图标（`hide_tray_icon`）**：Windows 与 macOS 支持隐藏系统托盘或菜单栏图标同时保持后台运行时存活，隐藏前弹出 MD3 确认提示建议先绑定打开设置快捷键。
+
+### 变更
+- **宣传素材与 README**：将全部 9 张 `assets/promo/` 图片统一为浅薄荷白主题，移除 `motion-morph-demo.gif` 中重复的拖曳/点击面板，更新 `fingerprint-mapping-demo.gif` 与 `generate_promo_video.py` 以覆盖全部 17 个内置模板和 macOS CGS 形状匹配，并刷新 `README.md` 中的 macOS Gatekeeper 与自动更新说明。
+
+## [2.0.0] - 2026-12-28
+
+> **致 v1.6.1 用户：** 新版应用内更新器随 `v2.0.0` 引入，请先手动下载安装一次 `v2.0.0`，之后即可在应用内直接更新。
+>
+> **macOS Gatekeeper 说明：** Universal 2 `.app` 应用包使用 ad-hoc 签名（`codesign --force --sign -`），未经 Apple 公证。若首次启动被拦截，可将 `Filide Fluctus Cursor.app` 拖入 `/Applications` 后执行：
+> `xattr -dr com.apple.quarantine "/Applications/Filide Fluctus Cursor.app"`
+> （升级时也可使用随附的 `.sha256` 文件核对校验和。）
+
+### 新增
+- **应用内更新检查与安全自更新**：支持 GitHub Releases 检查（含 `releases.atom` 回退）、强制 SHA-256 校验（`digest` 或 `.sha256` 旁路文件）、零 `unsafe` Central Directory ZIP 解压、macOS `codesign --verify --strict` 校验、独立 `--apply-update` 替换助手与原子回滚，以及 Windows 启动失败时的协调退出与回滚。
+- **原生 macOS 体验与快捷键**：新增菜单栏单色模板图标、圆角矩形 `app-icon.icns`、原生左上角红黄绿窗口按钮、`--gui`/包导入启动时的 `Regular` 激活策略、自定义光标指纹映射与抓取流程，以及格式化显示的全局快捷键。
+- **跨平台调试工作流**：新增 `--debug` 启动参数（`FFC_DEBUG_MODE=1`）、`cursor-gui` 编译期 8 位 Git SHA 注入（含 `-dirty` 检测），以及零依赖监听热重启脚本（`scripts/dev.sh`、`scripts/dev.ps1`）。
+- **可缩放无边框设置窗口**：Windows/Linux 支持八方向边缘缩放、最大化/还原按钮与双击最大化，macOS 保持原生 AppKit 缩放与窗口按钮。
+
+### 变更
+- **架构清理与文档**：完成分阶段重构（`LaunchMode`、`SessionCommand`、`launch.rs`、`shell.rs`、`win_polling.rs`、`LayoutTokens`），新增 `CONTRIBUTING.md`、`docs/linux-architecture.md` 与 `.gitattributes`，并刷新 `README.md` 突出产品特性与准确的平台/构建指南。
+- **GUI 与文案打磨**：统一操作按钮与指纹卡片布局，修复「关于」页双列溢出与响应式堆叠，DPI 变化时刷新窗口最小尺寸，统一 `Filide Cursor` 品牌大小写。
+
+### 修复
+- **Windows OLE 拖放与 `SysDragImage` 层级**：跨 Windows 版本与 DPI 识别 `ole32.dll` 私有拖放光标（`#1`–`#7`），在 `CursorFingerprint::similarity` 中增加 1 格跨 DPI 轮廓容差，有界重试将动态覆盖层提升至 `SysDragImage` 之上，并稳定资源管理器文本光标。
+- **安全、IPC 与运行时可靠性**：加固 Windows 命名管道 SDDL，在系统光标备份不完整时快速失败，修复 `shell_guard.rs` 未对齐读取与提权 `CreateMutexW` `ERROR_ACCESS_DENIED`，新增 `raw.githubusercontent.com` → jsDelivr → GitHub Contents API 三级代理回退，对 macOS 隐藏助手的 `reassert_hidden` IPC 限流并在 drop 时清理子进程，修复 macOS `http.m` 超时竞态。
+- **核心与渲染修复**：增加 PCA 非有限坐标保护、滚轮回正 ±180° 最短弧、单次应用过渡透明度与屏幕平移，以及声明式寻针缩放活动检测。
+
+## [1.6.1] - 2026-12-27
+
+### 修复
+- 暂停桌面渲染或 UAC 提权重启时正确恢复可见系统光标，并在静态光标应用失败后保持状态同步。
+
+## [1.6.0] - 2026-12-26
+
+### 新增
+- **社区拓展包市场**：内置基于 `Fluctus-Community-Packs` 的「社区市场」页面，支持 `index.json` 与预览 PNG 本地缓存、下载强制校验 `sha256` / `size_bytes`、分页（每页 `10` 个）、有界异步预览队列（并发 `3`）与失败重试、点击放大灯箱预览、大号筛选胶囊及动效包可折叠 `motion_names` 标签。
+- **可选位图光标兼容**：在 `cursor-core` 中新增 `PackBitmap`、`PackBitmapFrame` 与可选 `PackCursor.bitmap`，并在 `cursor-render` 中实现零依赖 base64/PNG 解码与按热点直接贴图渲染（支持静态与类 `.ani` 多帧播放）。位图光标自动跳过矢量变形、拖曳/旋转、按压、`PathMorph` 与种子色重着色。
+- **包管理与兼容性提示**：新增可选 `min_ffc_version` 仅警告校验（不拦截本地导入），支持右键删除外部 `.ffcpack` / `.ffmpack` 标签（含损坏包），匹配图标的亮/暗包角标颜色，以及 `Fluctus Extra` 的额外作者/元数据展示。
+- **Issue 模板与宣传素材**：新增链接社区包投稿的 GitHub Issue 模板、`AGENTS.md`、社区市场宣传图（`assets/promo/marketplace-demo.png`）、README 链接与市场视频脚本。
+
+### 变更
+- **Release 工作流与文档拆分**：`.github/workflows/release.yml` 不再上传包文件，包文档直接链接到 `Fluctus-Community-Packs`，并通过 Compare API 解析真实 GitHub `@login` 贡献者（回退 `users.noreply.github.com`）。
+- **GUI 结构与清理**：将庞大的 `cursor-gui` `lib.rs` 拆分为 `pages`、`widgets` 与 `pack_io`，锁定市场刷新按钮宽度，移除冗余曲线动画预览条与占位预览条，并补充应用设置、日志与 CLI 解析单元测试。
+
+## [1.5.0] - 2026-12-26
+
+### 新增
+- **精简「关于」页与 Issue 反馈表单**：以位于导航栏底部的「关于」页替换原试验场页面，内置原生矢量光标图标、Star/Releases 按钮、相关项目链接、左侧快捷操作卡片（「打开配置目录」「复制诊断信息」）与右侧全高 Issue 表单（紧凑模板胶囊、可编辑标题与 URL 编码 GitHub 提交）。
+- **实时环境诊断**：预填诊断信息中新增 `os_version_string()`（Windows 上通过 `RtlGetVersion` 准确报告 Windows 10/11）与内置/外部 `.ffcpack` / `.ffmpack` 包列表（仅文件名，不泄露本地路径）。
+- **扩展动效引擎与曲线预览**：新增额外光标动效通道、同步中心过渡模式、显示器刷新率跟随模式，以及响应曲线的仅可见区域循环预览。
+- **Release 工作流增强**：获取完整 Git 历史、在发布说明末尾追加贡献者列表，并随版本上传 `filide-cursor.ffcpack`、`fluctus-motion.ffmpack` 与 `fluctus-extra.ffmpack`。
+
+### 变更
+- 移除导航栏底部的全局「恢复默认设置」按钮。
+- 将自定义原生回退窗口类名标签高度与样式对齐内置标签。
+- 外观设置变更后提示同步静态光标。
+
+### 修复
+- 默认关闭 `exclude_from_capture` 以避免 DXGI/WGC 捕获窗口（如 Lossless Scaling）内光标隐身。
+- 稳定动画期间的覆盖层原点、对 Z 序恢复限流、在 Alt+Tab 与更高 Z 序窗口遮挡时干净避让、兼容 UAC 桌面切换、降低呈现开销、改善拖曳响应，并缓存精确光标姿态、色板与变形轮廓。
+- 避免滚轮钩子启动死锁，稳定滚动时的指纹预览，并修复「关于」页 Issue 编辑器 `NaN` 布局 panic。
+
+## [1.4.0] - 2026-12-25
+
+### 新增
+- **`.ffmpack` 动效包格式与内置包**：新增解耦动效包支持（`format_version: 1`）与内嵌 `assets/packs/fluctus-motion.ffmpack`（`Fluctus Motion` v1.0.0），涵盖 5 类 `MotionEventKind`（`move`、`switch`、`click`、`scroll`、`finder`）与 7 个内置预设。
+- **Windows `.ffmpack` 文件关联与拖放导入**：新增 HKCU（免管理员）`.ffmpack` 文件关联与独立多尺寸图标（`,2`）、单实例导入确认弹窗，以及两种包直接拖入设置窗口导入。
+- **多包叠加**：支持同时启用多个 `.ffcpack` 与 `.ffmpack`（`enabled_cursor_packs` / `enabled_motion_packs`），后启用的包覆盖先启用的包。
+- **`ParamSchema::enabled_when` 依赖语法**：新增声明式与/取反（`"!flag"`）参数依赖规则与校验测试。
+- **解耦 `SlotPlayer` 独占调度**：引入独立槽位播放器 `SlotPlayer` 与 `Config::motion_bindings` / `motion_param_overrides`，移除运行时与 GUI 中硬编码的内置动效 ID 黑名单。
+- **全局 `morph_by_center` 过渡选项**：为所有切换动画提供中心变形并对齐热点的全局选项。
+- **解耦寻针动效与触发灵敏度**：新增 `MotionEventKind::Finder`、`magnify-focus`（`放大聚焦`）预设与可配置触发灵敏度（`0.5×–2.0×`，默认 `1.0×`）。
+- **按包折叠虚线标签框与分组指纹下拉框**：在动效与光标选择视图中按来源包渲染可折叠虚线分组框，指纹目标下拉框按光标包分组。
+
+### 变更
+- 调整并重命名设置标签页：`主题与拓展`、`移动动画`、`事件动画`（含左/中/右键点击、滚轮动画、寻针动画）、`指纹映射` 与 `辅助与性能`。
+- 滚轮与寻针参数改为按 `ParamSchema` 在独立行上渲染。
+- 运行时与 GUI 改用分层光标包声明（`cursor_is_radial`、`cursor_rig`、`effective_cursor_counts`、`pack_supports_seed`、`pack_default_seed`）。
+- 将 `寻针放大` 统一命名为 `寻针动画`，预设 `shake-magnify` / `晃动放大` 重命名为 `magnify-focus` / `放大聚焦`。
+- 更新 `README.md`、`docs/motion-pack-guide.md` 与 `docs/cursor-pack-guide.md`。
+
+### 修复
+- 计算 `effective_move_style` 优先于转向跟随，防止 `follow_heading` 覆盖外部绑定的移动动画。
+- 修复 `MotionSample` 中外部切换、滚轮与透明度采样。
+- 切换或清除滚轮绑定时正确重置 `ScrollSpinner`。
+
+### 移除
+- 清理 `cursor-gui` 与 `cursor-app` 中 6 个未使用的死函数，并统一导入重载路径到 `load_motion_registry_paths_for_gui`。
+
+## [1.3.0] - 2026-12-25
+
+### 新增
+- 32×32 归一化光标指纹（`1024` 位）与内部 `luma_mask` 匹配及哈希，可区分轮廓相同但内部图案不同的实心光标（如 `zoom-in` `+` 与 `zoom-out` `-`）。
+- **10 个内置 Windows/Chromium 32×32 原生光标模板**：`grab`、`grabbing`、`copy`、`alias`、`col-resize`、`row-resize`、`vertical-text`、`cell`、`zoom-in`、`zoom-out`。
+- 指纹采集时支持 Win32 单色光标 `(AND, XOR)` 真值表合成。
+- 热键、倒计时与 15 秒录制采集路径自动过滤已知系统标准 `HCURSOR`。
+- 设置页新增 32×32 指纹预览（同时展示轮廓与 `luma_mask` 内部细节）以及实时采集状态信号（`capture-status.signal`）。
+
+### 变更
+- Release 工作流新增 `cursor-platform-win` 单元测试、手动触发可选 `publish_release`，并在缺少对应 `CHANGELOG.md` 章节时回退到自动生成发布说明。
+- `zoom-in` / `zoom-out` 直接通过 32×32 `luma_mask` 指纹匹配。
+
+### 修复
+- 启用静态回退光标时在启动阶段同步并初始化设置页指示状态。
+- 热键采集指纹期间临时恢复系统原生光标并记录采集/解析警告。
+- 15 秒自动录制的自定义指纹先保存为待分配状态。
+- 隐藏映射到标准光标角色的自定义 `HCURSOR`。
+- 修复设置 GUI 轮询重载新采集指纹的定时器。
+
+## [1.2.0] - 2026-12-25
+
+### 新增
+- 内置 `assets/packs/filide-cursor.ffcpack` 与 `cursor_geometry.rs` 达到与 **Filide Cursor** **30/30** 完整对齐（浅色与深色双主题）。
+- 统一 `CursorKind` ID / Windows 槽位 / 中文名称映射。
+- 轻量 16×16 归一化轮廓指纹与有界 `HCURSOR` 缓存（`FingerprintRegistry`），内置 6 个 Chromium 模板。
+- 通过动态加载 `magnification.dll`（`MagShowSystemCursor`）无注入隐藏扩展应用自定义光标。
+- 根据当前 `.ffcpack` 主题动态加载设置页预览标签（`PackThemes::available_kinds`）。
+- 新增一次性 `--dump-fingerprints [--seconds N] [--out path]` 采集模式。
+
+### 变更
+- 集中管理所有 Windows `OCR_*` / 注册表槽位映射与内置指纹至 `crates/cursor-platform-win/src/cursor_mappings.rs`。
+- 更新 `README.md` 与 `docs/cursor-pack-guide.md`。
+- 将工作区 `Cargo.toml` 协议元数据从 `MIT` 对齐至 `GPL-3.0-only`。
+- Release 工作流改为从匹配章节直接提取发布说明。
+
+### 修复
+- 按指针所在显示器动态更新 DPI 缩放，不再锁定启动时的 `system_dpi()`。
+- `--dump-fingerprints` 模式下不再安装全局 `WH_MOUSE_LL` 钩子。
+- 修复 `fingerprint.rs` 中 `HCURSOR` 类型推断与设置页提示文案。
+
+### 移除
+- 移除 `.github/workflows/ci.yml`。
+
+## [1.1.0] - 2026-12-25
+
+### 新增
+- 托盘菜单与设置界面新增可选 UAC 提权开关（「以管理员权限运行」），通过 `--wait-pid` 安全交接重启。
+
+### 修复
+- 将 `yield_on_fullscreen` 与 `yield_on_elevated` 配置真正接入 `AppRuntime::step`。
+- 重建静态回退光标时同步应用当前启用的 `.ffcpack` 光标包。
+- 调整 Windows 光标租约单元测试位置。
+
+### 移除
+- 移除未使用的旧版 SVG `cursor-pack` crate 与 `usvg` 依赖。
+
+## [1.0.1] - 2026-12-25
+
+### 修复
+- `.ffcpack` 导入改用 Windows 原生文件选择器，避免启动 PowerShell 并改善 DPI 缩放。
+- 启用命名管道导入所需的 Win32 I/O API。
+- 移除 Windows 文件关联代码中未使用的注册表导入。
+
+### 变更
+- 将应用 Cargo 包名重命名为 `filide-fluctus-cursor` 并对齐 Windows 产品元数据与文件关联标签。
+
+## [1.0.0] - 2026-12-24
+
+### 新增
+- 统一 `.ffcpack` 矢量光标包格式，内置 **Filide Cursor** 模板，支持目录扫描、导入与一键热切换。
+- 基于 `material-colors`（HCT / MD3）动态生成光标与 Fluctus 面板浅/深色主题色板。
+- Windows HKCU（免管理员）`.ffcpack` 文件关联（默认开启）、独立多尺寸图标（`,1`）、`SHChangeNotify` 刷新与命名管道单实例导入弹窗。
+- 统一单可执行文件架构（`Filide-Fluctus-Cursor.exe`），分发 `--gui`、`--guard` 与 `--import`。
+- Per-Monitor DPI V2 感知、`PathMorph` 光标变形、锚定拖拽/弹性/倾侧/转向惯性、滚轮旋转、三键独立动画、晃动寻针放大与静态回退光标同步。
+- 原生 Win32 托盘线程、全局暂停/恢复快捷键（`Ctrl + Alt + M`）、开机自启与崩溃恢复守卫进程。
+- `.github/workflows/release.yml` 自动化 `v*` 标签校验、Windows x64 打包、SHA-256 校验与 GitHub Release 发布。
+
+### 修复
+- 统一 `progress` / `wait` 发光亮度阶梯与等周长无缝虚线扫掠。
+- 将所有光标轮廓与着色面统一为 MD3 语义令牌。
+- 优化全部宣传 GIF 为 2× Retina 无缝循环。

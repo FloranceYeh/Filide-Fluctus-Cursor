@@ -32,6 +32,9 @@ impl PlatformServices for WindowsServices {
             system_dpi: Some(crate::dpi::system_dpi()),
         }
     }
+    fn system_cursor_base_size(&self) -> Option<u32> {
+        Some(crate::system_cursor::system_cursor_base_size())
+    }
     fn http_get_bytes(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, ServiceError> {
         crate::http::http_get_bytes(url, max_bytes).map_err(|e| ServiceError::Failed {
             operation: "HTTPS",

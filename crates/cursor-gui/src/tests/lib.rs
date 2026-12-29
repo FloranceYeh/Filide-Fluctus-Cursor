@@ -263,6 +263,97 @@ fn about_page_renders_without_panic() {
 
 #[test]
 #[allow(clippy::expect_used)]
+fn appearance_warns_when_windows_cursor_base_size_exceeds_default() {
+    use crate::test_services::TestServices;
+    let warning = "检测到 Windows 鼠标指针大小大于默认";
+    let root =
+        std::env::temp_dir().join(format!("ffc-cursor-base-size-test-{}", std::process::id()));
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+
+    let render = |app: &mut SettingsApp, tokens: Md3Tokens| -> String {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.render_appearance(ui, tokens);
+            });
+        });
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let has_warning_stroke = |app: &mut SettingsApp, tokens: Md3Tokens| -> bool {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.render_appearance(ui, tokens);
+            });
+        });
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Rect(rect) => {
+                rect.stroke.color == tokens.error && rect.stroke.width > 0.0
+            }
+            _ => false,
+        })
+    };
+
+    let mut elevated = TestServices::new(root.clone());
+    elevated.static_cursor_install = true;
+    elevated.cursor_base_size = Some(48);
+    let mut app =
+        SettingsApp::with_services(root.join("a.json"), Arc::new(elevated)).expect("injected GUI");
+    let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
+    app.config.shell_cursor_fallback = true;
+    assert!(
+        render(&mut app, tokens).contains(warning),
+        "warning should render when CursorBaseSize > 32 and fallback mode is enabled"
+    );
+    assert!(
+        has_warning_stroke(&mut app, tokens),
+        "warning should be drawn as the same red-bordered notice box as the remote compatibility warning"
+    );
+    app.config.shell_cursor_fallback = false;
+    assert!(!render(&mut app, tokens).contains(warning));
+
+    let mut default_size = TestServices::new(root.clone());
+    default_size.static_cursor_install = true;
+    default_size.cursor_base_size = Some(32);
+    let mut app = SettingsApp::with_services(root.join("b.json"), Arc::new(default_size))
+        .expect("injected GUI");
+    app.config.shell_cursor_fallback = true;
+    let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
+    assert!(!render(&mut app, tokens).contains(warning));
+
+    let mut unsupported = TestServices::new(root.clone());
+    unsupported.static_cursor_install = true;
+    unsupported.cursor_base_size = None;
+    let mut app = SettingsApp::with_services(root.join("c.json"), Arc::new(unsupported))
+        .expect("injected GUI");
+    app.config.shell_cursor_fallback = true;
+    let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
+    assert!(!render(&mut app, tokens).contains(warning));
+}
+
+#[test]
+#[allow(clippy::expect_used)]
 fn injected_desktop_services_preserve_cancellation_and_report_errors() {
     use crate::test_services::TestServices;
     let root = std::env::temp_dir().join("ffc-gui-service-test");
