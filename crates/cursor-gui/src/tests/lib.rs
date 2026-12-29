@@ -294,6 +294,26 @@ fn appearance_warns_when_windows_cursor_base_size_exceeds_default() {
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let has_warning_stroke = |app: &mut SettingsApp, tokens: Md3Tokens| -> bool {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.render_appearance(ui, tokens);
+            });
+        });
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::epaint::Shape::Rect(rect) => {
+                rect.stroke.color == tokens.error && rect.stroke.width > 0.0
+            }
+            _ => false,
+        })
+    };
 
     let mut elevated = TestServices::new(root.clone());
     elevated.static_cursor_install = true;
@@ -305,6 +325,10 @@ fn appearance_warns_when_windows_cursor_base_size_exceeds_default() {
     assert!(
         render(&mut app, tokens).contains(warning),
         "warning should render when CursorBaseSize > 32 and fallback mode is enabled"
+    );
+    assert!(
+        has_warning_stroke(&mut app, tokens),
+        "warning should be drawn as the same red-bordered notice box as the remote compatibility warning"
     );
     app.config.shell_cursor_fallback = false;
     assert!(!render(&mut app, tokens).contains(warning));
