@@ -1571,6 +1571,9 @@ impl SettingsApp {
                 }
                 self.dirty = true;
             }
+            if !self.config.transition.enabled {
+                return;
+            }
 
             ui.add_space(8.0);
             field_label(ui, "切换动画种类", tokens);

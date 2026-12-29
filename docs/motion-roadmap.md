@@ -83,3 +83,13 @@
 - **严格的性能与功耗预算**：建立每帧 CPU 渲染耗时、脏矩形面积、闲置唤醒次数和内存占用的量化基准；在静止、纯移动、轮廓变形和路径反色四种场景下分别做退化监控。
 - **脏矩形与按需重绘**：针对 `PathMorph`、滚轮旋转与拖尾层进一步收紧上传区域，与 Windows `UpdateLayeredWindow` / macOS 浮层 / Linux KWin 共享内存帧同步对接，减少大图拷贝开销。
 - **多端行为对齐**：让 `cursor-core` 的同一套轨迹与 `.ffmpack` 在 Windows、macOS 与 KDE Plasma 6 Wayland 引擎上产生一致的逻辑画面；针对平台差异（如无像素级反色、低刷新率副屏或远程会话）提供清晰的优雅降级策略。
+
+#### 阶段四进展与验收
+
+已在 `cursor-render` 新增统一的性能预算、脏矩形计算与跨平台优雅降级基础设施（`crates/cursor-render/src/budget.rs`）：
+
+- **四场景量化预算监控**：定义 `BudgetScenario`（`Idle`、`MoveOnly`、`PathMorph`、`PathInvert`）、`FrameBudget` 与 `FrameBudgetTracker`，对每帧 CPU 耗时、脏矩形面积、闲置唤醒次数和缓存字节数做峰值记录与超限告警。
+- **紧凑脏矩形计算**：新增 `DirtyRect` 与 `compute_alpha_dirty_rect`，根据 RGBA8 缓冲区的非零透明度像素计算最小包围盒，并支持与上一帧脏矩形取并集以保证残影像素干净清除，供各平台上传层直接复用。
+- **统一跨平台降级策略**：新增 `PlatformCapabilitiesHint` 与 `PlatformDegradationPolicy::from_capabilities`，为无像素反色后端、低刷新率副屏（`< 50 Hz`）与远程会话提供一致的降级决策（关闭像素反色/2× 超采样/粒子特效、限制帧率上限或推荐静态回退）。
+
+待后续实机验收项：将 `compute_alpha_dirty_rect` 与 `PlatformDegradationPolicy` 接入 Windows `UpdateLayeredWindow`、macOS 浮层与 Linux KWin 共享内存帧同步路径，并采集真实桌面的功耗与 CPU 曲线。
