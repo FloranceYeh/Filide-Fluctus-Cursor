@@ -164,5 +164,8 @@ impl SettingsApp {
         self.render_windows_performance(ui, tokens);
         #[cfg(target_os = "macos")]
         self.render_macos_performance(ui, tokens);
+        // Keep the shared notice-box severity reachable on non-Windows builds where the
+        // remote-control compatibility hint is not rendered.
+        let _ = crate::widgets::NoticeSeverity::Hint;
     }
 }

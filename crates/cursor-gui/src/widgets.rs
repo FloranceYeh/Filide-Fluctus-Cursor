@@ -1048,6 +1048,9 @@ pub(crate) fn pack_chip_button(
 /// Inline notice box used for compatibility warnings and hints. `severity` picks the
 /// error (warning) or neutral (hint) styling; the red-bordered warning matches the
 /// remote-control compatibility notice so important warnings look the same everywhere.
+/// `Hint` is only constructed inside the Windows-only performance page, so the enum
+/// must stay referenced on every platform to avoid dead-code warnings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NoticeSeverity {
     Warning,
     Hint,
