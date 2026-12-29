@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Repository tooling**: Added the rustfmt pre-commit hook (`.githooks/pre-commit`).
 
 ### Fixed
+- **Windows static fallback cursor HiDPI double scaling**: Static fallback cursors (`StaticFallback`, installed via `SetSystemCursor` for UIPI-protected windows, taskbar and Windows Settings) are now rendered at the logical 32px cursor box scaled only by `cursor_size_scale` (`set_output_scale` is no longer pre-baked with the monitor `dpi_scale`), so Windows' own DPI / `CursorBaseSize` magnification no longer makes them larger than the dynamic overlay cursor at 150%/200% scaling.
 - **Windows static fallback cursor clipping**: Off-center static fallback cursors (e.g. top-left pointer packs) are now cropped around their visible pixels and hotspot instead of being clipped by a fixed center-anchored canvas.
 - **Windows remote compat stability**: Fixed concurrency and state-consistency issues in the remote-control compatibility path (persist-then-apply with rollback on save failure, atomic pointer activity tracking, and config signature checks to prevent GUI/runtime TOCTOU skew).
 - **GUI & runtime startup**: Guarded startup config load contention with explicit retry states, stabilized the remote-input stress tests, and sync the 「关于」 page Issue editor height with the settings window.
