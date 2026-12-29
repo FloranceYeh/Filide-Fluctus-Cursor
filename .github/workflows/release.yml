@@ -188,7 +188,7 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Extract release notes from CHANGELOG.md
+      - name: Extract release notes from CHANGELOG.zh-CN.md (fallback CHANGELOG.md)
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,9 +196,19 @@ jobs:
         run: |
           $version = "${{ needs.version.outputs.version }}"
           $escaped = [regex]::Escape($version)
-          $changelog = Get-Content CHANGELOG.md -Raw -Encoding utf8
           $pattern = "(?ms)^## \[$escaped\][^\r\n]*\r?\n(.*?)(?=^## \[|\Z)"
-          if ($changelog -match $pattern) {
+          $sourceFile = $null
+          $notes = $null
+          foreach ($candidate in @("CHANGELOG.zh-CN.md", "CHANGELOG.md")) {
+            if (Test-Path $candidate) {
+              $content = Get-Content $candidate -Raw -Encoding utf8
+              if ($content -match $pattern) {
+                $sourceFile = $candidate
+                    break
+              }
+            }
+          }
+          if ($null -ne $notes) {
             $notes = $Matches[1].Trim()
             $currentTag = "${{ needs.version.outputs.tag }}"
             $prevTag = git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
@@ -252,9 +262,9 @@ jobs:
             }
             Set-Content -Path "dist/release-notes.md" -Value $notes -Encoding utf8
             "body_path=dist/release-notes.md" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            Write-Host "Extracted release notes for v$version from CHANGELOG.md"
+            Write-Host "Extracted release notes for v$version from $sourceFile"
           } else {
-            Write-Warning "No section found for [$version] in CHANGELOG.md; falling back to auto-generated release notes."
+            Write-Warning "No section found for [$version] in CHANGELOG.zh-CN.md or CHANGELOG.md; falling back to auto-generated release notes."
           }
 
       - name: Publish GitHub Release
