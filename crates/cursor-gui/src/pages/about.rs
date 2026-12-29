@@ -18,6 +18,11 @@ pub(crate) const ISSUES_NEW_URL: &str =
 pub(crate) const FILIDE_CURSOR_URL: &str = "https://github.com/FloranceYeh/Filide-Cursor";
 pub(crate) const FILIDE_FONT_URL: &str = "https://github.com/FloranceYeh/Filide-Font";
 pub(crate) const MAX_ISSUE_URL_LEN: usize = 6000;
+pub(crate) const MAX_AUTO_ISSUE_TITLE_CHARS: usize = 60;
+const BUG_DESC_PLACEHOLDER: &str = "（请简要描述你遇到的漏洞或异常现象）";
+const FEATURE_DESC_PLACEHOLDER: &str = "（请简要描述你希望新增或改进的功能）";
+const QUESTION_DESC_PLACEHOLDER: &str = "（请简要描述你的疑问或配置问题）";
+const TRAILING_PAUSE_PUNCT: &[char] = &['，', ',', '。', '.', '；', ';', '：', ':', '、'];
 
 /// Vector geometry for the rounded trapezoid cursor silhouette (matches `scripts/generate_pack_icons.py`).
 pub(crate) fn rounded_polygon_points(
@@ -155,6 +160,150 @@ pub(crate) fn default_issue_title(template: IssueTemplate) -> &'static str {
     }
 }
 
+pub(crate) fn is_empty_or_default_issue_title(title: &str, template: IssueTemplate) -> bool {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed.eq_ignore_ascii_case(default_issue_title(template).trim())
+        || ["[Bug]", "[Feature]", "[Question]"]
+            .iter()
+            .any(|prefix| trimmed.eq_ignore_ascii_case(prefix))
+}
+
+fn primary_description_heading(template: IssueTemplate) -> &'static str {
+    match template {
+        IssueTemplate::BugReport => "问题描述",
+        IssueTemplate::FeatureRequest => "功能描述",
+        IssueTemplate::Question => "想咨询的问题",
+    }
+}
+
+fn strip_leading_list_marker(line: &str) -> &str {
+    let mut chars = line.char_indices();
+    if let Some((_, '-' | '*' | '•')) = chars.next() {
+        match chars.next() {
+            None => return "",
+            Some((idx, ch)) if ch.is_whitespace() => return line[idx..].trim_start(),
+            _ => return line,
+        }
+    }
+
+    let bytes = line.as_bytes();
+    let mut digit_end = 0;
+    while digit_end < bytes.len() && digit_end < 3 && bytes[digit_end].is_ascii_digit() {
+        digit_end += 1;
+    }
+    if (1..=2).contains(&digit_end) {
+        let rest = &line[digit_end..];
+        let mut rest_chars = rest.char_indices();
+        if let Some((_, marker)) = rest_chars.next() {
+            match marker {
+                '、' | ')' | '）' => return rest[marker.len_utf8()..].trim_start(),
+                '.' => {
+                    let after = &rest[1..];
+                    if !after.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+                        return after.trim_start();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    line
+}
+
+fn clean_summary_line(raw: &str) -> String {
+    let without_placeholders = raw
+        .replace(BUG_DESC_PLACEHOLDER, "")
+        .replace(FEATURE_DESC_PLACEHOLDER, "")
+        .replace(QUESTION_DESC_PLACEHOLDER, "");
+    let trimmed = strip_leading_list_marker(without_placeholders.trim());
+    let collapsed = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = collapsed.trim_end_matches(TRAILING_PAUSE_PUNCT).trim_end();
+    if cleaned.chars().count() > MAX_AUTO_ISSUE_TITLE_CHARS {
+        let mut truncated: String = cleaned
+            .chars()
+            .take(MAX_AUTO_ISSUE_TITLE_CHARS.saturating_sub(1))
+            .collect();
+        let trimmed_len = truncated
+            .trim_end()
+            .trim_end_matches(TRAILING_PAUSE_PUNCT)
+            .trim_end()
+            .len();
+        truncated.truncate(trimmed_len);
+        truncated.push('…');
+        truncated
+    } else {
+        cleaned.to_owned()
+    }
+}
+
+pub(crate) fn extract_issue_summary(template: IssueTemplate, body: &str) -> Option<String> {
+    let primary = primary_description_heading(template);
+    let candidates = [primary, "问题描述", "功能描述", "想咨询的问题"];
+    for (idx, &heading) in candidates.iter().enumerate() {
+        if idx > 0 && heading == primary {
+            continue;
+        }
+        let mut in_section = false;
+        for line in body.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('#') {
+                if in_section {
+                    break;
+                }
+                let text = trimmed.trim_start_matches('#').trim();
+                if text == heading {
+                    in_section = true;
+                }
+                continue;
+            }
+            if in_section {
+                let summary = clean_summary_line(line);
+                if !summary.is_empty() {
+                    return Some(summary);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn auto_fill_issue_title(template: IssueTemplate, body: &str) -> String {
+    match extract_issue_summary(template, body) {
+        Some(summary) => format!("{}{summary}", default_issue_title(template)),
+        None => default_issue_title(template).to_owned(),
+    }
+}
+
+pub(crate) fn resolve_issue_title(template: IssueTemplate, title: &str, body: &str) -> String {
+    let trimmed = title.trim();
+    if !is_empty_or_default_issue_title(trimmed, template) {
+        return trimmed.to_owned();
+    }
+    match extract_issue_summary(template, body) {
+        Some(summary) => format!("{}{summary}", default_issue_title(template)),
+        None => trimmed.to_owned(),
+    }
+}
+
+pub(crate) fn build_issue_title_only_url(title: &str) -> String {
+    let trimmed_title = title.trim();
+    if trimmed_title.is_empty() {
+        return ISSUES_NEW_URL.to_owned();
+    }
+    let url = format!(
+        "{ISSUES_NEW_URL}?title={}",
+        percent_encode_query_value(trimmed_title)
+    );
+    if url.len() > MAX_ISSUE_URL_LEN {
+        ISSUES_NEW_URL.to_owned()
+    } else {
+        url
+    }
+}
+
 pub(crate) fn build_issue_url(title: &str, body: &str) -> String {
     let encoded_body = percent_encode_query_value(body);
     let trimmed_title = title.trim();
@@ -179,7 +328,7 @@ pub(crate) fn build_issue_template(
     match template {
         IssueTemplate::BugReport => format!(
             "## 问题描述
-（请简要描述你遇到的漏洞或异常现象）
+{BUG_DESC_PLACEHOLDER}
 
 ## 复现步骤
 1.
@@ -194,7 +343,7 @@ pub(crate) fn build_issue_template(
         ),
         IssueTemplate::FeatureRequest => format!(
             "## 功能描述
-（请简要描述你希望新增或改进的功能）
+{FEATURE_DESC_PLACEHOLDER}
 
 ## 使用场景
 （什么情况下会用到这个功能，当前有什么不便）
@@ -208,7 +357,7 @@ pub(crate) fn build_issue_template(
         ),
         IssueTemplate::Question => format!(
             "## 想咨询的问题
-（请简要描述你的疑问或配置问题）
+{QUESTION_DESC_PLACEHOLDER}
 
 ## 已尝试的做法
 （如果已经试过某些设置或排查步骤，可以在这里说明）
@@ -434,6 +583,7 @@ impl SettingsApp {
                     if app.issue_template != prev_template {
                         let diagnostics = app.services.diagnostics();
                         app.issue_title = default_issue_title(app.issue_template).to_owned();
+                        app.issue_title_manual = false;
                         app.issue_draft = build_issue_template(
                             app.issue_template,
                             &app.config,
@@ -447,7 +597,7 @@ impl SettingsApp {
                     ui.add_space(8.0);
 
                     let title_w = (ui.available_width() - 2.0).max(120.0);
-                    ui.add(
+                    let title_resp = ui.add(
                         egui::TextEdit::singleline(&mut app.issue_title)
                             .desired_width(title_w)
                             .font(egui::FontId::proportional(12.5))
@@ -457,8 +607,12 @@ impl SettingsApp {
                                 top: 6,
                                 bottom: 6,
                             })
-                            .hint_text("Issue 标题（必填）"),
+                            .hint_text("Issue 标题（留空将自动使用下方描述）"),
                     );
+                    if title_resp.changed() {
+                        app.issue_title_manual =
+                            !is_empty_or_default_issue_title(&app.issue_title, app.issue_template);
+                    }
 
                     ui.add_space(6.0);
 
@@ -473,7 +627,7 @@ impl SettingsApp {
                         .min_scrolled_height(editor_h)
                         .show(ui, |ui| {
                             let editor_w = (ui.available_width() - 2.0).max(120.0);
-                            ui.add(
+                            let draft_resp = ui.add(
                                 egui::TextEdit::multiline(&mut app.issue_draft)
                                     .desired_width(editor_w)
                                     .min_size(egui::vec2(editor_w, (editor_h - 6.0).max(120.0)))
@@ -486,6 +640,10 @@ impl SettingsApp {
                                     })
                                     .hint_text("在此填写问题内容、复现步骤与环境信息…"),
                             );
+                            if draft_resp.changed() && !app.issue_title_manual {
+                                app.issue_title =
+                                    auto_fill_issue_title(app.issue_template, &app.issue_draft);
+                            }
                         });
 
                     ui.add_space(8.0);
@@ -505,10 +663,23 @@ impl SettingsApp {
                         .on_hover_text("将上方内容编码后打开 GitHub 新建 Issue 页面")
                         .clicked()
                         {
-                            let url = build_issue_url(&app.issue_title, &app.issue_draft);
+                            let resolved_title = resolve_issue_title(
+                                app.issue_template,
+                                &app.issue_title,
+                                &app.issue_draft,
+                            );
+                            if !app.issue_title_manual
+                                && !resolved_title.is_empty()
+                                && resolved_title != app.issue_title.trim()
+                            {
+                                app.issue_title = resolved_title.clone();
+                            }
+                            let url = build_issue_url(&resolved_title, &app.issue_draft);
                             if url.len() > MAX_ISSUE_URL_LEN {
                                 ui.ctx().copy_text(app.issue_draft.clone());
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(ISSUES_NEW_URL));
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                    build_issue_title_only_url(&resolved_title),
+                                ));
                                 app.issue_feedback = Some(
                                     "内容较长，已复制到剪贴板并打开新建 Issue 页面".to_owned(),
                                 );
@@ -538,6 +709,7 @@ impl SettingsApp {
                         {
                             let diagnostics = app.services.diagnostics();
                             app.issue_title = default_issue_title(app.issue_template).to_owned();
+                            app.issue_title_manual = false;
                             app.issue_draft = build_issue_template(
                                 app.issue_template,
                                 &app.config,
