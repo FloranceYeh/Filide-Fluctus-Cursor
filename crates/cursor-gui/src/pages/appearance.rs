@@ -56,6 +56,21 @@ impl SettingsApp {
                 ) {
                     self.dirty = true;
                 }
+                if self.config.shell_cursor_fallback
+                    && self
+                        .services
+                        .system_cursor_base_size()
+                        .is_some_and(|size| size > 32)
+                {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "检测到 Windows 鼠标指针大小大于默认，管理员或系统窗口的静态光标会被系统放大。建议将 Windows 指针大小调回最小档，并改用下方「全局光标大小」。",
+                        )
+                        .size(12.0)
+                        .color(tokens.on_surface_variant),
+                    );
+                }
             }
             ui.add_space(8.0);
             ui.label(

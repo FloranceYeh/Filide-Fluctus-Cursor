@@ -134,6 +134,10 @@ pub trait PlatformServices: Debug + Send + Sync {
     fn cursor_shape_seed(&self) -> Result<Option<i32>, ServiceError> {
         Err(ServiceError::Unsupported("cursor shape change tracking"))
     }
+    /// OS-configured base cursor size in logical pixels (Windows `CursorBaseSize`, default `32`).
+    fn system_cursor_base_size(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Input uses the native backend's desktop coordinate space and seconds.
