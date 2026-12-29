@@ -40,13 +40,13 @@ use std::time::Instant;
 
 use cursor_core::{
     Config, CursorKind, MotionEventKind, MotionPack, MotionRegistry, ThemeVariant,
-    TransitionAnimator, TransitionCenterMode, TransitionConfig, TransitionStyle,
+    TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 #[cfg(windows)]
 use cursor_platform_win::fingerprint_store::{custom_fingerprints_path, FingerprintConfigFile};
 #[cfg(windows)]
 use cursor_platform_win::tracker::CursorTracker;
-use cursor_render::{PointerAnimator, RenderError, RigVectorRenderer};
+use cursor_render::{RenderError, RigVectorRenderer, SceneAnimator};
 use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use md3_theme::{
     apply_md3_theme, curve_preview, md3_card, md3_switch_row, semibold_family, LayoutTokens,
@@ -287,8 +287,7 @@ struct SettingsApp {
     preview_kind: CursorKind,
     preview_renderer: RigVectorRenderer,
     motion_registry: MotionRegistry,
-    preview_transition: TransitionAnimator,
-    preview_pointer: PointerAnimator,
+    preview_scene: SceneAnimator,
     preview_input: preview::PreviewInput,
     preview_texture: Option<egui::TextureHandle>,
     show_hotspot: bool,
@@ -397,10 +396,7 @@ impl SettingsApp {
         apply_packs_to_renderer_gui(&mut preview_renderer, &init_cursor_paths);
         let init_motion_paths = config.active_motion_pack_paths();
         let (motion_registry, _) = load_motion_registry_paths_for_gui(&init_motion_paths);
-        let mut preview_pointer = PointerAnimator::default();
-        preview_pointer
-            .movement
-            .configure(&config, &motion_registry);
+        let preview_scene = SceneAnimator::new(&config, &motion_registry);
         preview_renderer.set_base_scale(4.16 * config.cursor_size_scale);
         preview_renderer.set_seed_color(config.cursor_seed_color);
         let initial_static_key = (
@@ -475,8 +471,7 @@ impl SettingsApp {
             preview_kind: CursorKind::Normal,
             preview_renderer,
             motion_registry,
-            preview_transition: TransitionAnimator::new(CursorKind::Normal),
-            preview_pointer,
+            preview_scene,
             preview_input: preview::PreviewInput::default(),
             preview_texture: None,
             show_hotspot: false,
@@ -691,8 +686,7 @@ impl SettingsApp {
             let (motion_registry, _) = load_motion_registry_paths_for_gui(&active_motion);
             self.motion_registry = motion_registry;
         }
-        self.preview_pointer
-            .movement
+        self.preview_scene
             .configure(&self.config, &self.motion_registry);
         let static_key = self.current_static_key();
         self.last_seen_static = static_key.clone();
@@ -1339,8 +1333,7 @@ impl SettingsApp {
     fn save(&mut self) {
         match self.persist_merged_config() {
             Ok(()) => {
-                self.preview_pointer
-                    .movement
+                self.preview_scene
                     .configure(&self.config, &self.motion_registry);
                 if !self.status_updated_this_frame {
                     self.status_text = "已自动保存并热重载".to_owned();

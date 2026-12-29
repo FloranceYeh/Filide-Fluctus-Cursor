@@ -348,7 +348,10 @@ impl MotionSample {
             && self.trail_opacity < 1e-4
     }
 
-    /// Composes two samples (multiplicative for scale/opacity, additive for offset/rotation/bend).
+    /// Fold sampled channels in order: move, scroll, buttons (left, middle, right), finder, switch.
+    /// Scale, frequency and opacity multiply. Offsets, angles, shear, wave amplitude and bend
+    /// add without intermediate saturation. Opacities and dot progress are sampled in [0, 1].
+    /// Strongest trail and dot win independently. Equal dots keep the earlier slot's radius.
     pub fn combine(&self, other: &Self) -> Self {
         Self {
             scale_along: self.scale_along * other.scale_along,
@@ -818,7 +821,7 @@ impl SlotPlayer {
         if !self.active {
             return None;
         }
-        self.elapsed_sec += dt.clamp(0.0, 0.05);
+        self.elapsed_sec += dt.max(0.0);
         let u = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
         if self.elapsed_sec >= self.duration_sec {
             if self.hold {

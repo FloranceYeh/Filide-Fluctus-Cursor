@@ -17,6 +17,7 @@ pub struct SceneAnimator {
     pointer: PointerAnimator,
     finder: PointerFinder,
     transition: TransitionAnimator,
+    last_input: CursorSnapshot,
 }
 
 impl SceneAnimator {
@@ -28,6 +29,7 @@ impl SceneAnimator {
                 config.finder.required_reversals,
             ),
             transition: TransitionAnimator::new(CursorKind::Normal),
+            last_input: CursorSnapshot::default(),
         };
         scene.configure(config, registry);
         scene
@@ -47,9 +49,11 @@ impl SceneAnimator {
     }
     pub fn reset_pointer(&mut self) {
         self.pointer.reset();
+        self.last_input.buttons = Default::default();
     }
     pub fn reset_transition(&mut self, kind: CursorKind) {
         self.transition = TransitionAnimator::new(kind);
+        self.last_input.kind = kind;
     }
 
     /// Input position and velocity must use logical animation units.
@@ -61,6 +65,34 @@ impl SceneAnimator {
         registry: &MotionRegistry,
         renderer: &RigVectorRenderer,
     ) -> SceneFrame<'a> {
+        // A waking event was just observed. Age the previous pose first so the idle
+        // interval cannot consume a fresh click, wheel impulse or cursor switch.
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        let fresh_input = snap.buttons != self.last_input.buttons
+            || snap.wheel_delta != 0
+            || snap.kind != self.last_input.kind
+            || snap.position != self.last_input.position;
+        let dt = if dt > 0.05 && fresh_input {
+            let first_frame = 1.0 / 60.0;
+            let idle = dt - first_frame;
+            let previous = CursorSnapshot {
+                velocity: Default::default(),
+                wheel_delta: 0,
+                timestamp_sec: snap.timestamp_sec - f64::from(first_frame),
+                ..self.last_input
+            };
+            let (pose, _) = self
+                .pointer
+                .step(&previous, idle, config, registry, renderer, true);
+            self.transition
+                .update_bound(previous.kind, idle, config, registry, |kind| {
+                    renderer.center_offset(kind, pose.angle_rad)
+                });
+            first_frame
+        } else {
+            dt
+        };
+        self.last_input = *snap;
         let now_sec = snap.timestamp_sec;
         let (mut transform, pointer_active) = self
             .pointer
@@ -117,7 +149,7 @@ impl SceneAnimator {
             let span = (finder_max_scale - 1.0).max(0.1);
             let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
             let sample = motion.sample(u, &config.effective_motion_params(motion));
-            transform.motion_sample = transform.motion_sample.combine(&sample);
+            transform.apply_sample(sample, motion.pivot);
         }
         transform.scale = finder_scale;
         SceneFrame {
@@ -127,3 +159,7 @@ impl SceneAnimator {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/scene.rs"]
+mod tests;

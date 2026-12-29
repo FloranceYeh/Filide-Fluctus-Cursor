@@ -183,6 +183,9 @@ fn motion_sample_combine_and_neutral_check() {
         rotate_deg: 10.0,
         translate_along: 2.0,
         opacity: 0.8,
+        dot_morph: 0.75,
+        dot_radius: 6.0,
+        trail_opacity: 0.2,
         ..Default::default()
     };
     let b = MotionSample {
@@ -190,6 +193,9 @@ fn motion_sample_combine_and_neutral_check() {
         rotate_deg: -3.0,
         translate_across: -1.5,
         opacity: 0.5,
+        dot_morph: 0.75,
+        dot_radius: 4.0,
+        trail_opacity: 0.6,
         ..Default::default()
     };
     let combined = a.combine(&b);
@@ -199,6 +205,9 @@ fn motion_sample_combine_and_neutral_check() {
     assert!((combined.translate_along - 2.0).abs() < 1e-4);
     assert!((combined.translate_across + 1.5).abs() < 1e-4);
     assert!((combined.opacity - 0.4).abs() < 1e-4);
+    assert_eq!(combined.dot_radius, 6.0);
+    assert_eq!(b.combine(&a).dot_radius, 4.0);
+    assert_eq!(combined.trail_opacity, 0.6);
 }
 
 #[test]

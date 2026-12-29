@@ -35,6 +35,7 @@ impl Binding {
 #[derive(Debug, Default)]
 pub struct MovePlayer {
     binding: Option<Binding>,
+    pending_ticks: f64,
     speed: f32,
     triggered: bool,
     progress: f32,
@@ -65,6 +66,7 @@ impl MovePlayer {
     }
 
     pub fn reset(&mut self) {
+        self.pending_ticks = 0.0;
         self.speed = 0.0;
         self.progress = 0.0;
         self.triggered = false;
@@ -76,6 +78,13 @@ impl MovePlayer {
         self.binding.is_some()
     }
 
+    pub fn pivot(&self) -> crate::MotionPivot {
+        self.binding
+            .as_ref()
+            .map(|b| b.motion.pivot)
+            .unwrap_or_default()
+    }
+
     pub fn is_active(&self) -> bool {
         self.progress > 0.0 || !self.trail.is_empty()
     }
@@ -85,50 +94,60 @@ impl MovePlayer {
     }
 
     pub fn step(&mut self, snap: &CursorSnapshot, dt: f32) -> MotionSample {
-        if dt > 0.2 || !snap.position.is_finite() || !snap.velocity.is_finite() {
+        if !dt.is_finite()
+            || dt > 0.2
+            || !snap.timestamp_sec.is_finite()
+            || !snap.position.is_finite()
+            || !snap.velocity.is_finite()
+        {
             self.reset();
             return MotionSample::default();
         }
         let Some(binding) = &self.binding else {
             return MotionSample::default();
         };
-        let dt_ms = dt.clamp(0.0, 0.05) * 1000.0;
+        // 720 Hz gives 12, 5 and 3 ticks per frame at 60, 144 and 240 Hz. Carry fractional ticks
+        // at other rates. The discontinuity check above bounds catch-up to 144 ticks.
+        const TICKS_PER_SEC: f64 = 720.0;
+        const STEP_MS: f32 = 1000.0 / TICKS_PER_SEC as f32;
+        self.pending_ticks += f64::from(dt.max(0.0)) * TICKS_PER_SEC;
+        let ticks = (self.pending_ticks + 1e-6).floor() as u32;
+        self.pending_ticks -= f64::from(ticks);
+        let speed = snap.velocity.length();
         let filter = binding.float("smoothing_ms", 32.0).clamp(1.0, 500.0);
-        let blend = 1.0 - (-dt_ms / filter).exp();
-        self.speed += (snap.velocity.length() - self.speed) * blend;
-        let target = match binding.motion.move_driver {
-            MoveDriver::Speed => {
-                let limit = binding.float("speed_max", 1200.0).max(1.0);
-                let start = binding.float("speed_min", 0.0).clamp(0.0, limit - 1.0);
-                ((self.speed - start) / (limit - start)).clamp(0.0, 1.0)
-            }
-            MoveDriver::Threshold => {
-                let threshold = binding.float("speed_threshold", 720.0).max(1.0);
-                let release = binding.float("release_ratio", 0.72).clamp(0.1, 1.0);
-                if self.speed > threshold {
+        let blend = 1.0 - (-STEP_MS / filter).exp();
+        let attack = STEP_MS / binding.float("attack_ms", 85.0).clamp(1.0, 2000.0);
+        let release = STEP_MS / binding.float("release_ms", 130.0).clamp(1.0, 2000.0);
+        let threshold = binding.motion.move_driver == MoveDriver::Threshold;
+        let (low, high) = if threshold {
+            let trigger = binding.float("speed_threshold", 720.0).max(1.0);
+            let ratio = binding.float("release_ratio", 0.72).clamp(0.1, 1.0);
+            (trigger * ratio, trigger)
+        } else {
+            let limit = binding.float("speed_max", 1200.0).max(1.0);
+            (
+                binding.float("speed_min", 0.0).clamp(0.0, limit - 1.0),
+                limit,
+            )
+        };
+        for _ in 0..ticks {
+            self.speed += (speed - self.speed) * blend;
+            let target = if threshold {
+                if self.speed > high {
                     self.triggered = true;
-                } else if self.speed < threshold * release {
+                } else if self.speed < low {
                     self.triggered = false;
                 }
                 f32::from(self.triggered)
+            } else {
+                ((self.speed - low) / (high - low)).clamp(0.0, 1.0)
+            };
+            // Speed tracks smooth the normalized value too, suppressing intermittent reports.
+            let delta = (target - self.progress) * if threshold { 1.0 } else { blend };
+            self.progress += delta.clamp(-release, attack);
+            if self.progress < 0.001 && target < 0.001 {
+                self.progress = 0.0;
             }
-        };
-        // Limit the rate in normalized units per second, including sudden stops and reversals.
-        let duration = if target > self.progress {
-            binding.float("attack_ms", 85.0)
-        } else {
-            binding.float("release_ms", 130.0)
-        };
-        let max_step = dt_ms / duration.clamp(1.0, 2000.0);
-        let mut delta = target - self.progress;
-        if binding.motion.move_driver == MoveDriver::Speed {
-            // Suppress alternating zero and high samples when the mouse reports
-            // less often than the renderer. Smooth in normalized space, too.
-            delta *= blend;
-        }
-        self.progress += delta.clamp(-max_step, max_step);
-        if self.progress < 0.001 && target < 0.001 {
-            self.progress = 0.0;
         }
         let sample = if self.progress > 0.0 {
             binding.motion.sample(self.progress, &binding.params)

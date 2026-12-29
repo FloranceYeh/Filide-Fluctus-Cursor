@@ -1,9 +1,8 @@
 //! Shared desktop and settings-preview input animations.
 use crate::{FrameTransform, RigVectorRenderer};
 use cursor_core::{
-    ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionPivot, MotionRegistry,
-    MotionStyle, MovePlayer, PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D,
-    VisualInertia,
+    ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionRegistry, MotionStyle,
+    MovePlayer, PointerGestureDetector, ScrollSpinner, SlotPlayer, Spring1D, VisualInertia,
 };
 
 #[derive(Debug, Default)]
@@ -53,17 +52,12 @@ impl PointerAnimator {
             ..Default::default()
         };
         if overlay_visible {
-            frame.motion_sample = self.movement.step(snap, dt);
-            if let Some(motion) = config
-                .effective_motion_id("move")
-                .and_then(|id| registry.get(id))
-            {
-                frame.motion_pivot = motion.pivot;
-            }
+            let sample = self.movement.step(snap, dt);
+            frame.apply_sample(sample, self.movement.pivot());
         } else {
             self.movement.reset();
         }
-        let lag = {
+        {
             let (omega_scale, damping) = config.inertia.curve.spring_tuning();
             let vel = if config.inertia.enabled
                 && config.inertia.style != MotionStyle::Off
@@ -78,8 +72,8 @@ impl PointerAnimator {
                 dt,
                 config.inertia.response_speed * omega_scale,
                 damping,
-            )
-        };
+            );
+        }
         let drag_offset = self
             .inertia
             .resolve_drag_offset(config.inertia.strength, config.inertia.max_drag_px);
@@ -174,7 +168,7 @@ impl PointerAnimator {
                     let mut sample = motion.sample(u, &config.effective_motion_params(motion));
                     sample.rotate_deg *= sign;
                     sample.bend_tail *= sign;
-                    apply_sample(&mut frame, sample, motion.pivot);
+                    frame.apply_sample(sample, motion.pivot);
                 }
             } else {
                 self.scroll_player.cancel();
@@ -192,7 +186,7 @@ impl PointerAnimator {
                     || !button.spring.is_settled(0.0, 0.005)
             })
             || snap.velocity.length_squared() > 1.0
-            || lag.length_squared() > 1e-5
+            || !self.inertia.is_settled(0.003)
             || (follow_enabled && !config.inertia.heading_hold && self.heading_angle.abs() > 0.008)
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
@@ -307,7 +301,7 @@ impl PointerAnimator {
                 };
                 if let Some((u, _)) = player.step(dt) {
                     let sample = motion.sample(u, &config.effective_motion_params(motion));
-                    apply_sample(frame, sample, motion.pivot);
+                    frame.apply_sample(sample, motion.pivot);
                 }
             }
             let (omega, damping) = curve.spring_tuning();
@@ -326,22 +320,6 @@ impl PointerAnimator {
                     ButtonAction::None => {}
                 }
             }
-        }
-    }
-}
-
-fn apply_sample(frame: &mut FrameTransform, sample: cursor_core::MotionSample, pivot: MotionPivot) {
-    match pivot {
-        MotionPivot::Hotspot => frame.motion_sample = frame.motion_sample.combine(&sample),
-        MotionPivot::VisualCenter => {
-            frame.center_sample = frame.center_sample.combine(&sample);
-            let common = cursor_core::MotionSample {
-                dot_morph: sample.dot_morph,
-                dot_radius: sample.dot_radius,
-                trail_opacity: sample.trail_opacity,
-                ..Default::default()
-            };
-            frame.motion_sample = frame.motion_sample.combine(&common);
         }
     }
 }

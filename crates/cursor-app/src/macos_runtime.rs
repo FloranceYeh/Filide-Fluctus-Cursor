@@ -428,7 +428,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
         timings.measure("render", || {
             let frame = scene.step(
                 &motion,
-                elapsed.as_secs_f32().clamp(0.001, 0.05),
+                elapsed.as_secs_f32(),
                 &config,
                 &motion_registry,
                 &renderer,

@@ -48,3 +48,7 @@ pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;
 pub use state::CursorKind;
 pub use transition::{TransitionAnimator, TransitionFrame};
+
+#[cfg(test)]
+#[path = "tests/replay.rs"]
+mod replay;

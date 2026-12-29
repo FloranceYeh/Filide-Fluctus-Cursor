@@ -390,10 +390,7 @@ pub fn run(args: EngineArgs) -> Result<()> {
         yield_announced = false;
 
         let now_sec = now.duration_since(start).as_secs_f64();
-        let dt = now
-            .duration_since(last_step)
-            .as_secs_f32()
-            .clamp(0.001, 0.05);
+        let dt = now.duration_since(last_step).as_secs_f32();
         last_step = now;
 
         let native = input.snapshot(now_sec);

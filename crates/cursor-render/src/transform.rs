@@ -29,9 +29,9 @@ pub struct FrameTransform<'a> {
     pub morph_t: f32,
     /// Visual center relative to the pointer in unscaled viewBox units.
     pub switch_center: Option<Vec2>,
-    /// Only switch channels pivot around the visual center.
+    /// Local geometry from all slots that pivot around the visual center.
     pub center_sample: MotionSample,
-    /// Pivot selected by the event motion definition for its sample.
+    /// Pivot for direct renderer callers. Scene composition keeps this at the hotspot.
     pub motion_pivot: MotionPivot,
     pub opacity: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::Primary`.
@@ -42,21 +42,16 @@ pub struct FrameTransform<'a> {
     pub secondary_press: f32,
     /// Normalized [0..1+] press amount for `ButtonAction::RotateTap`.
     pub rotate_tap_press: f32,
-    /// Composed declarative motion-pack channel deltas evaluated for the current frame.
+    /// Hotspot geometry plus screen-space and appearance channels shared by both pivots.
     pub motion_sample: MotionSample,
     /// Monotonic time in seconds (drives continuous aurora sweeps on `Wait`/`Progress`).
     pub time_sec: f64,
 }
 
 impl FrameTransform<'_> {
-    pub fn with_transition(mut self, frame: TransitionFrame) -> Self {
-        self.switch_scale = frame.scale_xy;
-        self.morph_from = frame.morph_from;
-        self.morph_t = frame.morph_t;
-        self.switch_center = frame.center_offset;
-        self.opacity *= frame.opacity;
-        let sample = frame.sample;
-        if self.switch_center.is_some() || frame.pivot == MotionPivot::VisualCenter {
+    /// Fold in playback order. Each slot chooses its own pivot.
+    pub(crate) fn apply_sample(&mut self, sample: MotionSample, pivot: MotionPivot) {
+        if pivot == MotionPivot::VisualCenter {
             let center_part = MotionSample {
                 scale_uniform: sample.scale_uniform,
                 scale_along: sample.scale_along,
@@ -86,6 +81,20 @@ impl FrameTransform<'_> {
         } else {
             self.motion_sample = self.motion_sample.combine(&sample);
         }
+    }
+
+    pub fn with_transition(mut self, frame: TransitionFrame) -> Self {
+        self.switch_scale = frame.scale_xy;
+        self.morph_from = frame.morph_from;
+        self.morph_t = frame.morph_t;
+        self.switch_center = frame.center_offset;
+        self.opacity *= frame.opacity;
+        let pivot = if self.switch_center.is_some() {
+            MotionPivot::VisualCenter
+        } else {
+            frame.pivot
+        };
+        self.apply_sample(frame.sample, pivot);
         self
     }
 }

@@ -1,5 +1,5 @@
 use super::{Md3Tokens, SettingsApp};
-use cursor_core::{ButtonMask, CursorKind, CursorSnapshot};
+use cursor_core::{ButtonMask, CursorSnapshot};
 use cursor_render::CursorRenderer;
 use eframe::egui::{self, PointerButton};
 use glam::Vec2;
@@ -104,7 +104,6 @@ impl SettingsApp {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32();
         self.last_frame = now;
-        let dt = if elapsed > 0.05 { 1.0 / 60.0 } else { elapsed };
         let scale = (4.16 * self.config.cursor_size_scale).clamp(0.5, 8.0);
         self.preview_renderer.set_theme(self.config.theme);
         self.preview_renderer
@@ -114,28 +113,17 @@ impl SettingsApp {
         let mut snap = self.preview_input.sample(&response, elapsed);
         snap.kind = self.preview_kind;
         snap.timestamp_sec = now.duration_since(self.start_time).as_secs_f64();
-        let (mut transform, active) = self.preview_pointer.step(
+        let mut frame = self.preview_scene.step(
             &snap,
-            dt,
+            elapsed,
             &self.config,
             &self.motion_registry,
             &self.preview_renderer,
-            true,
         );
-        transform.hotspot = snap.position;
-        let tr = self.preview_transition.update_bound(
-            snap.kind,
-            dt,
-            &self.config,
-            &self.motion_registry,
-            |kind| {
-                self.preview_renderer
-                    .center_offset(kind, transform.angle_rad)
-            },
-        );
+        frame.transform.hotspot = snap.position;
         if let Err(err) = self
             .preview_renderer
-            .render_frame(tr.kind, &transform.with_transition(tr))
+            .render_frame(frame.kind, &frame.transform)
         {
             self.status_text = format!("预览渲染失败：{err}");
             return;
@@ -172,11 +160,7 @@ impl SettingsApp {
             egui::Stroke::new(1.0_f32, tokens.outline_variant),
             egui::StrokeKind::Inside,
         );
-        if active
-            || snap.buttons.any()
-            || tr.active
-            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
-        {
+        if frame.active || snap.buttons.any() {
             ui.ctx().request_repaint();
         }
     }
