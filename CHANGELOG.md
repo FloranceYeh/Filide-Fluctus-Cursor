@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2026-12-29
+
+### Added
+- **Community marketplace motion pack capability tags**: Added optional `events`, `uses_physical_inputs`, `uses_declarative_waves`, `uses_effects`, and `uses_operators` parsing to `CommunityPackEntry`, displaying compact event coverage, capability labels, and minimum version warnings (only when incompatible) on motion pack cards.
+
 ## [2.2.0] - 2026-12-29
 
 ### Added

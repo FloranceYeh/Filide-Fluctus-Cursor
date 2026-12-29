@@ -4,6 +4,11 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.2.1] - 2026-12-29
+
+### 新增
+- **社区市场动效包能力标签**：在 `CommunityPackEntry` 解析 `index.json` 的可选字段 `events`、`uses_physical_inputs`、`uses_declarative_waves`、`uses_effects` 和 `uses_operators`，并在市场卡片元信息中展示事件覆盖范围（如 `覆盖：移动/切换/点击`）、能力标签（`声明式波形`、`物理输入`、`特效通道`、`内置算子`）以及不兼容时的最低版本提示。
+
 ## [2.2.0] - 2026-12-29
 
 ### 新增
