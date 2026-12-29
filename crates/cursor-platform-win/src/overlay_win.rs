@@ -1,6 +1,9 @@
 use crate::PlatformError;
 
 #[cfg(windows)]
+mod screen_sampler;
+
+#[cfg(windows)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PixelRect {
     left: u32,
@@ -347,7 +350,7 @@ pub struct OverlayWindow {
     #[cfg(windows)]
     backing: Box<BackingSurface>,
     #[cfg(windows)]
-    invert_scratch: Option<Box<BackingSurface>>,
+    sampler: Option<screen_sampler::Sampler>,
     #[cfg(windows)]
     invert_buf: Vec<u8>,
     #[cfg(windows)]
@@ -539,7 +542,7 @@ impl OverlayWindow {
             last_pos: None,
             hwnd,
             backing,
-            invert_scratch: None,
+            sampler: None,
             invert_buf: Vec::new(),
             invert_threshold: u8::MAX,
             needs_full_present: true,
@@ -579,6 +582,9 @@ impl OverlayWindow {
                 "SetWindowDisplayAffinity(exclude={exclude}) failed: {err}"
             ))
         })?;
+        if self.exclude_from_capture != exclude {
+            self.sampler = None;
+        }
         self.exclude_from_capture = exclude;
         Ok(())
     }
@@ -601,6 +607,7 @@ impl OverlayWindow {
         use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
         use windows::Win32::UI::WindowsAndMessaging::{SetLayeredWindowAttributes, LWA_ALPHA};
 
+        self.sampler = None;
         if !self.visible {
             return;
         }
@@ -794,12 +801,14 @@ impl OverlayWindow {
                 self.backing.write_region(&buf, rect, patch);
             }
             self.invert_buf = buf;
+        } else if invert_mask.is_none() {
+            self.sampler = None;
         }
         self.submit_surface(size, Some(dirty), window)
     }
 
     /// Submit a cursor canvas with an optional premultiplied RGBA inversion mask.
-    /// When provided on Windows, the screen region under the cursor is locally captured via
+    /// When provided on Windows, the screen region under the cursor is asynchronously captured via
     /// `BitBlt` (omitting `CAPTUREBLT` when `exclude_from_capture` is off to avoid self-capture)
     /// and masked contributions within the threshold are replaced with a high-contrast inverse.
     pub fn present_cursor_canvas_with_invert(
@@ -847,6 +856,9 @@ impl OverlayWindow {
             }
         }
 
+        if invert_mask.is_none() {
+            self.sampler = None;
+        }
         self.present_frame_at(width, height, pixels, true, || {
             let mut pt = POINT::default();
             let live = if late_latch {
@@ -869,9 +881,6 @@ impl OverlayWindow {
         dst_y: i32,
         rect: PixelRect,
     ) -> bool {
-        use windows::Win32::Graphics::Gdi::{
-            BitBlt, GdiFlush, GetDC, ReleaseDC, CAPTUREBLT, SRCCOPY,
-        };
         let rw = rect.right.saturating_sub(rect.left);
         let rh = rect.bottom.saturating_sub(rect.top);
         if rw == 0 || rh == 0 || rect.right > width || rect.bottom > height {
@@ -890,56 +899,23 @@ impl OverlayWindow {
         };
         let cap_w = cap_rect.right.saturating_sub(cap_rect.left);
         let cap_h = cap_rect.bottom.saturating_sub(cap_rect.top);
-        let needs_alloc = self
-            .invert_scratch
-            .as_ref()
-            .map_or(true, |s| s.width < cap_w || s.height < cap_h);
-        if needs_alloc {
-            let sw = cap_w.max(96);
-            let sh = cap_h.max(96);
-            let Ok(surface) = BackingSurface::new(sw, sh) else {
-                return false;
-            };
-            self.invert_scratch = Some(surface);
+        if self.sampler.is_none() {
+            self.sampler = screen_sampler::Sampler::start(self.exclude_from_capture);
         }
-        let Some(scratch) = self.invert_scratch.as_ref() else {
+        let Some(sampler) = self.sampler.as_mut() else {
             return false;
         };
-        // SAFETY: Acquire the virtual desktop DC for a bounded local BitBlt and always release it.
-        let screen_dc = unsafe { GetDC(None) };
-        if screen_dc.0.is_null() {
+        let Some((bg_bgra, stride)) = sampler.request(
+            dst_x.saturating_add(cap_rect.left as i32),
+            dst_y.saturating_add(cap_rect.top as i32),
+            cap_w,
+            cap_h,
+        ) else {
             return false;
-        }
-        let rop = if self.exclude_from_capture {
-            SRCCOPY | CAPTUREBLT
-        } else {
-            SRCCOPY
         };
-        let blt = unsafe {
-            BitBlt(
-                scratch.mem_dc,
-                0,
-                0,
-                cap_w as i32,
-                cap_h as i32,
-                screen_dc,
-                dst_x.saturating_add(cap_rect.left as i32),
-                dst_y.saturating_add(cap_rect.top as i32),
-                rop,
-            )
-        };
-        let _ = unsafe { GdiFlush() };
-        unsafe {
-            ReleaseDC(None, screen_dc);
-        }
-        if blt.is_err() {
-            return false;
-        }
-        // SAFETY: `scratch.bits` is valid for `scratch.byte_len()` readable bytes.
-        let bg_bgra = unsafe { std::slice::from_raw_parts(scratch.bits, scratch.byte_len()) };
         if use_ring_sample {
             let Some(mean_rgb) =
-                sample_transparent_ring_rgb(rgba, width, cap_rect, bg_bgra, scratch.width)
+                sample_transparent_ring_rgb(rgba, width, cap_rect, bg_bgra, stride)
             else {
                 return false;
             };
@@ -949,7 +925,7 @@ impl OverlayWindow {
             });
         } else {
             apply_invert_mask_to_rgba(rgba, mask, width, rect, self.invert_threshold, |x, y| {
-                let offset = (y * scratch.width as usize + x) * 4;
+                let offset = (y * stride as usize + x) * 4;
                 let bg = bg_bgra.get(offset..offset + 4)?;
                 Some(InvertSample::new(bg[2], bg[1], bg[0]))
             });
@@ -1335,6 +1311,55 @@ fn cursor_origin(
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop for GDI timing"]
+    fn paced_inversion_sampling() -> Result<(), PlatformError> {
+        use std::time::{Duration, Instant};
+        let mut overlay = OverlayWindow::new(32, 32)?;
+        let rect = PixelRect {
+            left: 10,
+            top: 10,
+            right: 22,
+            bottom: 22,
+        };
+        let mut mask = vec![0; 32 * 32 * 4];
+        for y in rect.top..rect.bottom {
+            mask[rect.row(y, 32)].fill(255);
+        }
+        let mut pixels = mask.clone();
+        for excluded in [false, true] {
+            overlay.set_exclude_from_capture(excluded)?;
+            let mut applied = 0;
+            let mut times = Vec::new();
+            let start = Instant::now();
+            for i in 0..240 {
+                let x = 400 + (180.0 * (i as f32 * 0.05236).sin()) as i32;
+                pixels.copy_from_slice(&mask);
+                let frame = Instant::now();
+                applied += usize::from(overlay.apply_screen_invert(
+                    &mut pixels,
+                    &mask,
+                    32,
+                    32,
+                    x,
+                    300,
+                    rect,
+                ));
+                times.push(frame.elapsed());
+                std::thread::sleep(
+                    Duration::from_secs_f64((i + 1) as f64 / 120.).saturating_sub(start.elapsed()),
+                );
+            }
+            times.sort_unstable();
+            println!(
+                "excluded={excluded} sampled={applied}/240 p95={:?}",
+                times[227]
+            );
+            assert!(applied > 120);
+        }
+        Ok(())
+    }
 
     #[test]
     fn path_invert_threshold_is_inclusive_for_each_background_pixel() {

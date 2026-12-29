@@ -57,6 +57,10 @@ fn comet_frame_time() -> anyhow::Result<()> {
             );
         }
     }
+    // Allow asynchronous screen reads to complete between simulated cursor positions.
+    // Leave sleep outside frame time and retain the original unpaced throughput test.
+    let paced = std::env::var_os("COMET_PACED").is_some();
+    println!("paced={paced}");
     for invert in [false, true] {
         let mut config = Config {
             invert_cursor_paths: invert,
@@ -78,7 +82,12 @@ fn comet_frame_time() -> anyhow::Result<()> {
             let mut trails = 0;
             let mut masks = 0;
             let mut dots = 0;
+            let epoch = Instant::now();
             for snap in &samples {
+                if paced {
+                    let due = std::time::Duration::from_secs_f64(elapsed.len() as f64 / HZ as f64);
+                    std::thread::sleep(due.saturating_sub(epoch.elapsed()));
+                }
                 assert!(pump_messages());
                 let start = Instant::now();
                 let frame = scene.step(snap, DT, &config, &registry, &renderer);
