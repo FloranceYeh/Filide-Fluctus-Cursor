@@ -4,6 +4,22 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.2.0] - 2026-12-29
+
+### 新增
+- **动效引擎阶段一（架构收敛与稳定性）**：桌面运行时与设置预览统一共用 `SceneAnimator`，明确 `MotionSample` 多槽位合成顺序与夹紧规则；弹簧、惯性与滚轮统一为解析解，移动滤波采用 720 Hz 固定子步；补齐高曲率、不等子路径与反色遮罩下的 `PathMorph` 配对与插值一致性，并新增 60 / 144 / 240 Hz 回放级单元测试基准。
+- **动效引擎阶段二（二级动效、状态循环与物理输入）**：支持矢量光标可选 `rig_anchors` 分层骨骼局部跟随（独立阻尼与父子位移继承）；新增 `busy`、`text-selecting`、`dragging`、`hover-link`、`idle` 五个上下文状态槽；新增 `click` 涟漪/粒子特效通道及 `move` 轨道物理输入映射（`speed`、`acceleration`、`angular_velocity`）。
+- **动效引擎阶段三（`.ffmpack` v2 与创作基础）**：支持 `format_version: 2` 声明式波形轨 `WaveSpec`（`sine`、`triangle`、`damped_sine`、`pulse`），完整兼容 `format_version: 1`；新增 `ParamSchema::group` 参数分组、`MotionDef::presets` 预设（含键名校验）与 `MotionPackCapabilities` / `MotionPack::capabilities()`。
+- **动效引擎阶段四（性能预算、脏矩形与跨平台降级）**：在 `cursor-render` 新增 `DirtyRect` / `compute_alpha_dirty_rect` 紧凑脏矩形计算、`BudgetScenario` / `FrameBudgetTracker` 四场景量化预算监控，以及 `PlatformCapabilitiesHint` / `PlatformDegradationPolicy` 跨平台优雅降级策略。
+- **预览区响应轨迹对比图**：在「光标预览与切换动画」预览卡片底部新增「响应轨迹对比」实时折线图，展示最近 120 帧目标输入速度与实际动效响应幅度对比。
+
+### 变更
+- **事件动画与状态动画交互统一**：将「状态循环」从移动动画页迁移到事件动画页的「状态动画」标签页，统一使用虚线折叠 chip 框；所有动效启用卡片（切换动画、移动动画、单击、双击/长按、滚轮、Finder、状态动画）在关闭启用开关后均自动隐藏下方详细配置。
+- **参数预设与重置按钮样式统一**：将 `render_motion_params` 中的预设与「恢复默认」按钮统一为 `chip_button` 样式，移至参数区底部固定右对齐行，无覆盖时置灰禁用，避免拖动滑块时页面高度跳动。
+
+### 修复
+- **上下文状态 `idle` 触发阻塞**：修复 `hover-link` 未绑定时阻塞 `idle` 状态动画播放的问题。
+
 ## [2.1.2] - 2026-12-29
 
 ### 新增
