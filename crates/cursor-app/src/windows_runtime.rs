@@ -31,6 +31,10 @@ use crate::windows_tray::{
 };
 
 const OVERLAY_SIZE: u32 = 384;
+/// Windows' logical cursor box (`SM_CXCURSOR` at 96 DPI). Static fallback frames are
+/// rendered so that a `canvas_size`-unit cursor occupies exactly this many pixels scaled by
+/// `cursor_size_scale`; the OS then applies DPI / `CursorBaseSize` magnification once.
+const STATIC_CURSOR_BASE_SIZE: f32 = 32.0;
 
 fn retryable_frame_error(err: &anyhow::Error) -> bool {
     matches!(
@@ -1227,11 +1231,13 @@ impl AppRuntime {
         apply_packs_to_renderer(&mut static_renderer, &cursor_paths);
         static_renderer.set_seed_color(self.config.cursor_seed_color);
         static_renderer.set_supersample_2x(self.config.supersample_2x);
-        static_renderer.set_base_scale(self.config.cursor_size_scale);
-        static_renderer.set_output_scale(
-            cursor_core::CoordinateScale::new(self.dpi_scale)
-                .ok_or_else(|| anyhow::anyhow!("invalid DPI scale"))?,
-        );
+        let canvas_size = static_renderer.active_pack().canvas_size;
+        static_renderer
+            .set_base_scale(static_cursor_base_scale(canvas_size) * self.config.cursor_size_scale);
+        // Static fallback HCURSORs are bitmap icons that Windows magnifies again by the
+        // monitor DPI and the user's `CursorBaseSize`. Render them in logical 32px units so
+        // they are not double-scaled at 150% / 200% DPI.
+        static_renderer.set_output_scale(cursor_core::CoordinateScale::ONE);
         let mut images = Vec::with_capacity(CursorKind::ALL_STANDARD.len());
         for kind in CursorKind::ALL_STANDARD {
             images.push(render_static_cursor_image(&mut static_renderer, kind)?);
@@ -1370,6 +1376,11 @@ fn render_static_cursor_image(
         w / 2,
         h / 2,
     ))
+}
+
+/// Base scale that maps a pack's `canvas_size` viewBox onto Windows' logical 32px cursor box.
+fn static_cursor_base_scale(canvas_size: f32) -> f32 {
+    (STATIC_CURSOR_BASE_SIZE / canvas_size.max(1.0)).clamp(0.5, 8.0)
 }
 
 fn load_motion_registry_paths(paths: &[String]) -> MotionRegistry {

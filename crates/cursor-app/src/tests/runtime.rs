@@ -482,18 +482,17 @@ fn static_fallback_renders_off_center_pack_without_clipping() -> Result<()> {
         let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, ThemeVariant::Light)?;
         renderer.set_pack(pack.clone());
         renderer.set_base_scale(1.0);
-        renderer.set_output_scale(
-            cursor_core::CoordinateScale::new(dpi_scale)
-                .ok_or_else(|| anyhow::anyhow!("invalid scale"))?,
-        );
+        // Static fallback frames are rendered in logical 32px units regardless of monitor DPI;
+        // Windows magnifies the resulting HCURSOR itself.
+        renderer.set_output_scale(cursor_core::CoordinateScale::ONE);
 
         let img = render_static_cursor_image(&mut renderer, CursorKind::Normal)?;
         assert_eq!(img.width, img.height);
         assert!(img.width <= 256);
 
         let stride = (img.width as usize) * 4;
-        let max_offset = (29.0 * dpi_scale).round() as i32;
-        let min_offset = (-dpi_scale).round() as i32;
+        let max_offset = 29i32;
+        let min_offset = -1i32;
         // All four corners relative to hotspot must be opaque (under the old 48x48 centered
         // canvas, +24..+30 at 1x DPI were clipped to transparent).
         for (dx, dy) in [
@@ -517,5 +516,74 @@ fn static_fallback_renders_off_center_pack_without_clipping() -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn static_fallback_cursor_size_is_independent_of_dpi_and_tracks_cursor_scale() -> Result<()> {
+    // 32x32 filled box with a top-left hotspot, matching the off-center test pack.
+    let pack_json = r##"{
+        "schema_version": 1,
+        "name": "LogicalSizeTest",
+        "version": "1.0.0",
+        "author": "Test",
+        "canvas_size": 32.0,
+        "palette": {
+            "supports_seed": false,
+            "default_seed": [5, 150, 105]
+        },
+        "cursors": {
+            "light": {
+                "normal": {
+                    "hotspot": [2.0, 2.0],
+                    "center": [16.0, 16.0],
+                    "shapes": [
+                        {
+                            "fill": "#112233",
+                            "cmds": [
+                                { "op": "M", "p": [0.0, 0.0] },
+                                { "op": "L", "p": [32.0, 0.0] },
+                                { "op": "L", "p": [32.0, 32.0] },
+                                { "op": "L", "p": [0.0, 32.0] },
+                                { "op": "Z" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            "dark": {}
+        }
+    }"##;
+    let pack = cursor_core::CursorPack::from_json_str(pack_json)
+        .map_err(|err| anyhow::anyhow!("failed to parse test pack: {err}"))?;
+
+    let base_scale = static_cursor_base_scale(pack.canvas_size);
+    let sizes: Vec<(f32, u32)> = [1.0f32, 1.5f32]
+        .into_iter()
+        .map(|cursor_size_scale| {
+            let mut renderer =
+                RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, ThemeVariant::Light)?;
+            renderer.set_pack(pack.clone());
+            renderer.set_base_scale(base_scale * cursor_size_scale);
+            // Static fallback frames are rendered in logical 32px units; Windows magnifies
+            // the resulting HCURSOR itself by DPI and `CursorBaseSize`.
+            renderer.set_output_scale(cursor_core::CoordinateScale::ONE);
+            let img = render_static_cursor_image(&mut renderer, CursorKind::Normal)?;
+            Ok((cursor_size_scale, img.width))
+        })
+        .collect::<Result<_>>()?;
+
+    // A 32px cursor renders at 32px (1.0x), independent of the monitor DPI ...
+    let (_, size_at_1x) = sizes[0];
+    assert!(
+        (32..=36).contains(&size_at_1x),
+        "1.0x static cursor width {size_at_1x} should be ~32px (logical box plus padding)"
+    );
+    // ... and grows proportionally with the user's cursor size scale.
+    let (_, size_at_15x) = sizes[1];
+    assert!(
+        size_at_15x > size_at_1x + 8,
+        "1.5x static cursor width {size_at_15x} should be clearly larger than {size_at_1x}"
+    );
     Ok(())
 }
