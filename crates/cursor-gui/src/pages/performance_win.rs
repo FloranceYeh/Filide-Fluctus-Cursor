@@ -8,7 +8,7 @@ use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 impl SettingsApp {
     pub(crate) fn render_windows_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            ui.add_space(6.0);
+            section_caption(ui, "避让", tokens);
             if md3_switch_row(
                 ui,
                 "全屏游戏/视频自动避让",
