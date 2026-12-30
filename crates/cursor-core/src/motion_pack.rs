@@ -866,6 +866,8 @@ pub struct EmitterSpec {
     pub gravity_y: f32,
     #[serde(default)]
     pub seed: u32,
+    #[serde(default)]
+    pub life_stagger: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
     #[serde(default, skip_serializing_if = "OverlayBlendMode::is_normal")]
@@ -908,6 +910,9 @@ impl EmitterSpec {
         }
         if !(0.1..=16.0).contains(&self.size_start) || !(0.0..=16.0).contains(&self.size_end) {
             return Err("emitter size_start/size_end out of range".to_owned());
+        }
+        if !self.life_stagger.is_finite() || !(0.0..=0.95).contains(&self.life_stagger) {
+            return Err("emitter life_stagger must be in 0.0..=0.95".to_owned());
         }
         validate_window(self.window, "emitter")?;
         for (channel, track) in &self.tracks {

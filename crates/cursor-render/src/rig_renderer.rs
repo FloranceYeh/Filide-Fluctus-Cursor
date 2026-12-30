@@ -1435,20 +1435,31 @@ fn draw_overlays_and_emitters(
             .sample_channel(EmitterChannel::GravityY, u)
             .unwrap_or(emitter.spec.gravity_y);
         let half_spread = spread * 0.5;
+        let stagger = emitter.spec.life_stagger.clamp(0.0, 0.95);
+        let life_span = (1.0 - stagger).max(0.05);
         let mut builder = PathBuilder::new();
         for i in 0..emitter.spec.count as u32 {
             let h_ang = emitter_hash(emitter.spec.seed, i, 1);
             let h_spd = emitter_hash(emitter.spec.seed, i, 2);
+            let pu = if stagger > 0.0 {
+                let delay = emitter_hash(emitter.spec.seed, i, 3) * stagger;
+                if u < delay || u > delay + life_span {
+                    continue;
+                }
+                ((u - delay) / life_span).clamp(0.0, 1.0)
+            } else {
+                u
+            };
             let angle = (base_angle - half_spread + h_ang * spread).to_radians() + rotation_rad;
             let dir = Vec2::from_angle(angle);
             let speed = (emitter.spec.speed_min
                 + (emitter.spec.speed_max - emitter.spec.speed_min) * h_spd)
                 * speed_scale;
             let p = origin
-                + dir * (speed * u * draw_size)
-                + Vec2::new(0.0, 0.5 * gravity_y * u * u * draw_size);
+                + dir * (speed * pu * draw_size)
+                + Vec2::new(0.0, 0.5 * gravity_y * pu * pu * draw_size);
             let sz = (emitter.spec.size_start
-                + (emitter.spec.size_end - emitter.spec.size_start) * u)
+                + (emitter.spec.size_end - emitter.spec.size_start) * pu)
                 .max(0.2)
                 * size_scale
                 * draw_size;
