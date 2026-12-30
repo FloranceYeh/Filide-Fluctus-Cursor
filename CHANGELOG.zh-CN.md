@@ -4,6 +4,15 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.4.1] - 2026-12-30
+
+### 修复
+- **win**: retry tray creation on startup and wake settings on relaunch (#73) (`ae87a73`)
+
+### 变更
+- **release**: add automated release PR workflow with AI changelog (`f254872`)
+- **win**: use Result::inspect for tray icon visibility (`e94aa94`)
+
 ## [2.4.0] - 2026-12-30
 
 ### 新增
