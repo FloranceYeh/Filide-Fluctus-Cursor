@@ -1,0 +1,87 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump strategy (ignored when version is set)"
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+        default: auto
+      version:
+        description: "Optional explicit version (e.g. 2.5.0)"
+        type: string
+        required: false
+      ai_provider:
+        description: "AI provider for bilingual changelog generation"
+        type: choice
+        options:
+          - gemini
+          - openai
+          - none
+        default: gemini
+      auto_merge:
+        description: "Enable auto-merge on the generated release PR"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Rust (for cargo metadata)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Generate version bump and AI changelog
+        id: prep
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: |
+          python3 scripts/prepare_release.py \
+            --bump "${{ inputs.bump }}" \
+            --version "${{ inputs.version }}" \
+            --ai-provider "${{ inputs.ai_provider }}"
+
+      - name: Commit release branch and open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prep.outputs.version }}
+          TAG: ${{ steps.prep.outputs.tag }}
+          SOURCE: ${{ steps.prep.outputs.changelog_source }}
+        run: |
+          branch="release/${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${branch}"
+          git add Cargo.toml Cargo.lock packaging/arch/PKGBUILD CHANGELOG.md CHANGELOG.zh-CN.md
+          git commit -m "chore(release): bump version to ${TAG}"
+          git push --force-with-lease -u origin "${branch}"
+
+          body="Automated release preparation for **${TAG}** (changelog source: \`${SOURCE}\`).\n\nOnce merged into \`main\`, push the tag \`${TAG}\` to trigger the **Release** workflow."
+          pr_url=$(gh pr create \
+            --base main \
+            --head "${branch}" \
+            --title "chore(release): bump version to ${TAG}" \
+            --body "$(printf '%b' "${body}")" 2>&1) || true
+          echo "${pr_url}"
+
+          if [[ "${{ inputs.auto_merge }}" == "true" ]]; then
+            gh pr merge "${branch}" --auto --merge || echo "::warning::Auto-merge could not be enabled (check repository settings)."
+          fi
