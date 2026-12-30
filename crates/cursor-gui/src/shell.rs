@@ -294,9 +294,11 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                 })
                 .show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
+                    crate::md3_theme::show_with_accent_scrollbar(
+                        ui,
+                        egui::ScrollArea::vertical().auto_shrink([false, false]),
+                        tokens.primary,
+                        |ui| {
                             egui::Frame::new()
                                 .inner_margin(Margin {
                                     left: 22,
@@ -380,7 +382,8 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                         NavPage::Performance => app.render_performance(ui, tokens),
                                     });
                                 });
-                        });
+                        },
+                    );
                 });
         });
 

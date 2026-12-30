@@ -585,12 +585,15 @@ impl SettingsApp {
                     // Disable auto-shrink so the feedback editor fills the remaining card
                     // height and resizes together with the window height.
                     let editor_h = (ui.available_height() - 46.0).max(160.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("about_issue_draft_scroll")
-                        .auto_shrink([false, false])
-                        .max_height(editor_h)
-                        .min_scrolled_height(editor_h)
-                        .show(ui, |ui| {
+                    crate::md3_theme::show_with_accent_scrollbar(
+                        ui,
+                        egui::ScrollArea::vertical()
+                            .id_salt("about_issue_draft_scroll")
+                            .auto_shrink([false, false])
+                            .max_height(editor_h)
+                            .min_scrolled_height(editor_h),
+                        tokens.primary,
+                        |ui| {
                             let editor_w = (ui.available_width() - 2.0).max(120.0);
                             let _draft_resp = ui.add(
                                 egui::TextEdit::multiline(&mut app.issue_draft)
@@ -605,7 +608,8 @@ impl SettingsApp {
                                     })
                                     .hint_text("在此填写问题内容、复现步骤与环境信息…"),
                             );
-                        });
+                        },
+                    );
 
                     ui.add_space(8.0);
 
@@ -916,11 +920,14 @@ impl SettingsApp {
                                 if !release.notes.trim().is_empty() {
                                     ui.add_space(6.0);
                                     let notes_w = (inner_w - 8.0).max(160.0);
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("update_release_notes")
-                                        .max_height(180.0)
-                                        .auto_shrink([false, true])
-                                        .show(ui, |ui| {
+                                    crate::md3_theme::show_with_accent_scrollbar(
+                                        ui,
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("update_release_notes")
+                                            .max_height(180.0)
+                                            .auto_shrink([false, true]),
+                                        tokens.primary,
+                                        |ui| {
                                             ui.set_max_width(notes_w);
                                             crate::markdown::render_markdown(
                                                 ui,
