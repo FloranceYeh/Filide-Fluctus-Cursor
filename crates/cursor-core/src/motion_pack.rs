@@ -434,6 +434,50 @@ pub enum OverlaySpace {
     Local,
 }
 
+/// Optional local coordinate transform applied independently to an overlay path or emitter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LayerTransform {
+    #[serde(default)]
+    pub translate: [f32; 2],
+    #[serde(default)]
+    pub rotate_deg: f32,
+    #[serde(default = "default_one")]
+    pub scale: f32,
+}
+
+impl Default for LayerTransform {
+    fn default() -> Self {
+        Self {
+            translate: [0.0, 0.0],
+            rotate_deg: 0.0,
+            scale: 1.0,
+        }
+    }
+}
+
+impl LayerTransform {
+    pub fn is_identity(&self) -> bool {
+        self.translate[0].abs() < 1e-4
+            && self.translate[1].abs() < 1e-4
+            && self.rotate_deg.abs() < 1e-4
+            && (self.scale - 1.0).abs() < 1e-4
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.translate[0].is_finite()
+            || !self.translate[1].is_finite()
+            || !self.rotate_deg.is_finite()
+            || !self.scale.is_finite()
+        {
+            return Err("layer transform values must be finite".to_owned());
+        }
+        if !(0.05..=8.0).contains(&self.scale) {
+            return Err("layer transform scale must be in 0.05..=8.0".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// Stroke line-cap style for overlay paths.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -494,6 +538,8 @@ pub struct OverlayPathSpec {
     pub anchor: MotionPivot,
     #[serde(default)]
     pub offset: [f32; 2],
+    #[serde(default)]
+    pub transform: LayerTransform,
     #[serde(default = "default_overlay_stroke")]
     pub stroke_width: f32,
     #[serde(default)]
@@ -513,6 +559,7 @@ impl OverlayPathSpec {
         if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
             return Err("overlay_path offset must be finite".to_owned());
         }
+        self.transform.validate()?;
         if !self.stroke_width.is_finite() || !(0.1..=24.0).contains(&self.stroke_width) {
             return Err("overlay_path stroke_width must be in 0.1..=24.0".to_owned());
         }
@@ -615,6 +662,8 @@ pub struct EmitterSpec {
     #[serde(default)]
     pub offset: [f32; 2],
     #[serde(default)]
+    pub transform: LayerTransform,
+    #[serde(default)]
     pub angle_deg: f32,
     #[serde(default = "default_emitter_spread")]
     pub spread_deg: f32,
@@ -640,6 +689,7 @@ impl EmitterSpec {
         if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
             return Err("emitter offset must be finite".to_owned());
         }
+        self.transform.validate()?;
         for v in [
             self.angle_deg,
             self.spread_deg,
@@ -701,17 +751,99 @@ pub struct MotionDef {
     /// Optional rewind duration in milliseconds when `release_mode` is `rewind`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_ms: Option<u32>,
+    /// Unified playback lifecycle (takes precedence over top-level `duration_ms` / `release_mode` / `release_ms`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback: Option<PlaybackSpec>,
 }
 
-/// Behavior when a held motion is released.
+/// Behavior when a held or looping motion is released.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReleaseMode {
     /// End immediately on release (default — avoids redundantly reversing animations that already settle).
     #[default]
     Snap,
-    /// Smoothly rewind from the current progress `u` back to `0.0` over `release_ms`.
+    /// Smoothly rewind visual progress `u` back to `0.0` (shortest path home; skips if already at 0).
     Rewind,
+    /// Strictly reverse the logical timeline `t` back to `0.0`.
+    RewindTimeline,
+    /// Finish playing the current cycle to completion and stop.
+    Finish,
+}
+
+/// Direction profile mapped across normalized timeline `t` in `0.0..=1.0`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackDirection {
+    /// Forward `0.0 -> 1.0`.
+    #[default]
+    Normal,
+    /// Backward `1.0 -> 0.0`.
+    Reverse,
+    /// Round-trip `0.0 -> 1.0 -> 0.0` within a single cycle.
+    Alternate,
+}
+
+/// Repeat policy for a motion slot playback.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackRepeat {
+    #[default]
+    Once,
+    Loop,
+}
+
+/// Hold policy once a forward cycle reaches completion on a press-and-hold slot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackHold {
+    #[default]
+    None,
+    End,
+}
+
+/// Release behavior for a [`PlaybackSpec`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseSpec {
+    #[serde(default)]
+    pub mode: ReleaseMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+}
+
+/// Unified declarative playback lifecycle for a motion definition.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybackSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+    #[serde(default)]
+    pub direction: PlaybackDirection,
+    #[serde(default)]
+    pub repeat: PlaybackRepeat,
+    #[serde(default)]
+    pub hold: PlaybackHold,
+    #[serde(default)]
+    pub release: ReleaseSpec,
+}
+
+impl PlaybackSpec {
+    pub fn validate(&self, motion_id: &str) -> Result<(), String> {
+        if let Some(ms) = self.duration_ms {
+            if !(40..=10000).contains(&ms) {
+                return Err(format!(
+                    "motion '{motion_id}': playback.duration_ms ({ms}) must be in 40..=10000"
+                ));
+            }
+        }
+        if let Some(ms) = self.release.duration_ms {
+            if !(16..=5000).contains(&ms) {
+                return Err(format!(
+                    "motion '{motion_id}': playback.release.duration_ms ({ms}) must be in 16..=5000"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Evaluated rig-local transform deltas produced by sampling a `MotionDef`'s channels.
@@ -864,6 +996,23 @@ impl ResolvedMotion {
 }
 
 impl MotionDef {
+    /// Resolves the effective [`PlaybackSpec`], merging legacy top-level fields when `playback` is omitted.
+    pub fn effective_playback(&self) -> PlaybackSpec {
+        if let Some(pb) = self.playback {
+            return pb;
+        }
+        PlaybackSpec {
+            duration_ms: self.duration_ms,
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::None,
+            release: ReleaseSpec {
+                mode: self.release_mode,
+                duration_ms: self.release_ms,
+            },
+        }
+    }
+
     pub fn applies_to_event(&self, event: MotionEventKind) -> bool {
         self.applies_to.contains(&event)
     }
@@ -1151,6 +1300,9 @@ impl MotionDef {
                 ));
             }
         }
+        if let Some(pb) = &self.playback {
+            pb.validate(&self.id)?;
+        }
         if self.emitters.len() > MAX_EMITTERS_PER_MOTION {
             return Err(format!(
                 "motion '{}' exceeds max emitters ({MAX_EMITTERS_PER_MOTION})",
@@ -1423,10 +1575,23 @@ pub struct SlotPlayer {
     active: bool,
     hold: bool,
     holding: bool,
+    looping: bool,
     reversing: bool,
+    rewind_visual_u: bool,
+    direction: PlaybackDirection,
+    release_mode: ReleaseMode,
 }
 
 impl SlotPlayer {
+    fn map_u(&self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self.direction {
+            PlaybackDirection::Normal => t,
+            PlaybackDirection::Reverse => 1.0 - t,
+            PlaybackDirection::Alternate => 1.0 - (2.0 * t - 1.0).abs(),
+        }
+    }
+
     /// Starts (or restarts) a one-shot forward playback with optional direction `sign`.
     pub fn trigger(&mut self, duration_ms: u32, sign: f32) {
         self.trigger_with_hold(duration_ms, sign, false);
@@ -1435,14 +1600,21 @@ impl SlotPlayer {
     /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`
     /// and snaps off immediately on release (no automatic reverse rewind).
     pub fn trigger_with_hold(&mut self, duration_ms: u32, sign: f32, hold: bool) {
-        self.elapsed_sec = 0.0;
-        self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
-        self.release_duration_sec = 0.0;
-        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
-        self.active = true;
-        self.hold = hold;
-        self.holding = false;
-        self.reversing = false;
+        let pb = PlaybackSpec {
+            duration_ms: Some(duration_ms),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: if hold {
+                PlaybackHold::End
+            } else {
+                PlaybackHold::None
+            },
+            release: ReleaseSpec {
+                mode: ReleaseMode::Snap,
+                duration_ms: None,
+            },
+        };
+        self.trigger_with_playback(duration_ms, sign, pb);
     }
 
     /// Starts playback with an explicit release/rewind duration for held motions.
@@ -1453,44 +1625,101 @@ impl SlotPlayer {
         sign: f32,
         hold: bool,
     ) {
-        self.elapsed_sec = 0.0;
-        self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
-        self.release_duration_sec = (release_ms.max(40) as f32) / 1000.0;
-        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
-        self.active = true;
-        self.hold = hold;
-        self.holding = false;
-        self.reversing = false;
+        let pb = PlaybackSpec {
+            duration_ms: Some(duration_ms),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: if hold {
+                PlaybackHold::End
+            } else {
+                PlaybackHold::None
+            },
+            release: ReleaseSpec {
+                mode: ReleaseMode::Rewind,
+                duration_ms: Some(release_ms),
+            },
+        };
+        self.trigger_with_playback(duration_ms, sign, pb);
     }
 
-    /// Releases a held animation by smoothly rewinding from the current progress `u` back to `0.0`.
+    /// Starts playback driven by a unified [`PlaybackSpec`].
+    pub fn trigger_with_playback(&mut self, duration_ms: u32, sign: f32, playback: PlaybackSpec) {
+        let dur_ms = playback.duration_ms.unwrap_or(duration_ms).max(40);
+        let rel_ms = playback.release.duration_ms.unwrap_or(0);
+        self.elapsed_sec = 0.0;
+        self.duration_sec = (dur_ms as f32) / 1000.0;
+        self.release_duration_sec = if rel_ms > 0 {
+            (rel_ms.max(16) as f32) / 1000.0
+        } else {
+            0.0
+        };
+        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
+        self.active = true;
+        self.hold = playback.hold == PlaybackHold::End;
+        self.holding = false;
+        self.looping = playback.repeat == PlaybackRepeat::Loop;
+        self.reversing = false;
+        self.rewind_visual_u = false;
+        self.direction = playback.direction;
+        self.release_mode = playback.release.mode;
+    }
+
+    /// Releases a held or looping animation according to its configured [`ReleaseMode`].
     pub fn release_hold(&mut self) {
-        if self.hold && self.active {
-            let cur_u = if self.holding {
-                1.0
-            } else {
-                (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0)
-            };
-            self.hold = false;
-            self.holding = false;
-            if cur_u <= 1e-4 || self.release_duration_sec <= 0.0 {
+        if !self.active || (!self.hold && !self.looping) {
+            return;
+        }
+        let cur_t = if self.holding {
+            1.0
+        } else {
+            (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0)
+        };
+        let cur_u = self.map_u(cur_t);
+        self.hold = false;
+        self.holding = false;
+        self.looping = false;
+        match self.release_mode {
+            ReleaseMode::Snap => {
                 self.elapsed_sec = 0.0;
                 self.active = false;
                 self.reversing = false;
-            } else {
-                self.elapsed_sec = cur_u * self.release_duration_sec;
-                self.reversing = true;
+            }
+            ReleaseMode::Finish => {
+                self.reversing = false;
+            }
+            ReleaseMode::Rewind => {
+                if cur_u <= 1e-4 || self.release_duration_sec <= 0.0 {
+                    self.elapsed_sec = 0.0;
+                    self.active = false;
+                    self.reversing = false;
+                } else {
+                    self.rewind_visual_u = true;
+                    self.elapsed_sec = cur_u * self.release_duration_sec;
+                    self.reversing = true;
+                }
+            }
+            ReleaseMode::RewindTimeline => {
+                if cur_t <= 1e-4 || self.release_duration_sec <= 0.0 {
+                    self.elapsed_sec = 0.0;
+                    self.active = false;
+                    self.reversing = false;
+                } else {
+                    self.rewind_visual_u = false;
+                    self.elapsed_sec = cur_t * self.release_duration_sec;
+                    self.reversing = true;
+                }
             }
         }
     }
 
-    /// Stops playback immediately and resets to idle.
     pub fn cancel(&mut self) {
-        self.elapsed_sec = 0.0;
         self.active = false;
         self.hold = false;
         self.holding = false;
+        self.looping = false;
         self.reversing = false;
+        self.rewind_visual_u = false;
+        self.elapsed_sec = 0.0;
     }
 
     pub fn is_active(&self) -> bool {
@@ -1505,38 +1734,52 @@ impl SlotPlayer {
         self.reversing
     }
 
-    pub fn sign(&self) -> f32 {
-        self.sign
-    }
-
-    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing, held, or rewinding.
-    pub fn step(&mut self, dt: f32) -> Option<(f32, f32)> {
+    /// Advances playback and returns `(u, sign)` while active.
+    pub fn step(&mut self, dt_sec: f32) -> Option<(f32, f32)> {
         if !self.active {
             return None;
         }
-        let step_dt = dt.max(0.0);
+        let dt = if dt_sec.is_finite() {
+            dt_sec.max(0.0)
+        } else {
+            0.0
+        };
         if self.reversing {
-            self.elapsed_sec -= step_dt;
+            self.elapsed_sec -= dt;
             if self.elapsed_sec <= 0.0 {
                 self.elapsed_sec = 0.0;
                 self.active = false;
                 self.reversing = false;
+                self.rewind_visual_u = false;
                 return None;
             }
-            let u = (self.elapsed_sec / self.release_duration_sec.max(0.04)).clamp(0.0, 1.0);
+            let frac = (self.elapsed_sec / self.release_duration_sec.max(0.016)).clamp(0.0, 1.0);
+            let u = if self.rewind_visual_u {
+                frac
+            } else {
+                self.map_u(frac)
+            };
             return Some((u, self.sign));
         }
-        self.elapsed_sec += step_dt;
-        let u = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
-        if self.elapsed_sec >= self.duration_sec {
-            if self.hold {
-                self.holding = true;
-                return Some((1.0, self.sign));
-            }
-            self.active = false;
-            return None;
+        if self.holding {
+            return Some((self.map_u(1.0), self.sign));
         }
-        Some((u, self.sign))
+        self.elapsed_sec += dt;
+        if self.elapsed_sec >= self.duration_sec {
+            if self.looping {
+                self.elapsed_sec = self.elapsed_sec.rem_euclid(self.duration_sec.max(0.04));
+            } else if self.hold {
+                self.elapsed_sec = self.duration_sec;
+                self.holding = true;
+                return Some((self.map_u(1.0), self.sign));
+            } else {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                return None;
+            }
+        }
+        let t = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
+        Some((self.map_u(t), self.sign))
     }
 }
 

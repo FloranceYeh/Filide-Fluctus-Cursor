@@ -1072,11 +1072,14 @@ fn draw_overlays_and_emitters(
         if overlay.spec.layer != layer || overlay.opacity <= 0.001 {
             continue;
         }
-        let rotation_rad = if overlay.spec.space == OverlaySpace::Local {
+        let base_rot = if overlay.spec.space == OverlaySpace::Local {
             local_rotation_rad
         } else {
             0.0
         };
+        let lt = overlay.spec.transform;
+        let rotation_rad = base_rot + lt.rotate_deg.to_radians();
+        let draw_size = size * lt.scale;
         let world_off = if overlay.spec.space == OverlaySpace::World {
             overlay.offset * density
         } else {
@@ -1087,9 +1090,12 @@ fn draw_overlays_and_emitters(
         } else {
             Vec2::ZERO
         };
-        let spec_off = Vec2::new(overlay.spec.offset[0], overlay.spec.offset[1]) * size;
-        let spec_off = if rotation_rad.abs() > 1e-5 {
-            Vec2::from_angle(rotation_rad).rotate(spec_off)
+        let spec_off = Vec2::new(
+            overlay.spec.offset[0] + lt.translate[0],
+            overlay.spec.offset[1] + lt.translate[1],
+        ) * size;
+        let spec_off = if base_rot.abs() > 1e-5 {
+            Vec2::from_angle(base_rot).rotate(spec_off)
         } else {
             spec_off
         };
@@ -1108,9 +1114,14 @@ fn draw_overlays_and_emitters(
         let t_start = overlay.spec.trim_start.clamp(0.0, 1.0);
         let t_end = overlay.spec.trim_end.clamp(t_start, 1.0);
         if overlay.spec.track_opacity > 0.001 {
-            if let Some(path) =
-                build_overlay_subpath(&overlay.spec, origin, rotation_rad, size, t_start, t_end)
-            {
+            if let Some(path) = build_overlay_subpath(
+                &overlay.spec,
+                origin,
+                rotation_rad,
+                draw_size,
+                t_start,
+                t_end,
+            ) {
                 let alpha =
                     (255.0 * transform.opacity * overlay.opacity * overlay.spec.track_opacity)
                         .round()
@@ -1122,9 +1133,14 @@ fn draw_overlays_and_emitters(
         }
         let cur_end = t_start + (t_end - t_start) * overlay.overlay_progress.clamp(0.0, 1.0);
         if cur_end > t_start + 1e-4 {
-            if let Some(path) =
-                build_overlay_subpath(&overlay.spec, origin, rotation_rad, size, t_start, cur_end)
-            {
+            if let Some(path) = build_overlay_subpath(
+                &overlay.spec,
+                origin,
+                rotation_rad,
+                draw_size,
+                t_start,
+                cur_end,
+            ) {
                 let alpha = (255.0 * transform.opacity * overlay.opacity)
                     .round()
                     .clamp(0.0, 255.0) as u8;
@@ -1139,11 +1155,14 @@ fn draw_overlays_and_emitters(
         if emitter.spec.layer != layer || emitter.opacity <= 0.001 {
             continue;
         }
-        let rotation_rad = if emitter.spec.space == OverlaySpace::Local {
+        let base_rot = if emitter.spec.space == OverlaySpace::Local {
             local_rotation_rad
         } else {
             0.0
         };
+        let lt = emitter.spec.transform;
+        let rotation_rad = base_rot + lt.rotate_deg.to_radians();
+        let draw_size = size * lt.scale;
         let world_off = if emitter.spec.space == OverlaySpace::World {
             emitter.offset * density
         } else {
@@ -1154,9 +1173,12 @@ fn draw_overlays_and_emitters(
         } else {
             Vec2::ZERO
         };
-        let spec_off = Vec2::new(emitter.spec.offset[0], emitter.spec.offset[1]) * size;
-        let spec_off = if rotation_rad.abs() > 1e-5 {
-            Vec2::from_angle(rotation_rad).rotate(spec_off)
+        let spec_off = Vec2::new(
+            emitter.spec.offset[0] + lt.translate[0],
+            emitter.spec.offset[1] + lt.translate[1],
+        ) * size;
+        let spec_off = if base_rot.abs() > 1e-5 {
+            Vec2::from_angle(base_rot).rotate(spec_off)
         } else {
             spec_off
         };
@@ -1178,12 +1200,12 @@ fn draw_overlays_and_emitters(
             let speed =
                 emitter.spec.speed_min + (emitter.spec.speed_max - emitter.spec.speed_min) * h_spd;
             let p = origin
-                + dir * (speed * u * size)
-                + Vec2::new(0.0, 0.5 * emitter.spec.gravity_y * u * u * size);
+                + dir * (speed * u * draw_size)
+                + Vec2::new(0.0, 0.5 * emitter.spec.gravity_y * u * u * draw_size);
             let sz = (emitter.spec.size_start
                 + (emitter.spec.size_end - emitter.spec.size_start) * u)
                 .max(0.2)
-                * size;
+                * draw_size;
             match emitter.spec.shape {
                 EmitterShape::Circle => {
                     builder.push_circle(p.x, p.y, sz);

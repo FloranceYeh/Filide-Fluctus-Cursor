@@ -661,3 +661,70 @@ fn slot_player_snap_release_stops_without_rewinding_and_motion_def_validates_rel
     assert!(MotionPack::from_json_str(&invalid_json).is_err());
     Ok(())
 }
+
+#[test]
+fn slot_player_unified_playback_supports_alternate_loop_finish_and_rewind_modes(
+) -> Result<(), String> {
+    // 1. Alternate round-trip: 0 -> 1 -> 0
+    let mut alt = SlotPlayer::default();
+    let alt_pb = PlaybackSpec {
+        duration_ms: Some(100),
+        direction: PlaybackDirection::Alternate,
+        repeat: PlaybackRepeat::Once,
+        hold: PlaybackHold::End,
+        release: ReleaseSpec {
+            mode: ReleaseMode::Rewind,
+            duration_ms: Some(80),
+        },
+    };
+    alt.trigger_with_playback(100, 1.0, alt_pb);
+    let peak = alt.step(0.05).ok_or("alternate peak")?;
+    assert!((peak.0 - 1.0).abs() < 0.02);
+    let held_end = alt.step(0.05).ok_or("alternate end")?;
+    assert!((held_end.0 - 0.0).abs() < 0.02);
+    // Visual progress is already 0, so Rewind must NOT redundantly replay backwards.
+    alt.release_hold();
+    assert!(!alt.is_active());
+
+    // 2. Alternate mid-return with RewindTimeline reverses t -> 0 strictly (passes back through peak).
+    let mut alt_tl = SlotPlayer::default();
+    alt_tl.trigger_with_playback(
+        100,
+        1.0,
+        PlaybackSpec {
+            release: ReleaseSpec {
+                mode: ReleaseMode::RewindTimeline,
+                duration_ms: Some(100),
+            },
+            ..alt_pb
+        },
+    );
+    let _ = alt_tl.step(0.075); // t = 0.75, u = 0.5
+    alt_tl.release_hold();
+    assert!(alt_tl.is_reversing());
+    let back_peak = alt_tl.step(0.025).ok_or("rewind_timeline hits peak")?;
+    assert!((back_peak.0 - 1.0).abs() < 0.03);
+
+    // 3. Loop + Finish completes the current cycle cleanly on release.
+    let mut looper = SlotPlayer::default();
+    looper.trigger_with_playback(
+        100,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(100),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Loop,
+            hold: PlaybackHold::None,
+            release: ReleaseSpec {
+                mode: ReleaseMode::Finish,
+                duration_ms: None,
+            },
+        },
+    );
+    let wrapped = looper.step(0.12).ok_or("loop should wrap")?;
+    assert!((wrapped.0 - 0.2).abs() < 0.03);
+    looper.release_hold();
+    assert!(looper.is_active());
+    assert!(looper.step(0.09).is_none());
+    Ok(())
+}

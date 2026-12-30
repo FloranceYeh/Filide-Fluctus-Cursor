@@ -317,27 +317,45 @@ impl PointerAnimator {
                 players.origin = snap.position;
                 players.click.cancel();
                 players.long.cancel();
+                let mut pb = motion.effective_playback();
+                pb.duration_ms = Some(resolve_duration_ms(motion, pb.duration_ms.unwrap_or(220)));
+                pb.hold = cursor_core::PlaybackHold::None;
+                pb.repeat = cursor_core::PlaybackRepeat::Once;
                 players
                     .double
-                    .trigger(resolve_duration_ms(motion, 220), 1.0);
+                    .trigger_with_playback(pb.duration_ms.unwrap_or(220), 1.0, pb);
             } else if let Some(motion) = single.filter(|_| events.clicked) {
                 players.origin = snap.position;
-                players.click.trigger(resolve_duration_ms(motion, 180), 1.0);
+                let mut pb = motion.effective_playback();
+                pb.duration_ms = Some(resolve_duration_ms(motion, pb.duration_ms.unwrap_or(180)));
+                pb.hold = cursor_core::PlaybackHold::None;
+                pb.repeat = cursor_core::PlaybackRepeat::Once;
+                players
+                    .click
+                    .trigger_with_playback(pb.duration_ms.unwrap_or(180), 1.0, pb);
             }
             if let Some(motion) = long.filter(|_| events.long_press_triggered) {
                 players.origin = snap.position;
-                let duration_ms = resolve_duration_ms(motion, 240);
-                match motion.release_mode {
-                    cursor_core::ReleaseMode::Rewind => {
-                        let release_ms = motion.release_ms.unwrap_or(duration_ms);
-                        players
-                            .long
-                            .trigger_with_release(duration_ms, release_ms, 1.0, hold);
-                    }
-                    cursor_core::ReleaseMode::Snap => {
-                        players.long.trigger_with_hold(duration_ms, 1.0, hold);
-                    }
+                let mut pb = motion.effective_playback();
+                let duration_ms = resolve_duration_ms(motion, pb.duration_ms.unwrap_or(240));
+                pb.duration_ms = Some(duration_ms);
+                // When the motion pack explicitly defines `playback`, honor its hold/repeat policy.
+                // Legacy packs without `playback` continue to defer hold to the app gesture toggle.
+                if motion.playback.is_none() {
+                    pb.hold = if hold {
+                        cursor_core::PlaybackHold::End
+                    } else {
+                        cursor_core::PlaybackHold::None
+                    };
                 }
+                if matches!(
+                    pb.release.mode,
+                    cursor_core::ReleaseMode::Rewind | cursor_core::ReleaseMode::RewindTimeline
+                ) && pb.release.duration_ms.is_none()
+                {
+                    pb.release.duration_ms = Some(duration_ms);
+                }
+                players.long.trigger_with_playback(duration_ms, 1.0, pb);
             }
             if events.long_press_released {
                 players.long.release_hold();
