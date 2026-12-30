@@ -1425,6 +1425,39 @@ fn default_motion_pack_version() -> String {
 pub const BUILTIN_MOTION_PACK_JSON: &str =
     include_str!("../../../assets/packs/fluctus-motion.ffmpack");
 
+/// Pre-checks `format_version` (and reports `min_ffc_version` when present) before full
+/// deserialization so future schema additions (e.g. new `MotionChannel` variants) surface
+/// an actionable version error instead of a raw `serde` `unknown variant` failure.
+fn precheck_motion_pack_header(raw: &str) -> Result<(), String> {
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|err| err.to_string())?;
+    let Some(obj) = value.as_object() else {
+        return Ok(());
+    };
+    let format_version = match obj.get("format_version") {
+        None => default_format_version_v1(),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| "motion pack format_version must be a positive integer".to_owned())?,
+    };
+    if format_version == 0 || format_version > MOTION_PACK_FORMAT_VERSION {
+        let min_hint = obj
+            .get("min_ffc_version")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        return Err(match min_hint {
+            Some(min_ver) => format!(
+                "unsupported motion pack format_version {format_version} (supported: 1..={MOTION_PACK_FORMAT_VERSION}, requires Filide Fluctus Cursor >= {min_ver})"
+            ),
+            None => format!(
+                "unsupported motion pack format_version {format_version} (supported: 1..={MOTION_PACK_FORMAT_VERSION})"
+            ),
+        });
+    }
+    Ok(())
+}
+
 impl MotionPack {
     pub fn capabilities(&self) -> MotionPackCapabilities {
         let mut events = Vec::new();
@@ -1486,6 +1519,7 @@ impl MotionPack {
     }
 
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
+        precheck_motion_pack_header(raw)?;
         let pack: Self = serde_json::from_str(raw).map_err(|err| err.to_string())?;
         pack.validate()?;
         Ok(pack)

@@ -728,3 +728,31 @@ fn slot_player_unified_playback_supports_alternate_loop_finish_and_rewind_modes(
     assert!(looper.step(0.09).is_none());
     Ok(())
 }
+
+#[test]
+fn precheck_rejects_future_format_version_before_unknown_channel_variant() {
+    let raw = r#"{
+        "format_version": 99,
+        "min_ffc_version": "9.0.0",
+        "name": "Future Pack",
+        "motions": [
+            {
+                "id": "future-motion",
+                "name": "Future Motion",
+                "applies_to": ["click"],
+                "channels": {
+                    "future_channel_xyz": { "keys": [[0.0, 0.0], [1.0, 1.0]] }
+                }
+            }
+        ]
+    }"#;
+    let Err(err) = MotionPack::from_json_str(raw) else {
+        panic!("future format_version must fail");
+    };
+    assert!(
+        err.contains("unsupported motion pack format_version 99"),
+        "got: {err}"
+    );
+    assert!(err.contains("9.0.0"), "got: {err}");
+    assert!(!err.contains("unknown variant"), "got: {err}");
+}
