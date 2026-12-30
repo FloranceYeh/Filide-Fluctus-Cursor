@@ -33,8 +33,8 @@ pub use motion_pack::{
     ButtonGestureEvents, ChannelTrack, EmitterShape, EmitterSpec, EventBinding, GestureButton,
     Interpolation, MotionChannel, MotionDef, MotionEventKind, MotionInput, MotionPack,
     MotionPackCapabilities, MotionPivot, MotionPreset, MotionRegistry, MotionSample, MoveDriver,
-    OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape, ParamKind, ParamOption, ParamSchema,
-    ParamValue, PointerGestureDetector, ReleaseMode, SlotPlayer, WaveKind, WaveSpec,
+    OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape, OverlaySpace, ParamKind, ParamOption,
+    ParamSchema, ParamValue, PointerGestureDetector, ReleaseMode, SlotPlayer, WaveKind, WaveSpec,
     MAX_EMITTERS_PER_MOTION, MAX_EMITTER_PARTICLES_PER_MOTION, MAX_OVERLAY_PATHS_PER_MOTION,
     MOTION_PACK_FORMAT_VERSION,
 };

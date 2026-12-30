@@ -304,24 +304,38 @@ impl PointerAnimator {
             let single = channels(click_slot).filter(|_| action != ButtonAction::None);
             let double = channels(double_slot).filter(|_| double_enabled);
             let long = channels(long_slot).filter(|_| long_enabled);
-            if double.is_some() && events.double_clicked {
+            let resolve_duration_ms = |motion: &cursor_core::MotionDef, fallback: u32| {
+                let params = config.effective_motion_params(motion);
+                match params.get("duration_ms") {
+                    Some(cursor_core::ParamValue::Float(v)) if v.is_finite() => {
+                        v.round().clamp(40.0, 10000.0) as u32
+                    }
+                    _ => motion.duration_ms.unwrap_or(fallback).clamp(40, 10000),
+                }
+            };
+            if let Some(motion) = double.filter(|_| events.double_clicked) {
+                players.origin = snap.position;
                 players.click.cancel();
                 players.long.cancel();
-                players.double.trigger(220, 1.0);
-            } else if single.is_some() && events.clicked {
+                players
+                    .double
+                    .trigger(resolve_duration_ms(motion, 220), 1.0);
+            } else if let Some(motion) = single.filter(|_| events.clicked) {
                 players.origin = snap.position;
-                players.click.trigger(180, 1.0);
+                players.click.trigger(resolve_duration_ms(motion, 180), 1.0);
             }
             if let Some(motion) = long.filter(|_| events.long_press_triggered) {
+                players.origin = snap.position;
+                let duration_ms = resolve_duration_ms(motion, 240);
                 match motion.release_mode {
                     cursor_core::ReleaseMode::Rewind => {
-                        let release_ms = motion.release_ms.unwrap_or(240);
+                        let release_ms = motion.release_ms.unwrap_or(duration_ms);
                         players
                             .long
-                            .trigger_with_release(240, release_ms, 1.0, hold);
+                            .trigger_with_release(duration_ms, release_ms, 1.0, hold);
                     }
                     cursor_core::ReleaseMode::Snap => {
-                        players.long.trigger_with_hold(240, 1.0, hold);
+                        players.long.trigger_with_hold(duration_ms, 1.0, hold);
                     }
                 }
             }

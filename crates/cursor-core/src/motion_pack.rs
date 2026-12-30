@@ -421,6 +421,19 @@ pub enum OverlayLayer {
     Front,
 }
 
+/// Coordinate space governing how overlay paths and emitters follow the cursor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlaySpace {
+    /// Fixed at the screen position and orientation where the motion triggered.
+    #[default]
+    World,
+    /// Follows cursor position (including rotated visual-center), keeps screen-upright orientation.
+    Cursor,
+    /// Follows cursor position and rotates with the cursor's current axis/orientation.
+    Local,
+}
+
 /// Stroke line-cap style for overlay paths.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -475,6 +488,8 @@ pub struct OverlayPathSpec {
     pub shape: OverlayShape,
     #[serde(default)]
     pub layer: OverlayLayer,
+    #[serde(default)]
+    pub space: OverlaySpace,
     #[serde(default)]
     pub anchor: MotionPivot,
     #[serde(default)]
@@ -594,6 +609,8 @@ pub struct EmitterSpec {
     #[serde(default)]
     pub layer: OverlayLayer,
     #[serde(default)]
+    pub space: OverlaySpace,
+    #[serde(default)]
     pub anchor: MotionPivot,
     #[serde(default)]
     pub offset: [f32; 2],
@@ -675,6 +692,9 @@ pub struct MotionDef {
     pub overlay_paths: Vec<OverlayPathSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emitters: Vec<EmitterSpec>,
+    /// Pack-authored default playback duration in milliseconds for slot-triggered motions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
     /// Pack-authored behavior when a held motion (e.g. `long_press`) is released.
     #[serde(default)]
     pub release_mode: ReleaseMode,
@@ -1114,6 +1134,14 @@ impl MotionDef {
         }
         for overlay in &self.overlay_paths {
             overlay.validate()?;
+        }
+        if let Some(ms) = self.duration_ms {
+            if !(40..=10000).contains(&ms) {
+                return Err(format!(
+                    "motion '{}': duration_ms ({ms}) must be in 40..=10000",
+                    self.id
+                ));
+            }
         }
         if let Some(ms) = self.release_ms {
             if !(16..=5000).contains(&ms) {

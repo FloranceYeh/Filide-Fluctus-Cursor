@@ -1,7 +1,7 @@
 use cursor_core::{
     ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterShape, MotionPivot,
-    MotionStyle, OverlayCap, OverlayLayer, OverlayShape, PackBitmap, PackCmd, PackCursor,
-    PackPalette, PackShape, ThemeVariant, VisualInertia,
+    MotionStyle, OverlayCap, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd,
+    PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -983,6 +983,7 @@ fn emitter_hash(seed: u32, index: u32, salt: u32) -> f32 {
 fn build_overlay_subpath(
     spec: &cursor_core::OverlayPathSpec,
     origin: Vec2,
+    rotation_rad: f32,
     size: f32,
     t_start: f32,
     t_end: f32,
@@ -1000,7 +1001,7 @@ fn build_overlay_subpath(
             tilt_deg,
         } => {
             let steps = if spec.wave.is_some() { 96 } else { 64 };
-            let tilt = tilt_deg.to_radians();
+            let tilt = tilt_deg.to_radians() + rotation_rad;
             let (sin_t, cos_t) = tilt.sin_cos();
             let r_base = radius * size;
             for i in 0..=steps {
@@ -1022,8 +1023,11 @@ fn build_overlay_subpath(
             }
         }
         OverlayShape::Line { from, to } => {
-            let p0 = origin + Vec2::new(from[0], from[1]) * size;
-            let p1 = origin + Vec2::new(to[0], to[1]) * size;
+            let rot = Vec2::from_angle(rotation_rad);
+            let f = rot.rotate(Vec2::new(from[0], from[1])) * size;
+            let t = rot.rotate(Vec2::new(to[0], to[1])) * size;
+            let p0 = origin + f;
+            let p1 = origin + t;
             let delta = p1 - p0;
             let len = delta.length();
             if len < 1e-3 {
@@ -1055,6 +1059,7 @@ fn draw_overlays_and_emitters(
     color: [u8; 3],
     center: Vec2,
     visual_center_offset: Vec2,
+    local_rotation_rad: f32,
     size: f32,
     density: f32,
     dirty: &mut Option<[f32; 4]>,
@@ -1067,15 +1072,28 @@ fn draw_overlays_and_emitters(
         if overlay.spec.layer != layer || overlay.opacity <= 0.001 {
             continue;
         }
+        let rotation_rad = if overlay.spec.space == OverlaySpace::Local {
+            local_rotation_rad
+        } else {
+            0.0
+        };
+        let world_off = if overlay.spec.space == OverlaySpace::World {
+            overlay.offset * density
+        } else {
+            Vec2::ZERO
+        };
         let anchor_off = if overlay.spec.anchor == MotionPivot::VisualCenter {
             visual_center_offset * size
         } else {
             Vec2::ZERO
         };
-        let origin = center
-            + overlay.offset * density
-            + anchor_off
-            + Vec2::new(overlay.spec.offset[0], overlay.spec.offset[1]) * size;
+        let spec_off = Vec2::new(overlay.spec.offset[0], overlay.spec.offset[1]) * size;
+        let spec_off = if rotation_rad.abs() > 1e-5 {
+            Vec2::from_angle(rotation_rad).rotate(spec_off)
+        } else {
+            spec_off
+        };
+        let origin = center + world_off + anchor_off + spec_off;
         let line_cap = match overlay.spec.cap {
             OverlayCap::Round => LineCap::Round,
             OverlayCap::Butt => LineCap::Butt,
@@ -1090,7 +1108,9 @@ fn draw_overlays_and_emitters(
         let t_start = overlay.spec.trim_start.clamp(0.0, 1.0);
         let t_end = overlay.spec.trim_end.clamp(t_start, 1.0);
         if overlay.spec.track_opacity > 0.001 {
-            if let Some(path) = build_overlay_subpath(&overlay.spec, origin, size, t_start, t_end) {
+            if let Some(path) =
+                build_overlay_subpath(&overlay.spec, origin, rotation_rad, size, t_start, t_end)
+            {
                 let alpha =
                     (255.0 * transform.opacity * overlay.opacity * overlay.spec.track_opacity)
                         .round()
@@ -1102,7 +1122,8 @@ fn draw_overlays_and_emitters(
         }
         let cur_end = t_start + (t_end - t_start) * overlay.overlay_progress.clamp(0.0, 1.0);
         if cur_end > t_start + 1e-4 {
-            if let Some(path) = build_overlay_subpath(&overlay.spec, origin, size, t_start, cur_end)
+            if let Some(path) =
+                build_overlay_subpath(&overlay.spec, origin, rotation_rad, size, t_start, cur_end)
             {
                 let alpha = (255.0 * transform.opacity * overlay.opacity)
                     .round()
@@ -1118,15 +1139,28 @@ fn draw_overlays_and_emitters(
         if emitter.spec.layer != layer || emitter.opacity <= 0.001 {
             continue;
         }
+        let rotation_rad = if emitter.spec.space == OverlaySpace::Local {
+            local_rotation_rad
+        } else {
+            0.0
+        };
+        let world_off = if emitter.spec.space == OverlaySpace::World {
+            emitter.offset * density
+        } else {
+            Vec2::ZERO
+        };
         let anchor_off = if emitter.spec.anchor == MotionPivot::VisualCenter {
             visual_center_offset * size
         } else {
             Vec2::ZERO
         };
-        let origin = center
-            + emitter.offset * density
-            + anchor_off
-            + Vec2::new(emitter.spec.offset[0], emitter.spec.offset[1]) * size;
+        let spec_off = Vec2::new(emitter.spec.offset[0], emitter.spec.offset[1]) * size;
+        let spec_off = if rotation_rad.abs() > 1e-5 {
+            Vec2::from_angle(rotation_rad).rotate(spec_off)
+        } else {
+            spec_off
+        };
+        let origin = center + world_off + anchor_off + spec_off;
         let u = emitter.progress.clamp(0.0, 1.0);
         let alpha = (255.0 * transform.opacity * emitter.opacity)
             .round()
@@ -1138,7 +1172,8 @@ fn draw_overlays_and_emitters(
             let h_ang = emitter_hash(emitter.spec.seed, i, 1);
             let h_spd = emitter_hash(emitter.spec.seed, i, 2);
             let angle = (emitter.spec.angle_deg - half_spread + h_ang * emitter.spec.spread_deg)
-                .to_radians();
+                .to_radians()
+                + rotation_rad;
             let dir = Vec2::from_angle(angle);
             let speed =
                 emitter.spec.speed_min + (emitter.spec.speed_max - emitter.spec.speed_min) * h_spd;
@@ -1429,9 +1464,24 @@ impl CursorRenderer for RigVectorRenderer {
             + transform.hotspot * self.output_scale.factor() * ssaa_scale;
         let scale = (transform.scale * self.raster_scale() * ssaa_scale).max(0.05);
         let (overlay_accent, _) = self.dot_colors(palette);
-        let visual_center_offset = {
+        let (visual_center_offset, local_rotation_rad) = {
             let rig = cursor.resolved_rig();
-            rig.center - rig.hotspot
+            let is_radial = cursor.is_radial(kind);
+            let unified_angle = if is_radial {
+                0.0
+            } else if transform.angle_rad.abs() > 1e-6 {
+                transform.angle_rad
+            } else {
+                transform.heading_angle + transform.scroll_angle
+            };
+            let pose = CursorPose::from_rig(rig, unified_angle);
+            let motion_rot = (transform.motion_sample.rotate_deg
+                + transform.center_sample.rotate_deg)
+                .to_radians();
+            (
+                pose.rotate_point(rig.center) - rig.hotspot,
+                unified_angle + motion_rot,
+            )
         };
         if transform.has_screen_effects() {
             draw_trail(
@@ -1459,6 +1509,7 @@ impl CursorRenderer for RigVectorRenderer {
                 overlay_accent,
                 center,
                 visual_center_offset,
+                local_rotation_rad,
                 self.raster_scale() * ssaa_scale,
                 self.output_scale.factor() * ssaa_scale,
                 &mut dirty_bounds,
@@ -1590,6 +1641,7 @@ impl CursorRenderer for RigVectorRenderer {
                 overlay_accent,
                 center,
                 visual_center_offset,
+                local_rotation_rad,
                 self.raster_scale() * ssaa_scale,
                 self.output_scale.factor() * ssaa_scale,
                 &mut dirty_bounds,
