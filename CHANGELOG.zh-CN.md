@@ -4,6 +4,15 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.4.0] - 2026-12-30
+
+### 新增
+- **分层时间窗、动态通道与混合模式（#71）**：为 `overlay_paths` 与 `emitters` 新增归一化时间窗 `window`（`[start, end]`）与窗外行为 `window_outside`（`hidden` / `hold`）；新增图层级动态轨道 `tracks`，包含 25 个 `OverlayChannel`（含 `stroke_scale`、`hue_shift_deg`、几何与 `wave_*` 通道）及 11 个 `EmitterChannel`（含 `opacity`、`hue_shift_deg`、变换、`angle_deg`、`spread_deg`、`speed_scale`、`size_scale`、`gravity_y`）；新增图层级 RGB `color` 覆盖、混合模式 `blend_mode`（`normal` / `screen` / `add`），以及用于持续粒子流的 `life_stagger`（`0.0..=0.95`）。
+- **社区市场筛选与快捷操作（#70）**：在社区市场新增安装状态与能力筛选，并增加打开包目录与清理市场缓存快捷按钮。
+
+### 变更
+- **GUI 细节打磨（#70）**：移除未使用的预览响应曲线图，状态动画测试条保持全宽并右对齐跳转按钮，Issue 卡片默认高度对齐左侧卡片，活动滚动条手柄改用强调色，相关项目标签中的连字符改为空格。
+
 ## [2.3.2] - 2026-12-30
 
 ### 新增

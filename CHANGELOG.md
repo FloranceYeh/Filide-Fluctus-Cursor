@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-30
+
+### Added
+- **Per-layer timelines, dynamic channels & blend modes (#71)**: Added normalized time `window` (`[start, end]`) and `window_outside` (`hidden` / `hold`) for `overlay_paths` and `emitters`, per-layer `tracks` with 25 `OverlayChannel`s (including `stroke_scale`, `hue_shift_deg`, geometry, and `wave_*`) and 11 `EmitterChannel`s (including `opacity`, `hue_shift_deg`, transforms, `angle_deg`, `spread_deg`, `speed_scale`, `size_scale`, and `gravity_y`), per-layer RGB `color` override, `blend_mode` (`normal` / `screen` / `add`), and emitter `life_stagger` (`0.0..=0.95`) for continuous particle streams.
+- **Marketplace filters & quick actions (#70)**: Added install-status and capability filters in the community marketplace, plus quick action buttons to open the packs folder and clear the market cache.
+
+### Changed
+- **GUI polish (#70)**: Removed the unused preview response graph, kept the context test strip full-width with a right-aligned jump button, matched issue card default height to left-column cards, used the accent color for active scrollbar handles, and replaced hyphens with spaces in related project labels.
+
 ## [2.3.2] - 2026-12-30
 
 ### Added
