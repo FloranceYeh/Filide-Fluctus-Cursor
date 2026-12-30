@@ -843,7 +843,7 @@ impl SettingsApp {
                                 }
                                 ContextStateTab::TextSelecting => {
                                     let mut sample: &str = "按住左键划选这段示例文字";
-                                    let text_w = 184.0_f32.min((left_w - 64.0).max(100.0));
+                                    let text_w = 200.0_f32.min((left_w - 64.0).max(100.0));
                                     let frame_resp = egui::Frame::new()
                                         .fill(tokens.surface_container_high)
                                         .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
@@ -954,7 +954,7 @@ fn hover_cursor_pill(
 }
 
 fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, height: f32, tokens: Md3Tokens) {
-    let track_size = egui::vec2(176.0, height);
+    let track_size = egui::vec2(200.0, height);
     let (track_rect, resp) = ui.allocate_exact_size(track_size, egui::Sense::click_and_drag());
     let thumb_w = 54.0_f32;
     let thumb_h = 22.0_f32;
