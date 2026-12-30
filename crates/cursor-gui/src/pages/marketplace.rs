@@ -276,12 +276,12 @@ impl SettingsApp {
                     .on_hover_text(if self.marketplace.is_loading_index() {
                         "正在拉取索引..."
                     } else {
-                        "刷新社区索引"
+                        "刷新社区索引与预览图"
                     })
                     .clicked()
                         && !self.marketplace.is_loading_index()
                     {
-                        self.marketplace.request_refresh(ui.ctx());
+                        self.marketplace.request_force_refresh(ui.ctx());
                     }
                 });
             });
@@ -401,9 +401,10 @@ impl SettingsApp {
             .take(page_end - page_start)
         {
             let key = entry.unique_key();
-            let preview_url = entry.preview_url_for_theme(theme);
-            if let Some(url) = preview_url.as_deref() {
-                self.marketplace.request_preview(url, ui.ctx());
+            let preview_req = entry.preview_request_for_theme(theme);
+            if let Some((url, cache_key)) = preview_req.as_ref() {
+                self.marketplace
+                    .request_preview_with_key(url, cache_key, ui.ctx());
             }
 
             let local_filename = entry.local_filename().ok();
@@ -630,7 +631,7 @@ impl SettingsApp {
                     }
                 }
 
-                if let Some(url) = preview_url.as_deref() {
+                if let Some((url, cache_key)) = preview_req.as_ref() {
                     ui.add_space(6.0);
                     const PREVIEW_HEIGHT: f32 = 150.0;
                     let container_w = ui.available_width().max(120.0);
@@ -642,7 +643,7 @@ impl SettingsApp {
                             ui.set_min_size(egui::vec2(container_w, PREVIEW_HEIGHT));
                             ui.set_max_size(egui::vec2(container_w, PREVIEW_HEIGHT));
                             ui.centered_and_justified(|ui| {
-                                if let Some(handle) = self.marketplace.preview_texture(url) {
+                                if let Some(handle) = self.marketplace.preview_texture(cache_key) {
                                     let size = handle.size_vec2();
                                     let pad_w = (container_w - 16.0).max(80.0);
                                     let pad_h = PREVIEW_HEIGHT - 16.0;
@@ -661,13 +662,17 @@ impl SettingsApp {
                                         .on_hover_text("点击放大预览");
                                     if resp.clicked() {
                                         self.marketplace.lightbox_preview =
-                                            Some((entry.name.clone(), url.to_owned()));
+                                            Some((entry.name.clone(), cache_key.clone()));
                                     }
-                                } else if self.marketplace.preview_failed(url) {
+                                } else if self.marketplace.preview_failed(cache_key) {
                                     if chip_button(ui, false, "预览图加载失败，点击重试", tokens)
                                         .clicked()
                                     {
-                                        self.marketplace.retry_preview(url, ui.ctx());
+                                        self.marketplace.retry_preview_with_key(
+                                            url,
+                                            cache_key,
+                                            ui.ctx(),
+                                        );
                                     }
                                 } else {
                                     ui.horizontal(|ui| {

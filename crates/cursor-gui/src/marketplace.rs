@@ -231,6 +231,25 @@ impl CommunityPackEntry {
             .or_else(|| self.previews.iter().find(|p| is_png_path(p)))?;
         resolve_repo_relative_url(selected).ok()
     }
+
+    pub fn preview_request_for_theme(&self, theme: ThemeVariant) -> Option<(String, String)> {
+        let url = self.preview_url_for_theme(theme)?;
+        let cache_key = preview_cache_key(&url, &self.version, &self.sha256);
+        Some((url, cache_key))
+    }
+}
+
+/// Builds a cache key tying a preview image URL to the pack's version and digest.
+///
+/// Falls back to `url` unchanged when both `version` and `sha256` are empty.
+pub fn preview_cache_key(url: &str, version: &str, sha256: &str) -> String {
+    let ver = version.trim();
+    let sha = sha256.trim();
+    if ver.is_empty() && sha.is_empty() {
+        url.to_owned()
+    } else {
+        format!("{url}\0{ver}\0{sha}")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,10 +271,18 @@ enum PreviewEntry {
     Failed,
 }
 
+struct PreviewJob {
+    url: String,
+    cache_key: String,
+    generation: u64,
+    bypass_disk_cache: bool,
+}
+
 enum MarketMessage {
     IndexLoaded(Result<Box<CommunityIndex>, String>),
     PreviewLoaded {
-        url: String,
+        cache_key: String,
+        generation: u64,
         result: Result<(usize, usize, Vec<u8>), String>,
     },
     PackInstalled {
@@ -276,7 +303,10 @@ pub struct MarketplaceState {
     pub page: usize,
     pub lightbox_preview: Option<(String, String)>,
     previews: HashMap<String, PreviewEntry>,
-    preview_queue: VecDeque<String>,
+    preview_queue: VecDeque<PreviewJob>,
+    preview_generation: u64,
+    pending_preview_refresh: bool,
+    bypass_preview_disk_cache: bool,
     active_preview_downloads: usize,
     installing: HashSet<String>,
     install_errors: HashMap<String, String>,
@@ -318,6 +348,9 @@ impl MarketplaceState {
             lightbox_preview: None,
             previews: HashMap::new(),
             preview_queue: VecDeque::new(),
+            preview_generation: 0,
+            pending_preview_refresh: false,
+            bypass_preview_disk_cache: false,
             active_preview_downloads: 0,
             installing: HashSet::new(),
             install_errors: HashMap::new(),
@@ -352,20 +385,35 @@ impl MarketplaceState {
         self.install_errors.get(key).map(String::as_str)
     }
 
-    pub fn preview_texture(&self, url: &str) -> Option<&egui::TextureHandle> {
-        match self.previews.get(url) {
+    pub fn preview_texture(&self, cache_key: &str) -> Option<&egui::TextureHandle> {
+        match self.previews.get(cache_key) {
             Some(PreviewEntry::Ready(handle)) => Some(handle),
             _ => None,
         }
     }
 
-    pub fn preview_failed(&self, url: &str) -> bool {
-        matches!(self.previews.get(url), Some(PreviewEntry::Failed))
+    pub fn preview_failed(&self, cache_key: &str) -> bool {
+        matches!(self.previews.get(cache_key), Some(PreviewEntry::Failed))
     }
 
     pub fn request_refresh(&mut self, ctx: &egui::Context) {
+        self.start_refresh(ctx, false);
+    }
+
+    /// Refreshes the community index and invalidates cached previews once the index returns.
+    pub fn request_force_refresh(&mut self, ctx: &egui::Context) {
+        self.start_refresh(ctx, true);
+    }
+
+    fn start_refresh(&mut self, ctx: &egui::Context, refresh_previews: bool) {
         if self.loading_index {
+            if refresh_previews {
+                self.pending_preview_refresh = true;
+            }
             return;
+        }
+        if refresh_previews {
+            self.pending_preview_refresh = true;
         }
         self.started_initial_load = true;
         self.loading_index = true;
@@ -397,27 +445,42 @@ impl MarketplaceState {
         });
     }
 
-    pub fn request_preview(&mut self, url: &str, ctx: &egui::Context) {
-        if self.previews.contains_key(url) {
-            return;
-        }
-        let owned_url = url.to_owned();
-        self.previews
-            .insert(owned_url.clone(), PreviewEntry::Loading);
-        self.preview_queue.push_back(owned_url);
-        self.pump_preview_queue(ctx);
+    pub fn request_preview_with_key(&mut self, url: &str, cache_key: &str, ctx: &egui::Context) {
+        self.enqueue_preview(url, cache_key, self.bypass_preview_disk_cache, ctx);
     }
 
-    pub fn retry_preview(&mut self, url: &str, ctx: &egui::Context) {
-        if matches!(self.previews.get(url), Some(PreviewEntry::Failed)) {
-            self.previews.remove(url);
+    pub fn retry_preview_with_key(&mut self, url: &str, cache_key: &str, ctx: &egui::Context) {
+        if matches!(self.previews.get(cache_key), Some(PreviewEntry::Failed)) {
+            self.previews.remove(cache_key);
         }
-        self.request_preview(url, ctx);
+        self.enqueue_preview(url, cache_key, true, ctx);
+    }
+
+    fn enqueue_preview(
+        &mut self,
+        url: &str,
+        cache_key: &str,
+        bypass_disk_cache: bool,
+        ctx: &egui::Context,
+    ) {
+        if self.previews.contains_key(cache_key) {
+            return;
+        }
+        let owned_key = cache_key.to_owned();
+        self.previews
+            .insert(owned_key.clone(), PreviewEntry::Loading);
+        self.preview_queue.push_back(PreviewJob {
+            url: url.to_owned(),
+            cache_key: owned_key,
+            generation: self.preview_generation,
+            bypass_disk_cache,
+        });
+        self.pump_preview_queue(ctx);
     }
 
     fn pump_preview_queue(&mut self, ctx: &egui::Context) {
         while self.active_preview_downloads < MAX_CONCURRENT_PREVIEWS {
-            let Some(owned_url) = self.preview_queue.pop_front() else {
+            let Some(job) = self.preview_queue.pop_front() else {
                 break;
             };
             self.active_preview_downloads += 1;
@@ -426,33 +489,40 @@ impl MarketplaceState {
             let repaint_ctx = ctx.clone();
             let services = Arc::clone(&self.services);
             thread::spawn(move || {
-                let result = read_cached_preview(&cache_dir, &owned_url, PREVIEW_CACHE_MAX_AGE)
-                    .and_then(|bytes| tiny_skia::Pixmap::decode_png(&bytes).ok())
-                    .map(|pixmap| {
-                        (
-                            pixmap.width() as usize,
-                            pixmap.height() as usize,
-                            pixmap.data().to_vec(),
-                        )
-                    })
-                    .map(Ok)
-                    .unwrap_or_else(|| {
-                        services
-                            .http_get_bytes(&owned_url, MAX_PREVIEW_BYTES)
-                            .map_err(|e| format!("预览图下载失败：{e}"))
-                            .and_then(|bytes| {
-                                let pixmap = tiny_skia::Pixmap::decode_png(&bytes)
-                                    .map_err(|e| format!("预览图解码失败：{e}"))?;
-                                let _ = write_cached_preview(&cache_dir, &owned_url, &bytes);
-                                Ok((
-                                    pixmap.width() as usize,
-                                    pixmap.height() as usize,
-                                    pixmap.data().to_vec(),
-                                ))
-                            })
-                    });
+                let decode_png = |bytes: &[u8]| -> Result<(usize, usize, Vec<u8>), String> {
+                    let pixmap = tiny_skia::Pixmap::decode_png(bytes)
+                        .map_err(|e| format!("预览图解码失败：{e}"))?;
+                    Ok((
+                        pixmap.width() as usize,
+                        pixmap.height() as usize,
+                        pixmap.data().to_vec(),
+                    ))
+                };
+                let load_from_disk = || {
+                    read_cached_preview(&cache_dir, &job.cache_key, PREVIEW_CACHE_MAX_AGE)
+                        .and_then(|bytes| decode_png(&bytes).ok())
+                };
+                let fetch_from_network = || {
+                    services
+                        .http_get_bytes(&job.url, MAX_PREVIEW_BYTES)
+                        .map_err(|e| format!("预览图下载失败：{e}"))
+                        .and_then(|bytes| {
+                            let decoded = decode_png(&bytes)?;
+                            let _ = write_cached_preview(&cache_dir, &job.cache_key, &bytes);
+                            Ok(decoded)
+                        })
+                };
+                let result = if job.bypass_disk_cache {
+                    match fetch_from_network() {
+                        Ok(decoded) => Ok(decoded),
+                        Err(err) => load_from_disk().ok_or(err),
+                    }
+                } else {
+                    load_from_disk().map(Ok).unwrap_or_else(fetch_from_network)
+                };
                 let _ = tx.send(MarketMessage::PreviewLoaded {
-                    url: owned_url,
+                    cache_key: job.cache_key,
+                    generation: job.generation,
                     result,
                 });
                 repaint_ctx.request_repaint();
@@ -501,28 +571,68 @@ impl MarketplaceState {
                     self.loading_index = false;
                     match result {
                         Ok(index) => {
+                            if self.pending_preview_refresh {
+                                self.pending_preview_refresh = false;
+                                self.preview_generation = self.preview_generation.wrapping_add(1);
+                                self.previews.clear();
+                                self.preview_queue.clear();
+                                self.lightbox_preview = None;
+                                self.bypass_preview_disk_cache = true;
+                            } else {
+                                let valid_keys: HashSet<String> = index
+                                    .packs
+                                    .iter()
+                                    .flat_map(|entry| {
+                                        [ThemeVariant::Light, ThemeVariant::Dark]
+                                            .into_iter()
+                                            .filter_map(|theme| {
+                                                entry
+                                                    .preview_request_for_theme(theme)
+                                                    .map(|(_, key)| key)
+                                            })
+                                    })
+                                    .collect();
+                                self.previews.retain(|k, _| valid_keys.contains(k));
+                                self.preview_queue
+                                    .retain(|job| valid_keys.contains(&job.cache_key));
+                                if self
+                                    .lightbox_preview
+                                    .as_ref()
+                                    .is_some_and(|(_, key)| !valid_keys.contains(key))
+                                {
+                                    self.lightbox_preview = None;
+                                }
+                            }
                             self.index = Some(*index);
                             self.last_error = None;
                         }
                         Err(err) => {
+                            self.pending_preview_refresh = false;
                             self.last_error = Some(err);
                         }
                     }
                 }
-                MarketMessage::PreviewLoaded { url, result } => {
+                MarketMessage::PreviewLoaded {
+                    cache_key,
+                    generation,
+                    result,
+                } => {
                     self.active_preview_downloads = self.active_preview_downloads.saturating_sub(1);
-                    match result {
-                        Ok((w, h, rgba)) => {
-                            let image = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
-                            let handle = ctx.load_texture(
-                                format!("market_preview:{url}"),
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            self.previews.insert(url, PreviewEntry::Ready(handle));
-                        }
-                        Err(_) => {
-                            self.previews.insert(url, PreviewEntry::Failed);
+                    if generation == self.preview_generation {
+                        match result {
+                            Ok((w, h, rgba)) => {
+                                let image =
+                                    egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
+                                let handle = ctx.load_texture(
+                                    format!("market_preview:{generation}:{cache_key}"),
+                                    image,
+                                    egui::TextureOptions::LINEAR,
+                                );
+                                self.previews.insert(cache_key, PreviewEntry::Ready(handle));
+                            }
+                            Err(_) => {
+                                self.previews.insert(cache_key, PreviewEntry::Failed);
+                            }
                         }
                     }
                     self.pump_preview_queue(ctx);
@@ -552,10 +662,10 @@ fn cached_index_path(cache_dir: &Path) -> PathBuf {
     cache_dir.join("index.json")
 }
 
-pub fn preview_cache_path(cache_dir: &Path, url: &str) -> PathBuf {
+pub fn preview_cache_path(cache_dir: &Path, cache_key: &str) -> PathBuf {
     cache_dir
         .join("previews")
-        .join(format!("{}.png", sha256_hex(url.as_bytes())))
+        .join(format!("{}.png", sha256_hex(cache_key.as_bytes())))
 }
 
 fn unique_temp_path(dest: &Path, label: &str) -> PathBuf {
@@ -600,8 +710,12 @@ pub fn write_cached_index(cache_dir: &Path, bytes: &[u8]) -> Result<(), String> 
     write_bytes_atomic(&cached_index_path(cache_dir), bytes)
 }
 
-pub fn read_cached_preview(cache_dir: &Path, url: &str, max_age: Duration) -> Option<Vec<u8>> {
-    let path = preview_cache_path(cache_dir, url);
+pub fn read_cached_preview(
+    cache_dir: &Path,
+    cache_key: &str,
+    max_age: Duration,
+) -> Option<Vec<u8>> {
+    let path = preview_cache_path(cache_dir, cache_key);
     let meta = fs::metadata(&path).ok()?;
     if meta.len() == 0 || meta.len() as usize > MAX_PREVIEW_BYTES {
         return None;
@@ -616,11 +730,11 @@ pub fn read_cached_preview(cache_dir: &Path, url: &str, max_age: Duration) -> Op
     fs::read(&path).ok()
 }
 
-pub fn write_cached_preview(cache_dir: &Path, url: &str, bytes: &[u8]) -> Result<(), String> {
+pub fn write_cached_preview(cache_dir: &Path, cache_key: &str, bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > MAX_PREVIEW_BYTES {
         return Err("预览图缓存大小超出限制".to_owned());
     }
-    write_bytes_atomic(&preview_cache_path(cache_dir, url), bytes)
+    write_bytes_atomic(&preview_cache_path(cache_dir, cache_key), bytes)
 }
 
 pub fn resolve_repo_relative_url(rel: &str) -> Result<String, String> {
