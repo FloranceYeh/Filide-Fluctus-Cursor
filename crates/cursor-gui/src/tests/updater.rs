@@ -428,3 +428,109 @@ fn zip_extractor_handles_deflate_stored_data_descriptor_and_rejects_attacks() {
         None
     );
 }
+
+#[test]
+fn parses_and_verifies_arch_linux_release_asset_from_json_and_atom() {
+    let sha_arch = "3".repeat(64);
+    let pkg_name = "Filide-Fluctus-Cursor-v2.2.0-archlinux-x86_64.pkg.tar.zst";
+    let pkg_url = format!(
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v2.2.0/{pkg_name}"
+    );
+    let sha_url = format!("{pkg_url}.sha256");
+
+    let json = serde_json::json!({
+        "tag_name": "v2.2.0",
+        "name": "v2.2.0",
+        "published_at": "2026-12-30T08:00:00Z",
+        "body": "- feat: arch auto-update",
+        "html_url": "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.2.0",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+            {
+                "name": pkg_name,
+                "browser_download_url": pkg_url,
+                "size": 4096,
+                "digest": format!("sha256:{sha_arch}")
+            },
+            {
+                "name": format!("{pkg_name}.sha256"),
+                "browser_download_url": sha_url,
+                "size": 120
+            }
+        ]
+    });
+    let bytes = serde_json::to_vec(&json).unwrap_or_default();
+    let parsed_json = parse_github_release_json(&bytes, UpdatePlatform::ArchLinuxX64);
+    assert!(parsed_json.is_ok());
+    let Ok(release) = parsed_json else { return };
+    assert_eq!(
+        release.asset.as_ref().map(|a| a.name.as_str()),
+        Some(pkg_name)
+    );
+    assert_eq!(
+        release.asset.as_ref().and_then(|a| a.sha256.as_deref()),
+        Some(sha_arch.as_str())
+    );
+    assert_eq!(
+        release.asset.as_ref().and_then(|a| a.sha256_url.as_deref()),
+        Some(sha_url.as_str())
+    );
+
+    let atom = br#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v2.2.0</id>
+    <updated>2026-12-30T08:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.2.0"/>
+    <title>v2.2.0</title>
+    <content type="html">&lt;p&gt;Arch update&lt;/p&gt;</content>
+  </entry>
+</feed>"#;
+    let parsed_atom = parse_releases_atom(atom, UpdatePlatform::ArchLinuxX64);
+    assert!(parsed_atom.is_ok());
+    let Ok(atom_release) = parsed_atom else {
+        return;
+    };
+    assert_eq!(
+        atom_release.asset.as_ref().map(|a| a.name.as_str()),
+        Some(pkg_name)
+    );
+    assert_eq!(
+        atom_release
+            .asset
+            .as_ref()
+            .and_then(|a| a.sha256_url.as_deref()),
+        Some(sha_url.as_str())
+    );
+
+    let fake_pkg = b"fake-zst-package-bytes".to_vec();
+    let valid_sha = sha256_hex(&fake_pkg);
+    let mut services = TestServices::new(std::env::temp_dir().join("ffc-arch-updater-sha-test"));
+    services.responses.insert(pkg_url.clone(), fake_pkg.clone());
+    services.responses.insert(
+        sha_url.clone(),
+        format!("{}  {pkg_name}\n", "0".repeat(64)).into_bytes(),
+    );
+    let check_release = ReleaseInfo {
+        tag: "v2.2.0".to_owned(),
+        name: "v2.2.0".to_owned(),
+        published_at: None,
+        notes: String::new(),
+        html_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.2.0"
+            .to_owned(),
+        asset: Some(ReleaseAsset {
+            name: pkg_name.to_owned(),
+            download_url: pkg_url,
+            size_bytes: fake_pkg.len() as u64,
+            sha256: None,
+            sha256_url: Some(sha_url.clone()),
+        }),
+    };
+    assert!(download_and_verify_release(&services, &check_release).is_err());
+
+    services
+        .responses
+        .insert(sha_url, format!("{valid_sha}  {pkg_name}\n").into_bytes());
+    assert!(download_and_verify_release(&services, &check_release).is_ok());
+}

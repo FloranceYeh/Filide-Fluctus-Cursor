@@ -28,6 +28,7 @@ optdepends=(
     'kdialog: KDE native file picker dialogs'
     'zenity: GTK native file picker dialogs'
     'xdg-utils: open pack directory from settings'
+    'polkit: in-app Arch Linux package updates via pkexec'
 )
 install=filide-fluctus-cursor.install
 source=()
@@ -68,6 +69,11 @@ package() {
 
     install -Dm755 poc/kwin-effect/build/fluctuscursor.so \
         "$pkgdir/usr/lib/qt6/plugins/kwin/effects/plugins/fluctuscursor.so"
+
+    local kwin_ver
+    kwin_ver="$(LC_ALL=C pacman -Q kwin | awk '{print $2}' | sed -E 's/^[0-9]+://; s/-[^-]+$//')"
+    install -d "$pkgdir/usr/share/filide-fluctus-cursor"
+    printf '%s\n' "$kwin_ver" > "$pkgdir/usr/share/filide-fluctus-cursor/kwin-abi-version"
 
     install -Dm644 assets/app-icon.png \
         "$pkgdir/usr/share/icons/hicolor/256x256/apps/filide-fluctus-cursor.png"

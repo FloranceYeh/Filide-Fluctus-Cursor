@@ -204,6 +204,7 @@ test -L "$VERIFY_DIR/usr/bin/filide-fluctus-cursor" || {
 
 for file_path in \
     "usr/lib/qt6/plugins/kwin/effects/plugins/fluctuscursor.so" \
+    "usr/share/filide-fluctus-cursor/kwin-abi-version" \
     "usr/share/icons/hicolor/256x256/apps/filide-fluctus-cursor.png" \
     "usr/share/applications/filide-fluctus-cursor.desktop" \
     "etc/xdg/autostart/filide-fluctus-cursor-tray.desktop"; do
@@ -212,6 +213,10 @@ for file_path in \
         exit 1
     }
 done
+test -s "$VERIFY_DIR/usr/share/filide-fluctus-cursor/kwin-abi-version" || {
+    echo "error: empty kwin-abi-version metadata file" >&2
+    exit 1
+}
 
 for bin_path in \
     "$VERIFY_DIR/usr/lib/qt6/plugins/kwin/effects/plugins/fluctuscursor.so" \

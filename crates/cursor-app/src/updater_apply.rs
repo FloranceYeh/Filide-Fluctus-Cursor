@@ -1,10 +1,10 @@
 //! Detached update replacement helper (`--apply-update`) and stale artifact cleanup.
 
 use std::fs;
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 use std::path::Path;
 use std::path::PathBuf;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -16,6 +16,8 @@ pub(crate) struct ApplyUpdateArgs {
     pub config: Option<PathBuf>,
     pub wait_pids: Vec<u32>,
     pub relaunch_gui: bool,
+    pub restart_tray_pid: Option<u32>,
+    pub reload_kwin_effect: bool,
 }
 
 pub(crate) fn parse_apply_update_args(args: &[String]) -> Result<ApplyUpdateArgs> {
@@ -24,12 +26,15 @@ pub(crate) fn parse_apply_update_args(args: &[String]) -> Result<ApplyUpdateArgs
     let mut config: Option<PathBuf> = None;
     let mut wait_pids = Vec::new();
     let mut relaunch_gui = false;
+    let mut restart_tray_pid: Option<u32> = None;
+    let mut reload_kwin_effect = false;
 
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
             "--apply-update" => {}
             "--relaunch-gui" => relaunch_gui = true,
+            "--reload-kwin-effect" => reload_kwin_effect = true,
             "--source" => {
                 i += 1;
                 let value = args
@@ -69,6 +74,18 @@ pub(crate) fn parse_apply_update_args(args: &[String]) -> Result<ApplyUpdateArgs
                     wait_pids.push(pid);
                 }
             }
+            "--restart-tray-pid" => {
+                i += 1;
+                let value = args
+                    .get(i)
+                    .context("--restart-tray-pid requires a numeric process ID")?;
+                let pid = value
+                    .parse::<u32>()
+                    .with_context(|| format!("invalid --restart-tray-pid value: {value}"))?;
+                if pid != 0 {
+                    restart_tray_pid = Some(pid);
+                }
+            }
             _ => {}
         }
         i += 1;
@@ -82,6 +99,8 @@ pub(crate) fn parse_apply_update_args(args: &[String]) -> Result<ApplyUpdateArgs
         config,
         wait_pids,
         relaunch_gui,
+        restart_tray_pid,
+        reload_kwin_effect,
     })
 }
 
@@ -222,7 +241,7 @@ fn apply_windows_update(args: ApplyUpdateArgs, timeout: Duration) -> Result<()> 
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn wait_for_pid_unix(pid: u32, timeout: Duration) -> Result<()> {
     let deadline = std::time::Instant::now() + timeout;
     let raw_pid = i32::try_from(pid).context("invalid process ID")?;
@@ -326,7 +345,67 @@ pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
     replace_res
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(any(target_os = "linux", test))]
+fn append_post_update_notice(cache_dir: &Path, suffix: &str) {
+    let notice_path = cache_dir.join("updates").join("post-update-notice.txt");
+    if let Some(parent) = notice_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let existing = fs::read_to_string(&notice_path).unwrap_or_default();
+    let trimmed = existing.trim();
+    let combined = if trimmed.is_empty() {
+        suffix.to_owned()
+    } else {
+        format!("{trimmed}；{suffix}")
+    };
+    let _ = fs::write(notice_path, combined);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
+    anyhow::ensure!(
+        args.target.is_file(),
+        "update target executable is missing: {}",
+        args.target.display()
+    );
+    for pid in args.wait_pids {
+        wait_for_pid_unix(pid, Duration::from_secs(15))?;
+    }
+    if args.reload_kwin_effect {
+        if let Err(err) = cursor_platform_linux::arch_update::reload_kwin_effect() {
+            tracing::warn!(%err, "failed to reload KWin effect after Arch update");
+        }
+    }
+    if let Some(tray_pid) = args.restart_tray_pid {
+        if let Err(err) = cursor_platform_linux::arch_update::restart_tray(tray_pid) {
+            tracing::warn!(%err, tray_pid, "failed to restart KDE tray after Arch update");
+            append_post_update_notice(
+                &cursor_platform::AppPaths::discover().cache_dir,
+                "旧托盘未在超时内退出，请手动重启托盘",
+            );
+        }
+    }
+    if args
+        .source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".pkg.tar.zst"))
+    {
+        let _ = fs::remove_file(&args.source);
+    }
+    if args.relaunch_gui {
+        let mut launch_args = vec!["--gui".to_owned()];
+        if let Some(cfg) = args.config.as_deref() {
+            launch_args.push("--config".to_owned());
+            launch_args.push(cfg.to_string_lossy().into_owned());
+        }
+        cursor_platform_linux::arch_update::spawn_detached_in_scope(&args.target, &launch_args)
+            .context("failed to relaunch updated GUI")?;
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn run_apply_update(_args: ApplyUpdateArgs) -> Result<()> {
     bail!(
         "in-app update replacement is unsupported on {}",
@@ -403,6 +482,9 @@ mod tests {
             "--wait-pid",
             "100",
             "--relaunch-gui",
+            "--restart-tray-pid",
+            "321",
+            "--reload-kwin-effect",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -413,6 +495,8 @@ mod tests {
         assert_eq!(parsed.config, Some(PathBuf::from("cfg.json")));
         assert_eq!(parsed.wait_pids, vec![100, 200]);
         assert!(parsed.relaunch_gui);
+        assert_eq!(parsed.restart_tray_pid, Some(321));
+        assert!(parsed.reload_kwin_effect);
 
         let missing: Vec<String> = ["helper.exe", "--apply-update", "--source", "new.exe"]
             .into_iter()
@@ -449,6 +533,26 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn append_post_update_notice_creates_and_appends() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("ffc_update_notice_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let notice = dir.join("updates").join("post-update-notice.txt");
+
+        append_post_update_notice(&dir, "请手动重启托盘");
+        assert_eq!(fs::read_to_string(&notice)?, "请手动重启托盘");
+
+        fs::write(&notice, "已更新至 v2.2.2\n")?;
+        append_post_update_notice(&dir, "旧托盘未在超时内退出，请手动重启托盘");
+        assert_eq!(
+            fs::read_to_string(&notice)?,
+            "已更新至 v2.2.2；旧托盘未在超时内退出，请手动重启托盘"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_update_preserves_target_on_timeout_and_rolls_back_failed_launch() -> Result<()> {
@@ -460,6 +564,8 @@ mod tests {
             config: None,
             wait_pids: vec![std::process::id()],
             relaunch_gui: true,
+            restart_tray_pid: None,
+            reload_kwin_effect: false,
         };
         let mut invalid = [0u8; 64];
         invalid[..2].copy_from_slice(b"MZ");

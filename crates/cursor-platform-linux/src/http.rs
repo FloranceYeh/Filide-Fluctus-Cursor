@@ -188,11 +188,21 @@ fn curl_fetch_once(
         "=https",
         "--connect-timeout",
         "15",
-        "--max-time",
-        "25",
         "--user-agent",
         "FilideFluctusCursor/1.6",
     ]);
+    if max_bytes > 2 * 1024 * 1024 {
+        cmd.args([
+            "--max-time",
+            "300",
+            "--speed-time",
+            "30",
+            "--speed-limit",
+            "1024",
+        ]);
+    } else {
+        cmd.args(["--max-time", "25"]);
+    }
     if github_raw_api {
         cmd.args([
             "-H",
