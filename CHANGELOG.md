@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-12-30
+
+### Added
+- **Markdown release notes rendering (#66)**: Added a dependency-free Markdown parser and MD3 renderer in the update card supporting headings, nested lists, block quotes, fenced code blocks, horizontal rules, inline emphasis/code, safe `http`/`https` link validation, and compact labels for GitHub PR/Issue/Compare URLs.
+- **Context state quick test strip (#65)**: Added a contextual test strip under Event Animations → Context State with hover/select/drag widgets (`Wait`/`Progress`, `Pointer`, read-only selectable text, spring-back drag slider) and a quick jump button to Preview.
+
+### Fixed
+- **Context test strip alignment & tooltip (#65)**: Aligned labels, test widgets, and the Preview jump button on the same horizontal midline, removed the duplicate hover tooltip on the text-selecting input, and widened the text-select box and drag test track to 200px.
+
 ## [2.3.0] - 2026-12-29
 
 ### Added
