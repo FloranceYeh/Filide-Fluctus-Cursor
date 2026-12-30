@@ -922,7 +922,7 @@ fn install_release_update(
             "--source".to_owned(),
             staged_pkg.display().to_string(),
             "--target".to_owned(),
-            "/usr/bin/Filide-Fluctus-Cursor".to_owned(),
+            current_exe.display().to_string(),
             "--config".to_owned(),
             config_path.display().to_string(),
             "--wait-pid".to_owned(),

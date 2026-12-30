@@ -444,6 +444,7 @@ pub fn find_running_tray_pid() -> Option<u32> {
 
 #[cfg(target_os = "linux")]
 pub fn spawn_detached_in_scope(program: &Path, args: &[String]) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
 
     let mut cmd = if crate::http::command_exists("systemd-run") {
@@ -454,7 +455,7 @@ pub fn spawn_detached_in_scope(program: &Path, args: &[String]) -> std::io::Resu
         c
     } else {
         let mut c = Command::new(program);
-        c.args(args);
+        c.args(args).process_group(0);
         c
     };
     cmd.stdin(Stdio::null())

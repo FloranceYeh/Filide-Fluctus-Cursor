@@ -402,6 +402,22 @@ pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
         cursor_platform_linux::arch_update::spawn_detached_in_scope(&args.target, &launch_args)
             .context("failed to relaunch updated GUI")?;
     }
+    // Remove the copied helper binary and its staging directory (safe on Linux while running).
+    if let Ok(exe) = std::env::current_exe() {
+        if exe
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "ffc-updater-helper")
+        {
+            let _ = fs::remove_file(&exe);
+            if let Some(dir) = exe.parent() {
+                let _ = fs::remove_dir(dir);
+            }
+        }
+    }
+    if let Some(dir) = args.source.parent() {
+        let _ = fs::remove_dir(dir);
+    }
     Ok(())
 }
 
