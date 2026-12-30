@@ -525,6 +525,69 @@ fn default_overlay_stroke() -> f32 {
     2.2
 }
 
+/// Maps normalized global progress `u` into an optional layer `[start, end]` time window.
+/// Returns `None` when `u` lies outside the window (or if the window bounds are invalid).
+pub fn window_progress(window: Option<[f32; 2]>, u: f32) -> Option<f32> {
+    let u = u.clamp(0.0, 1.0);
+    let Some([start, end]) = window else {
+        return Some(u);
+    };
+    if !start.is_finite() || !end.is_finite() || start >= end {
+        return None;
+    }
+    if u < start || u > end {
+        return None;
+    }
+    Some(((u - start) / (end - start)).clamp(0.0, 1.0))
+}
+
+fn validate_window(window: Option<[f32; 2]>, owner: &str) -> Result<(), String> {
+    let Some([start, end]) = window else {
+        return Ok(());
+    };
+    if !start.is_finite()
+        || !end.is_finite()
+        || !(0.0..=1.0).contains(&start)
+        || !(0.0..=1.0).contains(&end)
+        || start >= end
+    {
+        return Err(format!(
+            "{owner} window must satisfy 0.0 <= start < end <= 1.0"
+        ));
+    }
+    Ok(())
+}
+
+/// Per-layer dynamic animation channels evaluated on an overlay path's local window progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayChannel {
+    Progress,
+    Opacity,
+    TrackOpacity,
+    StrokeScale,
+    TrimStart,
+    TrimEnd,
+    TranslateX,
+    TranslateY,
+    RotateDeg,
+    Scale,
+}
+
+impl OverlayChannel {
+    fn validation_channel(self) -> MotionChannel {
+        match self {
+            Self::Progress | Self::TrimStart | Self::TrimEnd => MotionChannel::OverlayProgress,
+            Self::Opacity | Self::TrackOpacity => MotionChannel::OverlayOpacity,
+            Self::StrokeScale => MotionChannel::StrokeScale,
+            Self::TranslateX => MotionChannel::TranslateScreenX,
+            Self::TranslateY => MotionChannel::TranslateScreenY,
+            Self::RotateDeg => MotionChannel::RotateDeg,
+            Self::Scale => MotionChannel::ScaleUniform,
+        }
+    }
+}
+
 /// Declarative vector overlay path (progress ring, charge bar, beam, or accretion disk).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OverlayPathSpec {
@@ -552,6 +615,10 @@ pub struct OverlayPathSpec {
     pub trim_end: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wave: Option<WaveSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tracks: BTreeMap<OverlayChannel, ChannelTrack>,
 }
 
 impl OverlayPathSpec {
@@ -607,7 +674,18 @@ impl OverlayPathSpec {
         if let Some(wave) = &self.wave {
             wave.validate(MotionChannel::OverlayProgress)?;
         }
+        validate_window(self.window, "overlay_path")?;
+        for (channel, track) in &self.tracks {
+            track.validate(channel.validation_channel())?;
+        }
         Ok(())
+    }
+
+    /// Samples an optional per-layer dynamic channel at normalized local progress `local_u`.
+    pub fn sample_channel(&self, channel: OverlayChannel, local_u: f32) -> Option<f32> {
+        let track = self.tracks.get(&channel)?;
+        let value = track.sample_normalized(local_u);
+        value.is_finite().then_some(value)
     }
 }
 
@@ -679,6 +757,8 @@ pub struct EmitterSpec {
     pub gravity_y: f32,
     #[serde(default)]
     pub seed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<[f32; 2]>,
 }
 
 impl EmitterSpec {
@@ -712,6 +792,7 @@ impl EmitterSpec {
         if !(0.1..=16.0).contains(&self.size_start) || !(0.0..=16.0).contains(&self.size_end) {
             return Err("emitter size_start/size_end out of range".to_owned());
         }
+        validate_window(self.window, "emitter")?;
         Ok(())
     }
 }

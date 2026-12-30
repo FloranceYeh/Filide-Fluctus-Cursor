@@ -1,8 +1,8 @@
 use cursor_core::presentation::CometBounds;
 use cursor_core::{
-    ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterShape, MotionPivot,
-    MotionStyle, OverlayCap, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd,
-    PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
+    window_progress, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterShape,
+    MotionPivot, MotionStyle, OverlayCap, OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace,
+    PackBitmap, PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -1113,7 +1113,18 @@ fn draw_overlays_and_emitters(
     let mut paint = Paint::default();
 
     for overlay in transform.overlays {
-        if overlay.spec.layer != layer || overlay.opacity <= 0.001 {
+        if overlay.spec.layer != layer {
+            continue;
+        }
+        let Some(local_u) = window_progress(overlay.spec.window, overlay.progress) else {
+            continue;
+        };
+        let layer_opacity = overlay
+            .spec
+            .sample_channel(OverlayChannel::Opacity, local_u)
+            .map_or(1.0, |v| v.clamp(0.0, 1.0));
+        let effective_opacity = overlay.opacity * layer_opacity;
+        if effective_opacity <= 0.001 {
             continue;
         }
         let base_rot = if overlay.spec.space == OverlaySpace::Local {
@@ -1122,8 +1133,24 @@ fn draw_overlays_and_emitters(
             0.0
         };
         let lt = overlay.spec.transform;
-        let rotation_rad = base_rot + lt.rotate_deg.to_radians();
-        let draw_size = size * lt.scale;
+        let dyn_tx = overlay
+            .spec
+            .sample_channel(OverlayChannel::TranslateX, local_u)
+            .unwrap_or(0.0);
+        let dyn_ty = overlay
+            .spec
+            .sample_channel(OverlayChannel::TranslateY, local_u)
+            .unwrap_or(0.0);
+        let dyn_rot = overlay
+            .spec
+            .sample_channel(OverlayChannel::RotateDeg, local_u)
+            .unwrap_or(0.0);
+        let dyn_scale = overlay
+            .spec
+            .sample_channel(OverlayChannel::Scale, local_u)
+            .map_or(1.0, |v| v.clamp(0.05, 8.0));
+        let rotation_rad = base_rot + (lt.rotate_deg + dyn_rot).to_radians();
+        let draw_size = size * lt.scale * dyn_scale;
         let world_off = if overlay.spec.space == OverlaySpace::World {
             overlay.offset * density
         } else {
@@ -1135,8 +1162,8 @@ fn draw_overlays_and_emitters(
             Vec2::ZERO
         };
         let spec_off = Vec2::new(
-            overlay.spec.offset[0] + lt.translate[0],
-            overlay.spec.offset[1] + lt.translate[1],
+            overlay.spec.offset[0] + lt.translate[0] + dyn_tx,
+            overlay.spec.offset[1] + lt.translate[1] + dyn_ty,
         ) * size;
         let spec_off = if base_rot.abs() > 1e-5 {
             Vec2::from_angle(base_rot).rotate(spec_off)
@@ -1149,15 +1176,32 @@ fn draw_overlays_and_emitters(
             OverlayCap::Butt => LineCap::Butt,
             OverlayCap::Square => LineCap::Square,
         };
+        let stroke_scale = overlay
+            .spec
+            .sample_channel(OverlayChannel::StrokeScale, local_u)
+            .map_or(1.0, |v| v.clamp(0.05, 8.0));
         let stroke = Stroke {
-            width: (overlay.spec.stroke_width * size).max(0.5),
+            width: (overlay.spec.stroke_width * stroke_scale * size).max(0.5),
             line_cap,
             line_join: LineJoin::Round,
             ..Default::default()
         };
-        let t_start = overlay.spec.trim_start.clamp(0.0, 1.0);
-        let t_end = overlay.spec.trim_end.clamp(t_start, 1.0);
-        if overlay.spec.track_opacity > 0.001 {
+        let t_start = overlay
+            .spec
+            .sample_channel(OverlayChannel::TrimStart, local_u)
+            .unwrap_or(overlay.spec.trim_start)
+            .clamp(0.0, 1.0);
+        let t_end = overlay
+            .spec
+            .sample_channel(OverlayChannel::TrimEnd, local_u)
+            .unwrap_or(overlay.spec.trim_end)
+            .clamp(t_start, 1.0);
+        let track_opacity = overlay
+            .spec
+            .sample_channel(OverlayChannel::TrackOpacity, local_u)
+            .unwrap_or(overlay.spec.track_opacity)
+            .clamp(0.0, 1.0);
+        if track_opacity > 0.001 {
             if let Some(path) = build_overlay_subpath(
                 &overlay.spec,
                 origin,
@@ -1166,16 +1210,20 @@ fn draw_overlays_and_emitters(
                 t_start,
                 t_end,
             ) {
-                let alpha =
-                    (255.0 * transform.opacity * overlay.opacity * overlay.spec.track_opacity)
-                        .round()
-                        .clamp(0.0, 255.0) as u8;
+                let alpha = (255.0 * transform.opacity * effective_opacity * track_opacity)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(r, g, b, alpha);
                 target.stroke_path(&path, &paint, &stroke, xf, None);
                 expand_transformed_bounds(dirty, path.bounds(), xf, stroke.width + 1.0);
             }
         }
-        let cur_end = t_start + (t_end - t_start) * overlay.overlay_progress.clamp(0.0, 1.0);
+        let effective_progress = overlay
+            .spec
+            .sample_channel(OverlayChannel::Progress, local_u)
+            .unwrap_or(overlay.overlay_progress)
+            .clamp(0.0, 1.0);
+        let cur_end = t_start + (t_end - t_start) * effective_progress;
         if cur_end > t_start + 1e-4 {
             if let Some(path) = build_overlay_subpath(
                 &overlay.spec,
@@ -1185,7 +1233,7 @@ fn draw_overlays_and_emitters(
                 t_start,
                 cur_end,
             ) {
-                let alpha = (255.0 * transform.opacity * overlay.opacity)
+                let alpha = (255.0 * transform.opacity * effective_opacity)
                     .round()
                     .clamp(0.0, 255.0) as u8;
                 paint.set_color_rgba8(r, g, b, alpha);
@@ -1199,6 +1247,9 @@ fn draw_overlays_and_emitters(
         if emitter.spec.layer != layer || emitter.opacity <= 0.001 {
             continue;
         }
+        let Some(u) = window_progress(emitter.spec.window, emitter.progress) else {
+            continue;
+        };
         let base_rot = if emitter.spec.space == OverlaySpace::Local {
             local_rotation_rad
         } else {
@@ -1227,7 +1278,6 @@ fn draw_overlays_and_emitters(
             spec_off
         };
         let origin = center + world_off + anchor_off + spec_off;
-        let u = emitter.progress.clamp(0.0, 1.0);
         let alpha = (255.0 * transform.opacity * emitter.opacity)
             .round()
             .clamp(0.0, 255.0) as u8;

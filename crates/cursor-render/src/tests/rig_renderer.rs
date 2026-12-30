@@ -787,6 +787,8 @@ fn v3_overlay_arc_with_wave_renders_and_respects_progress() -> Result<(), Render
             phase: 0.0,
             decay: 0.0,
         }),
+        window: None,
+        tracks: std::collections::BTreeMap::new(),
     };
 
     let half = [ActiveOverlay {
@@ -860,6 +862,7 @@ fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderEr
             size_end: 1.5,
             gravity_y: 0.0,
             seed: 42,
+            window: None,
         },
     }];
 
@@ -894,6 +897,142 @@ fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderEr
     assert!(
         tilted_cov < rest_cov,
         "faux-3D rotate_y_deg should foreshorten the cursor silhouette"
+    );
+    Ok(())
+}
+
+#[test]
+fn layer_window_and_stroke_scale_channel_control_visibility_and_thickness(
+) -> Result<(), RenderError> {
+    use crate::transform::ActiveOverlay;
+    use cursor_core::{
+        window_progress, ChannelTrack, OverlayCap, OverlayChannel, OverlayLayer, OverlayPathSpec,
+        OverlayShape,
+    };
+    use std::collections::BTreeMap;
+
+    assert_eq!(window_progress(None, 0.4), Some(0.4));
+    assert_eq!(window_progress(Some([0.2, 0.8]), 0.1), None);
+    assert_eq!(window_progress(Some([0.2, 0.8]), 0.9), None);
+    let mid = window_progress(Some([0.2, 0.8]), 0.5).unwrap_or(-1.0);
+    assert!((mid - 0.5).abs() < 1e-5);
+
+    let mut renderer = RigVectorRenderer::new(160, 160, ThemeVariant::Dark)?;
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    let base_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+
+    let mut tracks = BTreeMap::new();
+    tracks.insert(
+        OverlayChannel::StrokeScale,
+        ChannelTrack {
+            keys: vec![[0.0, 1.0], [1.0, 3.0]],
+            wave: None,
+            input: None,
+            range: None,
+            interpolation: cursor_core::Interpolation::Linear,
+            amount: None,
+            when: None,
+        },
+    );
+    let spec = OverlayPathSpec {
+        shape: OverlayShape::Arc {
+            radius: 26.0,
+            start_deg: -90.0,
+            sweep_deg: 360.0,
+            squash_y: 1.0,
+            tilt_deg: 0.0,
+        },
+        layer: OverlayLayer::Behind,
+        space: cursor_core::OverlaySpace::Cursor,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 0.0],
+        transform: Default::default(),
+        stroke_width: 2.0,
+        track_opacity: 0.0,
+        cap: OverlayCap::Round,
+        trim_start: 0.0,
+        trim_end: 1.0,
+        wave: None,
+        window: Some([0.2, 0.8]),
+        tracks,
+    };
+    assert!(spec.validate().is_ok());
+
+    let outside = [ActiveOverlay {
+        offset: Vec2::ZERO,
+        progress: 0.1,
+        overlay_progress: 1.0,
+        opacity: 1.0,
+        spec: spec.clone(),
+    }];
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            overlays: &outside,
+            ..Default::default()
+        },
+    )?;
+    let outside_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+    assert_eq!(
+        outside_cov, base_cov,
+        "overlay must not render outside its window"
+    );
+
+    let start_win = [ActiveOverlay {
+        offset: Vec2::ZERO,
+        progress: 0.2,
+        overlay_progress: 1.0,
+        opacity: 1.0,
+        spec: spec.clone(),
+    }];
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            overlays: &start_win,
+            ..Default::default()
+        },
+    )?;
+    let thin_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+
+    let end_win = [ActiveOverlay {
+        offset: Vec2::ZERO,
+        progress: 0.8,
+        overlay_progress: 1.0,
+        opacity: 1.0,
+        spec,
+    }];
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            overlays: &end_win,
+            ..Default::default()
+        },
+    )?;
+    let thick_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+
+    assert!(
+        thin_cov > base_cov,
+        "overlay should render inside its window"
+    );
+    assert!(
+        thick_cov > thin_cov,
+        "stroke_scale=3.0 should cover more pixels than stroke_scale=1.0"
     );
     Ok(())
 }
