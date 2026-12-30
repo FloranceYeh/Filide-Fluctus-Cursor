@@ -1500,9 +1500,15 @@ impl CursorRenderer for RigVectorRenderer {
             let motion_rot = (transform.motion_sample.rotate_deg
                 + transform.center_sample.rotate_deg)
                 .to_radians();
+            let rest_axis_angle = if is_radial {
+                0.0
+            } else {
+                let front = -rig.axis;
+                front.y.atan2(front.x) + std::f32::consts::FRAC_PI_2
+            };
             (
                 pose.rotate_point(rig.center) - rig.hotspot,
-                unified_angle + motion_rot,
+                rest_axis_angle + unified_angle + motion_rot,
             )
         };
         if transform.has_screen_effects() {
