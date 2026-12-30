@@ -246,3 +246,142 @@ fn only_native_move_size_uses_the_drag_owner() {
     info.hwndMoveSize = owner;
     assert_eq!(move_size_target(&info), Some(owner));
 }
+
+#[test]
+fn fullscreen_detection_excludes_maximized_decorated_windows() {
+    let issue_monitor = (0, 0, 1707, 1067);
+    let fhd_monitor = (0, 0, 1920, 1080);
+
+    // Edge / Chrome maximized with auto-hidden taskbar (exact bounds and ±8px frame bounds).
+    assert!(!is_fullscreen_window_candidate(
+        "Chrome_WidgetWin_1",
+        0x17CF_0000,
+        true,
+        issue_monitor,
+        issue_monitor,
+    ));
+    assert!(!is_fullscreen_window_candidate(
+        "Chrome_WidgetWin_1",
+        0x17CF_0000,
+        true,
+        (-8, -8, 1928, 1088),
+        fhd_monitor,
+    ));
+    // Electron / Codex custom title bar maximized window.
+    assert!(!is_fullscreen_window_candidate(
+        "Chrome_WidgetWin_1",
+        0x15C7_0000,
+        true,
+        issue_monitor,
+        issue_monitor,
+    ));
+    // Maximized resizable frameless window (`WS_MAXIMIZE | WS_THICKFRAME`).
+    assert!(!is_fullscreen_window_candidate(
+        "CustomWindow",
+        STYLE_MAXIMIZE | STYLE_THICKFRAME,
+        true,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // Maximized fixed-size window with caption (`WS_MAXIMIZE | WS_CAPTION`).
+    assert!(!is_fullscreen_window_candidate(
+        "CustomWindow",
+        STYLE_MAXIMIZE | STYLE_CAPTION,
+        true,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // `IsZoomed` alone without the `WS_MAXIMIZE` style bit on a captioned window.
+    assert!(!is_fullscreen_window_candidate(
+        "Chrome_WidgetWin_1",
+        STYLE_CAPTION,
+        true,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // Maximized UWP `ApplicationFrameWindow`.
+    assert!(!is_fullscreen_window_candidate(
+        "ApplicationFrameWindow",
+        0x15CF_0000,
+        true,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+}
+
+#[test]
+fn fullscreen_detection_preserves_true_fullscreen_windows() {
+    let fhd_monitor = (0, 0, 1920, 1080);
+
+    // Browser / Electron F11 fullscreen strips `WS_CAPTION` and `WS_THICKFRAME`.
+    assert!(is_fullscreen_window_candidate(
+        "Chrome_WidgetWin_1",
+        0x1400_0000,
+        false,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // Borderless fullscreen game or screenshot overlay (`WS_POPUP | WS_VISIBLE`).
+    assert!(is_fullscreen_window_candidate(
+        "Qt51514QWindowIcon",
+        0x9000_0000,
+        false,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // Borderless popup game carrying `WS_MAXIMIZE` without caption or thick frame.
+    assert!(is_fullscreen_window_candidate(
+        "GameWindowClass",
+        0x9100_0000,
+        true,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // Popup with `WS_BORDER` (0x0080_0000) only must not be confused with `WS_CAPTION` (0x00C0_0000).
+    assert!(is_fullscreen_window_candidate(
+        "GameWindowClass",
+        0x9180_0000,
+        true,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // True fullscreen UWP `ApplicationFrameWindow`.
+    assert!(is_fullscreen_window_candidate(
+        "ApplicationFrameWindow",
+        0x14CF_0000,
+        false,
+        fhd_monitor,
+        fhd_monitor,
+    ));
+    // Desktop and taskbar classes remain ignored even when spanning the monitor.
+    for cls in [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+    ] {
+        assert!(!is_fullscreen_window_candidate(
+            cls,
+            0x9000_0000,
+            false,
+            fhd_monitor,
+            fhd_monitor,
+        ));
+    }
+    // Window leaving an auto-hide taskbar strip uncovered is not fullscreen.
+    assert!(!is_fullscreen_window_candidate(
+        "Chrome_WidgetWin_1",
+        0x1400_0000,
+        false,
+        (0, 0, 1920, 1078),
+        fhd_monitor,
+    ));
+    // Degenerate rectangles are ignored.
+    assert!(!is_fullscreen_window_candidate(
+        "GameWindowClass",
+        0x9000_0000,
+        false,
+        (0, 0, 0, 0),
+        fhd_monitor,
+    ));
+}
