@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - 2026-12-30
+
+### Added
+- **Release automation**: Added a workflow that opens release pull requests with AI-generated changelogs.
+
+### Changed
+- **Windows tray icon**: Simplified tray icon visibility handling with `Result::inspect`.
+
+### Fixed
+- **Windows startup and relaunch**: Retry tray icon creation if it fails at startup, and bring the settings window to the foreground when the app is relaunched (#73).
+
 ## [2.4.0] - 2026-12-30
 
 ### Added
