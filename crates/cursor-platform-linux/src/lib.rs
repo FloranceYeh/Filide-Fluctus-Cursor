@@ -9,6 +9,7 @@ pub mod cursor_map;
 pub mod http;
 pub mod services;
 pub mod session;
+pub mod single_instance;
 pub mod wayland;
 pub mod x11;
 

@@ -1705,6 +1705,12 @@ impl eframe::App for SettingsApp {
                 Some(SettingsCommand::Focus) => {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    #[cfg(target_os = "linux")]
+                    if !ctx.input(|i| i.focused) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                            egui::UserAttentionType::Informational,
+                        ));
+                    }
                 }
                 Some(SettingsCommand::ToggleTheme) => {
                     if self.is_config_ready() {

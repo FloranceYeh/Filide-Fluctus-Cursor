@@ -5,13 +5,23 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
+#include <QLockFile>
 #include <QMenu>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QString>
+
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <cstring>
 
 namespace
 {
@@ -19,6 +29,72 @@ const QString kEffectName = QStringLiteral("fluctuscursor");
 const QString kKWinService = QStringLiteral("org.kde.KWin");
 const QString kEffectsPath = QStringLiteral("/Effects");
 const QString kEffectsInterface = QStringLiteral("org.kde.kwin.Effects");
+constexpr qint64 kOpenDebounceMs = 400;
+
+QString runtimeDir()
+{
+    const QString xdg = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!xdg.isEmpty() && QDir(xdg).exists()) {
+        return xdg;
+    }
+    const QString fallback =
+        QDir::tempPath() + QStringLiteral("/filide-fluctus-cursor-%1").arg(::getuid());
+    QDir().mkpath(fallback);
+    ::chmod(fallback.toLocal8Bit().constData(), 0700);
+    return fallback;
+}
+
+bool focusExistingSettingsWindow()
+{
+    const QByteArray sockPath =
+        (runtimeDir() + QStringLiteral("/filide-fluctus-cursor-gui.sock")).toLocal8Bit();
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (sockPath.size() >= static_cast<int>(sizeof(addr.sun_path))) {
+        return false;
+    }
+    std::memcpy(addr.sun_path, sockPath.constData(), static_cast<size_t>(sockPath.size()) + 1);
+
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        return false;
+    }
+    timeval tv{};
+    tv.tv_usec = 200000;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    bool sent = false;
+    if (::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) == 0) {
+        static constexpr char kFocusMsg[] = "FOCUS\n";
+        const ssize_t written = ::write(fd, kFocusMsg, sizeof(kFocusMsg) - 1);
+        sent = written == static_cast<ssize_t>(sizeof(kFocusMsg) - 1);
+    }
+    ::close(fd);
+    return sent;
+}
+
+bool startSettingsProcess(const QString &binary, const QString &activationToken)
+{
+    const QString systemdRun = QStandardPaths::findExecutable(QStringLiteral("systemd-run"));
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    if (!activationToken.isEmpty()) {
+        env.insert(QStringLiteral("XDG_ACTIVATION_TOKEN"), activationToken);
+    }
+
+    QProcess process;
+    process.setProcessEnvironment(env);
+    if (!systemdRun.isEmpty()) {
+        process.setProgram(systemdRun);
+        process.setArguments({QStringLiteral("--user"), QStringLiteral("--scope"),
+                              QStringLiteral("--collect"), QStringLiteral("--"), binary,
+                              QStringLiteral("--gui")});
+    } else {
+        process.setProgram(binary);
+        process.setArguments({QStringLiteral("--gui")});
+    }
+    return process.startDetached();
+}
 
 QString settingsBinary()
 {
@@ -121,6 +197,12 @@ int main(int argc, char **argv)
     app.setApplicationDisplayName(QStringLiteral("Filide Fluctus Cursor"));
     app.setQuitOnLastWindowClosed(false);
 
+    QLockFile lockFile(runtimeDir() + QStringLiteral("/fluctus-cursor-tray.lock"));
+    lockFile.setStaleLockTime(0);
+    if (!lockFile.tryLock(100)) {
+        return 0;
+    }
+
     const QString icon = iconPath();
 
     KStatusNotifierItem item(QStringLiteral("fluctus-cursor-tray"));
@@ -160,7 +242,15 @@ int main(int argc, char **argv)
     QObject::connect(menu, &QMenu::aboutToShow, &app, refreshToggle);
     refreshToggle();
 
-    QObject::connect(openAction, &QAction::triggered, &app, [&item]() {
+    QElapsedTimer lastOpenTimer;
+    QObject::connect(openAction, &QAction::triggered, &app, [&item, &lastOpenTimer]() {
+        if (lastOpenTimer.isValid() && lastOpenTimer.elapsed() < kOpenDebounceMs) {
+            return;
+        }
+        lastOpenTimer.start();
+        if (focusExistingSettingsWindow()) {
+            return;
+        }
         const QString binary = settingsBinary();
         if (binary.isEmpty()) {
             item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
@@ -168,7 +258,12 @@ int main(int argc, char **argv)
                              QStringLiteral("dialog-information"));
             return;
         }
-        QProcess::startDetached(binary, {QStringLiteral("--gui")});
+        const QString token = item.providedToken();
+        if (!startSettingsProcess(binary, token)) {
+            item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
+                             QStringLiteral("无法启动设置程序 Filide-Fluctus-Cursor"),
+                             QStringLiteral("dialog-warning"));
+        }
     });
 
     QObject::connect(toggleAction, &QAction::triggered, &app, [&item, refreshToggle]() {

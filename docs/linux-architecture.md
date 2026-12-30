@@ -233,6 +233,7 @@ qdbus6 org.kde.KWin /Effects isEffectLoaded fluctuscursor
 - 托盘查找设置程序的顺序：`FLUCTUS_CURSOR_APP` → `PATH` 中的 `Filide-Fluctus-Cursor` → `~/.local/bin/Filide-Fluctus-Cursor`。
 - **ABI 绑定**：KWin 效果插件与 KWin 版本绑定（当前为 6.8.4），升级 KWin 后需重新构建并安装 `fluctuscursor.so`。
 - **热替换限制**：Qt 会把已加载的插件 `.so` 保留在运行中的 `kwin_wayland` 内存里；替换磁盘上的插件文件后，`unloadEffect`/`loadEffect` 仍使用旧代码，需重启 KWin 或重新登录才生效。引擎是每次加载效果时新起的进程，重新加载效果即可生效。
+- **单实例与窗口激活**：Linux `--gui` 通过 `$XDG_RUNTIME_DIR/filide-fluctus-cursor-gui.lock` 与 `filide-fluctus-cursor-gui.sock` 维持单实例，重复启动或导入 `.ffcpack`/`.ffmpack` 时转发 `FOCUS`/`IMPORT` 到已有窗口（Wayland 下附带 `RequestUserAttention` 触发 `xdg_activation_v1`）。KDE 托盘使用 `fluctus-cursor-tray.lock` 防多开，对「打开设置」做 400 ms 防抖并优先向现有 GUI socket 发 `FOCUS`，需要新建进程时优先通过 `systemd-run --user --scope --collect` 放入独立 scope，避免退出托盘（`KillMode=control-group`）连带结束设置窗口。
 - 本路线仅在 KDE Plasma 6 Wayland 下可用；X11 等其他会话使用共享 GUI、X11 原型运行时或原生后端路线。
 
 ### 实机验收记录（2026-12-28，Arch Linux + KDE Plasma 6 Wayland）
