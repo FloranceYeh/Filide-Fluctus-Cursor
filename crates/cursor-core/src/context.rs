@@ -2,7 +2,7 @@
 use crate::motion_pack::ResolvedMotion;
 use crate::{
     ButtonMask, Config, CursorKind, CursorSnapshot, MotionEventKind, MotionPivot, MotionRegistry,
-    MotionSample,
+    MotionSample, PlaybackDirection, PlaybackHold, PlaybackRepeat,
 };
 use std::collections::BTreeMap;
 
@@ -99,8 +99,31 @@ impl ContextPlayer {
             self.playing = slot;
         }
         let binding = self.bindings.get(slot?)?;
-        let period = f64::from(binding.float("period_ms", 1200.0).clamp(100.0, 60000.0)) / 1000.0;
-        let u = ((now - self.entered) / period).rem_euclid(1.0) as f32;
+        let pb = binding.motion.effective_playback();
+        let fallback_ms = binding.float("period_ms", 1200.0).clamp(100.0, 60000.0);
+        let period_ms = binding.float(
+            "duration_ms",
+            pb.duration_ms.map_or(fallback_ms, |ms| ms as f32),
+        );
+        let period = f64::from(period_ms.clamp(40.0, 60000.0)) / 1000.0;
+        let elapsed = (now - self.entered).max(0.0);
+        let loop_mode = binding.motion.playback.is_none() || pb.repeat == PlaybackRepeat::Loop;
+        let t = if loop_mode {
+            (elapsed / period).rem_euclid(1.0) as f32
+        } else if elapsed >= period {
+            if pb.hold == PlaybackHold::End {
+                1.0
+            } else {
+                return None;
+            }
+        } else {
+            (elapsed / period) as f32
+        };
+        let u = match pb.direction {
+            PlaybackDirection::Normal => t,
+            PlaybackDirection::Reverse => 1.0 - t,
+            PlaybackDirection::Alternate => 1.0 - (2.0 * t - 1.0).abs(),
+        };
         Some((
             binding.motion.sample(u, &binding.params),
             binding.motion.pivot,

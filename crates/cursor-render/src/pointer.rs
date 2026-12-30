@@ -170,8 +170,22 @@ impl PointerAnimator {
                 .filter(|m| config.scroll.enabled && m.operator.is_none() && !m.channels.is_empty())
             {
                 if snap.wheel_delta != 0 && !force_upright {
-                    self.scroll_player
-                        .trigger(360, snap.wheel_delta.signum() as f32);
+                    let mut pb = motion.effective_playback();
+                    let params = config.effective_motion_params(motion);
+                    let duration_ms = match params.get("duration_ms") {
+                        Some(cursor_core::ParamValue::Float(v)) if v.is_finite() => {
+                            v.round().clamp(40.0, 10000.0) as u32
+                        }
+                        _ => pb.duration_ms.unwrap_or(360).clamp(40, 10000),
+                    };
+                    pb.duration_ms = Some(duration_ms);
+                    pb.hold = cursor_core::PlaybackHold::None;
+                    pb.repeat = cursor_core::PlaybackRepeat::Once;
+                    self.scroll_player.trigger_with_playback(
+                        duration_ms,
+                        snap.wheel_delta.signum() as f32,
+                        pb,
+                    );
                 }
                 if let Some((u, sign)) = self.scroll_player.step(dt) {
                     let mut sample = motion.sample(u, &config.effective_motion_params(motion));
