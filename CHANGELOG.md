@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] - 2026-12-30
+
+### Added
+- **Marketplace download stats & popularity ranking (#68)**: Added background loading and local caching for community `stats.json` (from the rolling `packs-dist` release), Release-first pack downloads with SHA-256/size verification and raw/external fallback, per-pack download counts, a Default/Popular sort toggle with `#N` rank badges, and cumulative app download stats on the About page.
+
+### Fixed
+- **Release workflow changelog extraction**: Fixed a variable assignment order bug in `.github/workflows/release.yml` where `$notes` was never assigned inside the changelog match loop, causing GitHub Releases to fall back to auto-generated commit notes instead of reading `CHANGELOG.zh-CN.md` / `CHANGELOG.md`.
+
 ## [2.3.1] - 2026-12-30
 
 ### Added
