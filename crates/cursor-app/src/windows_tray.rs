@@ -165,9 +165,8 @@ impl TrayController {
                     if let Some(ic) = icon {
                         builder = builder.with_icon(ic.clone());
                     }
-                    builder.build().map(|t| {
+                    builder.build().inspect(|t| {
                         let _ = t.set_visible(visible);
-                        t
                     })
                 };
                 let mut retry_attempt: u32 = 0;
