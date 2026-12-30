@@ -227,6 +227,20 @@ impl ContextStateTab {
             Self::Busy => "系统处于等待或后台处理光标时持续播放",
         }
     }
+
+    pub(crate) const fn needs_test_strip(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    pub(crate) const fn preview_cursor_kind(self) -> CursorKind {
+        match self {
+            Self::Idle => CursorKind::Normal,
+            Self::Dragging => CursorKind::Grabbing,
+            Self::TextSelecting => CursorKind::Text,
+            Self::HoverLink => CursorKind::Pointer,
+            Self::Busy => CursorKind::Wait,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,6 +314,7 @@ struct SettingsApp {
     button_tab: ButtonAnimTab,
     button_event_tab: ButtonEventSubTab,
     context_state_tab: ContextStateTab,
+    context_drag_test_pos: f32,
     #[cfg(windows)]
     fp_tab: FingerprintTab,
     #[cfg(target_os = "macos")]
@@ -493,6 +508,7 @@ impl SettingsApp {
             button_tab: ButtonAnimTab::Left,
             button_event_tab: ButtonEventSubTab::Click,
             context_state_tab: ContextStateTab::Idle,
+            context_drag_test_pos: 0.5,
             #[cfg(windows)]
             fp_tab: FingerprintTab::Custom,
             #[cfg(target_os = "macos")]
