@@ -509,6 +509,67 @@ impl SettingsApp {
                         }
                     }
                 }
+
+                ui.add_space(6.0);
+                if outlined_action_button(
+                    ui,
+                    "打开拓展包目录",
+                    egui::vec2(ui.available_width(), 32.0),
+                    10,
+                    tokens,
+                    true,
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("在文件管理器中打开本地光标包与动效包目录")
+                .clicked()
+                {
+                    let dir = app.packs_dir.clone();
+                    if let Err(err) = std::fs::create_dir_all(&dir) {
+                        app.issue_feedback = Some(format!("无法创建拓展包目录: {err}"));
+                    } else {
+                        match app.services.open_folder(&dir) {
+                            Ok(()) => {
+                                app.issue_feedback = Some("已打开拓展包目录".to_owned());
+                            }
+                            Err(err) => {
+                                app.issue_feedback = Some(format!("无法打开拓展包目录: {err}"));
+                            }
+                        }
+                    }
+                }
+
+                ui.add_space(6.0);
+                if outlined_action_button(
+                    ui,
+                    "清理市场缓存",
+                    egui::vec2(ui.available_width(), 32.0),
+                    10,
+                    tokens,
+                    true,
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("删除社区索引、下载统计和预览图缓存（不影响已安装的拓展包）")
+                .clicked()
+                {
+                    match app.marketplace.clear_cache() {
+                        Ok(0) => {
+                            app.issue_feedback =
+                                Some("已清理市场缓存（当前无缓存文件）".to_owned());
+                        }
+                        Ok(freed) => {
+                            let size_label = if freed >= 1024 * 1024 {
+                                format!("{:.2} MB", freed as f64 / (1024.0 * 1024.0))
+                            } else {
+                                format!("{:.1} KB", freed as f64 / 1024.0)
+                            };
+                            app.issue_feedback =
+                                Some(format!("已清理市场缓存（释放 {size_label}）"));
+                        }
+                        Err(err) => {
+                            app.issue_feedback = Some(format!("清理市场缓存失败: {err}"));
+                        }
+                    }
+                }
             });
         };
 

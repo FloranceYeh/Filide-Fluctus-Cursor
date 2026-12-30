@@ -712,6 +712,24 @@ impl MarketplaceState {
     }
 
     /// Refreshes the community index and invalidates cached previews once the index returns.
+    /// Clears marketplace disk caches (`index.json`, `stats.json`, `previews/`)
+    /// and resets in-memory state so the next visit reloads fresh data.
+    pub fn clear_cache(&mut self) -> Result<u64, String> {
+        let cache_dir = self.services.paths().cache_dir;
+        let freed = clear_disk_cache(&cache_dir)?;
+        self.index = None;
+        self.stats = None;
+        self.previews.clear();
+        self.preview_queue.clear();
+        self.preview_generation = self.preview_generation.wrapping_add(1);
+        self.pending_preview_refresh = false;
+        self.bypass_preview_disk_cache = false;
+        self.started_initial_load = false;
+        self.started_stats_load = false;
+        self.last_error = None;
+        Ok(freed)
+    }
+
     pub fn request_force_refresh(&mut self, ctx: &egui::Context) {
         self.start_refresh(ctx, true);
     }
@@ -1062,6 +1080,44 @@ pub fn download_pack_bytes(
             .http_get_bytes(&url, MAX_PACK_BYTES)
             .map_err(|e| format!("下载失败：{e}"))
     })
+}
+
+fn dir_file_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0_u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.is_dir() {
+                total = total.saturating_add(dir_file_bytes(&path));
+            } else {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+/// Removes marketplace index, stats, and preview cache files on disk and returns
+/// the approximate number of bytes freed.
+pub fn clear_disk_cache(cache_dir: &Path) -> Result<u64, String> {
+    let mut freed = 0_u64;
+    for file_path in [cached_index_path(cache_dir), cached_stats_path(cache_dir)] {
+        if let Ok(meta) = fs::metadata(&file_path) {
+            freed = freed.saturating_add(meta.len());
+            fs::remove_file(&file_path)
+                .map_err(|e| format!("无法删除缓存文件 {}：{e}", file_path.display()))?;
+        }
+    }
+    let previews_dir = cache_dir.join("previews");
+    if previews_dir.exists() {
+        freed = freed.saturating_add(dir_file_bytes(&previews_dir));
+        fs::remove_dir_all(&previews_dir)
+            .map_err(|e| format!("无法清理预览缓存目录 {}：{e}", previews_dir.display()))?;
+    }
+    Ok(freed)
 }
 
 pub fn preview_cache_path(cache_dir: &Path, cache_key: &str) -> PathBuf {
