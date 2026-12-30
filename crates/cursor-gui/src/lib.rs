@@ -7,6 +7,7 @@ use std::sync::Arc;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_mappings;
+mod markdown;
 mod marketplace;
 mod md3_theme;
 mod native_window;
