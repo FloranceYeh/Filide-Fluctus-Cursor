@@ -1,9 +1,9 @@
 use cursor_core::MotionEventKind;
-use eframe::egui::{self};
+use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
-use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
+use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
 use crate::widgets::{
-    animation_header, button_anim_card, dashed_collapsible_chip_box, field_label,
+    animation_header, button_anim_card, chip_button, dashed_collapsible_chip_box, field_label,
     group_motions_by_source, page_heading, render_motion_params, render_param_schema_row,
     slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
@@ -766,6 +766,7 @@ impl SettingsApp {
                                 slider_label(ui, "同一动效在多个状态间共用参数", tokens);
                             }
                         }
+                        self.render_context_test_strip(ui, tokens);
                     }
                 });
             }
@@ -773,4 +774,235 @@ impl SettingsApp {
             | (ButtonAnimTab::Right, ButtonEventSubTab::Scroll) => {}
         }
     }
+
+    fn render_context_test_strip(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
+        if !self.context_state_tab.needs_test_strip() {
+            return;
+        }
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(8.0);
+
+        egui::Frame::new()
+            .fill(tokens.surface_container)
+            .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                let total_w = ui.available_width().max(220.0);
+                let jump_btn_w = 96.0_f32;
+                let left_w = (total_w - jump_btn_w - 8.0).max(120.0);
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, 0.0),
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                            ui.label(
+                                egui::RichText::new("快速测试")
+                                    .size(11.5)
+                                    .family(semibold_family())
+                                    .color(tokens.on_surface_variant),
+                            );
+                            match self.context_state_tab {
+                                ContextStateTab::Idle => {}
+                                ContextStateTab::Busy => {
+                                    hover_cursor_pill(
+                                        ui,
+                                        "等待 (Wait)",
+                                        "悬停即可触发系统等待光标（Wait）",
+                                        egui::CursorIcon::Wait,
+                                        false,
+                                        tokens,
+                                    );
+                                    hover_cursor_pill(
+                                        ui,
+                                        "后台处理 (Progress)",
+                                        "悬停即可触发后台处理光标（Progress）",
+                                        egui::CursorIcon::Progress,
+                                        false,
+                                        tokens,
+                                    );
+                                }
+                                ContextStateTab::HoverLink => {
+                                    hover_cursor_pill(
+                                        ui,
+                                        "悬停测试链接 ↗",
+                                        "悬停即可触发手形链接光标（Pointer）",
+                                        egui::CursorIcon::PointingHand,
+                                        true,
+                                        tokens,
+                                    );
+                                }
+                                ContextStateTab::TextSelecting => {
+                                    let mut sample: &str = "按住左键划选这段示例文字";
+                                    let frame_resp = egui::Frame::new()
+                                        .fill(tokens.surface_container_high)
+                                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                                        .corner_radius(CornerRadius::same(10))
+                                        .inner_margin(Margin::symmetric(8, 4))
+                                        .show(ui, |ui| {
+                                            ui.add(
+                                                egui::TextEdit::singleline(&mut sample)
+                                                    .frame(false)
+                                                    .desired_width(184.0_f32.min(left_w))
+                                                    .text_color(tokens.on_surface),
+                                            )
+                                            .on_hover_cursor(egui::CursorIcon::Text)
+                                            .on_hover_text(
+                                                "在文字上按住左键拖动即可触发选择文本动效",
+                                            );
+                                        });
+                                    frame_resp
+                                        .response
+                                        .on_hover_cursor(egui::CursorIcon::Text)
+                                        .on_hover_text("在文字上按住左键拖动即可触发选择文本动效");
+                                }
+                                ContextStateTab::Dragging => {
+                                    drag_test_track(ui, &mut self.context_drag_test_pos, tokens);
+                                }
+                            }
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if chip_button(ui, false, "放大预览 ↗", tokens)
+                            .on_hover_text("跳转到光标预览页并切换到对应光标形态")
+                            .clicked()
+                        {
+                            self.preview_kind = self.context_state_tab.preview_cursor_kind();
+                            self.page = crate::NavPage::Preview;
+                        }
+                    });
+                });
+            });
+    }
+}
+
+fn hover_cursor_pill(
+    ui: &mut egui::Ui,
+    label: &str,
+    tooltip: &str,
+    icon: egui::CursorIcon,
+    accent_text: bool,
+    tokens: Md3Tokens,
+) {
+    let font_id = egui::FontId::proportional(11.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font_id.clone(), tokens.on_surface);
+    let pad_x = 12.0_f32;
+    let height = 26.0_f32;
+    let width = (galley.size().x + pad_x * 2.0).max(68.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let hovered = resp.hovered();
+    let (fill, stroke_color, text_color) = if hovered {
+        (
+            tokens.primary_container,
+            tokens.primary,
+            tokens.on_primary_container,
+        )
+    } else {
+        (
+            tokens.surface_container_high,
+            tokens.outline_variant,
+            if accent_text {
+                tokens.primary
+            } else {
+                tokens.on_surface
+            },
+        )
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        CornerRadius::same(13),
+        fill,
+        Stroke::new(1.0_f32, stroke_color),
+        egui::StrokeKind::Inside,
+    );
+    let galley = painter.layout_no_wrap(label.to_owned(), font_id, text_color);
+    let pos = egui::pos2(
+        rect.center().x - galley.size().x * 0.5,
+        rect.center().y - galley.size().y * 0.5,
+    );
+    painter.galley(pos, galley, text_color);
+    resp.on_hover_cursor(icon).on_hover_text(tooltip);
+}
+
+fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, tokens: Md3Tokens) {
+    let track_size = egui::vec2(176.0, 26.0);
+    let (track_rect, resp) = ui.allocate_exact_size(track_size, egui::Sense::click_and_drag());
+    let thumb_w = 54.0_f32;
+    let thumb_h = 20.0_f32;
+    let min_center_x = track_rect.left() + 3.0 + thumb_w * 0.5;
+    let max_center_x = track_rect.right() - 3.0 - thumb_w * 0.5;
+    let span = (max_center_x - min_center_x).max(1.0);
+
+    let dragging = resp.dragged();
+    if dragging {
+        if let Some(pointer_pos) = resp.interact_pointer_pos() {
+            *pos = ((pointer_pos.x - min_center_x) / span).clamp(0.0, 1.0);
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else {
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        if (*pos - 0.5).abs() > 0.005 {
+            *pos += (0.5 - *pos) * 0.18;
+            ui.ctx().request_repaint();
+        } else {
+            *pos = 0.5;
+        }
+    }
+
+    let center_x = min_center_x + (*pos).clamp(0.0, 1.0) * span;
+    let thumb_rect = egui::Rect::from_center_size(
+        egui::pos2(center_x, track_rect.center().y),
+        egui::vec2(thumb_w, thumb_h),
+    );
+    let (thumb_fill, thumb_stroke, thumb_text, label) = if dragging {
+        (tokens.primary, tokens.primary, tokens.on_primary, "拖动中")
+    } else if resp.hovered() {
+        (
+            tokens.primary_container,
+            tokens.primary,
+            tokens.on_primary_container,
+            "按住拖",
+        )
+    } else {
+        (
+            tokens.surface,
+            tokens.outline_variant,
+            tokens.on_surface,
+            "按住拖",
+        )
+    };
+
+    let painter = ui.painter();
+    painter.rect(
+        track_rect,
+        CornerRadius::same(13),
+        tokens.surface_container_high,
+        Stroke::new(1.0_f32, tokens.outline_variant),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect(
+        thumb_rect,
+        CornerRadius::same(10),
+        thumb_fill,
+        Stroke::new(1.0_f32, thumb_stroke),
+        egui::StrokeKind::Inside,
+    );
+    let galley = painter.layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(11.0),
+        thumb_text,
+    );
+    let text_pos = egui::pos2(
+        thumb_rect.center().x - galley.size().x * 0.5,
+        thumb_rect.center().y - galley.size().y * 0.5,
+    );
+    painter.galley(text_pos, galley, thumb_text);
+    resp.on_hover_text("按住滑块左右拖动即可触发拖动状态动效，松手自动回中");
 }

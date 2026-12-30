@@ -1089,3 +1089,92 @@ fn gui_corrupted_json_enters_load_failed_protects_file_and_recovers_once_repaire
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn context_state_test_strip_renders_all_tabs_without_panic_and_maps_preview_kinds() {
+    use crate::test_services::TestServices;
+
+    assert!(!ContextStateTab::Idle.needs_test_strip());
+    assert!(ContextStateTab::Dragging.needs_test_strip());
+    assert!(ContextStateTab::TextSelecting.needs_test_strip());
+    assert!(ContextStateTab::HoverLink.needs_test_strip());
+    assert!(ContextStateTab::Busy.needs_test_strip());
+
+    assert_eq!(
+        ContextStateTab::Idle.preview_cursor_kind(),
+        CursorKind::Normal
+    );
+    assert_eq!(
+        ContextStateTab::Dragging.preview_cursor_kind(),
+        CursorKind::Grabbing
+    );
+    assert_eq!(
+        ContextStateTab::TextSelecting.preview_cursor_kind(),
+        CursorKind::Text
+    );
+    assert_eq!(
+        ContextStateTab::HoverLink.preview_cursor_kind(),
+        CursorKind::Pointer
+    );
+    assert_eq!(
+        ContextStateTab::Busy.preview_cursor_kind(),
+        CursorKind::Wait
+    );
+
+    let root = std::env::temp_dir().join(format!("ffc-context-strip-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let services = Arc::new(TestServices::new(root.clone()));
+    let mut app =
+        SettingsApp::with_services(root.join("config.json"), services).expect("injected GUI");
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+
+    let context_motion_id = app
+        .motion_registry
+        .motions_for(MotionEventKind::Context)
+        .first()
+        .map(|m| m.id.clone())
+        .expect("at least one built-in context motion");
+
+    for tab in [
+        ContextStateTab::Idle,
+        ContextStateTab::Dragging,
+        ContextStateTab::TextSelecting,
+        ContextStateTab::HoverLink,
+        ContextStateTab::Busy,
+    ] {
+        app.config
+            .motion_bindings
+            .insert(tab.slot().to_owned(), context_motion_id.clone());
+    }
+    app.button_tab = ButtonAnimTab::Context;
+
+    for theme in [ThemeVariant::Light, ThemeVariant::Dark] {
+        let tokens = Md3Tokens::for_theme(theme, app.config.cursor_seed_color);
+        for size in [egui::vec2(900.0, 700.0), egui::vec2(680.0, 560.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            for tab in [
+                ContextStateTab::Idle,
+                ContextStateTab::Dragging,
+                ContextStateTab::TextSelecting,
+                ContextStateTab::HoverLink,
+                ContextStateTab::Busy,
+            ] {
+                app.context_state_tab = tab;
+                let _ = ctx.run(raw.clone(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            app.render_buttons(ui, tokens);
+                        });
+                    });
+                });
+            }
+        }
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
