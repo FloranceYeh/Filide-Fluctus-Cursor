@@ -572,6 +572,21 @@ pub enum OverlayChannel {
     TranslateY,
     RotateDeg,
     Scale,
+    HueShiftDeg,
+    Radius,
+    StartDeg,
+    SweepDeg,
+    SquashY,
+    TiltDeg,
+    FromX,
+    FromY,
+    ToX,
+    ToY,
+    WaveBase,
+    WaveAmplitude,
+    WaveFrequency,
+    WavePhase,
+    WaveDecay,
 }
 
 impl OverlayChannel {
@@ -580,10 +595,49 @@ impl OverlayChannel {
             Self::Progress | Self::TrimStart | Self::TrimEnd => MotionChannel::OverlayProgress,
             Self::Opacity | Self::TrackOpacity => MotionChannel::OverlayOpacity,
             Self::StrokeScale => MotionChannel::StrokeScale,
-            Self::TranslateX => MotionChannel::TranslateScreenX,
-            Self::TranslateY => MotionChannel::TranslateScreenY,
-            Self::RotateDeg => MotionChannel::RotateDeg,
+            Self::HueShiftDeg => MotionChannel::HueShiftDeg,
+            Self::TranslateX | Self::FromX | Self::ToX | Self::Radius | Self::SquashY => {
+                MotionChannel::TranslateScreenX
+            }
+            Self::TranslateY | Self::FromY | Self::ToY => MotionChannel::TranslateScreenY,
+            Self::RotateDeg | Self::StartDeg | Self::SweepDeg | Self::TiltDeg => {
+                MotionChannel::RotateDeg
+            }
             Self::Scale => MotionChannel::ScaleUniform,
+            Self::WaveBase | Self::WaveAmplitude | Self::WavePhase | Self::WaveDecay => {
+                MotionChannel::WaveAmplitude
+            }
+            Self::WaveFrequency => MotionChannel::WaveFrequency,
+        }
+    }
+}
+
+/// Per-emitter dynamic animation channels evaluated on an emitter's local window progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmitterChannel {
+    Opacity,
+    HueShiftDeg,
+    TranslateX,
+    TranslateY,
+    RotateDeg,
+    Scale,
+    AngleDeg,
+    SpreadDeg,
+    SpeedScale,
+    SizeScale,
+    GravityY,
+}
+
+impl EmitterChannel {
+    fn validation_channel(self) -> MotionChannel {
+        match self {
+            Self::Opacity => MotionChannel::OverlayOpacity,
+            Self::HueShiftDeg => MotionChannel::HueShiftDeg,
+            Self::TranslateX | Self::SpeedScale => MotionChannel::TranslateScreenX,
+            Self::TranslateY | Self::GravityY => MotionChannel::TranslateScreenY,
+            Self::RotateDeg | Self::AngleDeg | Self::SpreadDeg => MotionChannel::RotateDeg,
+            Self::Scale | Self::SizeScale => MotionChannel::ScaleUniform,
         }
     }
 }
@@ -759,6 +813,8 @@ pub struct EmitterSpec {
     pub seed: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tracks: BTreeMap<EmitterChannel, ChannelTrack>,
 }
 
 impl EmitterSpec {
@@ -793,7 +849,17 @@ impl EmitterSpec {
             return Err("emitter size_start/size_end out of range".to_owned());
         }
         validate_window(self.window, "emitter")?;
+        for (channel, track) in &self.tracks {
+            track.validate(channel.validation_channel())?;
+        }
         Ok(())
+    }
+
+    /// Samples an optional per-emitter dynamic channel at normalized local progress `local_u`.
+    pub fn sample_channel(&self, channel: EmitterChannel, local_u: f32) -> Option<f32> {
+        let track = self.tracks.get(&channel)?;
+        let value = track.sample_normalized(local_u);
+        value.is_finite().then_some(value)
     }
 }
 

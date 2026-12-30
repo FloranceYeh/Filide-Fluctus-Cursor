@@ -863,6 +863,7 @@ fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderEr
             gravity_y: 0.0,
             seed: 42,
             window: None,
+            tracks: std::collections::BTreeMap::new(),
         },
     }];
 
@@ -1033,6 +1034,159 @@ fn layer_window_and_stroke_scale_channel_control_visibility_and_thickness(
     assert!(
         thick_cov > thin_cov,
         "stroke_scale=3.0 should cover more pixels than stroke_scale=1.0"
+    );
+    Ok(())
+}
+
+#[test]
+fn overlay_and_emitter_hue_geometry_and_dynamics_channels_render() -> Result<(), RenderError> {
+    use crate::transform::{ActiveEmitter, ActiveOverlay};
+    use cursor_core::{
+        ChannelTrack, EmitterChannel, EmitterShape, EmitterSpec, Interpolation, OverlayCap,
+        OverlayChannel, OverlayLayer, OverlayPathSpec, OverlayShape,
+    };
+    use std::collections::BTreeMap;
+
+    let mut ov_tracks = BTreeMap::new();
+    ov_tracks.insert(
+        OverlayChannel::HueShiftDeg,
+        ChannelTrack {
+            keys: vec![[0.0, 0.0], [1.0, 180.0]],
+            wave: None,
+            input: None,
+            range: None,
+            interpolation: Interpolation::Linear,
+            amount: None,
+            when: None,
+        },
+    );
+    ov_tracks.insert(
+        OverlayChannel::Radius,
+        ChannelTrack {
+            keys: vec![[0.0, 18.0], [1.0, 34.0]],
+            wave: None,
+            input: None,
+            range: None,
+            interpolation: Interpolation::Linear,
+            amount: None,
+            when: None,
+        },
+    );
+    let ov_spec = OverlayPathSpec {
+        shape: OverlayShape::Arc {
+            radius: 18.0,
+            start_deg: 0.0,
+            sweep_deg: 360.0,
+            squash_y: 1.0,
+            tilt_deg: 0.0,
+        },
+        layer: OverlayLayer::Front,
+        space: cursor_core::OverlaySpace::Cursor,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 0.0],
+        transform: Default::default(),
+        stroke_width: 2.5,
+        track_opacity: 0.0,
+        cap: OverlayCap::Round,
+        trim_start: 0.0,
+        trim_end: 1.0,
+        wave: None,
+        window: None,
+        tracks: ov_tracks,
+    };
+    assert!(ov_spec.validate().is_ok());
+
+    let mut em_tracks = BTreeMap::new();
+    em_tracks.insert(
+        EmitterChannel::HueShiftDeg,
+        ChannelTrack {
+            keys: vec![[0.0, 0.0], [1.0, 120.0]],
+            wave: None,
+            input: None,
+            range: None,
+            interpolation: Interpolation::Linear,
+            amount: None,
+            when: None,
+        },
+    );
+    em_tracks.insert(
+        EmitterChannel::SizeScale,
+        ChannelTrack {
+            keys: vec![[0.0, 0.5], [1.0, 2.0]],
+            wave: None,
+            input: None,
+            range: None,
+            interpolation: Interpolation::Linear,
+            amount: None,
+            when: None,
+        },
+    );
+    let em_spec = EmitterSpec {
+        count: 8,
+        shape: EmitterShape::Circle,
+        layer: OverlayLayer::Front,
+        space: cursor_core::OverlaySpace::Cursor,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 0.0],
+        transform: Default::default(),
+        angle_deg: 0.0,
+        spread_deg: 360.0,
+        speed_min: 12.0,
+        speed_max: 24.0,
+        size_start: 2.0,
+        size_end: 2.0,
+        gravity_y: 0.0,
+        seed: 7,
+        window: Some([0.2, 0.9]),
+        tracks: em_tracks,
+    };
+    assert!(em_spec.validate().is_ok());
+
+    let mut renderer = RigVectorRenderer::new(160, 160, ThemeVariant::Dark)?;
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            overlays: &[ActiveOverlay {
+                offset: Vec2::ZERO,
+                progress: 0.0,
+                overlay_progress: 1.0,
+                opacity: 1.0,
+                spec: ov_spec.clone(),
+            }],
+            emitters: &[ActiveEmitter {
+                offset: Vec2::ZERO,
+                progress: 0.2,
+                opacity: 1.0,
+                spec: em_spec.clone(),
+            }],
+            ..Default::default()
+        },
+    )?;
+    let f0 = renderer.frame_pixels().to_vec();
+
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            overlays: &[ActiveOverlay {
+                offset: Vec2::ZERO,
+                progress: 1.0,
+                overlay_progress: 1.0,
+                opacity: 1.0,
+                spec: ov_spec,
+            }],
+            emitters: &[ActiveEmitter {
+                offset: Vec2::ZERO,
+                progress: 0.9,
+                opacity: 1.0,
+                spec: em_spec,
+            }],
+            ..Default::default()
+        },
+    )?;
+    let f1 = renderer.frame_pixels().to_vec();
+    assert_ne!(
+        f0, f1,
+        "hue/radius/size channels must change rendered pixels"
     );
     Ok(())
 }

@@ -1,8 +1,9 @@
 use cursor_core::presentation::CometBounds;
 use cursor_core::{
-    window_progress, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterShape,
-    MotionPivot, MotionStyle, OverlayCap, OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace,
-    PackBitmap, PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant, VisualInertia,
+    window_progress, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterChannel,
+    EmitterShape, MotionPivot, MotionStyle, OverlayCap, OverlayChannel, OverlayLayer, OverlayShape,
+    OverlaySpace, PackBitmap, PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant,
+    VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -1095,6 +1096,93 @@ fn build_overlay_subpath(
     builder.finish()
 }
 
+fn resolve_overlay_spec<'a>(
+    spec: &'a cursor_core::OverlayPathSpec,
+    local_u: f32,
+) -> std::borrow::Cow<'a, cursor_core::OverlayPathSpec> {
+    use cursor_core::{OverlayChannel, OverlayShape};
+    let has_geom_or_wave = spec.tracks.keys().any(|ch| {
+        matches!(
+            ch,
+            OverlayChannel::Radius
+                | OverlayChannel::StartDeg
+                | OverlayChannel::SweepDeg
+                | OverlayChannel::SquashY
+                | OverlayChannel::TiltDeg
+                | OverlayChannel::FromX
+                | OverlayChannel::FromY
+                | OverlayChannel::ToX
+                | OverlayChannel::ToY
+                | OverlayChannel::WaveBase
+                | OverlayChannel::WaveAmplitude
+                | OverlayChannel::WaveFrequency
+                | OverlayChannel::WavePhase
+                | OverlayChannel::WaveDecay
+        )
+    });
+    if !has_geom_or_wave {
+        return std::borrow::Cow::Borrowed(spec);
+    }
+    let mut eff = spec.clone();
+    match &mut eff.shape {
+        OverlayShape::Arc {
+            radius,
+            start_deg,
+            sweep_deg,
+            squash_y,
+            tilt_deg,
+        } => {
+            if let Some(v) = spec.sample_channel(OverlayChannel::Radius, local_u) {
+                *radius = v.clamp(1.0, 160.0);
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::StartDeg, local_u) {
+                *start_deg = v;
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::SweepDeg, local_u) {
+                *sweep_deg = v;
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::SquashY, local_u) {
+                *squash_y = v.clamp(0.05, 2.0);
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::TiltDeg, local_u) {
+                *tilt_deg = v;
+            }
+        }
+        OverlayShape::Line { from, to } => {
+            if let Some(v) = spec.sample_channel(OverlayChannel::FromX, local_u) {
+                from[0] = v;
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::FromY, local_u) {
+                from[1] = v;
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::ToX, local_u) {
+                to[0] = v;
+            }
+            if let Some(v) = spec.sample_channel(OverlayChannel::ToY, local_u) {
+                to[1] = v;
+            }
+        }
+    }
+    if let Some(wave) = &mut eff.wave {
+        if let Some(v) = spec.sample_channel(OverlayChannel::WaveBase, local_u) {
+            wave.base = v;
+        }
+        if let Some(v) = spec.sample_channel(OverlayChannel::WaveAmplitude, local_u) {
+            wave.amplitude = v;
+        }
+        if let Some(v) = spec.sample_channel(OverlayChannel::WaveFrequency, local_u) {
+            wave.frequency = v.max(0.0);
+        }
+        if let Some(v) = spec.sample_channel(OverlayChannel::WavePhase, local_u) {
+            wave.phase = v;
+        }
+        if let Some(v) = spec.sample_channel(OverlayChannel::WaveDecay, local_u) {
+            wave.decay = v.max(0.0);
+        }
+    }
+    std::borrow::Cow::Owned(eff)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_overlays_and_emitters(
     target: &mut Pixmap,
@@ -1108,7 +1196,7 @@ fn draw_overlays_and_emitters(
     density: f32,
     dirty: &mut Option<[f32; 4]>,
 ) {
-    let [r, g, b] = shift_hue(color, transform.motion_sample.hue_shift_deg);
+    let base_hue = transform.motion_sample.hue_shift_deg;
     let xf = Transform::identity();
     let mut paint = Paint::default();
 
@@ -1186,6 +1274,12 @@ fn draw_overlays_and_emitters(
             line_join: LineJoin::Round,
             ..Default::default()
         };
+        let dyn_hue = overlay
+            .spec
+            .sample_channel(OverlayChannel::HueShiftDeg, local_u)
+            .unwrap_or(0.0);
+        let [or, og, ob] = shift_hue(color, base_hue + dyn_hue);
+        let spec_eff = resolve_overlay_spec(&overlay.spec, local_u);
         let t_start = overlay
             .spec
             .sample_channel(OverlayChannel::TrimStart, local_u)
@@ -1202,18 +1296,13 @@ fn draw_overlays_and_emitters(
             .unwrap_or(overlay.spec.track_opacity)
             .clamp(0.0, 1.0);
         if track_opacity > 0.001 {
-            if let Some(path) = build_overlay_subpath(
-                &overlay.spec,
-                origin,
-                rotation_rad,
-                draw_size,
-                t_start,
-                t_end,
-            ) {
+            if let Some(path) =
+                build_overlay_subpath(&spec_eff, origin, rotation_rad, draw_size, t_start, t_end)
+            {
                 let alpha = (255.0 * transform.opacity * effective_opacity * track_opacity)
                     .round()
                     .clamp(0.0, 255.0) as u8;
-                paint.set_color_rgba8(r, g, b, alpha);
+                paint.set_color_rgba8(or, og, ob, alpha);
                 target.stroke_path(&path, &paint, &stroke, xf, None);
                 expand_transformed_bounds(dirty, path.bounds(), xf, stroke.width + 1.0);
             }
@@ -1225,18 +1314,13 @@ fn draw_overlays_and_emitters(
             .clamp(0.0, 1.0);
         let cur_end = t_start + (t_end - t_start) * effective_progress;
         if cur_end > t_start + 1e-4 {
-            if let Some(path) = build_overlay_subpath(
-                &overlay.spec,
-                origin,
-                rotation_rad,
-                draw_size,
-                t_start,
-                cur_end,
-            ) {
+            if let Some(path) =
+                build_overlay_subpath(&spec_eff, origin, rotation_rad, draw_size, t_start, cur_end)
+            {
                 let alpha = (255.0 * transform.opacity * effective_opacity)
                     .round()
                     .clamp(0.0, 255.0) as u8;
-                paint.set_color_rgba8(r, g, b, alpha);
+                paint.set_color_rgba8(or, og, ob, alpha);
                 target.stroke_path(&path, &paint, &stroke, xf, None);
                 expand_transformed_bounds(dirty, path.bounds(), xf, stroke.width + 1.0);
             }
@@ -1244,20 +1328,49 @@ fn draw_overlays_and_emitters(
     }
 
     for emitter in transform.emitters {
-        if emitter.spec.layer != layer || emitter.opacity <= 0.001 {
+        if emitter.spec.layer != layer {
             continue;
         }
         let Some(u) = window_progress(emitter.spec.window, emitter.progress) else {
             continue;
         };
+        let em_opacity = emitter
+            .spec
+            .sample_channel(EmitterChannel::Opacity, u)
+            .map_or(1.0, |v| v.clamp(0.0, 1.0));
+        let effective_opacity = emitter.opacity * em_opacity;
+        if effective_opacity <= 0.001 {
+            continue;
+        }
+        let em_hue = emitter
+            .spec
+            .sample_channel(EmitterChannel::HueShiftDeg, u)
+            .unwrap_or(0.0);
+        let [er, eg, eb] = shift_hue(color, base_hue + em_hue);
         let base_rot = if emitter.spec.space == OverlaySpace::Local {
             local_rotation_rad
         } else {
             0.0
         };
         let lt = emitter.spec.transform;
-        let rotation_rad = base_rot + lt.rotate_deg.to_radians();
-        let draw_size = size * lt.scale;
+        let dyn_tx = emitter
+            .spec
+            .sample_channel(EmitterChannel::TranslateX, u)
+            .unwrap_or(0.0);
+        let dyn_ty = emitter
+            .spec
+            .sample_channel(EmitterChannel::TranslateY, u)
+            .unwrap_or(0.0);
+        let dyn_rot = emitter
+            .spec
+            .sample_channel(EmitterChannel::RotateDeg, u)
+            .unwrap_or(0.0);
+        let dyn_scale = emitter
+            .spec
+            .sample_channel(EmitterChannel::Scale, u)
+            .map_or(1.0, |v| v.clamp(0.05, 8.0));
+        let rotation_rad = base_rot + (lt.rotate_deg + dyn_rot).to_radians();
+        let draw_size = size * lt.scale * dyn_scale;
         let world_off = if emitter.spec.space == OverlaySpace::World {
             emitter.offset * density
         } else {
@@ -1269,8 +1382,8 @@ fn draw_overlays_and_emitters(
             Vec2::ZERO
         };
         let spec_off = Vec2::new(
-            emitter.spec.offset[0] + lt.translate[0],
-            emitter.spec.offset[1] + lt.translate[1],
+            emitter.spec.offset[0] + lt.translate[0] + dyn_tx,
+            emitter.spec.offset[1] + lt.translate[1] + dyn_ty,
         ) * size;
         let spec_off = if base_rot.abs() > 1e-5 {
             Vec2::from_angle(base_rot).rotate(spec_off)
@@ -1278,27 +1391,48 @@ fn draw_overlays_and_emitters(
             spec_off
         };
         let origin = center + world_off + anchor_off + spec_off;
-        let alpha = (255.0 * transform.opacity * emitter.opacity)
+        let alpha = (255.0 * transform.opacity * effective_opacity)
             .round()
             .clamp(0.0, 255.0) as u8;
-        paint.set_color_rgba8(r, g, b, alpha);
-        let half_spread = emitter.spec.spread_deg * 0.5;
+        paint.set_color_rgba8(er, eg, eb, alpha);
+        let base_angle = emitter
+            .spec
+            .sample_channel(EmitterChannel::AngleDeg, u)
+            .unwrap_or(emitter.spec.angle_deg);
+        let spread = emitter
+            .spec
+            .sample_channel(EmitterChannel::SpreadDeg, u)
+            .unwrap_or(emitter.spec.spread_deg)
+            .clamp(0.0, 360.0);
+        let speed_scale = emitter
+            .spec
+            .sample_channel(EmitterChannel::SpeedScale, u)
+            .map_or(1.0, |v| v.clamp(0.05, 8.0));
+        let size_scale = emitter
+            .spec
+            .sample_channel(EmitterChannel::SizeScale, u)
+            .map_or(1.0, |v| v.clamp(0.05, 8.0));
+        let gravity_y = emitter
+            .spec
+            .sample_channel(EmitterChannel::GravityY, u)
+            .unwrap_or(emitter.spec.gravity_y);
+        let half_spread = spread * 0.5;
         let mut builder = PathBuilder::new();
         for i in 0..emitter.spec.count as u32 {
             let h_ang = emitter_hash(emitter.spec.seed, i, 1);
             let h_spd = emitter_hash(emitter.spec.seed, i, 2);
-            let angle = (emitter.spec.angle_deg - half_spread + h_ang * emitter.spec.spread_deg)
-                .to_radians()
-                + rotation_rad;
+            let angle = (base_angle - half_spread + h_ang * spread).to_radians() + rotation_rad;
             let dir = Vec2::from_angle(angle);
-            let speed =
-                emitter.spec.speed_min + (emitter.spec.speed_max - emitter.spec.speed_min) * h_spd;
+            let speed = (emitter.spec.speed_min
+                + (emitter.spec.speed_max - emitter.spec.speed_min) * h_spd)
+                * speed_scale;
             let p = origin
                 + dir * (speed * u * draw_size)
-                + Vec2::new(0.0, 0.5 * emitter.spec.gravity_y * u * u * draw_size);
+                + Vec2::new(0.0, 0.5 * gravity_y * u * u * draw_size);
             let sz = (emitter.spec.size_start
                 + (emitter.spec.size_end - emitter.spec.size_start) * u)
                 .max(0.2)
+                * size_scale
                 * draw_size;
             match emitter.spec.shape {
                 EmitterShape::Circle => {
