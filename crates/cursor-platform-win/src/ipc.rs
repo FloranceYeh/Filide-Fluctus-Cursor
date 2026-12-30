@@ -6,6 +6,8 @@ use std::sync::Arc;
 use crate::PlatformError;
 
 pub const IMPORT_PIPE_NAME: &str = r"\\.\pipe\FilideFluctusCursor.Import";
+/// Sentinel payload sent over [`IMPORT_PIPE_NAME`] to wake the running instance's settings window.
+pub const OPEN_SETTINGS_COMMAND: &str = "__FFC_OPEN_SETTINGS__";
 #[cfg(windows)]
 const MAX_IMPORT_PATH_BYTES: usize = 8192;
 
@@ -359,6 +361,11 @@ pub fn send_import_path(path: &Path) -> Result<(), PlatformError> {
 #[cfg(not(windows))]
 pub fn send_import_path(_path: &Path) -> Result<(), PlatformError> {
     Err(PlatformError::UnsupportedPlatform)
+}
+
+/// Asks the already-running primary instance to open or focus its settings window.
+pub fn send_open_settings() -> Result<(), PlatformError> {
+    send_import_path(Path::new(OPEN_SETTINGS_COMMAND))
 }
 
 /// Brings an existing top-level window matching `title` to the foreground when running on Windows.
