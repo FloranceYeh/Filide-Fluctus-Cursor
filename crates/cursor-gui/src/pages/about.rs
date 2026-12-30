@@ -886,14 +886,15 @@ impl SettingsApp {
                                     let notes_w = (inner_w - 8.0).max(160.0);
                                     egui::ScrollArea::vertical()
                                         .id_salt("update_release_notes")
-                                        .max_height(130.0)
+                                        .max_height(180.0)
                                         .auto_shrink([false, true])
                                         .show(ui, |ui| {
                                             ui.set_max_width(notes_w);
-                                            ui.label(
-                                                egui::RichText::new(&release.notes)
-                                                    .size(11.5)
-                                                    .color(tokens.on_surface_variant),
+                                            crate::markdown::render_markdown(
+                                                ui,
+                                                &release.notes,
+                                                notes_w,
+                                                tokens,
                                             );
                                         });
                                 }
