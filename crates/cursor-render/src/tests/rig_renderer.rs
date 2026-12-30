@@ -790,6 +790,7 @@ fn v3_overlay_arc_with_wave_renders_and_respects_progress() -> Result<(), Render
         color: None,
         blend_mode: Default::default(),
         window: None,
+        window_outside: Default::default(),
         tracks: std::collections::BTreeMap::new(),
     };
 
@@ -867,6 +868,7 @@ fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderEr
             color: None,
             blend_mode: Default::default(),
             window: None,
+            window_outside: Default::default(),
             tracks: std::collections::BTreeMap::new(),
         },
     }];
@@ -965,6 +967,7 @@ fn layer_window_and_stroke_scale_channel_control_visibility_and_thickness(
         color: None,
         blend_mode: Default::default(),
         window: Some([0.2, 0.8]),
+        window_outside: Default::default(),
         tracks,
     };
     assert!(spec.validate().is_ok());
@@ -1100,6 +1103,7 @@ fn overlay_and_emitter_hue_geometry_and_dynamics_channels_render() -> Result<(),
         color: None,
         blend_mode: Default::default(),
         window: None,
+        window_outside: Default::default(),
         tracks: ov_tracks,
     };
     assert!(ov_spec.validate().is_ok());
@@ -1148,6 +1152,7 @@ fn overlay_and_emitter_hue_geometry_and_dynamics_channels_render() -> Result<(),
         color: None,
         blend_mode: Default::default(),
         window: Some([0.2, 0.9]),
+        window_outside: Default::default(),
         tracks: em_tracks,
     };
     assert!(em_spec.validate().is_ok());

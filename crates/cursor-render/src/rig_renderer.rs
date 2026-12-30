@@ -1,9 +1,9 @@
 use cursor_core::presentation::CometBounds;
 use cursor_core::{
-    window_progress, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterChannel,
-    EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode, OverlayCap, OverlayChannel,
-    OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd, PackCursor, PackPalette,
-    PackShape, ThemeVariant, VisualInertia,
+    window_progress_with_outside, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig,
+    EmitterChannel, EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode, OverlayCap,
+    OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd, PackCursor,
+    PackPalette, PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -1204,7 +1204,11 @@ fn draw_overlays_and_emitters(
         if overlay.spec.layer != layer {
             continue;
         }
-        let Some(local_u) = window_progress(overlay.spec.window, overlay.progress) else {
+        let Some(local_u) = window_progress_with_outside(
+            overlay.spec.window,
+            overlay.progress,
+            overlay.spec.window_outside,
+        ) else {
             continue;
         };
         let layer_opacity = overlay
@@ -1336,7 +1340,11 @@ fn draw_overlays_and_emitters(
         if emitter.spec.layer != layer {
             continue;
         }
-        let Some(u) = window_progress(emitter.spec.window, emitter.progress) else {
+        let Some(u) = window_progress_with_outside(
+            emitter.spec.window,
+            emitter.progress,
+            emitter.spec.window_outside,
+        ) else {
             continue;
         };
         let em_opacity = emitter

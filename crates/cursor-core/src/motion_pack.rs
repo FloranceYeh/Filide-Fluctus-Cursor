@@ -541,9 +541,33 @@ fn default_overlay_stroke() -> f32 {
     2.2
 }
 
+/// Controls how a layer behaves when global progress lies outside its `[start, end]` window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowOutside {
+    #[default]
+    Hidden,
+    Hold,
+}
+
+impl WindowOutside {
+    pub fn is_hidden(&self) -> bool {
+        matches!(self, Self::Hidden)
+    }
+}
+
 /// Maps normalized global progress `u` into an optional layer `[start, end]` time window.
 /// Returns `None` when `u` lies outside the window (or if the window bounds are invalid).
 pub fn window_progress(window: Option<[f32; 2]>, u: f32) -> Option<f32> {
+    window_progress_with_outside(window, u, WindowOutside::Hidden)
+}
+
+/// Maps normalized global progress `u` into an optional `[start, end]` window using `outside`.
+pub fn window_progress_with_outside(
+    window: Option<[f32; 2]>,
+    u: f32,
+    outside: WindowOutside,
+) -> Option<f32> {
     let u = u.clamp(0.0, 1.0);
     let Some([start, end]) = window else {
         return Some(u);
@@ -551,8 +575,17 @@ pub fn window_progress(window: Option<[f32; 2]>, u: f32) -> Option<f32> {
     if !start.is_finite() || !end.is_finite() || start >= end {
         return None;
     }
-    if u < start || u > end {
-        return None;
+    if u < start {
+        return match outside {
+            WindowOutside::Hidden => None,
+            WindowOutside::Hold => Some(0.0),
+        };
+    }
+    if u > end {
+        return match outside {
+            WindowOutside::Hidden => None,
+            WindowOutside::Hold => Some(1.0),
+        };
     }
     Some(((u - start) / (end - start)).clamp(0.0, 1.0))
 }
@@ -691,6 +724,8 @@ pub struct OverlayPathSpec {
     pub blend_mode: OverlayBlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "WindowOutside::is_hidden")]
+    pub window_outside: WindowOutside,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tracks: BTreeMap<OverlayChannel, ChannelTrack>,
 }
@@ -837,6 +872,8 @@ pub struct EmitterSpec {
     pub blend_mode: OverlayBlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "WindowOutside::is_hidden")]
+    pub window_outside: WindowOutside,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tracks: BTreeMap<EmitterChannel, ChannelTrack>,
 }
