@@ -540,6 +540,9 @@ pub struct Config {
     pub motion_param_overrides: BTreeMap<String, BTreeMap<String, ParamValue>>,
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
+    /// Keep the last custom RGB even while the Extra comet follows the theme.
+    pub custom_comet_trail: bool,
+    pub comet_trail_color: [u8; 3],
     pub cursor_size_scale: f32,
     /// Incremented each time the user explicitly clicks the "sync static cursor" button.
     pub static_sync_revision: u64,
@@ -578,6 +581,8 @@ pub struct Config {
     /// on supported backends (currently Windows).
     #[serde(default)]
     pub invert_cursor_paths: bool,
+    /// Maximum path/background luma difference that triggers inversion (255 = always).
+    pub invert_cursor_threshold: u8,
     /// Persisted custom settings window logical size `[width, height]` (`None` uses default `1000×720`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gui_window_size: Option<[f32; 2]>,
@@ -618,6 +623,8 @@ impl Default for Config {
             motion_param_overrides: BTreeMap::new(),
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
+            custom_comet_trail: false,
+            comet_trail_color: [5, 150, 105],
             cursor_size_scale: 1.0,
             static_sync_revision: 0,
             hide_native_cursor: true,
@@ -635,6 +642,7 @@ impl Default for Config {
             exclude_from_capture: false,
             remote_control_compat: Some(RemoteControlCompat::AllowCapture),
             invert_cursor_paths: false,
+            invert_cursor_threshold: u8::MAX,
             gui_window_size: None,
             auto_check_updates: true,
             ignored_update_version: None,

@@ -27,7 +27,7 @@ use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer, SceneAnim
 
 use crate::settings::{update_config, ConfigWatcher};
 use crate::windows_tray::{
-    spawn_settings_gui, spawn_settings_gui_with_import, TrayController, TrayEvent,
+    open_or_focus_settings, spawn_settings_gui_with_import, TrayController, TrayEvent,
 };
 
 const OVERLAY_SIZE: u32 = 384;
@@ -363,6 +363,7 @@ impl AppRuntime {
             && !(initial_remote_source.is_active()
                 && compat_mode == RemoteControlCompat::AllowCapture);
         let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        overlay.set_invert_threshold(config.invert_cursor_threshold);
         let mut capture_affinity = CaptureAffinitySync::new(overlay.is_excluded_from_capture());
         if let Some(Err(err)) = capture_affinity.sync(0.0, initial_exclude, true, |exclude| {
             overlay.set_exclude_from_capture(exclude)
@@ -543,6 +544,8 @@ impl AppRuntime {
         let hotkeys_changed = self.config.hotkeys != next.hotkeys;
         let sync_requested = next.shell_cursor_fallback
             && (!was_fallback || next.static_sync_revision != self.applied_static_revision);
+        self.overlay
+            .set_invert_threshold(next.invert_cursor_threshold);
         if self.config.hide_native_cursor != next.hide_native_cursor {
             self.last_mode = None;
         }
@@ -774,11 +777,7 @@ impl AppRuntime {
                 }
                 TrayEvent::OpenSettings => {
                     self.prune_gui_children();
-                    if self.gui_children.is_empty() {
-                        if let Some(child) = spawn_settings_gui(self.config_watcher.path()) {
-                            self.gui_children.push(child);
-                        }
-                    }
+                    open_or_focus_settings(self.config_watcher.path(), &mut self.gui_children);
                 }
                 TrayEvent::Quit => {
                     tracing::info!("quit requested from tray");
@@ -1070,13 +1069,13 @@ impl AppRuntime {
                 .invert_cursor_paths
                 .then(|| self.renderer.invert_mask())
                 .flatten();
-            self.overlay.present_cursor_canvas_with_invert(
-                w,
-                h,
+            self.overlay.present_cursor_region(
+                (w, h),
                 self.renderer.frame_pixels(),
                 invert_mask,
                 sampled,
                 late_latch,
+                self.renderer.comet_bounds(),
             )?;
         }
 

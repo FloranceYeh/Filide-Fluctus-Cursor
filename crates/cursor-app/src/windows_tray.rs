@@ -87,7 +87,7 @@ impl TrayController {
                 use global_hotkey::hotkey::HotKey;
                 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
                 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-                use tray_icon::{Icon, TrayIconBuilder};
+                use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
                 let menu = Menu::new();
                 let open_settings = MenuItem::new("打开设置", true, None);
@@ -145,6 +145,8 @@ impl TrayController {
 
                 let mut builder = TrayIconBuilder::new()
                     .with_menu(Box::new(menu))
+                    // Opening the menu on the first press would consume the double click.
+                    .with_menu_on_left_click(false)
                     .with_tooltip("Filide Fluctus Cursor");
                 if let Some(ic) = icon {
                     builder = builder.with_icon(ic);
@@ -373,6 +375,11 @@ impl TrayController {
                             }
                         }
                     }
+                    while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+                        if let Some(action) = tray_icon.as_ref().and_then(|icon| icon_action(icon.id(), &event)) {
+                            let _ = tx.send(action);
+                        }
+                    }
                     while let Ok(event) = MenuEvent::receiver().try_recv() {
                         let ev = if event.id == open_settings_id {
                             Some(TrayEvent::OpenSettings)
@@ -502,9 +509,32 @@ impl Drop for TrayController {
     }
 }
 
-/// Launches the companion MD3 settings GUI via the unified executable (`--gui`).
-pub fn spawn_settings_gui(config_path: &std::path::Path) -> Option<std::process::Child> {
-    spawn_settings_gui_with_import(config_path, None)
+pub(crate) fn icon_action(
+    own_id: &tray_icon::TrayIconId,
+    event: &tray_icon::TrayIconEvent,
+) -> Option<TrayEvent> {
+    match event {
+        tray_icon::TrayIconEvent::DoubleClick {
+            id,
+            button: tray_icon::MouseButton::Left,
+            ..
+        } if id == own_id => Some(TrayEvent::OpenSettings),
+        _ => None,
+    }
+}
+
+/// Called after pruning exited children. Reuse a minimized or obscured settings window.
+pub fn open_or_focus_settings(
+    config_path: &std::path::Path,
+    children: &mut Vec<std::process::Child>,
+) {
+    if children.is_empty() {
+        if let Some(child) = spawn_settings_gui_with_import(config_path, None) {
+            children.push(child);
+        }
+    } else {
+        cursor_platform_win::ipc::focus_window_by_title("Filide Fluctus Cursor");
+    }
 }
 
 pub fn spawn_settings_gui_with_import(
@@ -612,4 +642,33 @@ fn parse_global_hotkey(spec: &str) -> Option<global_hotkey::hotkey::HotKey> {
     let key_code = code?;
     let opt_mods = if mods.is_empty() { None } else { Some(mods) };
     Some(HotKey::new(opt_mods, key_code))
+}
+
+#[test]
+fn only_own_left_double_click_opens_settings() {
+    use tray_icon::{MouseButton, TrayIconEvent, TrayIconId};
+    let id = TrayIconId::new("cursor");
+    let double = |button| TrayIconEvent::DoubleClick {
+        id: id.clone(),
+        position: Default::default(),
+        rect: Default::default(),
+        button,
+    };
+    let single = TrayIconEvent::Click {
+        id: id.clone(),
+        position: Default::default(),
+        rect: Default::default(),
+        button: MouseButton::Left,
+        button_state: tray_icon::MouseButtonState::Up,
+    };
+    assert_eq!(icon_action(&id, &single), None);
+    assert_eq!(icon_action(&id, &double(MouseButton::Right)), None);
+    assert_eq!(
+        icon_action(&TrayIconId::new("other"), &double(MouseButton::Left)),
+        None
+    );
+    assert_eq!(
+        icon_action(&id, &double(MouseButton::Left)),
+        Some(TrayEvent::OpenSettings)
+    );
 }

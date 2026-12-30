@@ -1,3 +1,4 @@
+use cursor_core::presentation::CometBounds;
 use cursor_core::{
     ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterShape, MotionPivot,
     MotionStyle, OverlayCap, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd,
@@ -17,6 +18,9 @@ use crate::color_palette::resolve_pack_color;
 
 const DEFAULT_PACK_JSON: &str = include_str!("../../../assets/packs/filide-cursor.ffcpack");
 use crate::{CursorRenderer, FrameTransform, RenderError};
+
+mod comet;
+use comet::{DotKey, DotStamp};
 
 #[path = "morph.rs"]
 mod morph;
@@ -38,6 +42,7 @@ pub struct RigVectorRenderer {
     pixmap: Pixmap,
     last_pose: Option<(CursorKind, FrameTransform<'static>)>,
     morph_cache: std::cell::RefCell<Option<MorphPair>>,
+    dot_cache: Option<DotStamp>,
     ssaa_pixmap: Option<Pixmap>,
     last_ssaa_rect: Option<(u32, u32, u32, u32)>,
     supersample_2x: bool,
@@ -50,7 +55,10 @@ pub struct RigVectorRenderer {
     pack_revision: u64,
     bitmap_cache: HashMap<(CursorKind, usize), Option<Pixmap>>,
     invert_mask_pixmap: Option<Pixmap>,
-    invert_mask: Vec<u8>,
+    // At 1x the mask can be borrowed directly from the raster target.
+    downsampled_mask: Option<Pixmap>,
+    comet_bounds: Option<CometBounds>,
+    mask_bounds: Option<[u32; 4]>,
     invert_mask_enabled: bool,
     has_invert_mask: bool,
 }
@@ -66,6 +74,7 @@ impl RigVectorRenderer {
             pixmap,
             last_pose: None,
             morph_cache: Default::default(),
+            dot_cache: None,
             ssaa_pixmap: None,
             last_ssaa_rect: None,
             supersample_2x: false,
@@ -78,7 +87,9 @@ impl RigVectorRenderer {
             pack_revision: 0,
             bitmap_cache: HashMap::new(),
             invert_mask_pixmap: None,
-            invert_mask: Vec::new(),
+            downsampled_mask: None,
+            comet_bounds: None,
+            mask_bounds: None,
             invert_mask_enabled: true,
             has_invert_mask: false,
         })
@@ -314,6 +325,9 @@ impl RigVectorRenderer {
             return;
         }
         self.supersample_2x = enabled;
+        self.has_invert_mask = false;
+        self.mask_bounds = None;
+        self.downsampled_mask = None;
         self.invalidate_render_cache();
         if !enabled {
             self.ssaa_pixmap = None;
@@ -324,6 +338,7 @@ impl RigVectorRenderer {
     fn invalidate_render_cache(&mut self) {
         self.last_pose = None;
         self.morph_cache.get_mut().take();
+        self.dot_cache = None;
         self.bitmap_cache.clear();
     }
 
@@ -349,7 +364,20 @@ impl RigVectorRenderer {
     }
 
     pub fn invert_mask(&self) -> Option<&[u8]> {
-        self.has_invert_mask.then_some(self.invert_mask.as_slice())
+        if !self.has_invert_mask {
+            return None;
+        }
+        if self.supersample_2x {
+            self.downsampled_mask.as_ref().map(Pixmap::data)
+        } else {
+            self.invert_mask_pixmap.as_ref().map(Pixmap::data)
+        }
+    }
+
+    /// Half-open [left, top, right, bottom] in output pixels. Only fully morphed
+    /// comets have a bounded raster path. Other poses use the regular presenter.
+    pub fn comet_bounds(&self) -> Option<CometBounds> {
+        self.comet_bounds
     }
 
     fn rotate_around(pt: Vec2, pivot: Vec2, angle_rad: f32) -> Vec2 {
@@ -670,7 +698,7 @@ impl RigVectorRenderer {
             let mut style = layer.from.interpolate(layer.to, tc);
             if dot > 0.0 {
                 let target = if index == 0 {
-                    Style::dot(dot_colors)
+                    Style::dot(dot_colors, dot_inversion(from, to, tc))
                 } else {
                     Style::default()
                 };
@@ -772,6 +800,21 @@ struct Style {
     dash: Option<cursor_core::PackDash>,
 }
 
+// Motion v2 morphs the first paint layer into the dot. Preserve that layer's
+// fill and outline coverage through both the transition and the cached endpoint.
+fn dot_inversion(from: &PackCursor, to: &PackCursor, t: f32) -> [f32; 2] {
+    let coverage = |cursor: &PackCursor| {
+        let tag = cursor.shapes.first().map(|s| s.invert).unwrap_or_default();
+        [
+            f32::from(tag.inverts_fill()),
+            f32::from(tag.inverts_stroke()),
+        ]
+    };
+    let a = coverage(from);
+    let b = coverage(to);
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0))
+}
+
 impl Style {
     fn resolve(renderer: &RigVectorRenderer, shape: &PackShape, palette: &PackPalette) -> Self {
         let ink = |color: &ColorRef, invert: bool| {
@@ -800,15 +843,16 @@ impl Style {
         }
     }
 
-    fn dot((fill, edge): ([u8; 3], [u8; 3])) -> Self {
-        let ink = |rgb| Ink {
+    fn dot((fill, edge): ([u8; 3], [u8; 3]), invert: [f32; 2]) -> Self {
+        let ink = |rgb, invert| Ink {
             rgb,
             alpha: 1.0,
-            ..Default::default()
+            invert,
+            invert_rgb: rgb,
         };
         Self {
-            fill: ink(fill),
-            stroke: ink(edge),
+            fill: ink(fill, invert[0]),
+            stroke: ink(edge, invert[1]),
             width: 1.25,
             dash: None,
         }
@@ -1280,30 +1324,49 @@ fn draw_trail(
             continue;
         };
         expand_transformed_bounds(dirty, bounds, Transform::identity(), 0.0);
+        // Four horizontally adjacent samples share a row and a segment. Preserve
+        // the scalar evaluation order, including the gradient beyond the cap.
+        use glam::Vec4;
+        let xs = Vec4::new(0.5, 1.5, 2.5, 3.5);
+        let dx = Vec4::splat(delta.x);
+        let dy = Vec4::splat(delta.y);
+        let can_fade = head.radius < tail.radius
+            || min.x < 24.0 * ssaa
+            || min.y < 24.0 * ssaa
+            || max.x > size.x - 24.0 * ssaa
+            || max.y > size.y - 24.0 * ssaa;
         for y in min.y as usize..max.y as usize {
-            for x in min.x as usize..max.x as usize {
-                let rel = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - a;
-                let projection = rel.dot(delta) / len_sq;
-                let u = projection.clamp(0.0, 1.0);
-                // Continue the gradient over each round cap so adjacent segments
-                // match where they overlap, even when the sampling rate changes.
-                let fade_u = projection.max(0.0);
-                let radius =
-                    (head.radius + (tail.radius - head.radius) * fade_u) * base_scale * ssaa;
-                let coverage = (radius + 0.5 - (rel - delta * u).length()).clamp(0.0, 1.0);
-                if coverage == 0.0 {
-                    continue;
+            let row =
+                &mut pixels[(y * stride + min.x as usize) * 4..(y * stride + max.x as usize) * 4];
+            let ry = Vec4::splat(y as f32 + 0.5 - a.y);
+            for (i, block) in row.chunks_mut(16).enumerate() {
+                let rx = Vec4::splat(min.x + (i * 4) as f32) + xs - Vec4::splat(a.x);
+                let fade_u = ((rx * dx + ry * dy) / len_sq).max(Vec4::ZERO);
+                let u = fade_u.min(Vec4::ONE);
+                let radius = (Vec4::splat(head.radius) + fade_u * (tail.radius - head.radius))
+                    * base_scale
+                    * ssaa;
+                let ex = rx - dx * u;
+                let ey = ry - dy * u;
+                let distance = Vec4::from_array((ex * ex + ey * ey).to_array().map(f32::sqrt));
+                let coverage = (radius + Vec4::splat(0.5) - distance).clamp(Vec4::ZERO, Vec4::ONE);
+                let mut fade = Vec4::splat(head.opacity) + fade_u * (tail.opacity - head.opacity);
+                if can_fade {
+                    let cx = Vec4::splat(center.x);
+                    let cy = Vec4::splat(center.y);
+                    let edge_x = cx - (Vec4::splat(a.x) + dx * u - cx).abs();
+                    let edge_y = cy - (Vec4::splat(a.y) + dy * u - cy).abs();
+                    fade *= ((edge_x.min(edge_y) - radius) / (24.0 * ssaa))
+                        .clamp(Vec4::ZERO, Vec4::ONE);
                 }
-                let fade = head.opacity + (tail.opacity - head.opacity) * fade_u;
-                // Fade out before the edge of the fixed-size overlay on very fast moves.
-                let edge = (center - (a + delta * u - center).abs()).min_element();
-                let fade = fade * ((edge - radius) / (24.0 * ssaa)).clamp(0.0, 1.0);
-                let alpha = (coverage * fade * opacity * 255.0).round() as u8;
-                let index = (y * stride + x) * 4;
-                if alpha > pixels[index + 3] {
+                let alphas = (coverage * fade * opacity * 255.0).to_array();
+                for (p, value) in block.chunks_exact_mut(4).zip(alphas) {
+                    if value <= f32::from(p[3]) {
+                        continue;
+                    }
+                    let alpha = value.round() as u8;
                     let rgb = color.map(|v| ((v as u16 * alpha as u16 + 127) / 255) as u8);
-                    pixels[index..index + 3].copy_from_slice(&rgb);
-                    pixels[index + 3] = alpha;
+                    p.copy_from_slice(&[rgb[0], rgb[1], rgb[2], alpha]);
                 }
             }
         }
@@ -1435,7 +1498,11 @@ impl CursorRenderer for RigVectorRenderer {
         }
         self.last_pose = None;
         self.has_invert_mask = false;
-        self.pixmap.fill(Color::TRANSPARENT);
+        if let Some([x0, y0, x1, y1]) = self.comet_bounds.take().map(|b| b.frame) {
+            clear_rect_transparent(&mut self.pixmap, (x0, y0, x1, y1));
+        } else {
+            self.pixmap.fill(Color::TRANSPARENT);
+        }
 
         let lookup =
             |kind| Self::lookup_in_packs(&self.extra_packs, &self.default_pack, self.theme, kind);
@@ -1479,7 +1546,9 @@ impl CursorRenderer for RigVectorRenderer {
             )
         };
 
+        let mut dot_cache = self.dot_cache.take();
         let mut cached_invert_mask = self.invert_mask_pixmap.take();
+        let previous_mask = self.mask_bounds;
         let mut dirty_bounds: Option<[f32; 4]> = None;
 
         let center = Vec2::new(target.width() as f32, target.height() as f32) * 0.5
@@ -1515,7 +1584,9 @@ impl CursorRenderer for RigVectorRenderer {
             draw_trail(
                 &mut target,
                 transform,
-                shift_hue(overlay_accent, transform.motion_sample.hue_shift_deg),
+                transform.trail_color.unwrap_or_else(|| {
+                    shift_hue(overlay_accent, transform.motion_sample.hue_shift_deg)
+                }),
                 self.raster_scale(),
                 self.output_scale.factor(),
                 ssaa_scale,
@@ -1547,12 +1618,49 @@ impl CursorRenderer for RigVectorRenderer {
             .morph_from
             .filter(|&k| k != kind)
             .and_then(|k| self.lookup_pack_cursor(k).map(|(c, p)| (k, c, p)));
-        let mut finished_mask: Option<Pixmap> = None;
+        let wants_invert = bitmap.is_none()
+            && self.invert_mask_enabled
+            && (cursor.shapes.iter().any(|s| !s.invert.is_none())
+                || source.is_some_and(|(_, c, _)| c.shapes.iter().any(|s| !s.invert.is_none())));
+        let mut mask_pix = if wants_invert {
+            let tw = target.width();
+            let th = target.height();
+            let needs_alloc = cached_invert_mask
+                .as_ref()
+                .map_or(true, |m| m.width() != tw || m.height() != th);
+            if needs_alloc {
+                cached_invert_mask = Pixmap::new(tw, th);
+            }
+            if let Some(mut m) = cached_invert_mask.take() {
+                if let Some([x0, y0, x1, y1]) = previous_mask {
+                    let k = if use_ssaa { 2 } else { 1 };
+                    clear_rect_transparent(&mut m, (x0 * k, y0 * k, x1 * k, y1 * k));
+                } else {
+                    m.fill(Color::TRANSPARENT);
+                }
+                Some(m)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let mut dot_bounds = None;
         if bitmap.is_some() {
             // Composite the original bitmap after downsampling the effects below.
         } else if transform.motion_sample.dot_morph >= 1.0 {
             let radius = transform.motion_sample.dot_radius * scale;
             if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
+                let invert = if mask_pix.is_some() {
+                    dot_inversion(
+                        source.map_or(cursor, |(_, c, _)| c),
+                        cursor,
+                        transform.morph_t,
+                    )
+                } else {
+                    [0.0; 2]
+                };
+                let stroke_width = 1.25 * scale * transform.motion_sample.stroke_scale.min(8.0);
                 let (fill, edge) = self.dot_colors(palette);
                 let fill = shift_hue(fill, transform.motion_sample.hue_shift_deg);
                 let opacity = (transform.opacity
@@ -1560,53 +1668,32 @@ impl CursorRenderer for RigVectorRenderer {
                     * transform.center_sample.opacity
                     * 255.0)
                     .round() as u8;
-                let mut paint = Paint::default();
-                paint.set_color_rgba8(fill[0], fill[1], fill[2], opacity);
-                target.fill_path(
-                    &path,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
-                paint.set_color_rgba8(edge[0], edge[1], edge[2], opacity);
-                let stroke = Stroke {
-                    width: 1.25 * scale * transform.motion_sample.stroke_scale.min(8.0),
-                    ..Default::default()
+                let key = DotKey {
+                    center,
+                    radius,
+                    stroke_width,
+                    fill,
+                    edge,
+                    opacity,
+                    invert,
                 };
-                if stroke.width > 0.0 {
-                    target.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                if dot_cache.as_ref().map(|dot| dot.key) != Some(key) {
+                    dot_cache = DotStamp::new(key, &path, target.width(), target.height());
                 }
-                expand_transformed_bounds(
-                    &mut dirty_bounds,
-                    path.bounds(),
-                    Transform::identity(),
-                    stroke.width * 0.5 + 2.0,
-                );
+                if let Some(dot) = &dot_cache {
+                    dot.draw(&mut target, mask_pix.as_mut());
+                }
+                for bounds in [&mut dirty_bounds, &mut dot_bounds] {
+                    expand_transformed_bounds(
+                        bounds,
+                        path.bounds(),
+                        Transform::identity(),
+                        stroke_width * 0.5 + 2.0,
+                    );
+                }
             }
         } else if source.is_some() || transform.motion_sample.dot_morph > 0.0 {
             let (from_kind, from, from_palette) = source.unwrap_or((kind, cursor, palette));
-            let wants_invert = self.invert_mask_enabled
-                && (cursor.shapes.iter().any(|s| !s.invert.is_none())
-                    || from.shapes.iter().any(|s| !s.invert.is_none()));
-            let mut mask_pix = if wants_invert {
-                let tw = target.width();
-                let th = target.height();
-                let needs_alloc = cached_invert_mask
-                    .as_ref()
-                    .map_or(true, |m| m.width() != tw || m.height() != th);
-                if needs_alloc {
-                    cached_invert_mask = Pixmap::new(tw, th);
-                }
-                if let Some(mut m) = cached_invert_mask.take() {
-                    m.fill(Color::TRANSPARENT);
-                    Some(m)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
             self.render_path_morph(
                 &mut target,
                 mask_pix.as_mut(),
@@ -1620,32 +1707,11 @@ impl CursorRenderer for RigVectorRenderer {
                 ssaa_scale,
                 &mut dirty_bounds,
             );
-            finished_mask = mask_pix;
         } else {
             let [hx, hy] = cursor.hotspot;
             let xf = Transform::from_translate(-hx, -hy)
                 .post_scale(scale, scale)
                 .post_translate(center.x, center.y);
-            let wants_invert =
-                self.invert_mask_enabled && cursor.shapes.iter().any(|s| !s.invert.is_none());
-            let mut mask_pix = if wants_invert {
-                let tw = target.width();
-                let th = target.height();
-                let needs_alloc = cached_invert_mask
-                    .as_ref()
-                    .map_or(true, |m| m.width() != tw || m.height() != th);
-                if needs_alloc {
-                    cached_invert_mask = Pixmap::new(tw, th);
-                }
-                if let Some(mut m) = cached_invert_mask.take() {
-                    m.fill(Color::TRANSPARENT);
-                    Some(m)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
             self.draw_cursor_shapes(
                 &mut target,
                 mask_pix.as_mut(),
@@ -1658,7 +1724,6 @@ impl CursorRenderer for RigVectorRenderer {
                 xf,
                 &mut dirty_bounds,
             );
-            finished_mask = mask_pix;
         }
 
         if !transform.overlays.is_empty() || !transform.emitters.is_empty() {
@@ -1676,74 +1741,63 @@ impl CursorRenderer for RigVectorRenderer {
             );
         }
 
-        if let Some(m) = finished_mask {
-            let (dw, dh) = if use_ssaa {
-                (self.pixmap.width(), self.pixmap.height())
+        let (dw, dh) = if use_ssaa {
+            (self.pixmap.width(), self.pixmap.height())
+        } else {
+            (target.width(), target.height())
+        };
+        self.dot_cache = dot_cache;
+        let output_rect = |[x0, y0, x1, y1]: [f32; 4]| {
+            [
+                ((x0 / ssaa_scale).floor() as u32).min(dw),
+                ((y0 / ssaa_scale).floor() as u32).min(dh),
+                ((x1 / ssaa_scale).ceil() as u32).min(dw),
+                ((y1 / ssaa_scale).ceil() as u32).min(dh),
+            ]
+        };
+        let frame_rect = dirty_bounds.map(output_rect);
+        if let (Some(frame), Some(dot)) = (frame_rect, dot_bounds.map(output_rect)) {
+            self.comet_bounds = Some(CometBounds { frame, dot });
+        }
+        if let Some(m) = mask_pix {
+            // The trailing pixels never enter the inversion mask. On ordinary
+            // vector frames keep the original full-canvas fallback at 1x.
+            let bounds = dot_bounds.map(output_rect);
+            let [x0, y0, x1, y1] = bounds
+                .or(if use_ssaa { frame_rect } else { None })
+                .unwrap_or([0, 0, dw, dh]);
+            let output = if use_ssaa {
+                if self.downsampled_mask.is_none() {
+                    self.downsampled_mask = Pixmap::new(dw, dh);
+                }
+                let out = self.downsampled_mask.as_mut().ok_or_else(|| {
+                    RenderError::Backend("failed to allocate inversion mask".into())
+                })?;
+                if let Some([left, top, right, bottom]) = previous_mask {
+                    clear_rect_transparent(out, (left, top, right, bottom));
+                } else {
+                    out.fill(Color::TRANSPARENT);
+                }
+                downsample_2x_box(&m, out, (x0, y0, x1, y1));
+                out.data()
             } else {
-                (target.width(), target.height())
+                m.data()
             };
-            let out_len = (dw as usize) * (dh as usize) * 4;
-            if self.invert_mask.len() != out_len {
-                self.invert_mask.resize(out_len, 0);
-            } else if use_ssaa {
-                self.invert_mask.fill(0);
-            }
-            if use_ssaa {
-                if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
-                    let x0 = (min_x * 0.5).floor().max(0.0) as u32;
-                    let y0 = (min_y * 0.5).floor().max(0.0) as u32;
-                    let x1 = ((max_x * 0.5).ceil().max(0.0) as u32).min(dw);
-                    let y1 = ((max_y * 0.5).ceil().max(0.0) as u32).min(dh);
-                    let sw = m.width() as usize;
-                    let src = m.data();
-                    let mut any_nonzero = false;
-                    for y in y0..y1 {
-                        let sy = (y as usize) * 2;
-                        for x in x0..x1 {
-                            let sx = (x as usize) * 2;
-                            let o00 = (sy * sw + sx) * 4;
-                            let o10 = o00 + 4;
-                            let o01 = ((sy + 1) * sw + sx) * 4;
-                            let o11 = o01 + 4;
-                            let dst_off = ((y as usize) * (dw as usize) + (x as usize)) * 4;
-                            for c in 0..4 {
-                                let sum = u16::from(src[o00 + c])
-                                    + u16::from(src[o10 + c])
-                                    + u16::from(src[o01 + c])
-                                    + u16::from(src[o11 + c]);
-                                let avg = ((sum + 2) / 4) as u8;
-                                self.invert_mask[dst_off + c] = avg;
-                                if c == 3 {
-                                    any_nonzero |= avg > 0;
-                                }
-                            }
-                        }
-                    }
-                    self.has_invert_mask = any_nonzero;
-                }
-            } else {
-                let src = m.data();
-                if src.len() == out_len {
-                    self.invert_mask.copy_from_slice(src);
-                    self.has_invert_mask = src.chunks_exact(4).any(|px| px[3] > 0);
-                }
-            }
+            self.has_invert_mask = (y0..y1).any(|y| {
+                let row = y as usize * dw as usize;
+                output[(row + x0 as usize) * 4..(row + x1 as usize) * 4]
+                    .chunks_exact(4)
+                    .any(|p| p[3] != 0)
+            });
+            self.mask_bounds = bounds;
             cached_invert_mask = Some(m);
         }
-
         self.invert_mask_pixmap = cached_invert_mask;
         if use_ssaa {
-            if let Some([min_x, min_y, max_x, max_y]) = dirty_bounds {
-                let dw = self.pixmap.width();
-                let dh = self.pixmap.height();
-                let rect_1x = (
-                    (min_x * 0.5).floor().max(0.0) as u32,
-                    (min_y * 0.5).floor().max(0.0) as u32,
-                    ((max_x * 0.5).ceil().max(0.0) as u32).min(dw),
-                    ((max_y * 0.5).ceil().max(0.0) as u32).min(dh),
-                );
-                downsample_2x_box(&target, &mut self.pixmap, rect_1x);
-                self.last_ssaa_rect = Some(rect_1x);
+            if let Some([x0, y0, x1, y1]) = frame_rect {
+                let rect = (x0, y0, x1, y1);
+                downsample_2x_box(&target, &mut self.pixmap, rect);
+                self.last_ssaa_rect = Some(rect);
             }
             self.ssaa_pixmap = Some(target);
         } else {

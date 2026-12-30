@@ -63,6 +63,11 @@ impl PointerAnimator {
         if overlay_visible {
             let sample = self.movement.step(snap, dt);
             frame.apply_sample(sample, self.movement.pivot());
+            if config.custom_comet_trail
+                && config.effective_motion_id("move") == Some("extra-comet")
+            {
+                frame.trail_color = Some(config.comet_trail_color);
+            }
         } else {
             self.movement.reset();
         }

@@ -1,6 +1,34 @@
 use super::{Config, RemoteControlCompat};
 
 #[test]
+fn comet_color_is_opt_in_and_preserves_the_theme() -> serde_json::Result<()> {
+    let mut cfg: Config = serde_json::from_str(r#"{"cursor_seed_color":[30,40,50]}"#)?;
+    assert!(!cfg.custom_comet_trail);
+    cfg.comet_trail_color = [10, 120, 230];
+    for enabled in [true, false] {
+        cfg.custom_comet_trail = enabled;
+        let loaded: Config = serde_json::from_str(&serde_json::to_string(&cfg)?)?;
+        assert_eq!(loaded.custom_comet_trail, enabled);
+        assert_eq!(loaded.comet_trail_color, [10, 120, 230]);
+        assert_eq!(loaded.cursor_seed_color, [30, 40, 50]);
+    }
+    Ok(())
+}
+
+#[test]
+fn path_invert_threshold_preserves_old_configs_and_round_trips() -> serde_json::Result<()> {
+    let mut cfg: Config = serde_json::from_str(r#"{"invert_cursor_paths":true}"#)?;
+    assert!(cfg.invert_cursor_paths);
+    assert_eq!(cfg.invert_cursor_threshold, 255);
+    for threshold in [0, 40, 255] {
+        cfg.invert_cursor_threshold = threshold;
+        let restored: Config = serde_json::from_str(&serde_json::to_string(&cfg)?)?;
+        assert_eq!(restored.invert_cursor_threshold, threshold);
+    }
+    Ok(())
+}
+
+#[test]
 fn older_config_defaults_startup_to_disabled() {
     let cfg = serde_json::from_str::<Config>(r#"{"schema_version":2}"#);
     assert!(matches!(

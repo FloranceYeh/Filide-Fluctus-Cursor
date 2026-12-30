@@ -1,6 +1,9 @@
 use crate::PlatformError;
 
 #[cfg(windows)]
+mod screen_sampler;
+
+#[cfg(windows)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PixelRect {
     left: u32,
@@ -21,24 +24,69 @@ impl PixelRect {
     }
 
     fn occupied(pixels: &[u8], width: u32) -> Option<Self> {
+        if width == 0 {
+            return None;
+        }
+        Self::full(width, (pixels.len() / 4 / width as usize) as u32).occupied_in(pixels, width)
+    }
+
+    /// Keep the window in place if the complete new footprint fits. The source
+    /// canvas still uses the sampled hotspot, including on negative monitors.
+    fn place(
+        self,
+        origin: (i32, i32),
+        previous: Option<(i32, i32)>,
+        size: (u32, u32),
+    ) -> (Self, (i32, i32)) {
+        if let Some(prev) = previous {
+            let dx = i64::from(origin.0) - i64::from(prev.0);
+            let dy = i64::from(origin.1) - i64::from(prev.1);
+            let left = i64::from(self.left) + dx;
+            let top = i64::from(self.top) + dy;
+            let right = i64::from(self.right) + dx;
+            let bottom = i64::from(self.bottom) + dy;
+            if left >= 0 && top >= 0 && right <= i64::from(size.0) && bottom <= i64::from(size.1) {
+                return (
+                    Self {
+                        left: left as u32,
+                        top: top as u32,
+                        right: right as u32,
+                        bottom: bottom as u32,
+                    },
+                    prev,
+                );
+            }
+        }
+        (self, origin)
+    }
+
+    fn occupied_in(self, pixels: &[u8], width: u32) -> Option<Self> {
         let mut bounds = None;
-        for (y, row) in pixels.chunks_exact(width as usize * 4).enumerate() {
-            let mut pixels = row.chunks_exact(4);
-            let Some(left) = pixels.position(|p| p[3] != 0) else {
+        for y in self.top..self.bottom {
+            let mut row = pixels[self.row(y, width)].chunks_exact(4);
+            let Some(first) = row.position(|p| p[3] != 0) else {
                 continue;
             };
-            let right = pixels
+            let left = self.left + first as u32;
+            let right = row
                 .rposition(|p| p[3] != 0)
-                .map_or(left + 1, |i| left + i + 2);
-            let span = Self {
-                left: left as u32,
-                top: y as u32,
-                right: right as u32,
-                bottom: y as u32 + 1,
-            };
-            bounds = Some(span.union(bounds));
+                .map_or(left + 1, |n| left + n as u32 + 2);
+            bounds = Some(
+                Self {
+                    left,
+                    top: y,
+                    right,
+                    bottom: y + 1,
+                }
+                .union(bounds),
+            );
         }
         bounds
+    }
+
+    fn row(self, y: u32, width: u32) -> std::ops::Range<usize> {
+        let offset = y as usize * width as usize;
+        (offset + self.left as usize) * 4..(offset + self.right as usize) * 4
     }
 
     fn union(self, other: Option<Self>) -> Self {
@@ -202,6 +250,33 @@ impl BackingSurface {
         changed.then_some(dirty)
     }
 
+    /// Copy only the comet footprint. The vacated area must also be submitted
+    /// even when the new footprint no longer overlaps the old one.
+    fn update_comet(&mut self, pixels: &[u8], src: PixelRect, dest: PixelRect) -> PixelRect {
+        let previous = self.occupied.replace(dest);
+        // SAFETY: Both rectangles have been checked against this DIB. It is exclusively owned.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, self.byte_len()) };
+        if let Some(old) = previous {
+            for y in old.top..old.bottom {
+                dst[old.row(y, self.width)].fill(0);
+            }
+        }
+        self.write_region(pixels, src, dest);
+        dest.union(previous)
+    }
+
+    fn write_region(&mut self, pixels: &[u8], src: PixelRect, dest: PixelRect) {
+        // SAFETY: The owned DIB remains valid and exclusively borrowed for this copy.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits, self.byte_len()) };
+        for (sy, dy) in (src.top..src.bottom).zip(dest.top..dest.bottom) {
+            let from = pixels[src.row(sy, self.width)].chunks_exact(4);
+            let to = dst[dest.row(dy, self.width)].chunks_exact_mut(4);
+            for (d, s) in to.zip(from) {
+                d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+            }
+        }
+    }
+
     fn clear_transparent(&mut self) {
         self.occupied = None;
         let expected = self.byte_len();
@@ -275,9 +350,11 @@ pub struct OverlayWindow {
     #[cfg(windows)]
     backing: Box<BackingSurface>,
     #[cfg(windows)]
-    invert_scratch: Option<Box<BackingSurface>>,
+    sampler: Option<screen_sampler::Sampler>,
     #[cfg(windows)]
     invert_buf: Vec<u8>,
+    #[cfg(windows)]
+    invert_threshold: u8,
     #[cfg(windows)]
     needs_full_present: bool,
 }
@@ -465,8 +542,9 @@ impl OverlayWindow {
             last_pos: None,
             hwnd,
             backing,
-            invert_scratch: None,
+            sampler: None,
             invert_buf: Vec::new(),
+            invert_threshold: u8::MAX,
             needs_full_present: true,
         })
     }
@@ -504,6 +582,9 @@ impl OverlayWindow {
                 "SetWindowDisplayAffinity(exclude={exclude}) failed: {err}"
             ))
         })?;
+        if self.exclude_from_capture != exclude {
+            self.sampler = None;
+        }
         self.exclude_from_capture = exclude;
         Ok(())
     }
@@ -526,6 +607,7 @@ impl OverlayWindow {
         use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
         use windows::Win32::UI::WindowsAndMessaging::{SetLayeredWindowAttributes, LWA_ALPHA};
 
+        self.sampler = None;
         if !self.visible {
             return;
         }
@@ -628,10 +710,107 @@ impl OverlayWindow {
         self.present_cursor_canvas_with_invert(width, height, pixels, None, sampled, late_latch)
     }
 
-    /// Submit a cursor canvas with an optional single-channel (`width * height`) inversion mask.
-    /// When provided on Windows, the screen region under the cursor is locally captured via
+    /// Set the maximum path/background luma difference for inversion.
+    pub fn set_invert_threshold(&mut self, threshold: u8) {
+        self.invert_threshold = threshold;
+    }
+
+    /// The renderer supplies conservative half-open bounds for a fully formed
+    /// comet. A transition, resize or absent bounds uses the normal canvas path.
+    pub fn present_cursor_region(
+        &mut self,
+        size: (u32, u32),
+        pixels: &[u8],
+        invert_mask: Option<&[u8]>,
+        sampled: (i32, i32),
+        late_latch: bool,
+        bounds: Option<cursor_core::presentation::CometBounds>,
+    ) -> Result<(), PlatformError> {
+        let (width, height) = size;
+        let Some(area) = bounds.filter(|area| {
+            let [l, t, r, b] = area.frame;
+            let [x0, y0, x1, y1] = area.dot;
+            !late_latch
+                && size == self.size()
+                && size == (self.backing.width, self.backing.height)
+                && l < r
+                && t < b
+                && r <= width
+                && b <= height
+                && l <= x0
+                && x0 < x1
+                && x1 <= r
+                && t <= y0
+                && y0 < y1
+                && y1 <= b
+                && pixels.len() >= self.backing.byte_len()
+        }) else {
+            return self.present_cursor_canvas_with_invert(
+                width,
+                height,
+                pixels,
+                invert_mask,
+                sampled,
+                late_latch,
+            );
+        };
+        let [left, top, right, bottom] = area.dot;
+        let dot = PixelRect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let [left, top, right, bottom] = area.frame;
+        let src = PixelRect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let origin = cursor_origin(None, sampled, width, height);
+        let (dest, window) = src.place(origin, self.last_pos, size);
+        let expected = self.backing.byte_len();
+        let dirty = self.backing.update_comet(pixels, src, dest);
+        let masked = invert_mask
+            .filter(|m| m.len() == expected)
+            .and_then(|mask| dot.occupied_in(mask, width).map(|rect| (mask, rect)));
+        if let Some((mask, rect)) = masked {
+            let mut buf = std::mem::take(&mut self.invert_buf);
+            buf.resize(expected, 0);
+            // Ring sampling may inspect two more pixels beyond the mask. Never
+            // sample another frame's contents, even at an edge of the canvas.
+            let copy = PixelRect {
+                left: rect.left.saturating_sub(2),
+                top: rect.top.saturating_sub(2),
+                right: (rect.right + 2).min(width),
+                bottom: (rect.bottom + 2).min(height),
+            };
+            for y in copy.top..copy.bottom {
+                let row = copy.row(y, width);
+                buf[row.clone()].copy_from_slice(&pixels[row]);
+            }
+            if self.apply_screen_invert(&mut buf, mask, width, height, origin.0, origin.1, rect) {
+                // Patch only the inverted dot; the rest of the trail is already in the DIB.
+                let patch = PixelRect {
+                    left: dest.left + (rect.left - src.left),
+                    top: dest.top + (rect.top - src.top),
+                    right: dest.left + (rect.right - src.left),
+                    bottom: dest.top + (rect.bottom - src.top),
+                };
+                self.backing.write_region(&buf, rect, patch);
+            }
+            self.invert_buf = buf;
+        } else if invert_mask.is_none() {
+            self.sampler = None;
+        }
+        self.submit_surface(size, Some(dirty), window)
+    }
+
+    /// Submit a cursor canvas with an optional premultiplied RGBA inversion mask.
+    /// When provided on Windows, the screen region under the cursor is asynchronously captured via
     /// `BitBlt` (omitting `CAPTUREBLT` when `exclude_from_capture` is off to avoid self-capture)
-    /// and pixels covered by the mask are replaced with their high-contrast inverse.
+    /// and masked contributions within the threshold are replaced with a high-contrast inverse.
     pub fn present_cursor_canvas_with_invert(
         &mut self,
         width: u32,
@@ -677,6 +856,9 @@ impl OverlayWindow {
             }
         }
 
+        if invert_mask.is_none() {
+            self.sampler = None;
+        }
         self.present_frame_at(width, height, pixels, true, || {
             let mut pt = POINT::default();
             let live = if late_latch {
@@ -699,9 +881,6 @@ impl OverlayWindow {
         dst_y: i32,
         rect: PixelRect,
     ) -> bool {
-        use windows::Win32::Graphics::Gdi::{
-            BitBlt, GdiFlush, GetDC, ReleaseDC, CAPTUREBLT, SRCCOPY,
-        };
         let rw = rect.right.saturating_sub(rect.left);
         let rh = rect.bottom.saturating_sub(rect.top);
         if rw == 0 || rh == 0 || rect.right > width || rect.bottom > height {
@@ -720,63 +899,36 @@ impl OverlayWindow {
         };
         let cap_w = cap_rect.right.saturating_sub(cap_rect.left);
         let cap_h = cap_rect.bottom.saturating_sub(cap_rect.top);
-        let needs_alloc = self
-            .invert_scratch
-            .as_ref()
-            .map_or(true, |s| s.width < cap_w || s.height < cap_h);
-        if needs_alloc {
-            let sw = cap_w.max(96);
-            let sh = cap_h.max(96);
-            let Ok(surface) = BackingSurface::new(sw, sh) else {
-                return false;
-            };
-            self.invert_scratch = Some(surface);
+        if self.sampler.is_none() {
+            self.sampler = screen_sampler::Sampler::start(self.exclude_from_capture);
         }
-        let Some(scratch) = self.invert_scratch.as_ref() else {
+        let Some(sampler) = self.sampler.as_mut() else {
             return false;
         };
-        // SAFETY: Acquire the virtual desktop DC for a bounded local BitBlt and always release it.
-        let screen_dc = unsafe { GetDC(None) };
-        if screen_dc.0.is_null() {
+        let Some((bg_bgra, stride)) = sampler.request(
+            dst_x.saturating_add(cap_rect.left as i32),
+            dst_y.saturating_add(cap_rect.top as i32),
+            cap_w,
+            cap_h,
+        ) else {
             return false;
-        }
-        let rop = if self.exclude_from_capture {
-            SRCCOPY | CAPTUREBLT
-        } else {
-            SRCCOPY
         };
-        let blt = unsafe {
-            BitBlt(
-                scratch.mem_dc,
-                0,
-                0,
-                cap_w as i32,
-                cap_h as i32,
-                screen_dc,
-                dst_x.saturating_add(cap_rect.left as i32),
-                dst_y.saturating_add(cap_rect.top as i32),
-                rop,
-            )
-        };
-        let _ = unsafe { GdiFlush() };
-        unsafe {
-            ReleaseDC(None, screen_dc);
-        }
-        if blt.is_err() {
-            return false;
-        }
-        // SAFETY: `scratch.bits` is valid for `scratch.byte_len()` readable bytes.
-        let bg_bgra = unsafe { std::slice::from_raw_parts(scratch.bits, scratch.byte_len()) };
         if use_ring_sample {
             let Some(mean_rgb) =
-                sample_transparent_ring_rgb(rgba, width, cap_rect, bg_bgra, scratch.width)
+                sample_transparent_ring_rgb(rgba, width, cap_rect, bg_bgra, stride)
             else {
                 return false;
             };
-            let inv_rgb = compute_high_contrast_inverse(mean_rgb.0, mean_rgb.1, mean_rgb.2);
-            apply_uniform_invert_to_rgba(rgba, mask, width, rect, inv_rgb);
+            let sample = InvertSample::new(mean_rgb.0, mean_rgb.1, mean_rgb.2);
+            apply_invert_mask_to_rgba(rgba, mask, width, rect, self.invert_threshold, |_, _| {
+                Some(sample)
+            });
         } else {
-            apply_invert_mask_to_rgba(rgba, mask, width, rect, bg_bgra, scratch.width);
+            apply_invert_mask_to_rgba(rgba, mask, width, rect, self.invert_threshold, |x, y| {
+                let offset = (y * stride as usize + x) * 4;
+                let bg = bg_bgra.get(offset..offset + 4)?;
+                Some(InvertSample::new(bg[2], bg[1], bg[0]))
+            });
         }
         true
     }
@@ -789,11 +941,7 @@ impl OverlayWindow {
         crop: bool,
         origin: impl FnOnce() -> (i32, i32),
     ) -> Result<(), PlatformError> {
-        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowLongPtrW, SetWindowPos, GWLP_USERDATA, SWP_NOACTIVATE, SWP_NOCOPYBITS,
-            SWP_NOSIZE, SWP_NOZORDER,
-        };
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_USERDATA};
 
         if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
             return Err(PlatformError::Win32(
@@ -810,7 +958,6 @@ impl OverlayWindow {
             ));
         }
 
-        let resized = (width, height) != self.size();
         if (width, height) != (self.backing.width, self.backing.height) {
             let new_backing = BackingSurface::new(width, height)?;
             let new_ptr = (&*new_backing as *const BackingSurface) as isize;
@@ -821,6 +968,21 @@ impl OverlayWindow {
         }
 
         let dirty = self.backing.update_rgba(&pixels[..expected], crop);
+        self.submit_surface((width, height), dirty, origin())
+    }
+
+    fn submit_surface(
+        &mut self,
+        (width, height): (u32, u32),
+        dirty: Option<PixelRect>,
+        (dst_x, dst_y): (i32, i32),
+    ) -> Result<(), PlatformError> {
+        use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOSIZE, SWP_NOZORDER,
+        };
+
+        let resized = (width, height) != self.size();
         let dirty = if self.needs_full_present || resized {
             Some(PixelRect::full(width, height))
         } else {
@@ -828,7 +990,6 @@ impl OverlayWindow {
         };
         // Retry with the entire DIB if positioning or blitting fails mid-frame.
         self.needs_full_present = dirty.is_some();
-        let (dst_x, dst_y) = origin();
 
         let moved = self.last_pos != Some((dst_x, dst_y));
         if resized || moved {
@@ -878,19 +1039,29 @@ impl OverlayWindow {
     }
 }
 
-/// Computes the inverted color for a background RGB sample, pushing mid-gray backgrounds
-/// (`luma` in `105..=150`) to pure white or pure black for legible contrast.
 #[cfg(windows)]
-fn compute_high_contrast_inverse(bg_r: u8, bg_g: u8, bg_b: u8) -> (u8, u8, u8) {
-    let luma = (77u32 * u32::from(bg_r) + 150u32 * u32::from(bg_g) + 29u32 * u32::from(bg_b)) >> 8;
-    if (105..=150).contains(&luma) {
-        if luma < 128 {
-            (255u8, 255u8, 255u8)
-        } else {
-            (0u8, 0u8, 0u8)
-        }
-    } else {
-        (255 - bg_r, 255 - bg_g, 255 - bg_b)
+fn weighted_rgb(r: u8, g: u8, b: u8) -> u32 {
+    77 * u32::from(r) + 150 * u32::from(g) + 29 * u32::from(b)
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct InvertSample {
+    luma: u8,
+    inverse: (u8, u8, u8),
+}
+
+#[cfg(windows)]
+impl InvertSample {
+    fn new(r: u8, g: u8, b: u8) -> Self {
+        let luma = (weighted_rgb(r, g, b) >> 8) as u8;
+        // Keep mid-gray backgrounds legible even when their inverse is also gray.
+        let inverse = match luma {
+            105..=127 => (255, 255, 255),
+            128..=150 => (0, 0, 0),
+            _ => (255 - r, 255 - g, 255 - b),
+        };
+        Self { luma, inverse }
     }
 }
 
@@ -938,57 +1109,17 @@ fn sample_transparent_ring_rgb(
     ))
 }
 
-/// Replaces masked premultiplied cursor pixels with a single uniform inverse color.
-#[cfg(windows)]
-fn apply_uniform_invert_to_rgba(
-    rgba: &mut [u8],
-    invert_mask: &[u8],
-    frame_width: u32,
-    rect: PixelRect,
-    inv_rgb: (u8, u8, u8),
-) {
-    let fw = frame_width as usize;
-    let (inv_r, inv_g, inv_b) = inv_rgb;
-    for y in rect.top..rect.bottom {
-        for x in rect.left..rect.right {
-            let px_off = ((y as usize) * fw + (x as usize)) * 4;
-            if px_off + 3 >= invert_mask.len() || px_off + 3 >= rgba.len() {
-                continue;
-            }
-            let mask_a_u8 = invert_mask[px_off + 3];
-            if mask_a_u8 == 0 {
-                continue;
-            }
-            let ma = f32::from(mask_a_u8) / 255.0;
-            let mr = f32::from(invert_mask[px_off]);
-            let mg = f32::from(invert_mask[px_off + 1]);
-            let mb = f32::from(invert_mask[px_off + 2]);
-            let out_r = f32::from(rgba[px_off]) - mr + f32::from(inv_r) * ma;
-            let out_g = f32::from(rgba[px_off + 1]) - mg + f32::from(inv_g) * ma;
-            let out_b = f32::from(rgba[px_off + 2]) - mb + f32::from(inv_b) * ma;
-            let max_rgb = f32::from(rgba[px_off + 3]);
-            rgba[px_off] = out_r.round().clamp(0.0, max_rgb) as u8;
-            rgba[px_off + 1] = out_g.round().clamp(0.0, max_rgb) as u8;
-            rgba[px_off + 2] = out_b.round().clamp(0.0, max_rgb) as u8;
-        }
-    }
-}
-
-/// Composites inverted background pixels (from a top-down 32bpp BGRA capture buffer) onto a
-/// premultiplied RGBA cursor frame wherever `invert_mask` is non-zero.
-/// Mid-gray backgrounds (`luma` in `105..=150`) are pushed to pure white or pure black for contrast.
+/// Use the same trigger and compositing rules for a ring average and per-pixel samples.
 #[cfg(windows)]
 fn apply_invert_mask_to_rgba(
     rgba: &mut [u8],
     invert_mask: &[u8],
     frame_width: u32,
     rect: PixelRect,
-    bg_bgra: &[u8],
-    bg_stride_px: u32,
-) -> usize {
-    let mut changed_px = 0usize;
+    threshold: u8,
+    sample_at: impl Fn(usize, usize) -> Option<InvertSample>,
+) {
     let fw = frame_width as usize;
-    let bs = bg_stride_px as usize;
     for y in rect.top..rect.bottom {
         let local_y = (y - rect.top) as usize;
         for x in rect.left..rect.right {
@@ -1002,14 +1133,19 @@ fn apply_invert_mask_to_rgba(
                 continue;
             }
             let local_x = (x - rect.left) as usize;
-            let bg_off = (local_y * bs + local_x) * 4;
-            if bg_off + 3 >= bg_bgra.len() {
+            let Some(sample) = sample_at(local_x, local_y) else {
                 continue;
+            };
+            if threshold != u8::MAX {
+                // Recover path luma from the premultiplied mask, excluding any overlaid stroke.
+                let rgb = &invert_mask[px_off..px_off + 3];
+                let weighted = weighted_rgb(rgb[0], rgb[1], rgb[2]);
+                let path_luma = (weighted * 255 / u32::from(mask_a_u8)) >> 8;
+                if path_luma.abs_diff(u32::from(sample.luma)) > u32::from(threshold) {
+                    continue;
+                }
             }
-            let bg_b = bg_bgra[bg_off];
-            let bg_g = bg_bgra[bg_off + 1];
-            let bg_r = bg_bgra[bg_off + 2];
-            let (inv_r, inv_g, inv_b) = compute_high_contrast_inverse(bg_r, bg_g, bg_b);
+            let (inv_r, inv_g, inv_b) = sample.inverse;
             // Exact premultiplied replacement removes the old fill contribution cleanly even
             // on anti-aliased inner seams between the fill and an overlying non-inverted stroke:
             //   out = rgba - mask_rgb + mask_a * inv
@@ -1024,10 +1160,8 @@ fn apply_invert_mask_to_rgba(
             rgba[px_off] = out_r.round().clamp(0.0, max_rgb) as u8;
             rgba[px_off + 1] = out_g.round().clamp(0.0, max_rgb) as u8;
             rgba[px_off + 2] = out_b.round().clamp(0.0, max_rgb) as u8;
-            changed_px += 1;
         }
     }
-    changed_px
 }
 
 #[cfg(windows)]
@@ -1177,6 +1311,138 @@ fn cursor_origin(
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop for GDI timing"]
+    fn paced_inversion_sampling() -> Result<(), PlatformError> {
+        use std::time::{Duration, Instant};
+        let mut overlay = OverlayWindow::new(32, 32)?;
+        let rect = PixelRect {
+            left: 10,
+            top: 10,
+            right: 22,
+            bottom: 22,
+        };
+        let mut mask = vec![0; 32 * 32 * 4];
+        for y in rect.top..rect.bottom {
+            mask[rect.row(y, 32)].fill(255);
+        }
+        let mut pixels = mask.clone();
+        for excluded in [false, true] {
+            overlay.set_exclude_from_capture(excluded)?;
+            let mut applied = 0;
+            let mut times = Vec::new();
+            let start = Instant::now();
+            for i in 0..240 {
+                let x = 400 + (180.0 * (i as f32 * 0.05236).sin()) as i32;
+                pixels.copy_from_slice(&mask);
+                let frame = Instant::now();
+                applied += usize::from(overlay.apply_screen_invert(
+                    &mut pixels,
+                    &mask,
+                    32,
+                    32,
+                    x,
+                    300,
+                    rect,
+                ));
+                times.push(frame.elapsed());
+                std::thread::sleep(
+                    Duration::from_secs_f64((i + 1) as f64 / 120.).saturating_sub(start.elapsed()),
+                );
+            }
+            times.sort_unstable();
+            println!(
+                "excluded={excluded} sampled={applied}/240 p95={:?}",
+                times[227]
+            );
+            assert!(applied > 120);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn path_invert_threshold_is_inclusive_for_each_background_pixel() {
+        let mask = [100, 100, 100, 255].repeat(4);
+        let mut frame = mask.clone();
+        let backgrounds = [59, 60, 140, 141];
+        apply_invert_mask_to_rgba(&mut frame, &mask, 4, PixelRect::full(4, 1), 40, |x, _| {
+            let v = backgrounds[x];
+            Some(InvertSample::new(v, v, v))
+        });
+        assert_eq!(&frame[..4], &mask[..4]);
+        assert_eq!(&frame[4..8], &[195, 195, 195, 255]);
+        assert_eq!(&frame[8..12], &[0, 0, 0, 255]);
+        assert_eq!(&frame[12..], &mask[12..]);
+    }
+
+    #[test]
+    fn uniform_invert_uses_path_color_before_coverage_and_preserves_strokes() {
+        // Half-covered white under a red stroke, opaque gray, then an unmarked pixel.
+        let mask = [128, 128, 128, 128, 128, 128, 128, 255, 0, 0, 0, 0];
+        let original = [255, 128, 128, 255, 128, 128, 128, 255, 10, 20, 30, 255];
+        let mut frame = original;
+        let white = InvertSample::new(255, 255, 255);
+        apply_invert_mask_to_rgba(&mut frame, &mask, 3, PixelRect::full(3, 1), 0, |_, _| {
+            Some(white)
+        });
+        assert_eq!(&frame[..4], &[127, 0, 0, 255]);
+        assert_eq!(&frame[4..], &original[4..]);
+    }
+
+    #[test]
+    fn max_invert_threshold_keeps_legacy_colors() {
+        let mask = [0, 0, 0, 255].repeat(3);
+        let mut frame = mask.clone();
+        let samples = [(255, 255, 255), (127, 127, 127), (10, 20, 30)];
+        apply_invert_mask_to_rgba(&mut frame, &mask, 3, PixelRect::full(3, 1), 255, |x, _| {
+            let (r, g, b) = samples[x];
+            Some(InvertSample::new(r, g, b))
+        });
+        assert_eq!(
+            frame,
+            [0, 0, 0, 255, 255, 255, 255, 255, 245, 235, 225, 255]
+        );
+    }
+
+    #[test]
+    fn comet_reuses_window_only_while_the_entire_trail_fits() -> Result<(), PlatformError> {
+        let mut surface = BackingSurface::new(32, 32)?;
+        let mut frame = vec![0; surface.byte_len()];
+        let src = PixelRect {
+            left: 4,
+            top: 11,
+            right: 19,
+            bottom: 20,
+        };
+        let center = (16 * 32 + 16) * 4;
+        frame[center..center + 4].copy_from_slice(&[1, 2, 3, 4]);
+        frame[(15 * 32 + 4) * 4 + 3] = 200;
+        let prev = (-600, -100);
+        let origin = (-590, -108);
+        let (dest, window) = src.place(origin, Some(prev), (32, 32));
+        assert_eq!(window, prev);
+        assert_eq!((dest.left, dest.top), (14, 3));
+        surface.update_comet(&frame, src, src);
+        assert_eq!(
+            surface.update_comet(&frame, src, dest),
+            dest.union(Some(src))
+        );
+        // SAFETY: The DIB is initialized and remains alive for this read.
+        let data = unsafe { std::slice::from_raw_parts(surface.bits, surface.byte_len()) };
+        let new_center = (8 * 32 + 26) * 4;
+        assert_eq!(&data[new_center..new_center + 4], &[3, 2, 1, 4]);
+        assert_eq!(data[center + 3], 0);
+        assert_eq!(data[(7 * 32 + 14) * 4 + 3], 200);
+        assert_eq!(data[(15 * 32 + 4) * 4 + 3], 0);
+        let outside = (-605, -100);
+        assert_eq!(src.place(outside, Some(prev), (32, 32)), (src, outside));
+        assert_eq!(
+            surface.update_rgba(&frame, true),
+            Some(dest.union(PixelRect::occupied(&frame, 32)))
+        );
+        Ok(())
+    }
 
     #[test]
     fn animation_clears_vacated_pixels_without_moving_the_hotspot() -> Result<(), PlatformError> {

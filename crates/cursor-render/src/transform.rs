@@ -37,6 +37,8 @@ pub struct ActiveEmitter {
 pub struct FrameTransform<'a> {
     /// Screen-relative offsets in logical animation units. Radii use pack units.
     pub trail: &'a [TrailPoint],
+    /// Optional trail-only tint. The hotspot keeps its normal palette and inversion.
+    pub trail_color: Option<[u8; 3]>,
     pub clicks: &'a [ClickEffect],
     pub overlays: &'a [ActiveOverlay],
     pub emitters: &'a [ActiveEmitter],
@@ -153,6 +155,7 @@ impl Default for FrameTransform<'_> {
     fn default() -> Self {
         Self {
             trail: &[],
+            trail_color: None,
             clicks: &[],
             overlays: &[],
             emitters: &[],

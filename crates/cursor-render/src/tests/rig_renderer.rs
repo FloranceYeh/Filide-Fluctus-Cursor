@@ -103,6 +103,55 @@ fn switch_returns_the_finished_shape_from_the_previous_center() -> Result<(), Re
 }
 
 #[test]
+fn comet_dot_inherits_inversion_but_custom_trail_does_not() -> Result<(), RenderError> {
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
+    let trail = [Vec2::ZERO, Vec2::new(-32.0, 0.0)].map(|offset| cursor_core::TrailPoint {
+        offset,
+        radius: 3.0,
+        opacity: 1.0,
+    });
+    let mut frame = FrameTransform {
+        trail: &trail,
+        trail_color: Some([222, 33, 77]),
+        ..Default::default()
+    };
+    let dot = (64 * 128 + 64) * 4;
+    let tail = (64 * 128 + 44) * 4;
+    for ssaa in [false, true] {
+        renderer.set_supersample_2x(ssaa);
+        frame.trail = &trail;
+        frame.trail_color = Some([222, 33, 77]);
+        for amount in [0.96, 1.0, 0.99, 1.0] {
+            frame.motion_sample.dot_morph = amount;
+            renderer.render_frame(CursorKind::Normal, &frame)?;
+            let mask = renderer
+                .invert_mask()
+                .ok_or_else(|| RenderError::Backend("missing dot mask".into()))?;
+            assert_eq!(mask[dot + 3], 255);
+            assert_eq!(mask[tail + 3], 0);
+            assert_eq!(
+                &renderer.frame_pixels()[tail..tail + 4],
+                &[222, 33, 77, 255]
+            );
+        }
+        let origin = renderer.frame_pixels()[dot..dot + 4].to_vec();
+        frame.trail_color = None;
+        renderer.render_frame(CursorKind::Normal, &frame)?;
+        assert_eq!(&renderer.frame_pixels()[dot..dot + 4], &origin);
+        assert_eq!(&renderer.frame_pixels()[tail..tail + 4], &origin);
+        renderer.render_frame(CursorKind::Wait, &frame)?;
+        assert!(renderer.invert_mask().is_none());
+        frame.trail = &[];
+        for enabled in [true, false, true] {
+            renderer.set_invert_mask_enabled(enabled);
+            renderer.render_frame(CursorKind::Normal, &frame)?;
+            assert_eq!(renderer.invert_mask().is_some(), enabled);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> {
     use cursor_core::{MotionSample, TrailPoint};
     let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light)?;
@@ -128,6 +177,10 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
         };
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let dot = renderer.frame_pixels();
+        let bounds = renderer
+            .comet_bounds()
+            .ok_or_else(|| RenderError::Backend("missing comet bounds".into()))?;
+        assert_eq!(bounds.frame, bounds.dot);
         assert_eq!(dot[(64 * 128 + 64) * 4 + 3], 255);
         for (i, pixel) in dot.chunks_exact(4).enumerate() {
             let distance = Vec2::new((i % 128) as f32 - 63.5, (i / 128) as f32 - 63.5).length();
@@ -142,6 +195,20 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
         frame.hotspot = Vec2::new(24.0, -12.0);
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let shifted = renderer.frame_pixels();
+        let bounds = renderer
+            .comet_bounds()
+            .ok_or_else(|| RenderError::Backend("missing trail bounds".into()))?;
+        assert!(bounds.frame[0] < bounds.dot[0]);
+        assert!(bounds.frame[1] < bounds.dot[1]);
+        let [left, top, right, bottom] = bounds.frame;
+        for (i, _) in shifted
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, p)| p[3] > 0)
+        {
+            assert!((left..right).contains(&(i as u32 % 128)));
+            assert!((top..bottom).contains(&(i as u32 / 128)));
+        }
         assert_eq!(shifted[(52 * 128 + 88) * 4 + 3], 255);
         assert!(shifted[(52 * 128 + 70) * 4 + 3] > 120);
         assert_eq!(shifted[(64 * 128 + 64) * 4 + 3], 0);
@@ -149,6 +216,7 @@ fn dot_and_trail_keep_hotspot_and_clear_old_pixels() -> Result<(), RenderError> 
         frame.motion_sample.dot_morph = 0.55;
         renderer.render_frame(CursorKind::Normal, &frame)?;
         let px = renderer.frame_pixels();
+        assert!(renderer.comet_bounds().is_none());
         assert!(px[(50 * 128 + 32) * 4 + 3] > 120);
         assert!(px[(64 * 128 + 45) * 4 + 3] > 120);
         assert_eq!(px[(52 * 128 + 48) * 4 + 3], 0);
@@ -359,6 +427,11 @@ fn renders_inline_png_bitmap_directly() {
     };
     for ssaa in [false, true] {
         renderer.set_supersample_2x(ssaa);
+        let mut moving = FrameTransform::default();
+        moving.motion_sample.dot_morph = 1.0;
+        renderer.render_frame(CursorKind::Normal, &moving).unwrap();
+        assert_eq!(original, renderer.frame_pixels());
+        assert!(renderer.comet_bounds().is_none());
         renderer
             .render_frame(
                 CursorKind::Normal,
