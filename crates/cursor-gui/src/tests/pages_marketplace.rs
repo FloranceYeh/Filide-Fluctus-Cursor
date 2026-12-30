@@ -97,3 +97,86 @@ fn motion_capabilities_and_events_render_compact_labels() {
     assert!(!parts.contains(&"内置算子".to_owned()));
     assert!(parts.contains(&"要求 ≥ v99.0.0".to_owned()));
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn marketplace_page_renders_with_stats_and_sort_modes_without_panic() {
+    use crate::marketplace::{CommunityIndex, CommunityStats, MarketSort};
+    use crate::md3_theme::{install_filide_font, Md3Tokens};
+    use crate::{NavPage, SettingsApp};
+    use cursor_core::ThemeVariant;
+    use eframe::egui;
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let config_path = std::env::temp_dir().join(format!("ffc_market_render_test_{stamp}.json"));
+    let mut app = SettingsApp::new(config_path.clone()).expect("SettingsApp::new");
+    app.page = NavPage::Marketplace;
+
+    let index: CommunityIndex = serde_json::from_value(serde_json::json!({
+        "schema_version": 1,
+        "packs": [
+            {
+                "type": "cursor",
+                "name": "Alpha",
+                "version": "1.0.0",
+                "author": "alice",
+                "directory": "cursor-packs/alice-alpha",
+                "file": "cursor-packs/alice-alpha/alpha.ffcpack",
+                "size_bytes": 10240
+            },
+            {
+                "type": "motion",
+                "name": "Beta",
+                "version": "2.0.0",
+                "author": "bob",
+                "directory": "motion-packs/bob-beta",
+                "file": "motion-packs/bob-beta/beta.ffmpack",
+                "size_bytes": 20480
+            }
+        ]
+    }))
+    .expect("index");
+    let stats: CommunityStats = serde_json::from_value(serde_json::json!({
+        "schema_version": 1,
+        "release_tag": "packs-dist",
+        "app": {
+            "repo": "FloranceYeh/Filide-Fluctus-Cursor",
+            "total_downloads": 1234,
+            "latest_tag": "v2.3.0",
+            "latest_downloads": 321
+        },
+        "packs": {
+            "cursor-packs/alice-alpha": { "downloads": 12 },
+            "motion-packs/bob-beta": { "downloads": 1500 }
+        }
+    }))
+    .expect("stats");
+    app.marketplace.set_index_for_test(index);
+    app.marketplace.set_stats_for_test(stats);
+
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+    let tokens = Md3Tokens::for_theme(ThemeVariant::Light, app.config.cursor_seed_color);
+
+    for sort in [MarketSort::Default, MarketSort::Downloads] {
+        app.marketplace.sort = sort;
+        for (w, h) in [(760.0, 560.0), (1280.0, 860.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w, h),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    app.render_marketplace(ui, tokens);
+                });
+            });
+        }
+    }
+    let _ = std::fs::remove_file(config_path);
+}

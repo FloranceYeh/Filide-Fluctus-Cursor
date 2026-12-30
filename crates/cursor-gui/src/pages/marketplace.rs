@@ -218,10 +218,14 @@ impl SettingsApp {
         if !self.marketplace.has_started_initial_load() {
             self.marketplace.request_refresh(ui.ctx());
         }
+        if !self.marketplace.has_started_stats_load() {
+            self.marketplace.request_stats_refresh(ui.ctx());
+        }
 
         // Top toolbar card: full-width segmented filter bar, rounded search row, and footer links.
         md3_card(ui, tokens, |ui| {
             let prev_filter = self.marketplace.filter;
+            let prev_sort = self.marketplace.sort;
             let prev_search = self.marketplace.search.clone();
             sub_tab_bar(
                 ui,
@@ -244,7 +248,8 @@ impl SettingsApp {
                     "刷新列表"
                 };
                 let refresh_w = 88.0_f32;
-                let search_w = (ui.available_width() - refresh_w - 22.0).max(140.0);
+                let sort_w = 118.0_f32;
+                let search_w = (ui.available_width() - refresh_w - sort_w - 30.0).max(120.0);
                 egui::Frame::NONE
                     .fill(tokens.surface_container_high)
                     .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
@@ -276,12 +281,74 @@ impl SettingsApp {
                     .on_hover_text(if self.marketplace.is_loading_index() {
                         "正在拉取索引..."
                     } else {
-                        "刷新社区索引与预览图"
+                        "刷新社区索引、下载统计与预览图"
                     })
                     .clicked()
                         && !self.marketplace.is_loading_index()
                     {
                         self.marketplace.request_force_refresh(ui.ctx());
+                        self.marketplace.request_stats_refresh(ui.ctx());
+                    }
+                    ui.add_space(6.0);
+                    egui::Frame::NONE
+                        .fill(tokens.surface_container)
+                        .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
+                        .corner_radius(CornerRadius::same(15))
+                        .inner_margin(Margin::same(3))
+                        .show(ui, |ui| {
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    let sort_hint = if self.marketplace.is_loading_stats() {
+                                        "按社区累计下载量排行（正在拉取统计…）"
+                                    } else {
+                                        "按社区累计下载量排行（数据定期同步）"
+                                    };
+                                    for (mode, label, width, hint) in [
+                                        (
+                                            marketplace::MarketSort::Default,
+                                            "默认",
+                                            44.0_f32,
+                                            "恢复默认列表顺序",
+                                        ),
+                                        (
+                                            marketplace::MarketSort::Downloads,
+                                            "热门",
+                                            52.0_f32,
+                                            sort_hint,
+                                        ),
+                                    ] {
+                                        let selected = self.marketplace.sort == mode;
+                                        let fill = if selected {
+                                            tokens.primary
+                                        } else {
+                                            egui::Color32::TRANSPARENT
+                                        };
+                                        let fg = if selected {
+                                            tokens.on_primary
+                                        } else {
+                                            tokens.on_surface_variant
+                                        };
+                                        let btn = egui::Button::new(
+                                            egui::RichText::new(label)
+                                                .size(11.5)
+                                                .family(semibold_family())
+                                                .color(fg),
+                                        )
+                                        .fill(fill)
+                                        .stroke(Stroke::NONE)
+                                        .corner_radius(CornerRadius::same(12))
+                                        .min_size(egui::vec2(width, 22.0));
+                                        if ui.add(btn).on_hover_text(hint).clicked() && !selected {
+                                            self.marketplace.sort = mode;
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    if self.marketplace.sort != prev_sort {
+                        self.marketplace.page = 0;
                     }
                 });
             });
@@ -345,7 +412,7 @@ impl SettingsApp {
         };
 
         let query = self.marketplace.search.trim().to_ascii_lowercase();
-        let filtered: Vec<marketplace::CommunityPackEntry> = entries
+        let mut filtered: Vec<marketplace::CommunityPackEntry> = entries
             .into_iter()
             .filter(|entry| match self.marketplace.filter {
                 marketplace::MarketFilter::All => true,
@@ -371,6 +438,11 @@ impl SettingsApp {
                 haystack.contains(&query)
             })
             .collect();
+        marketplace::sort_entries(
+            &mut filtered,
+            self.marketplace.sort,
+            self.marketplace.stats(),
+        );
 
         if filtered.is_empty() {
             md3_card(ui, tokens, |ui| {
@@ -394,12 +466,18 @@ impl SettingsApp {
         let active_cursor_paths = self.config.active_cursor_pack_paths();
         let active_motion_paths = self.config.active_motion_pack_paths();
         let theme = self.config.theme;
+        let stats_snapshot = self.marketplace.stats().cloned();
 
-        for entry in filtered
+        for (page_offset, entry) in filtered
             .into_iter()
             .skip(page_start)
             .take(page_end - page_start)
+            .enumerate()
         {
+            let rank = page_start + page_offset + 1;
+            let pack_downloads = stats_snapshot
+                .as_ref()
+                .and_then(|s| s.pack_downloads(&entry));
             let key = entry.unique_key();
             let preview_req = entry.preview_request_for_theme(theme);
             if let Some((url, cache_key)) = preview_req.as_ref() {
@@ -454,6 +532,27 @@ impl SettingsApp {
 
             md3_card(ui, tokens, |ui| {
                 ui.horizontal(|ui| {
+                    if self.marketplace.sort == marketplace::MarketSort::Downloads
+                        && pack_downloads.is_some_and(|n| n > 0)
+                    {
+                        let (rank_bg, rank_fg) = if rank <= 3 {
+                            (tokens.primary_container, tokens.on_primary_container)
+                        } else {
+                            (tokens.surface_container_high, tokens.on_surface_variant)
+                        };
+                        egui::Frame::NONE
+                            .fill(rank_bg)
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(6, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("#{rank}"))
+                                        .size(10.5)
+                                        .family(semibold_family())
+                                        .color(rank_fg),
+                                );
+                            });
+                    }
                     ui.label(
                         egui::RichText::new(&entry.name)
                             .size(14.5)
@@ -559,6 +658,12 @@ impl SettingsApp {
                 }
                 if entry.size_bytes > 0 {
                     meta_parts.push(format!("{:.1} KB", entry.size_bytes as f64 / 1024.0));
+                }
+                if let Some(downloads) = pack_downloads {
+                    meta_parts.push(format!(
+                        "下载 {} 次",
+                        marketplace::format_download_count(downloads)
+                    ));
                 }
                 meta_parts.extend(cursor_card_meta_parts(&entry, installed_cursor_stats));
                 meta_parts.extend(motion_card_meta_parts(&entry));
