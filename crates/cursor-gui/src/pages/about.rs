@@ -776,7 +776,7 @@ impl SettingsApp {
                 // total width equals exactly `left_w + gap + right_w == avail_w`.
                 let orig_spacing_x = ui.spacing().item_spacing.x;
                 ui.spacing_mut().item_spacing.x = gap;
-                ui.allocate_ui_with_layout(
+                let left_resp = ui.allocate_ui_with_layout(
                     egui::vec2(left_w, 0.0),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
@@ -784,12 +784,13 @@ impl SettingsApp {
                         render_left_cards(self, ui);
                     },
                 );
+                let issue_h = remaining_h.max(left_resp.response.rect.height());
                 ui.allocate_ui_with_layout(
-                    egui::vec2(right_w, remaining_h),
+                    egui::vec2(right_w, issue_h),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = orig_spacing_x;
-                        render_issue_card(self, ui, right_w, remaining_h);
+                        render_issue_card(self, ui, right_w, issue_h);
                     },
                 );
             });
