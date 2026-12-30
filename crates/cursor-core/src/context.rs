@@ -99,13 +99,11 @@ impl ContextPlayer {
             self.playing = slot;
         }
         let binding = self.bindings.get(slot?)?;
-        let pb = binding.motion.effective_playback();
-        let fallback_ms = binding.float("period_ms", 1200.0).clamp(100.0, 60000.0);
-        let period_ms = binding.float(
-            "duration_ms",
-            pb.duration_ms.map_or(fallback_ms, |ms| ms as f32),
-        );
-        let period = f64::from(period_ms.clamp(40.0, 60000.0)) / 1000.0;
+        let fallback_ms = binding.float("period_ms", 1200.0).clamp(100.0, 60000.0) as u32;
+        let pb = binding
+            .motion
+            .resolve_playback(&binding.params, fallback_ms);
+        let period = f64::from(pb.duration_ms.unwrap_or(fallback_ms).clamp(40, 10000)) / 1000.0;
         let elapsed = (now - self.entered).max(0.0);
         let loop_mode = binding.motion.playback.is_none() || pb.repeat == PlaybackRepeat::Loop;
         let t = if loop_mode {

@@ -1013,6 +1013,71 @@ impl MotionDef {
         }
     }
 
+    /// Resolves the effective [`PlaybackSpec`] with optional user `params` overrides:
+    /// - `duration_ms` (`Float`, clamped to `40..=10000`)
+    /// - `playback_direction` (`Enum`: `normal` | `reverse` | `alternate`)
+    /// - `playback_repeat` (`Enum`: `once` | `loop`)
+    /// - `playback_hold` (`Enum`: `none` | `end`, or `Bool`)
+    /// - `release_mode` (`Enum`: `snap` | `rewind` | `rewind_timeline` | `finish`)
+    /// - `release_ms` (`Float`, clamped to `16..=5000`)
+    pub fn resolve_playback(
+        &self,
+        params: &BTreeMap<String, ParamValue>,
+        fallback_ms: u32,
+    ) -> PlaybackSpec {
+        let mut pb = self.effective_playback();
+        let dur_ms = match params.get("duration_ms") {
+            Some(ParamValue::Float(v)) if v.is_finite() => v.round().clamp(40.0, 10000.0) as u32,
+            _ => pb.duration_ms.unwrap_or(fallback_ms).clamp(40, 10000),
+        };
+        pb.duration_ms = Some(dur_ms);
+        if let Some(ParamValue::Enum(s)) = params.get("playback_direction") {
+            match s.as_str() {
+                "normal" => pb.direction = PlaybackDirection::Normal,
+                "reverse" => pb.direction = PlaybackDirection::Reverse,
+                "alternate" => pb.direction = PlaybackDirection::Alternate,
+                _ => {}
+            }
+        }
+        if let Some(ParamValue::Enum(s)) = params.get("playback_repeat") {
+            match s.as_str() {
+                "once" => pb.repeat = PlaybackRepeat::Once,
+                "loop" => pb.repeat = PlaybackRepeat::Loop,
+                _ => {}
+            }
+        }
+        match params.get("playback_hold") {
+            Some(ParamValue::Bool(b)) => {
+                pb.hold = if *b {
+                    PlaybackHold::End
+                } else {
+                    PlaybackHold::None
+                };
+            }
+            Some(ParamValue::Enum(s)) => match s.as_str() {
+                "none" => pb.hold = PlaybackHold::None,
+                "end" => pb.hold = PlaybackHold::End,
+                _ => {}
+            },
+            _ => {}
+        }
+        if let Some(ParamValue::Enum(s)) = params.get("release_mode") {
+            match s.as_str() {
+                "snap" => pb.release.mode = ReleaseMode::Snap,
+                "rewind" => pb.release.mode = ReleaseMode::Rewind,
+                "rewind_timeline" => pb.release.mode = ReleaseMode::RewindTimeline,
+                "finish" => pb.release.mode = ReleaseMode::Finish,
+                _ => {}
+            }
+        }
+        if let Some(ParamValue::Float(v)) = params.get("release_ms") {
+            if v.is_finite() {
+                pb.release.duration_ms = Some(v.round().clamp(16.0, 5000.0) as u32);
+            }
+        }
+        pb
+    }
+
     pub fn applies_to_event(&self, event: MotionEventKind) -> bool {
         self.applies_to.contains(&event)
     }

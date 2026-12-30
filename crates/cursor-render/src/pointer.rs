@@ -170,15 +170,9 @@ impl PointerAnimator {
                 .filter(|m| config.scroll.enabled && m.operator.is_none() && !m.channels.is_empty())
             {
                 if snap.wheel_delta != 0 && !force_upright {
-                    let mut pb = motion.effective_playback();
                     let params = config.effective_motion_params(motion);
-                    let duration_ms = match params.get("duration_ms") {
-                        Some(cursor_core::ParamValue::Float(v)) if v.is_finite() => {
-                            v.round().clamp(40.0, 10000.0) as u32
-                        }
-                        _ => pb.duration_ms.unwrap_or(360).clamp(40, 10000),
-                    };
-                    pb.duration_ms = Some(duration_ms);
+                    let mut pb = motion.resolve_playback(&params, 360);
+                    let duration_ms = pb.duration_ms.unwrap_or(360);
                     pb.hold = cursor_core::PlaybackHold::None;
                     pb.repeat = cursor_core::PlaybackRepeat::Once;
                     self.scroll_player.trigger_with_playback(
@@ -264,7 +258,6 @@ impl PointerAnimator {
                 long_slot,
                 double_enabled,
                 long_enabled,
-                hold,
             ),
         ) in self.buttons.iter_mut().zip([
             (
@@ -278,7 +271,6 @@ impl PointerAnimator {
                 "long_press_left",
                 gesture.double_click_enabled_left,
                 gesture.long_press_enabled_left,
-                gesture.long_press_hold_left,
             ),
             (
                 GestureButton::Middle,
@@ -291,7 +283,6 @@ impl PointerAnimator {
                 "long_press_middle",
                 gesture.double_click_enabled_middle,
                 gesture.long_press_enabled_middle,
-                gesture.long_press_hold_middle,
             ),
             (
                 GestureButton::Right,
@@ -304,7 +295,6 @@ impl PointerAnimator {
                 "long_press_right",
                 gesture.double_click_enabled_right,
                 gesture.long_press_enabled_right,
-                gesture.long_press_hold_right,
             ),
         ]) {
             let events = self.gestures.update_button(
@@ -318,50 +308,30 @@ impl PointerAnimator {
             let single = channels(click_slot).filter(|_| action != ButtonAction::None);
             let double = channels(double_slot).filter(|_| double_enabled);
             let long = channels(long_slot).filter(|_| long_enabled);
-            let resolve_duration_ms = |motion: &cursor_core::MotionDef, fallback: u32| {
-                let params = config.effective_motion_params(motion);
-                match params.get("duration_ms") {
-                    Some(cursor_core::ParamValue::Float(v)) if v.is_finite() => {
-                        v.round().clamp(40.0, 10000.0) as u32
-                    }
-                    _ => motion.duration_ms.unwrap_or(fallback).clamp(40, 10000),
-                }
-            };
             if let Some(motion) = double.filter(|_| events.double_clicked) {
                 players.origin = snap.position;
                 players.click.cancel();
                 players.long.cancel();
-                let mut pb = motion.effective_playback();
-                pb.duration_ms = Some(resolve_duration_ms(motion, pb.duration_ms.unwrap_or(220)));
+                let params = config.effective_motion_params(motion);
+                let mut pb = motion.resolve_playback(&params, 220);
+                let duration_ms = pb.duration_ms.unwrap_or(220);
                 pb.hold = cursor_core::PlaybackHold::None;
                 pb.repeat = cursor_core::PlaybackRepeat::Once;
-                players
-                    .double
-                    .trigger_with_playback(pb.duration_ms.unwrap_or(220), 1.0, pb);
+                players.double.trigger_with_playback(duration_ms, 1.0, pb);
             } else if let Some(motion) = single.filter(|_| events.clicked) {
                 players.origin = snap.position;
-                let mut pb = motion.effective_playback();
-                pb.duration_ms = Some(resolve_duration_ms(motion, pb.duration_ms.unwrap_or(180)));
+                let params = config.effective_motion_params(motion);
+                let mut pb = motion.resolve_playback(&params, 180);
+                let duration_ms = pb.duration_ms.unwrap_or(180);
                 pb.hold = cursor_core::PlaybackHold::None;
                 pb.repeat = cursor_core::PlaybackRepeat::Once;
-                players
-                    .click
-                    .trigger_with_playback(pb.duration_ms.unwrap_or(180), 1.0, pb);
+                players.click.trigger_with_playback(duration_ms, 1.0, pb);
             }
             if let Some(motion) = long.filter(|_| events.long_press_triggered) {
                 players.origin = snap.position;
-                let mut pb = motion.effective_playback();
-                let duration_ms = resolve_duration_ms(motion, pb.duration_ms.unwrap_or(240));
-                pb.duration_ms = Some(duration_ms);
-                // When the motion pack explicitly defines `playback`, honor its hold/repeat policy.
-                // Legacy packs without `playback` continue to defer hold to the app gesture toggle.
-                if motion.playback.is_none() {
-                    pb.hold = if hold {
-                        cursor_core::PlaybackHold::End
-                    } else {
-                        cursor_core::PlaybackHold::None
-                    };
-                }
+                let params = config.effective_motion_params(motion);
+                let mut pb = motion.resolve_playback(&params, 240);
+                let duration_ms = pb.duration_ms.unwrap_or(240);
                 if matches!(
                     pb.release.mode,
                     cursor_core::ReleaseMode::Rewind | cursor_core::ReleaseMode::RewindTimeline
