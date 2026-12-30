@@ -450,9 +450,9 @@ impl SettingsApp {
                 ui.add_space(8.0);
 
                 for (label, url, hint) in [
-                    ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
+                    ("Filide Fluctus Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
                     ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
-                    ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
+                    ("Filide Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
                 ] {
                     if outlined_action_button(
                         ui,
@@ -506,6 +506,67 @@ impl SettingsApp {
                         }
                         Err(err) => {
                             app.issue_feedback = Some(format!("无法打开配置目录: {err}"));
+                        }
+                    }
+                }
+
+                ui.add_space(6.0);
+                if outlined_action_button(
+                    ui,
+                    "打开拓展包目录",
+                    egui::vec2(ui.available_width(), 32.0),
+                    10,
+                    tokens,
+                    true,
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("在文件管理器中打开本地光标包与动效包目录")
+                .clicked()
+                {
+                    let dir = app.packs_dir.clone();
+                    if let Err(err) = std::fs::create_dir_all(&dir) {
+                        app.issue_feedback = Some(format!("无法创建拓展包目录: {err}"));
+                    } else {
+                        match app.services.open_folder(&dir) {
+                            Ok(()) => {
+                                app.issue_feedback = Some("已打开拓展包目录".to_owned());
+                            }
+                            Err(err) => {
+                                app.issue_feedback = Some(format!("无法打开拓展包目录: {err}"));
+                            }
+                        }
+                    }
+                }
+
+                ui.add_space(6.0);
+                if outlined_action_button(
+                    ui,
+                    "清理市场缓存",
+                    egui::vec2(ui.available_width(), 32.0),
+                    10,
+                    tokens,
+                    true,
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("删除社区索引、下载统计和预览图缓存（不影响已安装的拓展包）")
+                .clicked()
+                {
+                    match app.marketplace.clear_cache() {
+                        Ok(0) => {
+                            app.issue_feedback =
+                                Some("已清理市场缓存（当前无缓存文件）".to_owned());
+                        }
+                        Ok(freed) => {
+                            let size_label = if freed >= 1024 * 1024 {
+                                format!("{:.2} MB", freed as f64 / (1024.0 * 1024.0))
+                            } else {
+                                format!("{:.1} KB", freed as f64 / 1024.0)
+                            };
+                            app.issue_feedback =
+                                Some(format!("已清理市场缓存（释放 {size_label}）"));
+                        }
+                        Err(err) => {
+                            app.issue_feedback = Some(format!("清理市场缓存失败: {err}"));
                         }
                     }
                 }
@@ -585,12 +646,15 @@ impl SettingsApp {
                     // Disable auto-shrink so the feedback editor fills the remaining card
                     // height and resizes together with the window height.
                     let editor_h = (ui.available_height() - 46.0).max(160.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("about_issue_draft_scroll")
-                        .auto_shrink([false, false])
-                        .max_height(editor_h)
-                        .min_scrolled_height(editor_h)
-                        .show(ui, |ui| {
+                    crate::md3_theme::show_with_accent_scrollbar(
+                        ui,
+                        egui::ScrollArea::vertical()
+                            .id_salt("about_issue_draft_scroll")
+                            .auto_shrink([false, false])
+                            .max_height(editor_h)
+                            .min_scrolled_height(editor_h),
+                        tokens.primary,
+                        |ui| {
                             let editor_w = (ui.available_width() - 2.0).max(120.0);
                             let _draft_resp = ui.add(
                                 egui::TextEdit::multiline(&mut app.issue_draft)
@@ -605,7 +669,8 @@ impl SettingsApp {
                                     })
                                     .hint_text("在此填写问题内容、复现步骤与环境信息…"),
                             );
-                        });
+                        },
+                    );
 
                     ui.add_space(8.0);
 
@@ -711,7 +776,7 @@ impl SettingsApp {
                 // total width equals exactly `left_w + gap + right_w == avail_w`.
                 let orig_spacing_x = ui.spacing().item_spacing.x;
                 ui.spacing_mut().item_spacing.x = gap;
-                ui.allocate_ui_with_layout(
+                let left_resp = ui.allocate_ui_with_layout(
                     egui::vec2(left_w, 0.0),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
@@ -719,12 +784,13 @@ impl SettingsApp {
                         render_left_cards(self, ui);
                     },
                 );
+                let issue_h = remaining_h.max(left_resp.response.rect.height());
                 ui.allocate_ui_with_layout(
-                    egui::vec2(right_w, remaining_h),
+                    egui::vec2(right_w, issue_h),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = orig_spacing_x;
-                        render_issue_card(self, ui, right_w, remaining_h);
+                        render_issue_card(self, ui, right_w, issue_h);
                     },
                 );
             });
@@ -916,11 +982,14 @@ impl SettingsApp {
                                 if !release.notes.trim().is_empty() {
                                     ui.add_space(6.0);
                                     let notes_w = (inner_w - 8.0).max(160.0);
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("update_release_notes")
-                                        .max_height(180.0)
-                                        .auto_shrink([false, true])
-                                        .show(ui, |ui| {
+                                    crate::md3_theme::show_with_accent_scrollbar(
+                                        ui,
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("update_release_notes")
+                                            .max_height(180.0)
+                                            .auto_shrink([false, true]),
+                                        tokens.primary,
+                                        |ui| {
                                             ui.set_max_width(notes_w);
                                             crate::markdown::render_markdown(
                                                 ui,

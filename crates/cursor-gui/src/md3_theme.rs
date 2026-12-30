@@ -182,6 +182,24 @@ pub fn apply_md3_theme(ctx: &egui::Context, theme: ThemeVariant, seed_color: [u8
     t
 }
 
+/// Renders a `ScrollArea` whose active/dragged scrollbar handle uses `accent`
+/// without altering `widgets.active.fg_stroke` for controls inside the scrolled content.
+pub(crate) fn show_with_accent_scrollbar<R>(
+    ui: &mut egui::Ui,
+    scroll: egui::ScrollArea,
+    accent: Color32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let prev_active_fg = ui.style().visuals.widgets.active.fg_stroke;
+    ui.style_mut().visuals.widgets.active.fg_stroke.color = accent;
+    let output = scroll.show(ui, |ui| {
+        ui.style_mut().visuals.widgets.active.fg_stroke = prev_active_fg;
+        add_contents(ui)
+    });
+    ui.style_mut().visuals.widgets.active.fg_stroke = prev_active_fg;
+    output
+}
+
 /// Renders an MD3 tonal card container constrained to the parent's available width
 /// so long labels or horizontal rows never overflow the right margin.
 pub fn md3_card(ui: &mut egui::Ui, tokens: Md3Tokens, add_contents: impl FnOnce(&mut egui::Ui)) {

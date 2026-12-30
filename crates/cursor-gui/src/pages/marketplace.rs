@@ -239,6 +239,10 @@ impl SettingsApp {
             );
             if self.marketplace.filter != prev_filter {
                 self.marketplace.page = 0;
+                if self.marketplace.filter == marketplace::MarketFilter::Motion {
+                    self.marketplace.filter_supports_seed = false;
+                    self.marketplace.filter_supports_invert = false;
+                }
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -353,6 +357,59 @@ impl SettingsApp {
                 });
             });
             ui.add_space(6.0);
+            let prev_install_filter = self.marketplace.install_filter;
+            let prev_seed_filter = self.marketplace.filter_supports_seed;
+            let prev_invert_filter = self.marketplace.filter_supports_invert;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                for (mode, label) in [
+                    (marketplace::MarketInstallFilter::NotInstalled, "未安装"),
+                    (marketplace::MarketInstallFilter::Installed, "已安装"),
+                    (marketplace::MarketInstallFilter::HasUpdate, "有更新"),
+                ] {
+                    let selected = self.marketplace.install_filter == mode;
+                    if chip_button(ui, selected, label, tokens).clicked() {
+                        self.marketplace.install_filter = if selected {
+                            marketplace::MarketInstallFilter::All
+                        } else {
+                            mode
+                        };
+                    }
+                }
+                if self.marketplace.filter != marketplace::MarketFilter::Motion {
+                    if chip_button(ui, self.marketplace.filter_supports_seed, "可变色", tokens)
+                        .on_hover_text("仅显示支持主题种子色着色的光标包")
+                        .clicked()
+                    {
+                        self.marketplace.filter_supports_seed =
+                            !self.marketplace.filter_supports_seed;
+                    }
+                    if chip_button(
+                        ui,
+                        self.marketplace.filter_supports_invert,
+                        "支持反色",
+                        tokens,
+                    )
+                    .on_hover_text("仅显示支持路径级背景反色的光标包")
+                    .clicked()
+                    {
+                        self.marketplace.filter_supports_invert =
+                            !self.marketplace.filter_supports_invert;
+                    }
+                }
+                if self.marketplace.has_extra_filters()
+                    && chip_button(ui, false, "清除筛选", tokens).clicked()
+                {
+                    self.marketplace.clear_extra_filters();
+                }
+            });
+            if self.marketplace.install_filter != prev_install_filter
+                || self.marketplace.filter_supports_seed != prev_seed_filter
+                || self.marketplace.filter_supports_invert != prev_invert_filter
+            {
+                self.marketplace.page = 0;
+            }
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let source_hint = if let Some(index) = self.marketplace.index() {
                     format!("Fluctus-Community-Packs · 共 {} 个", index.packs.len())
@@ -412,6 +469,9 @@ impl SettingsApp {
         };
 
         let query = self.marketplace.search.trim().to_ascii_lowercase();
+        let install_filter = self.marketplace.install_filter;
+        let require_seed = self.marketplace.filter_supports_seed;
+        let require_invert = self.marketplace.filter_supports_invert;
         let mut filtered: Vec<marketplace::CommunityPackEntry> = entries
             .into_iter()
             .filter(|entry| match self.marketplace.filter {
@@ -422,6 +482,45 @@ impl SettingsApp {
                 marketplace::MarketFilter::Motion => {
                     entry.kind == marketplace::CommunityPackKind::Motion
                 }
+            })
+            .filter(|entry| {
+                if require_seed && entry.supports_seed != Some(true) {
+                    return false;
+                }
+                if require_invert && entry.supports_path_invert != Some(true) {
+                    return false;
+                }
+                if install_filter != marketplace::MarketInstallFilter::All {
+                    let local_path = entry
+                        .local_filename()
+                        .ok()
+                        .map(|name| self.packs_dir.join(name));
+                    let installed_ver: Option<&str> = match (entry.kind, local_path.as_ref()) {
+                        (marketplace::CommunityPackKind::Cursor, Some(lp)) => self
+                            .installed_packs
+                            .iter()
+                            .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                            .map(|p| p.version.as_str()),
+                        (marketplace::CommunityPackKind::Motion, Some(lp)) => self
+                            .installed_motion_packs
+                            .iter()
+                            .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                            .map(|p| p.version.as_str()),
+                        _ => None,
+                    };
+                    let matches = match install_filter {
+                        marketplace::MarketInstallFilter::All => true,
+                        marketplace::MarketInstallFilter::NotInstalled => installed_ver.is_none(),
+                        marketplace::MarketInstallFilter::Installed => installed_ver.is_some(),
+                        marketplace::MarketInstallFilter::HasUpdate => {
+                            installed_ver.is_some_and(|v| v != entry.version.as_str())
+                        }
+                    };
+                    if !matches {
+                        return false;
+                    }
+                }
+                true
             })
             .filter(|entry| {
                 if query.is_empty() {
