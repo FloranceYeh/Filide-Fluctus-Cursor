@@ -1278,7 +1278,7 @@ fn draw_overlays_and_emitters(
             .spec
             .sample_channel(OverlayChannel::HueShiftDeg, local_u)
             .unwrap_or(0.0);
-        let [or, og, ob] = shift_hue(color, base_hue + dyn_hue);
+        let [or, og, ob] = shift_hue(overlay.spec.color.unwrap_or(color), base_hue + dyn_hue);
         let spec_eff = resolve_overlay_spec(&overlay.spec, local_u);
         let t_start = overlay
             .spec
@@ -1346,7 +1346,7 @@ fn draw_overlays_and_emitters(
             .spec
             .sample_channel(EmitterChannel::HueShiftDeg, u)
             .unwrap_or(0.0);
-        let [er, eg, eb] = shift_hue(color, base_hue + em_hue);
+        let [er, eg, eb] = shift_hue(emitter.spec.color.unwrap_or(color), base_hue + em_hue);
         let base_rot = if emitter.spec.space == OverlaySpace::Local {
             local_rotation_rad
         } else {

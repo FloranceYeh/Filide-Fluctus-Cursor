@@ -670,6 +670,8 @@ pub struct OverlayPathSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wave: Option<WaveSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tracks: BTreeMap<OverlayChannel, ChannelTrack>,
@@ -811,6 +813,8 @@ pub struct EmitterSpec {
     pub gravity_y: f32,
     #[serde(default)]
     pub seed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
