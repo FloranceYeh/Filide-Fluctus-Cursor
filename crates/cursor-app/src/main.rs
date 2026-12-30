@@ -293,9 +293,52 @@ fn main() -> Result<()> {
             logging::init();
             updater_apply::cleanup_stale_update_artifacts();
             let path = resolve_config_path(config);
+            #[cfg(target_os = "linux")]
+            let commands: Option<cursor_gui::SettingsPoll> = {
+                use cursor_platform_linux::single_instance::{
+                    GuiInstanceOutcome, GuiIpcCommand, GuiSingleInstance,
+                };
+                match GuiSingleInstance::acquire_default(import.as_deref()) {
+                    Ok(GuiInstanceOutcome::ForwardedToExisting) => {
+                        tracing::info!(
+                            "forwarded settings GUI request to already-running instance"
+                        );
+                        return Ok(());
+                    }
+                    Ok(GuiInstanceOutcome::Primary(instance)) => {
+                        let signal_config = path.clone();
+                        Some(Box::new(move || match instance.poll_command() {
+                            Some(GuiIpcCommand::Focus) => Some(cursor_gui::SettingsCommand::Focus),
+                            Some(GuiIpcCommand::Import(import_path)) => {
+                                let signal = cursor_gui::pending_import_signal_path(&signal_config);
+                                if let Some(parent) = signal.parent() {
+                                    let _ = std::fs::create_dir_all(parent);
+                                }
+                                if let Err(err) = std::fs::write(
+                                    &signal,
+                                    import_path.to_string_lossy().as_bytes(),
+                                ) {
+                                    tracing::warn!(
+                                        ?err,
+                                        "failed to write pending import signal for GUI"
+                                    );
+                                }
+                                Some(cursor_gui::SettingsCommand::Focus)
+                            }
+                            None => None,
+                        }))
+                    }
+                    Err(err) => {
+                        tracing::warn!(?err, "could not acquire Linux GUI single-instance lock");
+                        None
+                    }
+                }
+            };
+            #[cfg(not(target_os = "linux"))]
+            let commands: Option<cursor_gui::SettingsPoll> = None;
             cursor_platform_desktop::prepare_gui_process()
                 .map_err(|err| anyhow::anyhow!("could not activate settings GUI: {err}"))?;
-            cursor_gui::run_gui_with_options(path, import, services, None, daemon_pid)
+            cursor_gui::run_gui_with_options(path, import, services, commands, daemon_pid)
                 .map_err(|err| anyhow::anyhow!("settings GUI failed: {err}"))
         }
         #[cfg(target_os = "macos")]
