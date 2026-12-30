@@ -12,6 +12,7 @@ mod marketplace;
 mod md3_theme;
 mod native_window;
 mod pack_io;
+mod pack_raster;
 mod pages;
 mod preview;
 mod seed_color_picker;
@@ -355,6 +356,7 @@ struct SettingsApp {
     issue_draft: String,
     issue_feedback: Option<String>,
     static_sync_prompt_visible: bool,
+    pack_raster_expanded: bool,
     /// Last observed Windows `CursorBaseSize` (None when unavailable on this platform).
     system_cursor_base_size: Option<u32>,
     last_synced_static: Option<StaticCursorKey>,
@@ -549,6 +551,7 @@ impl SettingsApp {
             issue_draft,
             issue_feedback: None,
             static_sync_prompt_visible: false,
+            pack_raster_expanded: false,
             system_cursor_base_size,
             last_synced_static: initial_synced_static,
             last_seen_static: initial_static_key,

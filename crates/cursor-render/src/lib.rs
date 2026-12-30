@@ -16,7 +16,7 @@ pub use budget::{
 };
 pub use cache::GeometryCache;
 pub use pointer::PointerAnimator;
-pub use rig_renderer::RigVectorRenderer;
+pub use rig_renderer::{PackCoverageSnapshot, PackLayerCoverage, RigVectorRenderer};
 pub use transform::FrameTransform;
 
 use cursor_core::CursorKind;

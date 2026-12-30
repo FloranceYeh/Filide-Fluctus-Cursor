@@ -183,9 +183,17 @@ impl SettingsApp {
             });
 
             // Built-in pack + scanned packs from packs_dir
+            let coverage = self.preview_renderer.pack_coverage(self.config.theme);
+            let loaded_ext_count = coverage.layers.iter().filter(|l| !l.is_builtin).count();
+            let active_paths_snapshot = self.config.active_cursor_pack_paths();
+            let loaded_to_cfg = resolve_loaded_pack_config_indices(
+                &active_paths_snapshot,
+                &self.installed_packs,
+                loaded_ext_count,
+            );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                let builtin_selected = self.config.active_cursor_pack_paths().is_empty();
+                let builtin_selected = active_paths_snapshot.is_empty();
                 if pack_chip_button(ui, true, "Filide Cursor（内置底包）", PackBadgeColors::cursor(self.config.theme))
                     .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部光标包")
                     .clicked()
@@ -194,21 +202,22 @@ impl SettingsApp {
                     self.config.enabled_cursor_packs.clear();
                     self.config.pack_path = None;
                     self.status_text = apply_packs_to_renderer_gui(&mut self.preview_renderer, &[]);
+                    self.static_sync_prompt_visible = true;
                     self.dirty = true;
                 }
 
                 let packs_snapshot = self.installed_packs.clone();
                 let mut delete_cursor: Option<(std::path::PathBuf, String)> = None;
+                let mut move_to_top: Option<String> = None;
                 for entry in packs_snapshot {
                     let Some(entry_path) = entry.path else {
                         continue;
                     };
                     let entry_path_str = entry_path.to_string_lossy().into_owned();
-                    let is_selected = self
-                        .config
-                        .active_cursor_pack_paths()
+                    let active_pos = active_paths_snapshot
                         .iter()
-                        .any(|p| p == &entry_path_str);
+                        .position(|p| p == &entry_path_str);
+                    let is_selected = active_pos.is_some();
                     let label = if entry.error.is_some() {
                         format!("{}（无效）", entry.name)
                     } else {
@@ -225,8 +234,26 @@ impl SettingsApp {
                         });
                     } else {
                         let cap_tag = format_pack_capabilities(entry.capabilities);
+                        let effective_line = active_pos
+                            .and_then(|cfg_idx| {
+                                let extra_idx = loaded_to_cfg.iter().position(|&ci| ci == cfg_idx)?;
+                                coverage
+                                    .layers
+                                    .iter()
+                                    .find(|l| l.extra_index == Some(extra_idx))
+                                    .map(|l| {
+                                        if l.win_count == 0 {
+                                            "\n当前生效：0/30（已被上层覆盖）".to_owned()
+                                        } else {
+                                            format!("\n当前生效：{}/30", l.win_count)
+                                        }
+                                    })
+                            })
+                            .unwrap_or_default();
+                        let can_promote =
+                            active_pos.is_some_and(|pos| pos + 1 < active_paths_snapshot.len());
                         let resp = btn.on_hover_text(format!(
-                            "{cap_tag}{}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
+                            "{cap_tag}{effective_line}{}\n点击启用/停用（靠后覆盖靠前）· 右键可调整顺序或删除\n{entry_path_str}",
                             crate::marketplace::min_version_warning(
                                 entry.min_ffc_version.as_deref(),
                                 env!("CARGO_PKG_VERSION"),
@@ -235,6 +262,10 @@ impl SettingsApp {
                             .unwrap_or_default()
                         ));
                         resp.context_menu(|ui| {
+                            if can_promote && ui.button("移至顶层").clicked() {
+                                move_to_top = Some(entry_path_str.clone());
+                                ui.close_menu();
+                            }
                             if ui.button("删除此光标包").clicked() {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
@@ -253,8 +284,23 @@ impl SettingsApp {
                             let active = self.config.active_cursor_pack_paths();
                             self.status_text =
                                 apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
+                            self.static_sync_prompt_visible = true;
                             self.dirty = true;
                         }
+                    }
+                }
+                if let Some(promote_path) = move_to_top {
+                    let mut list = self.config.active_cursor_pack_paths();
+                    if let Some(pos) = list.iter().position(|p| p == &promote_path) {
+                        let item = list.remove(pos);
+                        list.push(item);
+                        self.config.enabled_cursor_packs = list;
+                        self.config.pack_path = self.config.enabled_cursor_packs.last().cloned();
+                        let active = self.config.active_cursor_pack_paths();
+                        self.status_text =
+                            apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
+                        self.static_sync_prompt_visible = true;
+                        self.dirty = true;
                     }
                 }
                 if let Some((del_path, del_name)) = delete_cursor {
@@ -271,6 +317,7 @@ impl SettingsApp {
                                 apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                             self.installed_packs = scan_packs_dir(&self.packs_dir);
                             self.status_text = format!("已删除光标包：{del_name}");
+                            self.static_sync_prompt_visible = true;
                             self.dirty = true;
                         }
                         Err(err) => {
@@ -307,6 +354,60 @@ impl SettingsApp {
                 )
                 .wrap(),
             );
+            ui.add_space(6.0);
+            if let Some(raster_action) = crate::pack_raster::show_pack_coverage_raster(
+                ui,
+                &coverage,
+                &mut self.pack_raster_expanded,
+                self.config.theme,
+                tokens,
+            ) {
+                let mut list = self.config.active_cursor_pack_paths();
+                let mut changed = false;
+                match raster_action {
+                    crate::pack_raster::PackRasterAction::MoveUp(extra_idx) => {
+                        if let (Some(&cfg_a), Some(&cfg_b)) = (
+                            loaded_to_cfg.get(extra_idx),
+                            loaded_to_cfg.get(extra_idx + 1),
+                        ) {
+                            if cfg_a < list.len() && cfg_b < list.len() {
+                                list.swap(cfg_a, cfg_b);
+                                changed = true;
+                            }
+                        }
+                    }
+                    crate::pack_raster::PackRasterAction::MoveDown(extra_idx) => {
+                        if extra_idx > 0 {
+                            if let (Some(&cfg_a), Some(&cfg_b)) = (
+                                loaded_to_cfg.get(extra_idx),
+                                loaded_to_cfg.get(extra_idx - 1),
+                            ) {
+                                if cfg_a < list.len() && cfg_b < list.len() {
+                                    list.swap(cfg_a, cfg_b);
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                    crate::pack_raster::PackRasterAction::Disable(extra_idx) => {
+                        if let Some(&cfg_idx) = loaded_to_cfg.get(extra_idx) {
+                            if cfg_idx < list.len() {
+                                list.remove(cfg_idx);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if changed {
+                    self.config.enabled_cursor_packs = list;
+                    self.config.pack_path = self.config.enabled_cursor_packs.last().cloned();
+                    let active = self.config.active_cursor_pack_paths();
+                    self.status_text =
+                        apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
+                    self.static_sync_prompt_visible = true;
+                    self.dirty = true;
+                }
+            }
 
             ui.add_space(8.0);
             ui.separator();
@@ -627,6 +728,42 @@ impl SettingsApp {
                 .wrap(),
             );
         });
+    }
+}
+
+fn resolve_loaded_pack_config_indices(
+    active_paths: &[String],
+    installed_packs: &[crate::pack_io::PackListEntry],
+    loaded_count: usize,
+) -> Vec<usize> {
+    if active_paths.len() == loaded_count {
+        return (0..loaded_count).collect();
+    }
+    let valid: Vec<usize> = active_paths
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, raw)| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let known_err = installed_packs.iter().any(|p| {
+                p.error.is_some()
+                    && p.path
+                        .as_deref()
+                        .is_some_and(|pp| pp.to_string_lossy() == trimmed)
+            });
+            if known_err {
+                None
+            } else {
+                Some(idx)
+            }
+        })
+        .collect();
+    if valid.len() == loaded_count {
+        valid
+    } else {
+        (0..loaded_count.min(active_paths.len())).collect()
     }
 }
 

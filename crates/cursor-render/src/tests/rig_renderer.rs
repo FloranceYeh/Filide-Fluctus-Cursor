@@ -1207,3 +1207,105 @@ fn overlay_and_emitter_hue_geometry_and_dynamics_channels_render() -> Result<(),
     );
     Ok(())
 }
+
+#[allow(clippy::expect_used)]
+fn make_test_cursor_pack(
+    name: &str,
+    supports_seed: bool,
+    kinds: &[CursorKind],
+    as_bitmap: bool,
+) -> CursorPack {
+    let entry_json = if as_bitmap {
+        r#"{"hotspot":[0.0,0.0],"bitmap":{"png_base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}}"#
+    } else {
+        r#"{"hotspot":[0.0,0.0],"shapes":[]}"#
+    };
+    let entries: Vec<String> = kinds
+        .iter()
+        .map(|k| format!(r#""{}":{entry_json}"#, k.id()))
+        .collect();
+    let map_json = format!("{{{}}}", entries.join(","));
+    let raw = format!(
+        r#"{{"schema_version":1,"name":"{name}","version":"1.0.0","author":"test","canvas_size":32.0,"palette":{{"supports_seed":{supports_seed}}},"cursors":{{"light":{map_json},"dark":{map_json}}}}}"#
+    );
+    CursorPack::from_json_str(&raw).expect("test cursor pack")
+}
+
+#[test]
+fn pack_capabilities_tracks_effective_winning_seed_support() -> Result<(), RenderError> {
+    let mut renderer = RigVectorRenderer::new(64, 64, ThemeVariant::Light)?;
+    assert!(renderer.pack_capabilities().supports_seed);
+
+    // Full 30-cursor fixed-palette pack shadows the built-in seed-capable base completely.
+    let fixed_full = make_test_cursor_pack("Fixed Full", false, &CursorKind::ALL_KNOWN, false);
+    renderer.set_packs(vec![fixed_full]);
+    assert!(!renderer.pack_capabilities().supports_seed);
+
+    // Partial 17-standard fixed pack lets extended states fall back to the built-in seed base.
+    let fixed_std = make_test_cursor_pack("Fixed Std", false, &CursorKind::ALL_STANDARD, false);
+    renderer.set_packs(vec![fixed_std]);
+    assert!(renderer.pack_capabilities().supports_seed);
+
+    // Full 30-cursor bitmap pack ignores palette.supports_seed because bitmaps cannot recolor.
+    let bitmap_full = make_test_cursor_pack("Bitmap Full", true, &CursorKind::ALL_KNOWN, true);
+    renderer.set_packs(vec![bitmap_full]);
+    assert!(!renderer.pack_capabilities().supports_seed);
+    Ok(())
+}
+
+#[test]
+fn pack_coverage_reports_priority_wins_occlusion_and_fallback() -> Result<(), RenderError> {
+    let mut renderer = RigVectorRenderer::new(64, 64, ThemeVariant::Light)?;
+
+    // Mixed 3-layer stack: top partial, mid partial with overlap, built-in base fallback.
+    let mid = make_test_cursor_pack(
+        "Mid Patch",
+        false,
+        &[
+            CursorKind::Normal,
+            CursorKind::Progress,
+            CursorKind::Wait,
+            CursorKind::Grab,
+        ],
+        false,
+    );
+    let top = make_test_cursor_pack(
+        "Top Theme",
+        false,
+        &[CursorKind::Normal, CursorKind::Pointer, CursorKind::Grab],
+        false,
+    );
+    renderer.set_packs(vec![mid, top]);
+    let snap = renderer.pack_coverage(ThemeVariant::Light);
+    assert_eq!(snap.layers.len(), 3);
+    assert_eq!(snap.layers[0].name, "Top Theme");
+    assert_eq!(snap.layers[0].extra_index, Some(1));
+    assert_eq!(snap.layers[0].win_count, 3);
+    assert_eq!(snap.layers[1].name, "Mid Patch");
+    assert_eq!(snap.layers[1].extra_index, Some(0));
+    assert_eq!(snap.layers[1].win_count, 2);
+    assert!(snap.layers[2].is_builtin);
+    assert_eq!(snap.layers[2].extra_index, None);
+    assert_eq!(snap.layers[2].win_count, 25);
+
+    // `Normal` (index 0) is defined in both top and mid, won by top (layer 0).
+    assert_eq!(snap.winner_layer[0], Some(0));
+    assert!(snap.layers[0].wins[0]);
+    assert!(snap.layers[1].defines[0] && !snap.layers[1].wins[0]);
+
+    // `Progress` (index 3) is missing in top, won by mid (layer 1).
+    assert_eq!(snap.winner_layer[3], Some(1));
+    assert!(!snap.layers[0].defines[3]);
+    assert!(snap.layers[1].wins[3]);
+
+    // Full occlusion stack: 30/30 top shadows 0/30 mid and 0/30 base.
+    let full_mid = make_test_cursor_pack("DeepSeek", false, &CursorKind::ALL_KNOWN, false);
+    let full_top = make_test_cursor_pack("Naiwa", false, &CursorKind::ALL_KNOWN, false);
+    renderer.set_packs(vec![full_mid, full_top]);
+    let occ = renderer.pack_coverage(ThemeVariant::Light);
+    assert_eq!(occ.layers[0].win_count, 30);
+    assert_eq!(occ.layers[1].win_count, 0);
+    assert_eq!(occ.layers[2].win_count, 0);
+    assert!(occ.winner_layer.iter().all(|w| *w == Some(0)));
+    Ok(())
+}
