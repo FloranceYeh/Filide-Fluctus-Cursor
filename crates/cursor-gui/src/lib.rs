@@ -1784,6 +1784,13 @@ impl eframe::App for SettingsApp {
             }
         }
         if self.is_config_ready()
+            && self.page == NavPage::Playground
+            && !self.marketplace.has_started_stats_load()
+            && self.services.capabilities().https
+        {
+            self.marketplace.request_stats_refresh(ctx);
+        }
+        if self.is_config_ready()
             && !self.updater.auto_check_triggered
             && self.config.auto_check_updates
             && self.services.capabilities().https

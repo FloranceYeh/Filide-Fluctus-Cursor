@@ -259,6 +259,31 @@ fn about_page_renders_without_panic() {
             });
         }
     }
+    if let Ok(stats) =
+        serde_json::from_value::<crate::marketplace::CommunityStats>(serde_json::json!({
+            "schema_version": 1,
+            "app": {
+                "repo": "FloranceYeh/Filide-Fluctus-Cursor",
+                "total_downloads": 12345,
+                "latest_tag": "v2.3.0",
+                "latest_downloads": 678
+            }
+        }))
+    {
+        app.marketplace.set_stats_for_test(stats);
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 720.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                app.render_playground(ui, tokens);
+            });
+        });
+    }
 }
 
 #[test]

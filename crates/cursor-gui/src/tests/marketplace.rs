@@ -797,3 +797,364 @@ fn force_refresh_refetches_preview_even_when_version_and_sha_unchanged() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[allow(clippy::expect_used)]
+fn wait_for_stats(market: &mut MarketplaceState, ctx: &egui::Context) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while market.is_loading_stats() {
+        market.poll(ctx);
+        assert!(std::time::Instant::now() < deadline, "stats timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn community_stats_parses_and_cache_round_trips() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc-market-stats-cache-{stamp}"));
+    assert!(read_cached_stats(&dir).is_none());
+
+    let raw = br#"{
+        "schema_version": 1,
+        "generated_at": "2026-12-30T06:00:00+00:00",
+        "release_tag": "packs-dist",
+        "app": {
+            "repo": "FloranceYeh/Filide-Fluctus-Cursor",
+            "total_downloads": 1234,
+            "latest_tag": "v2.3.0",
+            "latest_downloads": 321,
+            "by_release": { "v2.3.0": 321, "v2.2.0": 913 }
+        },
+        "packs": {
+            "cursor-packs/linnin233-submission": {
+                "downloads": 88,
+                "archived_downloads": 20,
+                "current_version": "1.0.1",
+                "current_asset": "linnin233-submission-1.0.1.ffcpack",
+                "asset_sha256": "abc123",
+                "by_asset": { "linnin233-submission-1.0.1.ffcpack": 68 }
+            }
+        }
+    }"#;
+    assert!(write_cached_stats(&dir, raw).is_ok());
+    let loaded = read_cached_stats(&dir).expect("cached stats");
+    assert_eq!(loaded.app_total_downloads(), Some(1234));
+    let entry: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "cursor",
+        "name": "Naiwa",
+        "version": "1.0.1",
+        "directory": "cursor-packs/linnin233-submission",
+    }))
+    .expect("entry");
+    assert_eq!(loaded.pack_downloads(&entry), Some(88));
+
+    let _ = fs::write(dir.join("stats.json"), b"{bad json");
+    assert!(read_cached_stats(&dir).is_none());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn release_asset_filename_matches_community_sync_convention() {
+    // Same cross-language vectors as scripts/test_sync_stats.py.
+    assert_eq!(
+        sanitize_release_asset_token("linnin233-pingu-noot-noot").as_deref(),
+        Some("linnin233-pingu-noot-noot")
+    );
+    assert_eq!(
+        sanitize_release_asset_token("  foo..bar / baz@1  ").as_deref(),
+        Some("foo.bar-baz-1")
+    );
+    assert_eq!(
+        sanitize_release_asset_token("...--a__b--...").as_deref(),
+        Some("a__b")
+    );
+    assert_eq!(
+        sanitize_release_asset_token("1.2.3-beta.1").as_deref(),
+        Some("1.2.3-beta.1")
+    );
+    assert_eq!(sanitize_release_asset_token("   "), None);
+    assert_eq!(sanitize_release_asset_token("...---..."), None);
+
+    let cursor: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "cursor",
+        "name": "Naiwa",
+        "version": "1.0.1",
+        "directory": "cursor-packs/linnin233-submission",
+        "file": "cursor-packs/linnin233-submission/naiwa.ffcpack",
+        "sha256": "aaaa",
+    }))
+    .expect("cursor");
+    assert_eq!(
+        cursor.release_asset_filename().as_deref(),
+        Some("linnin233-submission-1.0.1.ffcpack")
+    );
+
+    let motion: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "motion",
+        "name": "Neon",
+        "version": "v2.0.0",
+        "directory": "motion-packs/floranceyeh-neon-overdrive",
+    }))
+    .expect("motion");
+    assert_eq!(
+        motion.release_asset_filename().as_deref(),
+        Some("floranceyeh-neon-overdrive-2.0.0.ffmpack")
+    );
+
+    let prefixed_word: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "motion",
+        "name": "Prefixed",
+        "version": "version 1.2",
+        "directory": "motion-packs/test-pack",
+    }))
+    .expect("prefixed");
+    assert_eq!(
+        prefixed_word.release_asset_filename().as_deref(),
+        Some("test-pack-version-1.2.ffmpack")
+    );
+
+    let external: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "cursor",
+        "name": "External",
+        "version": "1.0.0",
+        "directory": "cursor-packs/external",
+        "download_url": "https://example.test/pack.ffcpack",
+    }))
+    .expect("external");
+    assert_eq!(external.release_asset_filename(), None);
+    assert_eq!(external.resolved_release_download_url(None), None);
+
+    // Unsafe `current_asset` or mismatched sha256 in stats.json falls back to deterministic name.
+    let unsafe_stats: CommunityStats = serde_json::from_value(serde_json::json!({
+        "packs": {
+            "cursor-packs/linnin233-submission": {
+                "downloads": 10,
+                "current_version": "1.0.1",
+                "current_asset": "../evil.ffcpack",
+                "asset_sha256": "aaaa"
+            }
+        }
+    }))
+    .expect("unsafe stats");
+    assert_eq!(
+        cursor
+            .resolved_release_download_url(Some(&unsafe_stats))
+            .as_deref(),
+        Some("https://github.com/FloranceYeh/Fluctus-Community-Packs/releases/download/packs-dist/linnin233-submission-1.0.1.ffcpack")
+    );
+
+    let mismatch_stats: CommunityStats = serde_json::from_value(serde_json::json!({
+        "packs": {
+            "cursor-packs/linnin233-submission": {
+                "downloads": 10,
+                "current_version": "1.0.1",
+                "current_asset": "custom-alt-1.0.1.ffcpack",
+                "asset_sha256": "bbbb"
+            }
+        }
+    }))
+    .expect("mismatch stats");
+    assert_eq!(
+        cursor
+            .resolved_release_download_url(Some(&mismatch_stats))
+            .as_deref(),
+        Some("https://github.com/FloranceYeh/Fluctus-Community-Packs/releases/download/packs-dist/linnin233-submission-1.0.1.ffcpack")
+    );
+
+    let valid_stats: CommunityStats = serde_json::from_value(serde_json::json!({
+        "packs": {
+            "cursor-packs/linnin233-submission": {
+                "downloads": 10,
+                "current_version": "1.0.1",
+                "current_asset": "custom-alt-1.0.1.ffcpack",
+                "asset_sha256": "AAAA"
+            }
+        }
+    }))
+    .expect("valid stats");
+    assert_eq!(
+        cursor
+            .resolved_release_download_url(Some(&valid_stats))
+            .as_deref(),
+        Some("https://github.com/FloranceYeh/Fluctus-Community-Packs/releases/download/packs-dist/custom-alt-1.0.1.ffcpack")
+    );
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn download_pack_bytes_prefers_release_and_falls_back_on_missing_or_stale_asset() {
+    let valid_bytes = include_bytes!("../../../../assets/packs/fluctus-extra.ffmpack").to_vec();
+    let stale_bytes = b"{stale}".to_vec();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc-market-dl-fallback-{stamp}"));
+
+    let entry: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "motion",
+        "name": "Fluctus Extra",
+        "version": "1.1.0",
+        "directory": "motion-packs/floranceyeh-fluctus-extra",
+        "file": "motion-packs/floranceyeh-fluctus-extra/fluctus-extra.ffmpack",
+        "size_bytes": valid_bytes.len(),
+        "sha256": sha256_hex(&valid_bytes),
+    }))
+    .expect("entry");
+    let release_url = entry
+        .resolved_release_download_url(None)
+        .expect("release url");
+    let raw_url = entry.resolved_download_url().expect("raw url");
+
+    // Case 1: Release asset present and valid -> only Release URL is requested.
+    let s1 = MutableHttpServices::new(dir.clone());
+    s1.set_response(&release_url, valid_bytes.clone());
+    s1.set_response(&raw_url, valid_bytes.clone());
+    let got1 = download_pack_bytes(&s1, &entry, Some(&release_url)).expect("case 1");
+    assert_eq!(got1, valid_bytes);
+    assert_eq!(s1.count_requests(&release_url), 1);
+    assert_eq!(s1.count_requests(&raw_url), 0);
+
+    // Case 2: Release asset missing -> transparently falls back to raw URL.
+    let s2 = MutableHttpServices::new(dir.clone());
+    s2.set_response(&raw_url, valid_bytes.clone());
+    let got2 = download_pack_bytes(&s2, &entry, Some(&release_url)).expect("case 2");
+    assert_eq!(got2, valid_bytes);
+    assert_eq!(s2.count_requests(&release_url), 1);
+    assert_eq!(s2.count_requests(&raw_url), 1);
+
+    // Case 3: Release asset returns stale bytes (integrity mismatch) -> falls back to raw URL.
+    let s3 = MutableHttpServices::new(dir.clone());
+    s3.set_response(&release_url, stale_bytes);
+    s3.set_response(&raw_url, valid_bytes.clone());
+    let got3 = download_pack_bytes(&s3, &entry, Some(&release_url)).expect("case 3");
+    assert_eq!(got3, valid_bytes);
+    assert_eq!(s3.count_requests(&release_url), 1);
+    assert_eq!(s3.count_requests(&raw_url), 1);
+
+    // Case 4: Custom external download_url bypasses Release entirely.
+    let custom_url = "https://example.test/custom.ffmpack";
+    let custom_entry = CommunityPackEntry {
+        download_url: Some(custom_url.to_owned()),
+        ..entry
+    };
+    let s4 = MutableHttpServices::new(dir);
+    s4.set_response(custom_url, valid_bytes.clone());
+    let got4 = download_pack_bytes(
+        &s4,
+        &custom_entry,
+        custom_entry.resolved_release_download_url(None).as_deref(),
+    )
+    .expect("case 4");
+    assert_eq!(got4, valid_bytes);
+    assert_eq!(s4.count_requests(custom_url), 1);
+    assert_eq!(s4.count_requests(&release_url), 0);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn stats_refresh_worker_caches_and_fails_silently() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc-market-stats-worker-{stamp}"));
+    let stats_bytes = serde_json::json!({
+        "schema_version": 1,
+        "generated_at": "2026-12-30T06:00:00Z",
+        "release_tag": "packs-dist",
+        "app": {
+            "repo": "FloranceYeh/Filide-Fluctus-Cursor",
+            "total_downloads": 500,
+            "latest_tag": "v2.3.0",
+            "latest_downloads": 120,
+            "by_release": { "v2.3.0": 120 }
+        },
+        "packs": {
+            "cursor-packs/a": { "downloads": 77 }
+        }
+    })
+    .to_string()
+    .into_bytes();
+
+    let services = Arc::new(MutableHttpServices::new(dir.clone()));
+    services.set_response(DEFAULT_STATS_URL, stats_bytes.clone());
+    let mut market = MarketplaceState::new(services.clone());
+    let ctx = egui::Context::default();
+    market.request_stats_refresh(&ctx);
+    wait_for_stats(&mut market, &ctx);
+    assert_eq!(market.last_error(), None);
+    assert_eq!(
+        market.stats().and_then(|s| s.app_total_downloads()),
+        Some(500)
+    );
+    assert_eq!(
+        fs::read(dir.join("cache/stats.json")).expect("cached stats"),
+        stats_bytes
+    );
+
+    // Subsequent failure must be silent and retain previous stats.
+    services.remove_response(DEFAULT_STATS_URL);
+    market.request_stats_refresh(&ctx);
+    wait_for_stats(&mut market, &ctx);
+    assert_eq!(market.last_error(), None);
+    assert_eq!(
+        market.stats().and_then(|s| s.app_total_downloads()),
+        Some(500)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn sort_entries_orders_by_downloads_descending_with_stable_tiebreak() {
+    let make = |name: &str, dir: &str| -> CommunityPackEntry {
+        serde_json::from_value(serde_json::json!({
+            "type": "cursor",
+            "name": name,
+            "version": "1.0.0",
+            "directory": dir,
+        }))
+        .expect("entry")
+    };
+    let mut entries = vec![
+        make("Gamma", "cursor-packs/gamma"),
+        make("Beta", "cursor-packs/beta"),
+        make("Alpha", "cursor-packs/alpha"),
+        make("Delta", "cursor-packs/delta"),
+    ];
+    let stats: CommunityStats = serde_json::from_value(serde_json::json!({
+        "packs": {
+            "cursor-packs/gamma": { "downloads": 50 },
+            "cursor-packs/beta": { "downloads": 50 },
+            "cursor-packs/delta": { "downloads": 120 }
+        }
+    }))
+    .expect("stats");
+
+    sort_entries(&mut entries, MarketSort::Default, Some(&stats));
+    assert_eq!(
+        entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        vec!["Gamma", "Beta", "Alpha", "Delta"]
+    );
+
+    sort_entries(&mut entries, MarketSort::Downloads, Some(&stats));
+    assert_eq!(
+        entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        vec!["Delta", "Beta", "Gamma", "Alpha"]
+    );
+}
+
+#[test]
+fn format_download_count_groups_thousands() {
+    assert_eq!(format_download_count(0), "0");
+    assert_eq!(format_download_count(42), "42");
+    assert_eq!(format_download_count(999), "999");
+    assert_eq!(format_download_count(1_234), "1,234");
+    assert_eq!(format_download_count(1_234_567), "1,234,567");
+}

@@ -21,11 +21,18 @@ pub const DEFAULT_INDEX_URL: &str =
     "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/index.json";
 pub const RAW_BASE_URL: &str =
     "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/";
+#[allow(dead_code)]
+pub const RELEASE_DIST_TAG: &str = "packs-dist";
+pub const RELEASE_DOWNLOAD_BASE_URL: &str =
+    "https://github.com/FloranceYeh/Fluctus-Community-Packs/releases/download/packs-dist/";
+pub const DEFAULT_STATS_URL: &str =
+    "https://github.com/FloranceYeh/Fluctus-Community-Packs/releases/download/packs-dist/stats.json";
 pub const REPO_URL: &str = "https://github.com/FloranceYeh/Fluctus-Community-Packs";
 pub const SUBMIT_ISSUE_URL: &str =
     "https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml";
 
 const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_STATS_BYTES: usize = 1024 * 1024;
 const MAX_PACK_BYTES: usize = 5 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
 pub const MARKET_PAGE_SIZE: usize = 10;
@@ -74,6 +81,153 @@ pub struct CommunityIndex {
     pub generated_at: String,
     #[serde(default)]
     pub packs: Vec<CommunityPackEntry>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct CommunityStats {
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub schema_version: u32,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub generated_at: String,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub release_tag: String,
+    #[serde(default)]
+    pub app: Option<AppDownloadStats>,
+    #[serde(default)]
+    pub packs: HashMap<String, PackDownloadStats>,
+}
+
+impl CommunityStats {
+    pub fn pack_downloads(&self, entry: &CommunityPackEntry) -> Option<u64> {
+        let dir = entry.directory.trim();
+        if dir.is_empty() {
+            return None;
+        }
+        self.packs.get(dir).map(|p| p.downloads)
+    }
+
+    #[allow(dead_code)]
+    pub fn app_total_downloads(&self) -> Option<u64> {
+        self.app
+            .as_ref()
+            .map(|a| a.total_downloads)
+            .filter(|&n| n > 0)
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct AppDownloadStats {
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub repo: String,
+    #[serde(default)]
+    pub total_downloads: u64,
+    #[serde(default)]
+    pub latest_tag: Option<String>,
+    #[serde(default)]
+    pub latest_downloads: u64,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub by_release: HashMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct PackDownloadStats {
+    #[serde(default)]
+    pub downloads: u64,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub archived_downloads: u64,
+    #[serde(default)]
+    pub current_version: Option<String>,
+    #[serde(default)]
+    pub current_asset: Option<String>,
+    #[serde(default)]
+    pub asset_sha256: Option<String>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub by_asset: HashMap<String, u64>,
+}
+
+/// Formats an integer download count with ASCII thousands separators.
+pub fn format_download_count(count: u64) -> String {
+    let digits = count.to_string();
+    let len = digits.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (idx, ch) in digits.chars().enumerate() {
+        if idx > 0 && (len - idx) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Strips a single leading `v`/`V` only when immediately followed by an ASCII digit.
+fn normalize_version_for_asset(raw: &str) -> &str {
+    let stripped = raw.trim();
+    let bytes = stripped.as_bytes();
+    if bytes.len() >= 2 && matches!(bytes[0], b'v' | b'V') && bytes[1].is_ascii_digit() {
+        &stripped[1..]
+    } else {
+        stripped
+    }
+}
+
+/// Sanitizes a Release asset filename token into ASCII `[A-Za-z0-9._-]`,
+/// matching `scripts/sync_release_stats.py` in `Fluctus-Community-Packs`.
+pub fn sanitize_release_asset_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(trimmed.len());
+    let mut prev_dash = false;
+    let mut prev_dot = false;
+    for ch in trimmed.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+            prev_dash = false;
+            prev_dot = false;
+        } else if ch == '.' {
+            if !prev_dot {
+                out.push('.');
+                prev_dot = true;
+                prev_dash = false;
+            }
+        } else if !prev_dash {
+            out.push('-');
+            prev_dash = true;
+            prev_dot = false;
+        }
+    }
+    let stripped = out.trim_matches(['.', '-']);
+    if stripped.is_empty() {
+        None
+    } else {
+        Some(stripped.to_owned())
+    }
+}
+
+fn is_safe_release_asset_filename(name: &str, expected_ext: &str) -> bool {
+    if name.is_empty()
+        || name.contains(['/', '\\'])
+        || name.contains("..")
+        || name.starts_with(['.', '-'])
+        || name.ends_with(['.', '-'])
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(expected_ext))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -153,6 +307,69 @@ impl CommunityPackEntry {
             }
         }
         resolve_repo_relative_url(&self.file)
+    }
+
+    /// Returns the deterministic rolling-Release asset filename for repo-hosted packs,
+    /// or `None` when the pack uses a custom external `download_url`.
+    pub fn release_asset_filename(&self) -> Option<String> {
+        if self
+            .download_url
+            .as_deref()
+            .is_some_and(|u| !u.trim().is_empty())
+        {
+            return None;
+        }
+        let dir_basename = self.directory.trim().rsplit('/').next().unwrap_or("");
+        let dir_token = sanitize_release_asset_token(dir_basename)?;
+        let ver_token = sanitize_release_asset_token(normalize_version_for_asset(&self.version))?;
+        let ext = self.kind.expected_extension();
+        Some(format!("{dir_token}-{ver_token}.{ext}"))
+    }
+
+    /// Resolves the rolling-Release download URL for download counting, preferring a
+    /// validated `stats.json` asset entry matching this pack's version and digest.
+    pub fn resolved_release_download_url(&self, stats: Option<&CommunityStats>) -> Option<String> {
+        if self
+            .download_url
+            .as_deref()
+            .is_some_and(|u| !u.trim().is_empty())
+        {
+            return None;
+        }
+        let expected_ext = self.kind.expected_extension();
+        let entry_version = self.version.trim();
+        let entry_sha = self.sha256.trim();
+        let from_stats = stats
+            .and_then(|s| {
+                let dir = self.directory.trim();
+                if dir.is_empty() {
+                    None
+                } else {
+                    s.packs.get(dir)
+                }
+            })
+            .filter(|pack_stats| {
+                pack_stats
+                    .current_version
+                    .as_deref()
+                    .is_some_and(|v| v.trim() == entry_version)
+            })
+            .filter(|pack_stats| {
+                pack_stats
+                    .asset_sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map_or(true, |sha| {
+                        entry_sha.is_empty() || sha.eq_ignore_ascii_case(entry_sha)
+                    })
+            })
+            .and_then(|pack_stats| pack_stats.current_asset.as_deref())
+            .map(str::trim)
+            .filter(|name| is_safe_release_asset_filename(name, expected_ext))
+            .map(ToOwned::to_owned);
+        let asset_name = from_stats.or_else(|| self.release_asset_filename())?;
+        Some(format!("{RELEASE_DOWNLOAD_BASE_URL}{asset_name}"))
     }
 
     pub fn local_filename(&self) -> Result<String, String> {
@@ -259,6 +476,30 @@ pub enum MarketFilter {
     Motion,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MarketSort {
+    #[default]
+    Default,
+    Downloads,
+}
+
+pub fn sort_entries(
+    entries: &mut [CommunityPackEntry],
+    sort: MarketSort,
+    stats: Option<&CommunityStats>,
+) {
+    if sort == MarketSort::Default {
+        return;
+    }
+    entries.sort_by(|a, b| {
+        let da = stats.and_then(|s| s.pack_downloads(a)).unwrap_or(0);
+        let db = stats.and_then(|s| s.pack_downloads(b)).unwrap_or(0);
+        db.cmp(&da)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.directory.cmp(&b.directory))
+    });
+}
+
 #[derive(Debug, Clone)]
 pub struct InstalledPackOutcome {
     pub entry: CommunityPackEntry,
@@ -280,6 +521,7 @@ struct PreviewJob {
 
 enum MarketMessage {
     IndexLoaded(Result<Box<CommunityIndex>, String>),
+    StatsLoaded(Option<Box<CommunityStats>>),
     PreviewLoaded {
         cache_key: String,
         generation: u64,
@@ -296,9 +538,13 @@ pub struct MarketplaceState {
     services: Arc<dyn PlatformServices>,
     started_initial_load: bool,
     loading_index: bool,
+    started_stats_load: bool,
+    loading_stats: bool,
     index: Option<CommunityIndex>,
+    stats: Option<CommunityStats>,
     last_error: Option<String>,
     pub filter: MarketFilter,
+    pub sort: MarketSort,
     pub search: String,
     pub page: usize,
     pub lightbox_preview: Option<(String, String)>,
@@ -319,9 +565,16 @@ impl std::fmt::Debug for MarketplaceState {
         f.debug_struct("MarketplaceState")
             .field("started_initial_load", &self.started_initial_load)
             .field("loading_index", &self.loading_index)
+            .field("started_stats_load", &self.started_stats_load)
+            .field("loading_stats", &self.loading_stats)
             .field("pack_count", &self.index.as_ref().map(|i| i.packs.len()))
+            .field(
+                "stats_pack_count",
+                &self.stats.as_ref().map(|s| s.packs.len()),
+            )
             .field("last_error", &self.last_error)
             .field("filter", &self.filter)
+            .field("sort", &self.sort)
             .field("installing_count", &self.installing.len())
             .finish()
     }
@@ -340,9 +593,13 @@ impl MarketplaceState {
             services,
             started_initial_load: false,
             loading_index: false,
+            started_stats_load: false,
+            loading_stats: false,
             index: None,
+            stats: None,
             last_error: None,
             filter: MarketFilter::All,
+            sort: MarketSort::Default,
             search: String::new(),
             page: 0,
             lightbox_preview: None,
@@ -369,8 +626,32 @@ impl MarketplaceState {
         self.loading_index
     }
 
+    pub fn has_started_stats_load(&self) -> bool {
+        self.started_stats_load
+    }
+
+    pub fn is_loading_stats(&self) -> bool {
+        self.loading_stats
+    }
+
     pub fn index(&self) -> Option<&CommunityIndex> {
         self.index.as_ref()
+    }
+
+    pub fn stats(&self) -> Option<&CommunityStats> {
+        self.stats.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_index_for_test(&mut self, index: CommunityIndex) {
+        self.started_initial_load = true;
+        self.index = Some(index);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_stats_for_test(&mut self, stats: CommunityStats) {
+        self.started_stats_load = true;
+        self.stats = Some(stats);
     }
 
     pub fn last_error(&self) -> Option<&str> {
@@ -403,6 +684,39 @@ impl MarketplaceState {
     /// Refreshes the community index and invalidates cached previews once the index returns.
     pub fn request_force_refresh(&mut self, ctx: &egui::Context) {
         self.start_refresh(ctx, true);
+    }
+
+    /// Lazily fetches cumulative download statistics (`stats.json`) in the background.
+    /// Failures are ignored silently so marketplace browsing is never disrupted.
+    pub fn request_stats_refresh(&mut self, ctx: &egui::Context) {
+        if self.loading_stats {
+            return;
+        }
+        self.started_stats_load = true;
+        self.loading_stats = true;
+        let cache_dir = self.services.paths().cache_dir;
+        if self.stats.is_none() {
+            if let Some(cached) = read_cached_stats(&cache_dir) {
+                self.stats = Some(cached);
+            }
+        }
+        let tx = self.tx.clone();
+        let repaint_ctx = ctx.clone();
+        let services = Arc::clone(&self.services);
+        thread::spawn(move || {
+            let loaded = services
+                .http_get_bytes(DEFAULT_STATS_URL, MAX_STATS_BYTES)
+                .ok()
+                .and_then(|bytes| {
+                    let parsed = serde_json::from_slice::<CommunityStats>(&bytes)
+                        .ok()
+                        .map(Box::new)?;
+                    let _ = write_cached_stats(&cache_dir, &bytes);
+                    Some(parsed)
+                });
+            let _ = tx.send(MarketMessage::StatsLoaded(loaded));
+            repaint_ctx.request_repaint();
+        });
     }
 
     fn start_refresh(&mut self, ctx: &egui::Context, refresh_previews: bool) {
@@ -541,17 +855,12 @@ impl MarketplaceState {
             return;
         }
         self.install_errors.remove(&key);
+        let release_url = entry.resolved_release_download_url(self.stats.as_ref());
         let tx = self.tx.clone();
         let repaint_ctx = ctx.clone();
         let services = Arc::clone(&self.services);
         thread::spawn(move || {
-            let result = entry
-                .resolved_download_url()
-                .and_then(|url| {
-                    services
-                        .http_get_bytes(&url, MAX_PACK_BYTES)
-                        .map_err(|e| format!("下载失败：{e}"))
-                })
+            let result = download_pack_bytes(services.as_ref(), &entry, release_url.as_deref())
                 .and_then(|bytes| install_pack_bytes(&entry, &bytes, &packs_dir));
             let _ = tx.send(MarketMessage::PackInstalled {
                 key,
@@ -612,6 +921,12 @@ impl MarketplaceState {
                         }
                     }
                 }
+                MarketMessage::StatsLoaded(stats) => {
+                    self.loading_stats = false;
+                    if let Some(parsed) = stats {
+                        self.stats = Some(*parsed);
+                    }
+                }
                 MarketMessage::PreviewLoaded {
                     cache_key,
                     generation,
@@ -660,6 +975,63 @@ impl MarketplaceState {
 
 fn cached_index_path(cache_dir: &Path) -> PathBuf {
     cache_dir.join("index.json")
+}
+
+fn cached_stats_path(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("stats.json")
+}
+
+pub fn read_cached_stats(cache_dir: &Path) -> Option<CommunityStats> {
+    let path = cached_stats_path(cache_dir);
+    let meta = fs::metadata(&path).ok()?;
+    if meta.len() == 0 || meta.len() as usize > MAX_STATS_BYTES {
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    serde_json::from_slice::<CommunityStats>(&bytes).ok()
+}
+
+pub fn write_cached_stats(cache_dir: &Path, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() || bytes.len() > MAX_STATS_BYTES {
+        return Err("统计缓存大小超出限制".to_owned());
+    }
+    write_bytes_atomic(&cached_stats_path(cache_dir), bytes)
+}
+
+fn matches_expected_integrity(entry: &CommunityPackEntry, bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > MAX_PACK_BYTES {
+        return false;
+    }
+    if entry.size_bytes > 0 && bytes.len() as u64 != entry.size_bytes {
+        return false;
+    }
+    let expected_sha = entry.sha256.trim();
+    if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    sha256_hex(bytes).eq_ignore_ascii_case(expected_sha)
+}
+
+/// Downloads a pack, trying the rolling Release asset first when provided so
+/// GitHub Releases records the download, and falling back to the raw/external URL
+/// if the Release asset is unavailable or fails integrity verification.
+pub fn download_pack_bytes(
+    services: &dyn PlatformServices,
+    entry: &CommunityPackEntry,
+    release_url: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    if let Some(url) = release_url.map(str::trim).filter(|u| !u.is_empty()) {
+        if let Ok(bytes) = services.http_get_bytes(url, MAX_PACK_BYTES) {
+            if matches_expected_integrity(entry, &bytes) {
+                return Ok(bytes);
+            }
+        }
+    }
+    entry.resolved_download_url().and_then(|url| {
+        services
+            .http_get_bytes(&url, MAX_PACK_BYTES)
+            .map_err(|e| format!("下载失败：{e}"))
+    })
 }
 
 pub fn preview_cache_path(cache_dir: &Path, cache_key: &str) -> PathBuf {

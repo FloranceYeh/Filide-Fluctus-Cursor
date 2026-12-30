@@ -364,6 +364,38 @@ impl SettingsApp {
                                 .size(12.0)
                                 .color(tokens.on_surface_variant),
                         );
+                        if let Some(app_stats) = self
+                            .marketplace
+                            .stats()
+                            .and_then(|s| s.app.as_ref())
+                            .filter(|a| a.total_downloads > 0)
+                        {
+                            let resp = ui.label(
+                                egui::RichText::new(format!(
+                                    "· 累计下载 {} 次",
+                                    crate::marketplace::format_download_count(
+                                        app_stats.total_downloads
+                                    )
+                                ))
+                                .size(12.0)
+                                .color(tokens.on_surface_variant),
+                            );
+                            if let Some(tag) = app_stats
+                                .latest_tag
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                if app_stats.latest_downloads > 0 {
+                                    resp.on_hover_text(format!(
+                                        "GitHub Releases 累计下载（最新正式版 {tag}：{} 次，数据定期同步）",
+                                        crate::marketplace::format_download_count(
+                                            app_stats.latest_downloads
+                                        )
+                                    ));
+                                }
+                            }
+                        }
                     });
                 });
             });
