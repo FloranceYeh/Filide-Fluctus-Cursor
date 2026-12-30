@@ -450,9 +450,9 @@ impl SettingsApp {
                 ui.add_space(8.0);
 
                 for (label, url, hint) in [
-                    ("Filide-Fluctus-Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
+                    ("Filide Fluctus Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
                     ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
-                    ("Filide-Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
+                    ("Filide Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
                 ] {
                     if outlined_action_button(
                         ui,
