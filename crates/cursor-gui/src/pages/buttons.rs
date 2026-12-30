@@ -792,11 +792,13 @@ impl SettingsApp {
             .inner_margin(Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 let total_w = ui.available_width().max(220.0);
+                ui.set_min_width(total_w);
                 let jump_btn_w = 96.0_f32;
-                let left_w = (total_w - jump_btn_w - 8.0).max(120.0);
-                ui.horizontal_centered(|ui| {
-                    ui.set_min_height(TEST_STRIP_ROW_HEIGHT);
-                    ui.allocate_ui_with_layout(
+                let gap = 8.0_f32;
+                let left_w = (total_w - jump_btn_w - gap).max(120.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let left_resp = ui.allocate_ui_with_layout(
                         egui::vec2(left_w, TEST_STRIP_ROW_HEIGHT),
                         egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
                         |ui| {
@@ -880,23 +882,29 @@ impl SettingsApp {
                             }
                         },
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.set_min_height(TEST_STRIP_ROW_HEIGHT);
-                        if outlined_action_button(
-                            ui,
-                            "放大预览 ↗",
-                            egui::vec2(jump_btn_w, TEST_STRIP_ROW_HEIGHT),
-                            14,
-                            tokens,
-                            true,
-                        )
-                        .on_hover_text("跳转到光标预览页并切换到对应光标形态")
-                        .clicked()
-                        {
-                            self.preview_kind = self.context_state_tab.preview_cursor_kind();
-                            self.page = crate::NavPage::Preview;
-                        }
-                    });
+                    let right_h = left_resp.response.rect.height().max(TEST_STRIP_ROW_HEIGHT);
+                    let trailing_gap = (ui.available_width() - jump_btn_w).max(gap);
+                    ui.add_space(trailing_gap);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(jump_btn_w, right_h),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if outlined_action_button(
+                                ui,
+                                "放大预览 ↗",
+                                egui::vec2(jump_btn_w, TEST_STRIP_ROW_HEIGHT),
+                                14,
+                                tokens,
+                                true,
+                            )
+                            .on_hover_text("跳转到光标预览页并切换到对应光标形态")
+                            .clicked()
+                            {
+                                self.preview_kind = self.context_state_tab.preview_cursor_kind();
+                                self.page = crate::NavPage::Preview;
+                            }
+                        },
+                    );
                 });
             });
     }
