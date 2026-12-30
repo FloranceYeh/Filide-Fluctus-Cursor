@@ -613,3 +613,51 @@ fn v3_overlay_paths_emitters_and_faux_3d_channels_validate() -> Result<(), Strin
     assert!(pack.capabilities().uses_effects);
     Ok(())
 }
+
+#[test]
+fn slot_player_snap_release_stops_without_rewinding_and_motion_def_validates_release_ms(
+) -> Result<(), String> {
+    let mut p = SlotPlayer::default();
+    p.trigger_with_hold(100, 1.0, true);
+    let _ = p.step(0.05);
+    assert!(p.is_active());
+    p.release_hold();
+    assert!(!p.is_active());
+    assert!(!p.is_reversing());
+
+    let valid_json = r#"{
+        "format_version": 3,
+        "name": "Release Mode Test",
+        "version": "1.0.0",
+        "author": "test",
+        "motions": [
+            {
+                "id": "hold-rewind",
+                "name": "Hold Rewind",
+                "applies_to": ["long_press"],
+                "release_mode": "rewind",
+                "release_ms": 180,
+                "channels": {
+                    "scale_uniform": { "keys": [[0.0, 1.0], [1.0, 1.1]] }
+                }
+            },
+            {
+                "id": "hold-default-snap",
+                "name": "Hold Default Snap",
+                "applies_to": ["long_press"],
+                "channels": {
+                    "scale_uniform": { "keys": [[0.0, 1.0], [1.0, 1.1]] }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(valid_json)?;
+    assert_eq!(pack.motions[0].release_mode, ReleaseMode::Rewind);
+    assert_eq!(pack.motions[0].release_ms, Some(180));
+    assert_eq!(pack.motions[1].release_mode, ReleaseMode::Snap);
+    assert_eq!(pack.motions[1].release_ms, None);
+
+    let invalid_json = valid_json.replace("180", "5");
+    assert!(MotionPack::from_json_str(&invalid_json).is_err());
+    Ok(())
+}

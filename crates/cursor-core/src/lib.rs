@@ -34,8 +34,9 @@ pub use motion_pack::{
     Interpolation, MotionChannel, MotionDef, MotionEventKind, MotionInput, MotionPack,
     MotionPackCapabilities, MotionPivot, MotionPreset, MotionRegistry, MotionSample, MoveDriver,
     OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape, ParamKind, ParamOption, ParamSchema,
-    ParamValue, PointerGestureDetector, SlotPlayer, WaveKind, WaveSpec, MAX_EMITTERS_PER_MOTION,
-    MAX_EMITTER_PARTICLES_PER_MOTION, MAX_OVERLAY_PATHS_PER_MOTION, MOTION_PACK_FORMAT_VERSION,
+    ParamValue, PointerGestureDetector, ReleaseMode, SlotPlayer, WaveKind, WaveSpec,
+    MAX_EMITTERS_PER_MOTION, MAX_EMITTER_PARTICLES_PER_MOTION, MAX_OVERLAY_PATHS_PER_MOTION,
+    MOTION_PACK_FORMAT_VERSION,
 };
 pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};

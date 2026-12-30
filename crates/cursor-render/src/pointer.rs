@@ -312,8 +312,18 @@ impl PointerAnimator {
                 players.origin = snap.position;
                 players.click.trigger(180, 1.0);
             }
-            if long.is_some() && events.long_press_triggered {
-                players.long.trigger_with_hold(240, 1.0, hold);
+            if let Some(motion) = long.filter(|_| events.long_press_triggered) {
+                match motion.release_mode {
+                    cursor_core::ReleaseMode::Rewind => {
+                        let release_ms = motion.release_ms.unwrap_or(240);
+                        players
+                            .long
+                            .trigger_with_release(240, release_ms, 1.0, hold);
+                    }
+                    cursor_core::ReleaseMode::Snap => {
+                        players.long.trigger_with_hold(240, 1.0, hold);
+                    }
+                }
             }
             if events.long_press_released {
                 players.long.release_hold();

@@ -668,6 +668,23 @@ pub struct MotionDef {
     pub overlay_paths: Vec<OverlayPathSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emitters: Vec<EmitterSpec>,
+    /// Pack-authored behavior when a held motion (e.g. `long_press`) is released.
+    #[serde(default)]
+    pub release_mode: ReleaseMode,
+    /// Optional rewind duration in milliseconds when `release_mode` is `rewind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_ms: Option<u32>,
+}
+
+/// Behavior when a held motion is released.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseMode {
+    /// End immediately on release (default — avoids redundantly reversing animations that already settle).
+    #[default]
+    Snap,
+    /// Smoothly rewind from the current progress `u` back to `0.0` over `release_ms`.
+    Rewind,
 }
 
 /// Evaluated rig-local transform deltas produced by sampling a `MotionDef`'s channels.
@@ -1091,6 +1108,14 @@ impl MotionDef {
         for overlay in &self.overlay_paths {
             overlay.validate()?;
         }
+        if let Some(ms) = self.release_ms {
+            if !(16..=5000).contains(&ms) {
+                return Err(format!(
+                    "motion '{}': release_ms ({ms}) must be in 16..=5000",
+                    self.id
+                ));
+            }
+        }
         if self.emitters.len() > MAX_EMITTERS_PER_MOTION {
             return Err(format!(
                 "motion '{}' exceeds max emitters ({MAX_EMITTERS_PER_MOTION})",
@@ -1372,10 +1397,17 @@ impl SlotPlayer {
         self.trigger_with_hold(duration_ms, sign, false);
     }
 
-    /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`.
+    /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`
+    /// and snaps off immediately on release (no automatic reverse rewind).
     pub fn trigger_with_hold(&mut self, duration_ms: u32, sign: f32, hold: bool) {
-        let release_ms = ((duration_ms as f32) * 0.6).round() as u32;
-        self.trigger_with_release(duration_ms, release_ms, sign, hold);
+        self.elapsed_sec = 0.0;
+        self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
+        self.release_duration_sec = 0.0;
+        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
+        self.active = true;
+        self.hold = hold;
+        self.holding = false;
+        self.reversing = false;
     }
 
     /// Starts playback with an explicit release/rewind duration for held motions.
@@ -1406,7 +1438,7 @@ impl SlotPlayer {
             };
             self.hold = false;
             self.holding = false;
-            if cur_u <= 1e-4 {
+            if cur_u <= 1e-4 || self.release_duration_sec <= 0.0 {
                 self.elapsed_sec = 0.0;
                 self.active = false;
                 self.reversing = false;
