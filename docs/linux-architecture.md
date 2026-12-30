@@ -244,3 +244,7 @@ qdbus6 org.kde.KWin /Effects isEffectLoaded fluctuscursor
 - **设置与热重载**：`Filide-Fluctus-Cursor --gui` 在 KDE Wayland 下正常显示与编辑，保存后引擎日志在 1 秒内出现 `configuration reloaded`，光标外观即时更新。
 - **托盘与桌面集成**：`fluctus-cursor-tray` 注册 SNI，菜单可打开设置、暂停/恢复效果（DBus `unloadEffect`/`loadEffect`）、开关托盘自启；`install.sh` 写入 `.desktop`、256×256 图标与 autostart。
 - **恢复语义**：效果卸载、引擎断开与屏幕锁定时恢复系统光标；效果析构时引擎 Clean exit（不再出现 `QProcess::Crashed` 日志；修复需重启 KWin/重新登录后加载新插件）。
+
+#### Arch Linux 应用内更新
+
+Arch Linux（`ID=arch` 或 `ID_LIKE=arch`，`x86_64`）且本机具备 `curl`、`pacman`、`pkexec` 与 `tar` 时，`PlatformCapabilities::in_app_update` 为 `true`。更新流程下载 GitHub Release 的 `Filide-Fluctus-Cursor-v<版本>-archlinux-x86_64.pkg.tar.zst` 并校验 SHA-256、`.PKGINFO` 与随包 `usr/share/filide-fluctus-cursor/kwin-abi-version`（旧版发布包缺少该文件时按兼容处理）；检测到 KWin 上游版本不一致或当前程序并非 pacman 包管理时改为打开目录手动处理。校验通过后通过 `pkexec /usr/bin/pacman -U --noconfirm -- <pkg>` 安装，由预复制的更新助手等待旧 GUI 退出后重载 KWin 效果、重启托盘并重开 GUI；若 `fluctuscursor.so` 发生变更，新 GUI 状态栏会提示重新登录或重启 KWin。

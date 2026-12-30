@@ -402,7 +402,7 @@ impl SettingsApp {
         services: Arc<dyn PlatformServices>,
         daemon_pid: Option<u32>,
     ) -> Result<Self, RenderError> {
-        let (config, last_config_sig, config_load_state, status_text) =
+        let (config, last_config_sig, config_load_state, mut status_text) =
             match load_config_with_signature(&config_path) {
                 Ok((cfg, sig)) => (cfg, sig, ConfigLoadState::Ready, "已就绪".to_owned()),
                 Err(err) if err.is_not_found() => (
@@ -416,6 +416,14 @@ impl SettingsApp {
                     (Config::default(), None, state, reason)
                 }
             };
+        let notice_path = updater::post_update_notice_path(&services.paths().cache_dir);
+        if let Ok(raw_notice) = fs::read_to_string(&notice_path) {
+            let _ = fs::remove_file(&notice_path);
+            let trimmed = raw_notice.trim();
+            if !trimmed.is_empty() {
+                status_text = trimmed.to_owned();
+            }
+        }
         let last_saved_config = config.clone();
         #[cfg(windows)]
         let fp_path = custom_fingerprints_path(&config_path);

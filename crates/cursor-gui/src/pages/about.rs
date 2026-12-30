@@ -910,9 +910,11 @@ impl SettingsApp {
                                             true,
                                         )
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(
-                                            "下载官方 GitHub 发布包并执行 SHA-256 校验与自动替换重启",
-                                        )
+                                        .on_hover_text(if cfg!(target_os = "linux") {
+                                            "下载官方 Arch Linux 发布包，校验 SHA-256 与 KWin 兼容性并通过 pacman 安装"
+                                        } else {
+                                            "下载官方 GitHub 发布包并执行 SHA-256 校验与自动替换重启"
+                                        })
                                         .clicked()
                                         {
                                             if self.config.ignored_update_version.as_deref()
