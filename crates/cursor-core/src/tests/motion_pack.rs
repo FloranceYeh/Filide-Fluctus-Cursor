@@ -385,7 +385,7 @@ fn gesture_detector_double_click_and_long_press() {
 #[allow(clippy::expect_used)]
 fn slot_player_hold_stays_at_end_until_released() {
     let mut p = SlotPlayer::default();
-    p.trigger_with_hold(100, 1.0, true);
+    p.trigger_with_release(100, 80, 1.0, true);
     let _ = p.step(0.05);
     assert!(p.is_active());
     assert!(!p.is_holding());
@@ -393,9 +393,28 @@ fn slot_player_hold_stays_at_end_until_released() {
     assert_eq!(held.0, 1.0);
     assert!(p.is_holding());
     p.release_hold();
-    assert!(!p.is_active());
+    assert!(p.is_active());
     assert!(!p.is_holding());
-    assert!(p.step(0.01).is_none());
+    assert!(p.is_reversing());
+    let mid = p.step(0.04).expect("should rewind smoothly");
+    assert!((mid.0 - 0.5).abs() < 0.05);
+    assert!(p.step(0.05).is_none());
+    assert!(!p.is_active());
+    assert!(!p.is_reversing());
+}
+
+#[test]
+fn slot_player_release_midway_rewinds_from_current_progress() -> Result<(), String> {
+    let mut p = SlotPlayer::default();
+    p.trigger_with_release(100, 100, 1.0, true);
+    let forward = p.step(0.05).ok_or("forward halfway")?;
+    assert!((forward.0 - 0.5).abs() < 0.02);
+    p.release_hold();
+    assert!(p.is_reversing());
+    let back = p.step(0.025).ok_or("rewind halfway from 0.5")?;
+    assert!((back.0 - 0.25).abs() < 0.03);
+    assert!(p.step(0.03).is_none());
+    Ok(())
 }
 
 #[test]
@@ -418,11 +437,19 @@ fn invalid_physical_ranges_and_incompatible_events_are_rejected() -> Result<(), 
             .range = range;
         assert!(motion.validate().is_err());
     }
-    for id in ["kinetic-ink", "click-sparks"] {
-        let mut motion = registry.get(id).ok_or("missing built-in")?.clone();
-        motion.applies_to = vec![MotionEventKind::Context];
-        assert!(motion.validate().is_err());
-    }
+    let mut kinetic = registry
+        .get("kinetic-ink")
+        .ok_or("missing built-in")?
+        .clone();
+    kinetic.applies_to = vec![MotionEventKind::Context];
+    assert!(kinetic.validate().is_err());
+    // Declarative click effects are now unlocked across slots in v3.
+    let mut sparks = registry
+        .get("click-sparks")
+        .ok_or("missing built-in")?
+        .clone();
+    sparks.applies_to = vec![MotionEventKind::LongPress];
+    assert!(sparks.validate().is_ok());
     Ok(())
 }
 
@@ -509,4 +536,195 @@ fn motion_presets_and_param_groups_validate_and_reject_unknown_keys() {
 
     let bad_json = valid_json.replace(r#""period_ms": 600.0"#, r#""unknown_key": 1.0"#);
     assert!(MotionPack::from_json_str(&bad_json).is_err());
+}
+
+#[test]
+fn v3_overlay_paths_emitters_and_faux_3d_channels_validate() -> Result<(), String> {
+    let json = r#"{
+        "format_version": 3,
+        "id": "v3-showcase-test",
+        "name": "V3 Showcase Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "charge-ring",
+                "name": "蓄力波纹环",
+                "applies_to": ["long_press"],
+                "overlay_paths": [
+                    {
+                        "shape": "arc",
+                        "layer": "behind",
+                        "radius": 20.0,
+                        "start_deg": -90.0,
+                        "sweep_deg": 360.0,
+                        "squash_y": 0.45,
+                        "tilt_deg": -20.0,
+                        "stroke_width": 2.6,
+                        "track_opacity": 0.25,
+                        "wave": {
+                            "kind": "sine",
+                            "base": 0.0,
+                            "amplitude": 2.0,
+                            "frequency": 6.0,
+                            "phase": 0.0,
+                            "decay": 0.0
+                        }
+                    },
+                    {
+                        "shape": "line",
+                        "layer": "front",
+                        "from": [-14.0, 18.0],
+                        "to": [14.0, 18.0],
+                        "stroke_width": 2.0
+                    }
+                ],
+                "emitters": [
+                    {
+                        "count": 12,
+                        "shape": "line",
+                        "layer": "front",
+                        "angle_deg": -90.0,
+                        "spread_deg": 35.0,
+                        "speed_min": 12.0,
+                        "speed_max": 32.0,
+                        "size_start": 2.5,
+                        "size_end": 0.3,
+                        "gravity_y": 0.0,
+                        "seed": 42
+                    }
+                ],
+                "channels": {
+                    "overlay_progress": { "keys": [[0.0, 0.0], [1.0, 1.0]] },
+                    "overlay_opacity": { "keys": [[0.0, 1.0], [1.0, 1.0]] },
+                    "rotate_y_deg": { "keys": [[0.0, 0.0], [0.5, 72.0], [1.0, 0.0]] }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(json)?;
+    assert_eq!(pack.format_version, 3);
+    let m = &pack.motions[0];
+    assert_eq!(m.overlay_paths.len(), 2);
+    assert_eq!(m.emitters.len(), 1);
+    let mid = m.sample(0.5, &BTreeMap::new());
+    assert!((mid.overlay_progress - 0.5).abs() < 1e-4);
+    assert!((mid.overlay_opacity - 1.0).abs() < 1e-4);
+    assert!((mid.rotate_y_deg - 72.0).abs() < 1e-3);
+    assert!(pack.capabilities().uses_effects);
+    Ok(())
+}
+
+#[test]
+fn slot_player_snap_release_stops_without_rewinding_and_motion_def_validates_release_ms(
+) -> Result<(), String> {
+    let mut p = SlotPlayer::default();
+    p.trigger_with_hold(100, 1.0, true);
+    let _ = p.step(0.05);
+    assert!(p.is_active());
+    p.release_hold();
+    assert!(!p.is_active());
+    assert!(!p.is_reversing());
+
+    let valid_json = r#"{
+        "format_version": 3,
+        "name": "Release Mode Test",
+        "version": "1.0.0",
+        "author": "test",
+        "motions": [
+            {
+                "id": "hold-rewind",
+                "name": "Hold Rewind",
+                "applies_to": ["long_press"],
+                "release_mode": "rewind",
+                "release_ms": 180,
+                "channels": {
+                    "scale_uniform": { "keys": [[0.0, 1.0], [1.0, 1.1]] }
+                }
+            },
+            {
+                "id": "hold-default-snap",
+                "name": "Hold Default Snap",
+                "applies_to": ["long_press"],
+                "channels": {
+                    "scale_uniform": { "keys": [[0.0, 1.0], [1.0, 1.1]] }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(valid_json)?;
+    assert_eq!(pack.motions[0].release_mode, ReleaseMode::Rewind);
+    assert_eq!(pack.motions[0].release_ms, Some(180));
+    assert_eq!(pack.motions[1].release_mode, ReleaseMode::Snap);
+    assert_eq!(pack.motions[1].release_ms, None);
+
+    let invalid_json = valid_json.replace("180", "5");
+    assert!(MotionPack::from_json_str(&invalid_json).is_err());
+    Ok(())
+}
+
+#[test]
+fn slot_player_unified_playback_supports_alternate_loop_finish_and_rewind_modes(
+) -> Result<(), String> {
+    // 1. Alternate round-trip: 0 -> 1 -> 0
+    let mut alt = SlotPlayer::default();
+    let alt_pb = PlaybackSpec {
+        duration_ms: Some(100),
+        direction: PlaybackDirection::Alternate,
+        repeat: PlaybackRepeat::Once,
+        hold: PlaybackHold::End,
+        release: ReleaseSpec {
+            mode: ReleaseMode::Rewind,
+            duration_ms: Some(80),
+        },
+    };
+    alt.trigger_with_playback(100, 1.0, alt_pb);
+    let peak = alt.step(0.05).ok_or("alternate peak")?;
+    assert!((peak.0 - 1.0).abs() < 0.02);
+    let held_end = alt.step(0.05).ok_or("alternate end")?;
+    assert!((held_end.0 - 0.0).abs() < 0.02);
+    // Visual progress is already 0, so Rewind must NOT redundantly replay backwards.
+    alt.release_hold();
+    assert!(!alt.is_active());
+
+    // 2. Alternate mid-return with RewindTimeline reverses t -> 0 strictly (passes back through peak).
+    let mut alt_tl = SlotPlayer::default();
+    alt_tl.trigger_with_playback(
+        100,
+        1.0,
+        PlaybackSpec {
+            release: ReleaseSpec {
+                mode: ReleaseMode::RewindTimeline,
+                duration_ms: Some(100),
+            },
+            ..alt_pb
+        },
+    );
+    let _ = alt_tl.step(0.075); // t = 0.75, u = 0.5
+    alt_tl.release_hold();
+    assert!(alt_tl.is_reversing());
+    let back_peak = alt_tl.step(0.025).ok_or("rewind_timeline hits peak")?;
+    assert!((back_peak.0 - 1.0).abs() < 0.03);
+
+    // 3. Loop + Finish completes the current cycle cleanly on release.
+    let mut looper = SlotPlayer::default();
+    looper.trigger_with_playback(
+        100,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(100),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Loop,
+            hold: PlaybackHold::None,
+            release: ReleaseSpec {
+                mode: ReleaseMode::Finish,
+                duration_ms: None,
+            },
+        },
+    );
+    let wrapped = looper.step(0.12).ok_or("loop should wrap")?;
+    assert!((wrapped.0 - 0.2).abs() < 0.03);
+    looper.release_hold();
+    assert!(looper.is_active());
+    assert!(looper.step(0.09).is_none());
+    Ok(())
 }
