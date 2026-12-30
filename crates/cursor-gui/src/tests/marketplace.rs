@@ -437,7 +437,7 @@ fn injected_services_drive_index_preview_and_verified_install_workers() {
         fs::read(dir.join("cache/index.json")).expect("cache"),
         index
     );
-    market.request_preview(preview_url, &ctx);
+    market.request_preview_with_key(preview_url, preview_url, &ctx);
     market.request_install(entry.clone(), dir.join("packs"), &ctx);
     let mut installed = Vec::new();
     while market.is_installing(&entry.unique_key()) || market.preview_texture(preview_url).is_none()
@@ -489,4 +489,311 @@ fn entry_parses_optional_cursor_counts_and_capabilities() {
     assert_eq!(legacy.dark_count, None);
     assert_eq!(legacy.supports_seed, None);
     assert_eq!(legacy.supports_path_invert, None);
+}
+
+#[allow(clippy::expect_used)]
+fn solid_png(r: u8, g: u8, b: u8) -> Vec<u8> {
+    let mut pixmap = tiny_skia::Pixmap::new(2, 2).expect("pixmap");
+    pixmap.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+    pixmap.encode_png().expect("encode png")
+}
+
+#[derive(Debug)]
+struct MutableHttpServices {
+    root: PathBuf,
+    responses: std::sync::Mutex<HashMap<String, Vec<u8>>>,
+    requests: std::sync::Mutex<Vec<String>>,
+}
+
+impl MutableHttpServices {
+    fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            responses: std::sync::Mutex::new(HashMap::new()),
+            requests: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn set_response(&self, url: &str, bytes: Vec<u8>) {
+        if let Ok(mut map) = self.responses.lock() {
+            map.insert(url.to_owned(), bytes);
+        }
+    }
+
+    fn remove_response(&self, url: &str) {
+        if let Ok(mut map) = self.responses.lock() {
+            map.remove(url);
+        }
+    }
+
+    fn count_requests(&self, url: &str) -> usize {
+        self.requests
+            .lock()
+            .map(|list| list.iter().filter(|u| u.as_str() == url).count())
+            .unwrap_or(0)
+    }
+}
+
+impl cursor_platform::PlatformServices for MutableHttpServices {
+    fn capabilities(&self) -> cursor_platform::PlatformCapabilities {
+        cursor_platform::PlatformCapabilities {
+            https: true,
+            ..Default::default()
+        }
+    }
+
+    fn paths(&self) -> cursor_platform::AppPaths {
+        cursor_platform::AppPaths {
+            config_dir: self.root.clone(),
+            cache_dir: self.root.join("cache"),
+            log_dir: self.root.join("logs"),
+        }
+    }
+
+    fn diagnostics(&self) -> cursor_platform::PlatformDiagnostics {
+        cursor_platform::PlatformDiagnostics {
+            os_version: "test backend".into(),
+            elevated: None,
+            system_dpi: None,
+        }
+    }
+
+    fn http_get_bytes(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, cursor_platform::ServiceError> {
+        self.requests
+            .lock()
+            .map_err(|_| cursor_platform::ServiceError::Unsupported("lock"))?
+            .push(url.to_owned());
+        let bytes = self
+            .responses
+            .lock()
+            .map_err(|_| cursor_platform::ServiceError::Unsupported("lock"))?
+            .get(url)
+            .cloned()
+            .ok_or(cursor_platform::ServiceError::Unsupported("missing url"))?;
+        if bytes.len() > max_bytes {
+            return Err(cursor_platform::ServiceError::Unsupported("too large"));
+        }
+        Ok(bytes)
+    }
+
+    fn pick_file(
+        &self,
+        _: cursor_platform::FileDialogKind,
+    ) -> Result<Option<PathBuf>, cursor_platform::ServiceError> {
+        Ok(None)
+    }
+
+    fn open_folder(&self, _: &Path) -> Result<(), cursor_platform::ServiceError> {
+        Err(cursor_platform::ServiceError::Unsupported("folder"))
+    }
+}
+
+#[allow(clippy::expect_used)]
+fn wait_for_index(market: &mut MarketplaceState, ctx: &egui::Context) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while market.is_loading_index() {
+        market.poll(ctx);
+        assert!(std::time::Instant::now() < deadline, "index timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[allow(clippy::expect_used)]
+fn wait_for_preview(market: &mut MarketplaceState, cache_key: &str, ctx: &egui::Context) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while market.preview_texture(cache_key).is_none() {
+        market.poll(ctx);
+        assert!(!market.preview_failed(cache_key), "preview failed");
+        assert!(std::time::Instant::now() < deadline, "preview timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn preview_cache_key_changes_with_pack_version_and_sha256() {
+    let url = "https://raw.githubusercontent.com/FloranceYeh/Fluctus-Community-Packs/main/cursor-packs/a/preview-light.png";
+    let dir = Path::new("cache-root");
+
+    assert_eq!(preview_cache_key(url, "", ""), url);
+    let k1 = preview_cache_key(url, "1.0.0", "aaa");
+    let k2 = preview_cache_key(url, "1.0.1", "aaa");
+    let k3 = preview_cache_key(url, "1.0.0", "bbb");
+    assert_ne!(k1, k2);
+    assert_ne!(k1, k3);
+    assert_ne!(preview_cache_path(dir, &k1), preview_cache_path(dir, &k2));
+    assert_ne!(preview_cache_path(dir, &k1), preview_cache_path(dir, &k3));
+
+    let entry: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+        "type": "cursor",
+        "name": "Naiwa",
+        "version": "1.0.0",
+        "sha256": "aaa",
+        "previews": ["cursor-packs/a/preview-light.png"],
+    }))
+    .expect("entry");
+    let (req_url, req_key) = entry
+        .preview_request_for_theme(ThemeVariant::Light)
+        .expect("preview request");
+    assert_eq!(req_url, url);
+    assert!(!req_url.contains('\0') && !req_url.contains('?'));
+    assert_eq!(req_key, k1);
+
+    let updated = CommunityPackEntry {
+        version: "1.0.1".to_owned(),
+        sha256: "bbb".to_owned(),
+        ..entry
+    };
+    let (upd_url, upd_key) = updated
+        .preview_request_for_theme(ThemeVariant::Light)
+        .expect("updated request");
+    assert_eq!(upd_url, url);
+    assert_ne!(upd_key, req_key);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn updating_pack_version_invalidates_memory_and_disk_preview_cache() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc-market-prev-update-{stamp}"));
+    let preview_rel = "cursor-packs/test/preview-light.png";
+    let preview_url = format!("{RAW_BASE_URL}{preview_rel}");
+    let red_png = solid_png(255, 0, 0);
+    let green_png = solid_png(0, 255, 0);
+
+    let index_json = |version: &str, sha: &str| {
+        serde_json::json!({
+            "schema_version": 1,
+            "packs": [{
+                "type": "cursor",
+                "name": "Naiwa",
+                "version": version,
+                "sha256": sha,
+                "previews": [preview_rel],
+            }]
+        })
+        .to_string()
+        .into_bytes()
+    };
+
+    let services = Arc::new(MutableHttpServices::new(dir.clone()));
+    services.set_response(DEFAULT_INDEX_URL, index_json("1.0.0", "sha-v1"));
+    services.set_response(&preview_url, red_png);
+
+    let mut market = MarketplaceState::new(services.clone());
+    let ctx = egui::Context::default();
+    market.request_refresh(&ctx);
+    wait_for_index(&mut market, &ctx);
+
+    let entry_v1 = market.index().expect("index v1").packs[0].clone();
+    let (url_v1, key_v1) = entry_v1
+        .preview_request_for_theme(ThemeVariant::Light)
+        .expect("req v1");
+    market.request_preview_with_key(&url_v1, &key_v1, &ctx);
+    wait_for_preview(&mut market, &key_v1, &ctx);
+    assert_eq!(services.count_requests(&preview_url), 1);
+
+    // Update index to v1.0.1 with the same preview URL and a new PNG body.
+    services.set_response(DEFAULT_INDEX_URL, index_json("1.0.1", "sha-v2"));
+    services.set_response(&preview_url, green_png.clone());
+    market.request_refresh(&ctx);
+    wait_for_index(&mut market, &ctx);
+
+    // Stale v1.0.0 texture is pruned from memory immediately when the new index arrives.
+    assert!(market.preview_texture(&key_v1).is_none());
+
+    let entry_v2 = market.index().expect("index v2").packs[0].clone();
+    let (url_v2, key_v2) = entry_v2
+        .preview_request_for_theme(ThemeVariant::Light)
+        .expect("req v2");
+    assert_eq!(url_v2, url_v1);
+    assert_ne!(key_v2, key_v1);
+
+    market.request_preview_with_key(&url_v2, &key_v2, &ctx);
+    wait_for_preview(&mut market, &key_v2, &ctx);
+    assert_eq!(services.count_requests(&preview_url), 2);
+    assert_eq!(
+        fs::read(preview_cache_path(&dir.join("cache"), &key_v2)).expect("cached v2"),
+        green_png
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn force_refresh_refetches_preview_even_when_version_and_sha_unchanged() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc-market-prev-force-{stamp}"));
+    let preview_rel = "cursor-packs/test/preview-light.png";
+    let preview_url = format!("{RAW_BASE_URL}{preview_rel}");
+    let red_png = solid_png(255, 0, 0);
+    let green_png = solid_png(0, 255, 0);
+
+    let index_bytes = serde_json::json!({
+        "schema_version": 1,
+        "packs": [{
+            "type": "cursor",
+            "name": "Naiwa",
+            "version": "1.0.1",
+            "sha256": "same-sha",
+            "previews": [preview_rel],
+        }]
+    })
+    .to_string()
+    .into_bytes();
+
+    let services = Arc::new(MutableHttpServices::new(dir.clone()));
+    services.set_response(DEFAULT_INDEX_URL, index_bytes);
+    services.set_response(&preview_url, red_png);
+
+    let mut market = MarketplaceState::new(services.clone());
+    let ctx = egui::Context::default();
+    market.request_refresh(&ctx);
+    wait_for_index(&mut market, &ctx);
+
+    let entry = market.index().expect("index").packs[0].clone();
+    let (url, key) = entry
+        .preview_request_for_theme(ThemeVariant::Light)
+        .expect("req");
+    market.request_preview_with_key(&url, &key, &ctx);
+    wait_for_preview(&mut market, &key, &ctx);
+    assert_eq!(services.count_requests(&preview_url), 1);
+
+    // Replace remote image while keeping version & sha256 identical, then force-refresh.
+    services.set_response(&preview_url, green_png.clone());
+    market.request_force_refresh(&ctx);
+    wait_for_index(&mut market, &ctx);
+    assert!(market.preview_texture(&key).is_none());
+
+    market.request_preview_with_key(&url, &key, &ctx);
+    wait_for_preview(&mut market, &key, &ctx);
+    assert_eq!(services.count_requests(&preview_url), 2);
+    assert_eq!(
+        fs::read(preview_cache_path(&dir.join("cache"), &key)).expect("overwritten cache"),
+        green_png
+    );
+
+    // When the network fetch fails during force-refresh, fall back to valid disk cache.
+    services.remove_response(&preview_url);
+    market.request_force_refresh(&ctx);
+    wait_for_index(&mut market, &ctx);
+    assert!(market.preview_texture(&key).is_none());
+    market.request_preview_with_key(&url, &key, &ctx);
+    wait_for_preview(&mut market, &key, &ctx);
+    assert_eq!(services.count_requests(&preview_url), 3);
+    assert_eq!(
+        fs::read(preview_cache_path(&dir.join("cache"), &key)).expect("retained cache"),
+        green_png
+    );
+    let _ = fs::remove_dir_all(&dir);
 }
