@@ -1118,7 +1118,15 @@ fn draw_overlays_and_emitters(
         if emitter.spec.layer != layer || emitter.opacity <= 0.001 {
             continue;
         }
-        let origin = center + emitter.offset * density;
+        let anchor_off = if emitter.spec.anchor == MotionPivot::VisualCenter {
+            visual_center_offset * size
+        } else {
+            Vec2::ZERO
+        };
+        let origin = center
+            + emitter.offset * density
+            + anchor_off
+            + Vec2::new(emitter.spec.offset[0], emitter.spec.offset[1]) * size;
         let u = emitter.progress.clamp(0.0, 1.0);
         let alpha = (255.0 * transform.opacity * emitter.opacity)
             .round()

@@ -773,6 +773,8 @@ fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderEr
             count: 10,
             shape: EmitterShape::Star,
             layer: OverlayLayer::Front,
+            anchor: MotionPivot::VisualCenter,
+            offset: [0.0, 0.0],
             angle_deg: -90.0,
             spread_deg: 45.0,
             speed_min: 18.0,

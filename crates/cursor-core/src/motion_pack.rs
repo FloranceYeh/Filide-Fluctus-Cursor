@@ -594,6 +594,10 @@ pub struct EmitterSpec {
     #[serde(default)]
     pub layer: OverlayLayer,
     #[serde(default)]
+    pub anchor: MotionPivot,
+    #[serde(default)]
+    pub offset: [f32; 2],
+    #[serde(default)]
     pub angle_deg: f32,
     #[serde(default = "default_emitter_spread")]
     pub spread_deg: f32,
@@ -615,6 +619,9 @@ impl EmitterSpec {
     pub fn validate(&self) -> Result<(), String> {
         if self.count == 0 || self.count as usize > MAX_EMITTER_PARTICLES_PER_MOTION {
             return Err("emitter count must be in 1..=64".to_owned());
+        }
+        if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
+            return Err("emitter offset must be finite".to_owned());
         }
         for v in [
             self.angle_deg,
