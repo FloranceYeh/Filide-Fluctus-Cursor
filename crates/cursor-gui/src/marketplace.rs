@@ -477,6 +477,15 @@ pub enum MarketFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MarketInstallFilter {
+    #[default]
+    All,
+    NotInstalled,
+    Installed,
+    HasUpdate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MarketSort {
     #[default]
     Default,
@@ -544,6 +553,9 @@ pub struct MarketplaceState {
     stats: Option<CommunityStats>,
     last_error: Option<String>,
     pub filter: MarketFilter,
+    pub install_filter: MarketInstallFilter,
+    pub filter_supports_seed: bool,
+    pub filter_supports_invert: bool,
     pub sort: MarketSort,
     pub search: String,
     pub page: usize,
@@ -574,6 +586,9 @@ impl std::fmt::Debug for MarketplaceState {
             )
             .field("last_error", &self.last_error)
             .field("filter", &self.filter)
+            .field("install_filter", &self.install_filter)
+            .field("filter_supports_seed", &self.filter_supports_seed)
+            .field("filter_supports_invert", &self.filter_supports_invert)
             .field("sort", &self.sort)
             .field("installing_count", &self.installing.len())
             .finish()
@@ -599,6 +614,9 @@ impl MarketplaceState {
             stats: None,
             last_error: None,
             filter: MarketFilter::All,
+            install_filter: MarketInstallFilter::All,
+            filter_supports_seed: false,
+            filter_supports_invert: false,
             sort: MarketSort::Default,
             search: String::new(),
             page: 0,
@@ -624,6 +642,18 @@ impl MarketplaceState {
 
     pub fn is_loading_index(&self) -> bool {
         self.loading_index
+    }
+
+    pub fn has_extra_filters(&self) -> bool {
+        self.install_filter != MarketInstallFilter::All
+            || self.filter_supports_seed
+            || self.filter_supports_invert
+    }
+
+    pub fn clear_extra_filters(&mut self) {
+        self.install_filter = MarketInstallFilter::All;
+        self.filter_supports_seed = false;
+        self.filter_supports_invert = false;
     }
 
     pub fn has_started_stats_load(&self) -> bool {
