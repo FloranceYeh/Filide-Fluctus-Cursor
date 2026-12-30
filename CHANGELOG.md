@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-29
+
+### Added
+- **Motion Engine V3 (`.ffmpack` `format_version: 3`)**: Added layered `overlay_paths`, directional/inward `emitters`, faux-3D tilt channels (`rotate_x_deg`, `rotate_y_deg`), `overlay_progress` / `overlay_opacity`, `OverlaySpace` (`world`, `cursor`, `local` aligned to cursor `rig.axis`), `LayerTransform`, and unified `PlaybackSpec` with parameter overrides (`duration_ms`, `playback_direction`, `playback_repeat`, `playback_hold`, `release_mode`, `release_ms`).
+- **Arch Linux in-app updater (#57)**: Added SHA-256 and KWin ABI verified pacman package updates via `pkexec` on Arch Linux x86_64, with post-update KWin effect reload, tray restart, and helper cleanup.
+- **Conditional path inversion & comet performance (#55)**: Added configurable luma-difference threshold for Windows path inversion, independent comet colors with dot inversion inheritance, asynchronous desktop sampling (`screen_sampler`), dot layer caching, dirty-rect bounds, and tray double-click to open/focus settings.
+
+### Changed
+- **Removed legacy `long_press_hold_*` toggle**: Hold and release behavior is now defined by each motion's `playback` specification and customizable via user `params` overrides.
+- **Relaxed effect channel scope**: `ripple_opacity` and `particle_opacity` can now be used on any declarative motion, not only `click`.
+
+### Fixed
+- **Forward-compatible motion pack header pre-check (#61)**: Pre-check `format_version` (and surface `min_ffc_version` when present) in `MotionPack::from_json_str` before full serde deserialization so future schema versions report an actionable version error instead of `unknown variant`.
+- **Dev mode GUI cleanup**: Terminate the spawned `--gui` child process tree when stopping or restarting `scripts/dev.ps1` and `scripts/dev.sh`.
+- **Bitmap cursor retention during movement dot morph (#55)**: Keep bitmap cursors visible when movement reaches a full dot.
+
 ## [2.2.1] - 2026-12-29
 
 ### Added
