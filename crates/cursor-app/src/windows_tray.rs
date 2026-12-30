@@ -46,6 +46,18 @@ impl Default for TrayController {
     }
 }
 
+#[cfg(any(windows, test))]
+fn tray_retry_delay(attempt: u32) -> std::time::Duration {
+    let secs = match attempt {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        3 => 8,
+        _ => 15,
+    };
+    std::time::Duration::from_secs(secs)
+}
+
 fn pause_menu_label(paused: bool, hotkey: &str) -> String {
     let base = if paused {
         "恢复动画"
@@ -143,22 +155,37 @@ impl TrayController {
                     }
                 };
 
-                let mut builder = TrayIconBuilder::new()
-                    .with_menu(Box::new(menu))
-                    // Opening the menu on the first press would consume the double click.
-                    .with_menu_on_left_click(false)
-                    .with_tooltip("Filide Fluctus Cursor");
-                if let Some(ic) = icon {
-                    builder = builder.with_icon(ic);
-                }
-                let tray_icon = match builder.build() {
+                let mut current_visible = initial_visible;
+                let build_tray_icon = |menu: &Menu, icon: Option<&Icon>, visible: bool| {
+                    let mut builder = TrayIconBuilder::new()
+                        .with_menu(Box::new(menu.clone()))
+                        // Opening the menu on the first press would consume the double click.
+                        .with_menu_on_left_click(false)
+                        .with_tooltip("Filide Fluctus Cursor");
+                    if let Some(ic) = icon {
+                        builder = builder.with_icon(ic.clone());
+                    }
+                    builder.build().map(|t| {
+                        let _ = t.set_visible(visible);
+                        t
+                    })
+                };
+                let mut retry_attempt: u32 = 0;
+                let mut next_retry_at: Option<std::time::Instant> = None;
+                let mut tray_icon = match build_tray_icon(&menu, icon.as_ref(), current_visible) {
                     Ok(t) => {
-                        let _ = t.set_visible(initial_visible);
-                        tracing::info!(visible = initial_visible, "system tray icon created on dedicated thread");
+                        tracing::info!(visible = current_visible, "system tray icon created on dedicated thread");
                         Some(t)
                     }
                     Err(err) => {
-                        tracing::error!(?err, "failed to create system tray icon");
+                        let delay = tray_retry_delay(retry_attempt);
+                        retry_attempt = retry_attempt.saturating_add(1);
+                        next_retry_at = Some(std::time::Instant::now() + delay);
+                        tracing::error!(
+                            ?err,
+                            retry_in_ms = delay.as_millis() as u64,
+                            "failed to create system tray icon; will retry"
+                        );
                         None
                     }
                 };
@@ -348,6 +375,7 @@ impl TrayController {
                                 toggle_elevation.set_checked(enabled);
                             }
                             TrayCommand::SetVisible(visible) => {
+                                current_visible = visible;
                                 if let Some(ic) = tray_icon.as_ref() {
                                     let _ = ic.set_visible(visible);
                                 }
@@ -403,6 +431,36 @@ impl TrayController {
                             let _ = tx.send(e);
                             if is_quit {
                                 return;
+                            }
+                        }
+                    }
+                    if tray_icon.is_none() {
+                        if let Some(at) = next_retry_at {
+                            if std::time::Instant::now() >= at {
+                                match build_tray_icon(&menu, icon.as_ref(), current_visible) {
+                                    Ok(t) => {
+                                        tracing::info!(
+                                            visible = current_visible,
+                                            attempts = retry_attempt,
+                                            "system tray icon created after retry"
+                                        );
+                                        tray_icon = Some(t);
+                                        next_retry_at = None;
+                                    }
+                                    Err(err) => {
+                                        let delay = tray_retry_delay(retry_attempt);
+                                        if retry_attempt <= 5 || retry_attempt % 4 == 0 {
+                                            tracing::warn!(
+                                                ?err,
+                                                attempt = retry_attempt,
+                                                retry_in_ms = delay.as_millis() as u64,
+                                                "retrying system tray icon creation failed"
+                                            );
+                                        }
+                                        retry_attempt = retry_attempt.saturating_add(1);
+                                        next_retry_at = Some(std::time::Instant::now() + delay);
+                                    }
+                                }
                             }
                         }
                     }
@@ -671,4 +729,14 @@ fn only_own_left_double_click_opens_settings() {
         icon_action(&id, &double(MouseButton::Left)),
         Some(TrayEvent::OpenSettings)
     );
+}
+
+#[test]
+fn tray_retry_delay_backs_off_and_caps() {
+    assert_eq!(tray_retry_delay(0).as_secs(), 1);
+    assert_eq!(tray_retry_delay(1).as_secs(), 2);
+    assert_eq!(tray_retry_delay(2).as_secs(), 4);
+    assert_eq!(tray_retry_delay(3).as_secs(), 8);
+    assert_eq!(tray_retry_delay(4).as_secs(), 15);
+    assert_eq!(tray_retry_delay(10).as_secs(), 15);
 }

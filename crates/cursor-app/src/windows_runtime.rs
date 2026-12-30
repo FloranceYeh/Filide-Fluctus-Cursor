@@ -1157,7 +1157,12 @@ impl AppRuntime {
                 break;
             }
             while let Some(import_path) = self.import_ipc.try_poll() {
-                self.handle_import_request(&import_path);
+                if import_path.as_os_str() == cursor_platform_win::ipc::OPEN_SETTINGS_COMMAND {
+                    self.prune_gui_children();
+                    open_or_focus_settings(self.config_watcher.path(), &mut self.gui_children);
+                } else {
+                    self.handle_import_request(&import_path);
+                }
             }
             if self.handle_tray_events()?
                 || self.poll_elevate_signal()

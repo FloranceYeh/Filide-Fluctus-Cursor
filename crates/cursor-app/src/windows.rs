@@ -1,5 +1,5 @@
 use super::*;
-use cursor_platform_win::ipc::send_import_path;
+use cursor_platform_win::ipc::{send_import_path, send_open_settings};
 use cursor_platform_win::process_watch::wait_for_process_exit;
 use cursor_platform_win::single_instance::SingleInstanceGuard;
 use cursor_platform_win::system_cursor::restore_from_backup_file;
@@ -106,6 +106,8 @@ pub fn run(args: &[String], import_path: Option<PathBuf>) -> Result<()> {
                 if let Err(err) = send_import_path(&path) {
                     tracing::error!(?err, path = %path.display(), "failed to forward .ffcpack import to running instance");
                 }
+            } else if let Err(err) = send_open_settings() {
+                tracing::warn!(?err, "failed to ask running instance to open settings");
             }
             return Ok(());
         }
