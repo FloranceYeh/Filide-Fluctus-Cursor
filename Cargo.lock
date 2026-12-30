@@ -816,6 +816,7 @@ dependencies = [
  "cursor-core",
  "cursor-platform",
  "cursor-platform-desktop",
+ "cursor-platform-linux",
  "cursor-platform-macos",
  "cursor-platform-win",
  "cursor-render",

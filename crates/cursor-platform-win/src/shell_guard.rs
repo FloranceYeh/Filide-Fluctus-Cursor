@@ -131,6 +131,12 @@ const ZBID_ABOVELOCK_UX: u32 = 18;
 const EX_STYLE_LAYERED: u32 = 0x0008_0000;
 #[cfg(any(windows, test))]
 const EX_STYLE_TRANSPARENT: u32 = 0x0000_0020;
+#[cfg(any(windows, test))]
+const STYLE_MAXIMIZE: u32 = 0x0100_0000;
+#[cfg(any(windows, test))]
+const STYLE_CAPTION: u32 = 0x00C0_0000;
+#[cfg(any(windows, test))]
+const STYLE_THICKFRAME: u32 = 0x0004_0000;
 
 /// Result of inspecting the shell surfaces and Z-order stack around the pointer.
 #[derive(Debug, Clone, Copy, Default)]
@@ -857,30 +863,102 @@ fn read_window_class(hwnd: windows::Win32::Foundation::HWND) -> String {
     String::from_utf16_lossy(&buf[..len as usize])
 }
 
+#[cfg(any(windows, test))]
+fn is_ignored_fullscreen_class(root_class: &str) -> bool {
+    matches!(
+        root_class,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    )
+}
+
+#[cfg(any(windows, test))]
+fn is_maximized_decorated_window(style: u32, is_zoomed: bool) -> bool {
+    let maximized = is_zoomed || (style & STYLE_MAXIMIZE) != 0;
+    // `WS_CAPTION` is `WS_BORDER | WS_DLGFRAME`; require both bits so border-only popup windows stay eligible.
+    let has_caption = (style & STYLE_CAPTION) == STYLE_CAPTION;
+    let has_thickframe = (style & STYLE_THICKFRAME) != 0;
+    maximized && (has_caption || has_thickframe)
+}
+
+#[cfg(any(windows, test))]
+fn rect_covers_monitor(
+    window_rect: (i32, i32, i32, i32),
+    monitor_rect: (i32, i32, i32, i32),
+) -> bool {
+    window_rect.0 <= monitor_rect.0
+        && window_rect.1 <= monitor_rect.1
+        && window_rect.2 >= monitor_rect.2
+        && window_rect.3 >= monitor_rect.3
+}
+
+#[cfg(any(windows, test))]
+fn is_fullscreen_window_candidate(
+    root_class: &str,
+    style: u32,
+    is_zoomed: bool,
+    window_rect: (i32, i32, i32, i32),
+    monitor_rect: (i32, i32, i32, i32),
+) -> bool {
+    if is_ignored_fullscreen_class(root_class) {
+        return false;
+    }
+    if is_maximized_decorated_window(style, is_zoomed) {
+        return false;
+    }
+    !is_trivial_rect(window_rect) && rect_covers_monitor(window_rect, monitor_rect)
+}
+
 #[cfg(windows)]
 fn is_fullscreen_window(
     root: windows::Win32::Foundation::HWND,
     pt: windows::Win32::Foundation::POINT,
     root_class: &str,
 ) -> bool {
+    use std::ffi::c_void;
+    use std::mem::size_of;
     use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, GetWindowRect, IsZoomed, GWL_STYLE,
+    };
 
-    if matches!(
-        root_class,
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-    ) {
+    if is_ignored_fullscreen_class(root_class) {
         return false;
     }
 
-    let mut rect = RECT::default();
-    // SAFETY: `root` is a valid HWND and `rect` is writable.
-    if unsafe { GetWindowRect(root, &mut rect) }.is_err() {
+    // SAFETY: Read-only style and maximization queries on a valid HWND.
+    let style = unsafe { GetWindowLongW(root, GWL_STYLE) } as u32;
+    // SAFETY: `IsZoomed` is a read-only state query on a valid HWND.
+    let is_zoomed = unsafe { IsZoomed(root) }.as_bool();
+    if is_maximized_decorated_window(style, is_zoomed) {
         return false;
     }
+
+    let mut ext_rect = RECT::default();
+    // SAFETY: Queries DWM extended frame bounds matching `size_of::<RECT>()`.
+    let window_rect = if unsafe {
+        DwmGetWindowAttribute(
+            root,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut ext_rect as *mut RECT).cast::<c_void>(),
+            size_of::<RECT>() as u32,
+        )
+    }
+    .is_ok()
+        && !is_trivial_rect((ext_rect.left, ext_rect.top, ext_rect.right, ext_rect.bottom))
+    {
+        (ext_rect.left, ext_rect.top, ext_rect.right, ext_rect.bottom)
+    } else {
+        let mut rect = RECT::default();
+        // SAFETY: `root` is a valid HWND and `rect` is writable.
+        if unsafe { GetWindowRect(root, &mut rect) }.is_err() {
+            return false;
+        }
+        (rect.left, rect.top, rect.right, rect.bottom)
+    };
 
     // SAFETY: Retrieves the monitor containing `pt`.
     let monitor = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
@@ -889,7 +967,7 @@ fn is_fullscreen_window(
     }
 
     let mut info = MONITORINFO {
-        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     // SAFETY: `cbSize` is initialized and `monitor` is valid.
@@ -898,7 +976,8 @@ fn is_fullscreen_window(
     }
 
     let m = info.rcMonitor;
-    rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom
+    let monitor_rect = (m.left, m.top, m.right, m.bottom);
+    is_fullscreen_window_candidate(root_class, style, is_zoomed, window_rect, monitor_rect)
 }
 
 #[cfg(windows)]

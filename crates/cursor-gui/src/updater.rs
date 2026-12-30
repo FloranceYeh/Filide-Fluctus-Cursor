@@ -39,6 +39,7 @@ static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 pub(crate) enum UpdatePlatform {
     WindowsX64,
     MacOsUniversal,
+    ArchLinuxX64,
     Unsupported,
 }
 
@@ -52,7 +53,19 @@ impl UpdatePlatform {
         {
             Self::MacOsUniversal
         }
-        #[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "macos")))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            if cursor_platform_linux::arch_update::is_arch_x86_64() {
+                Self::ArchLinuxX64
+            } else {
+                Self::Unsupported
+            }
+        }
+        #[cfg(not(any(
+            all(windows, target_arch = "x86_64"),
+            target_os = "macos",
+            all(target_os = "linux", target_arch = "x86_64")
+        )))]
         {
             Self::Unsupported
         }
@@ -62,6 +75,7 @@ impl UpdatePlatform {
         match self {
             Self::WindowsX64 => Some("-windows-x64.zip"),
             Self::MacOsUniversal => Some("-macos-universal.zip"),
+            Self::ArchLinuxX64 => Some("-archlinux-x86_64.pkg.tar.zst"),
             Self::Unsupported => None,
         }
     }
@@ -145,7 +159,11 @@ enum WorkerResult {
 
 #[derive(Debug)]
 #[cfg_attr(
-    not(any(all(windows, target_arch = "x86_64"), target_os = "macos")),
+    not(any(
+        all(windows, target_arch = "x86_64"),
+        target_os = "macos",
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
     allow(dead_code)
 )]
 pub(crate) enum InstallOutcome {
@@ -585,6 +603,10 @@ pub(crate) fn download_and_verify_release(
     Ok((asset, zip_bytes))
 }
 
+pub(crate) fn post_update_notice_path(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("updates").join("post-update-notice.txt")
+}
+
 fn create_stage_dir(cache_dir: &Path, tag: &str) -> Result<PathBuf, String> {
     let safe_tag: String = tag
         .chars()
@@ -794,7 +816,136 @@ fn install_release_update(
         Ok(InstallOutcome::Restarting)
     }
 
-    #[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "macos")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        use cursor_platform_linux::arch_update::{
+            find_running_tray_pid, inspect_arch_package, install_package_via_pkexec,
+            is_kwin_effect_loaded, is_owned_by_arch_package, spawn_detached_in_scope,
+            ArchPackageCheck, PkexecOutcome, KWIN_PLUGIN_INSTALLED_PATH,
+        };
+
+        let _ = daemon_pid;
+        fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o700))
+            .map_err(|err| format!("无法设置更新目录权限：{err}"))?;
+        let staged_pkg = stage_dir.join(&asset.name);
+        fs::write(&staged_pkg, &zip_bytes).map_err(|err| format!("保存 Arch 安装包失败：{err}"))?;
+        fs::set_permissions(&staged_pkg, fs::Permissions::from_mode(0o600))
+            .map_err(|err| format!("无法设置安装包权限：{err}"))?;
+
+        let _ = stage_tx.send(WorkerResult::InstallStage {
+            tag: release.tag.clone(),
+            stage: "正在校验 Arch 安装包与 KWin 兼容性…".to_owned(),
+        });
+        match inspect_arch_package(&staged_pkg, &release.tag)? {
+            ArchPackageCheck::Compatible => {}
+            ArchPackageCheck::KwinAbiMismatch {
+                pkg_kwin,
+                host_kwin,
+            } => {
+                return Ok(InstallOutcome::ManualRequired {
+                    message: format!(
+                        "更新包针对 KWin {pkg_kwin} 编译，而本机当前为 KWin {host_kwin}。为避免插件 ABI 不兼容，已暂停自动安装；安装包已校验并保存在更新目录，请先同步系统版本或通过源码重新构建。"
+                    ),
+                    folder: stage_dir,
+                });
+            }
+        }
+
+        let current_exe =
+            std::env::current_exe().map_err(|err| format!("无法获取当前程序路径：{err}"))?;
+        if !is_owned_by_arch_package(&current_exe) {
+            return Ok(InstallOutcome::ManualRequired {
+                message: "当前程序不是通过 pacman 系统包安装的，新版本安装包已通过校验并保存到更新目录，可手动执行 sudo pacman -U 安装。"
+                    .to_owned(),
+                folder: stage_dir,
+            });
+        }
+
+        let helper_bin = stage_dir.join("ffc-updater-helper");
+        fs::copy(&current_exe, &helper_bin).map_err(|err| format!("准备更新助手失败：{err}"))?;
+        fs::set_permissions(&helper_bin, fs::Permissions::from_mode(0o700))
+            .map_err(|err| format!("无法设置更新助手权限：{err}"))?;
+
+        let old_plugin_sha = fs::read(KWIN_PLUGIN_INSTALLED_PATH)
+            .ok()
+            .map(|bytes| sha256_hex(&bytes));
+        let effect_was_loaded = is_kwin_effect_loaded();
+        let tray_pid = find_running_tray_pid();
+
+        let _ = stage_tx.send(WorkerResult::InstallStage {
+            tag: release.tag.clone(),
+            stage: "等待系统授权并通过 pacman 安装更新…".to_owned(),
+        });
+        match install_package_via_pkexec(&staged_pkg) {
+            PkexecOutcome::Installed => {}
+            PkexecOutcome::Cancelled => {
+                return Ok(InstallOutcome::ManualRequired {
+                    message: "已取消系统授权，更新未执行。新版本安装包已通过校验并保存在更新目录，可稍后重试或手动执行 sudo pacman -U 安装。"
+                        .to_owned(),
+                    folder: stage_dir,
+                });
+            }
+            PkexecOutcome::AuthUnavailable => {
+                return Ok(InstallOutcome::ManualRequired {
+                    message: "无法调起 PolicyKit 授权（请确认 polkit 认证代理已运行）。新版本安装包已保存在更新目录，请手动执行 sudo pacman -U 安装。"
+                        .to_owned(),
+                    folder: stage_dir,
+                });
+            }
+            PkexecOutcome::Failed(err) => {
+                return Err(format!("通过 pacman 安装更新失败：{err}"));
+            }
+        }
+
+        let new_plugin_sha = fs::read(KWIN_PLUGIN_INSTALLED_PATH)
+            .ok()
+            .map(|bytes| sha256_hex(&bytes));
+        let plugin_changed = old_plugin_sha != new_plugin_sha;
+        let notice = if effect_was_loaded && plugin_changed {
+            format!(
+                "已更新至 {}；KWin 效果插件已变更，重新登录或重启 KWin 后插件部分将完全生效",
+                release.tag
+            )
+        } else {
+            format!("已更新至 {}", release.tag)
+        };
+        let notice_path = post_update_notice_path(&services.paths().cache_dir);
+        if let Some(parent) = notice_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(&notice_path, notice);
+
+        let mut args = vec![
+            "--apply-update".to_owned(),
+            "--source".to_owned(),
+            staged_pkg.display().to_string(),
+            "--target".to_owned(),
+            current_exe.display().to_string(),
+            "--config".to_owned(),
+            config_path.display().to_string(),
+            "--wait-pid".to_owned(),
+            std::process::id().to_string(),
+            "--relaunch-gui".to_owned(),
+        ];
+        if effect_was_loaded {
+            args.push("--reload-kwin-effect".to_owned());
+        }
+        if let Some(pid) = tray_pid {
+            args.push("--restart-tray-pid".to_owned());
+            args.push(pid.to_string());
+        }
+        spawn_detached_in_scope(&helper_bin, &args)
+            .map_err(|err| format!("安装完成但启动重启助手失败，请手动重启应用：{err}"))?;
+        Ok(InstallOutcome::Restarting)
+    }
+
+    #[cfg(not(any(
+        all(windows, target_arch = "x86_64"),
+        target_os = "macos",
+        all(target_os = "linux", target_arch = "x86_64")
+    )))]
     {
         let _ = (asset, zip_bytes, stage_dir, config_path, daemon_pid);
         Err("当前平台暂不支持应用内自动替换，请前往 Releases 页面下载".to_owned())

@@ -169,7 +169,6 @@ impl SettingsApp {
                                    card_subtitle: &str,
                                    enable_label: &str,
                                    btn_enabled: &mut bool,
-                                   btn_hold: Option<&mut bool>,
                                    tokens: Md3Tokens| {
             let groups: Vec<(String, Vec<cursor_core::MotionDef>)> =
                 group_motions_by_source(&app.motion_registry, event_kind)
@@ -195,18 +194,6 @@ impl SettingsApp {
                 }
                 if !*btn_enabled {
                     return;
-                }
-                if let Some(hold_flag) = btn_hold {
-                    ui.add_space(2.0);
-                    if md3_switch_row(
-                        ui,
-                        "按住保持（松开回弹）",
-                        "关闭后达到长按阈值仅触发一次脉冲动画",
-                        hold_flag,
-                        tokens,
-                    ) {
-                        app.dirty = true;
-                    }
                 }
                 ui.add_space(4.0);
 
@@ -296,7 +283,6 @@ impl SettingsApp {
                     "连续两次左键按下触发",
                     "启用双击动画",
                     &mut enabled,
-                    None,
                     tokens,
                 );
                 self.config.gestures.double_click_enabled_left = enabled;
@@ -312,7 +298,6 @@ impl SettingsApp {
                     "连续两次右键按下触发",
                     "启用双击动画",
                     &mut enabled,
-                    None,
                     tokens,
                 );
                 self.config.gestures.double_click_enabled_right = enabled;
@@ -328,14 +313,12 @@ impl SettingsApp {
                     "连续两次中键按下触发",
                     "启用双击动画",
                     &mut enabled,
-                    None,
                     tokens,
                 );
                 self.config.gestures.double_click_enabled_middle = enabled;
             }
             (ButtonAnimTab::Left, ButtonEventSubTab::LongPress) => {
                 let mut enabled = self.config.gestures.long_press_enabled_left;
-                let mut hold = self.config.gestures.long_press_hold_left;
                 render_gesture_card(
                     ui,
                     self,
@@ -345,15 +328,12 @@ impl SettingsApp {
                     "按住左键超过阈值触发",
                     "启用长按动画",
                     &mut enabled,
-                    Some(&mut hold),
                     tokens,
                 );
                 self.config.gestures.long_press_enabled_left = enabled;
-                self.config.gestures.long_press_hold_left = hold;
             }
             (ButtonAnimTab::Right, ButtonEventSubTab::LongPress) => {
                 let mut enabled = self.config.gestures.long_press_enabled_right;
-                let mut hold = self.config.gestures.long_press_hold_right;
                 render_gesture_card(
                     ui,
                     self,
@@ -363,15 +343,12 @@ impl SettingsApp {
                     "按住右键超过阈值触发",
                     "启用长按动画",
                     &mut enabled,
-                    Some(&mut hold),
                     tokens,
                 );
                 self.config.gestures.long_press_enabled_right = enabled;
-                self.config.gestures.long_press_hold_right = hold;
             }
             (ButtonAnimTab::Middle, ButtonEventSubTab::LongPress) => {
                 let mut enabled = self.config.gestures.long_press_enabled_middle;
-                let mut hold = self.config.gestures.long_press_hold_middle;
                 render_gesture_card(
                     ui,
                     self,
@@ -381,11 +358,9 @@ impl SettingsApp {
                     "按住中键超过阈值触发",
                     "启用长按动画",
                     &mut enabled,
-                    Some(&mut hold),
                     tokens,
                 );
                 self.config.gestures.long_press_enabled_middle = enabled;
-                self.config.gestures.long_press_hold_middle = hold;
             }
             (ButtonAnimTab::Middle, ButtonEventSubTab::Scroll) => {
                 let scroll_groups: Vec<(String, Vec<cursor_core::MotionDef>)> =

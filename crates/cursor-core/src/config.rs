@@ -196,17 +196,8 @@ pub struct GestureConfig {
     /// Per-button long-press animation switches (disabled by default).
     #[serde(default)]
     pub long_press_enabled_left: bool,
-    #[serde(default)]
     pub long_press_enabled_right: bool,
-    #[serde(default)]
     pub long_press_enabled_middle: bool,
-    /// `true`: hold long-press deformation until button release; `false`: play once when threshold is reached.
-    #[serde(default = "default_true")]
-    pub long_press_hold_left: bool,
-    #[serde(default = "default_true")]
-    pub long_press_hold_right: bool,
-    #[serde(default = "default_true")]
-    pub long_press_hold_middle: bool,
 }
 
 impl Default for GestureConfig {
@@ -222,9 +213,6 @@ impl Default for GestureConfig {
             long_press_enabled_left: false,
             long_press_enabled_right: false,
             long_press_enabled_middle: false,
-            long_press_hold_left: true,
-            long_press_hold_right: true,
-            long_press_hold_middle: true,
         }
     }
 }

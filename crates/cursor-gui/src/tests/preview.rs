@@ -230,12 +230,17 @@ fn preview_drag_drives_extra_trail_and_cancels_long_press() -> anyhow::Result<()
     config.gestures.long_press_enabled_left = true;
     config.gestures.double_click_enabled_left = true;
     let mut registry = MotionRegistry::with_builtin();
-    registry.register_pack(
-        cursor_core::MotionPack::from_json_str(include_str!(
-            "../../../../assets/packs/fluctus-extra.ffmpack"
-        ))
-        .map_err(anyhow::Error::msg)?,
-    );
+    let mut extra = cursor_core::MotionPack::from_json_str(include_str!(
+        "../../../../assets/packs/fluctus-extra.ffmpack"
+    ))
+    .map_err(anyhow::Error::msg)?;
+    if let Some(pin) = extra.motions.iter_mut().find(|m| m.id == "extra-pin") {
+        pin.playback = Some(cursor_core::PlaybackSpec {
+            hold: cursor_core::PlaybackHold::End,
+            ..Default::default()
+        });
+    }
+    registry.register_pack(extra);
     for (slot, id) in [
         ("move", "extra-comet"),
         ("click_left", "extra-snap"),

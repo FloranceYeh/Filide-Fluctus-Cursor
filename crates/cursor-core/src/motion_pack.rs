@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::MotionCurve;
 
 /// Current `.ffmpack` format version.
-pub const MOTION_PACK_FORMAT_VERSION: u32 = 2;
+pub const MOTION_PACK_FORMAT_VERSION: u32 = 3;
+pub const MAX_OVERLAY_PATHS_PER_MOTION: usize = 8;
+pub const MAX_EMITTERS_PER_MOTION: usize = 4;
+pub const MAX_EMITTER_PARTICLES_PER_MOTION: usize = 64;
 
 fn default_format_version_v1() -> u32 {
     1
@@ -178,6 +181,10 @@ pub enum MotionChannel {
     HueShiftDeg,
     RippleOpacity,
     ParticleOpacity,
+    RotateXDeg,
+    RotateYDeg,
+    OverlayProgress,
+    OverlayOpacity,
 }
 
 /// Pivot used by a motion's geometric transform channels.
@@ -405,6 +412,310 @@ impl ChannelTrack {
     }
 }
 
+/// Z-order layer for overlay paths and particle emitters relative to the cursor body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayLayer {
+    Behind,
+    #[default]
+    Front,
+}
+
+/// Coordinate space governing how overlay paths and emitters follow the cursor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlaySpace {
+    /// Fixed at the screen position and orientation where the motion triggered.
+    #[default]
+    World,
+    /// Follows cursor position (including rotated visual-center), keeps screen-upright orientation.
+    Cursor,
+    /// Follows cursor position and rotates with the cursor's current axis/orientation.
+    Local,
+}
+
+/// Optional local coordinate transform applied independently to an overlay path or emitter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LayerTransform {
+    #[serde(default)]
+    pub translate: [f32; 2],
+    #[serde(default)]
+    pub rotate_deg: f32,
+    #[serde(default = "default_one")]
+    pub scale: f32,
+}
+
+impl Default for LayerTransform {
+    fn default() -> Self {
+        Self {
+            translate: [0.0, 0.0],
+            rotate_deg: 0.0,
+            scale: 1.0,
+        }
+    }
+}
+
+impl LayerTransform {
+    pub fn is_identity(&self) -> bool {
+        self.translate[0].abs() < 1e-4
+            && self.translate[1].abs() < 1e-4
+            && self.rotate_deg.abs() < 1e-4
+            && (self.scale - 1.0).abs() < 1e-4
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.translate[0].is_finite()
+            || !self.translate[1].is_finite()
+            || !self.rotate_deg.is_finite()
+            || !self.scale.is_finite()
+        {
+            return Err("layer transform values must be finite".to_owned());
+        }
+        if !(0.05..=8.0).contains(&self.scale) {
+            return Err("layer transform scale must be in 0.05..=8.0".to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// Stroke line-cap style for overlay paths.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayCap {
+    #[default]
+    Round,
+    Butt,
+    Square,
+}
+
+/// Geometric form of a declarative overlay path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "shape", rename_all = "snake_case")]
+pub enum OverlayShape {
+    Arc {
+        radius: f32,
+        #[serde(default = "default_arc_start_deg")]
+        start_deg: f32,
+        #[serde(default = "default_arc_sweep_deg")]
+        sweep_deg: f32,
+        #[serde(default = "default_one")]
+        squash_y: f32,
+        #[serde(default)]
+        tilt_deg: f32,
+    },
+    Line {
+        from: [f32; 2],
+        to: [f32; 2],
+    },
+}
+
+fn default_arc_start_deg() -> f32 {
+    -90.0
+}
+
+fn default_arc_sweep_deg() -> f32 {
+    360.0
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+fn default_overlay_stroke() -> f32 {
+    2.2
+}
+
+/// Declarative vector overlay path (progress ring, charge bar, beam, or accretion disk).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlayPathSpec {
+    #[serde(flatten)]
+    pub shape: OverlayShape,
+    #[serde(default)]
+    pub layer: OverlayLayer,
+    #[serde(default)]
+    pub space: OverlaySpace,
+    #[serde(default)]
+    pub anchor: MotionPivot,
+    #[serde(default)]
+    pub offset: [f32; 2],
+    #[serde(default)]
+    pub transform: LayerTransform,
+    #[serde(default = "default_overlay_stroke")]
+    pub stroke_width: f32,
+    #[serde(default)]
+    pub track_opacity: f32,
+    #[serde(default)]
+    pub cap: OverlayCap,
+    #[serde(default)]
+    pub trim_start: f32,
+    #[serde(default = "default_one")]
+    pub trim_end: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<WaveSpec>,
+}
+
+impl OverlayPathSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
+            return Err("overlay_path offset must be finite".to_owned());
+        }
+        self.transform.validate()?;
+        if !self.stroke_width.is_finite() || !(0.1..=24.0).contains(&self.stroke_width) {
+            return Err("overlay_path stroke_width must be in 0.1..=24.0".to_owned());
+        }
+        if !self.track_opacity.is_finite() || !(0.0..=1.0).contains(&self.track_opacity) {
+            return Err("overlay_path track_opacity must be in 0.0..=1.0".to_owned());
+        }
+        if !self.trim_start.is_finite()
+            || !self.trim_end.is_finite()
+            || !(0.0..=1.0).contains(&self.trim_start)
+            || !(0.0..=1.0).contains(&self.trim_end)
+            || self.trim_end < self.trim_start
+        {
+            return Err(
+                "overlay_path trim_start/trim_end must satisfy 0 <= start <= end <= 1".to_owned(),
+            );
+        }
+        match self.shape {
+            OverlayShape::Arc {
+                radius,
+                start_deg,
+                sweep_deg,
+                squash_y,
+                tilt_deg,
+            } => {
+                if !radius.is_finite() || !(1.0..=160.0).contains(&radius) {
+                    return Err("overlay_path arc radius must be in 1.0..=160.0".to_owned());
+                }
+                if !start_deg.is_finite() || !sweep_deg.is_finite() || !tilt_deg.is_finite() {
+                    return Err("overlay_path arc angles must be finite".to_owned());
+                }
+                if !squash_y.is_finite() || !(0.05..=2.0).contains(&squash_y) {
+                    return Err("overlay_path arc squash_y must be in 0.05..=2.0".to_owned());
+                }
+            }
+            OverlayShape::Line { from, to } => {
+                if !from[0].is_finite()
+                    || !from[1].is_finite()
+                    || !to[0].is_finite()
+                    || !to[1].is_finite()
+                {
+                    return Err("overlay_path line endpoints must be finite".to_owned());
+                }
+            }
+        }
+        if let Some(wave) = &self.wave {
+            wave.validate(MotionChannel::OverlayProgress)?;
+        }
+        Ok(())
+    }
+}
+
+/// Particle shape rendered by an [`EmitterSpec`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmitterShape {
+    #[default]
+    Circle,
+    Star,
+    Square,
+    Line,
+}
+
+fn default_emitter_count() -> u8 {
+    8
+}
+
+fn default_emitter_spread() -> f32 {
+    360.0
+}
+
+fn default_emitter_speed_min() -> f32 {
+    8.0
+}
+
+fn default_emitter_speed_max() -> f32 {
+    24.0
+}
+
+fn default_emitter_size_start() -> f32 {
+    1.8
+}
+
+fn default_emitter_size_end() -> f32 {
+    0.4
+}
+
+/// Open-ended deterministic directional particle emitter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmitterSpec {
+    #[serde(default = "default_emitter_count")]
+    pub count: u8,
+    #[serde(default)]
+    pub shape: EmitterShape,
+    #[serde(default)]
+    pub layer: OverlayLayer,
+    #[serde(default)]
+    pub space: OverlaySpace,
+    #[serde(default)]
+    pub anchor: MotionPivot,
+    #[serde(default)]
+    pub offset: [f32; 2],
+    #[serde(default)]
+    pub transform: LayerTransform,
+    #[serde(default)]
+    pub angle_deg: f32,
+    #[serde(default = "default_emitter_spread")]
+    pub spread_deg: f32,
+    #[serde(default = "default_emitter_speed_min")]
+    pub speed_min: f32,
+    #[serde(default = "default_emitter_speed_max")]
+    pub speed_max: f32,
+    #[serde(default = "default_emitter_size_start")]
+    pub size_start: f32,
+    #[serde(default = "default_emitter_size_end")]
+    pub size_end: f32,
+    #[serde(default)]
+    pub gravity_y: f32,
+    #[serde(default)]
+    pub seed: u32,
+}
+
+impl EmitterSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.count == 0 || self.count as usize > MAX_EMITTER_PARTICLES_PER_MOTION {
+            return Err("emitter count must be in 1..=64".to_owned());
+        }
+        if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
+            return Err("emitter offset must be finite".to_owned());
+        }
+        self.transform.validate()?;
+        for v in [
+            self.angle_deg,
+            self.spread_deg,
+            self.speed_min,
+            self.speed_max,
+            self.size_start,
+            self.size_end,
+            self.gravity_y,
+        ] {
+            if !v.is_finite() {
+                return Err("emitter numeric fields must be finite".to_owned());
+            }
+        }
+        if self.speed_max < self.speed_min {
+            return Err("emitter speed_max must be >= speed_min".to_owned());
+        }
+        if !(0.0..=360.0).contains(&self.spread_deg) {
+            return Err("emitter spread_deg must be in 0.0..=360.0".to_owned());
+        }
+        if !(0.1..=16.0).contains(&self.size_start) || !(0.0..=16.0).contains(&self.size_end) {
+            return Err("emitter size_start/size_end out of range".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// Reusable, time-normalized motion asset decoupled from event bindings and durations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotionDef {
@@ -427,6 +738,112 @@ pub struct MotionDef {
     pub presets: Vec<MotionPreset>,
     #[serde(default)]
     pub channels: BTreeMap<MotionChannel, ChannelTrack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlay_paths: Vec<OverlayPathSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emitters: Vec<EmitterSpec>,
+    /// Pack-authored default playback duration in milliseconds for slot-triggered motions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+    /// Pack-authored behavior when a held motion (e.g. `long_press`) is released.
+    #[serde(default)]
+    pub release_mode: ReleaseMode,
+    /// Optional rewind duration in milliseconds when `release_mode` is `rewind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_ms: Option<u32>,
+    /// Unified playback lifecycle (takes precedence over top-level `duration_ms` / `release_mode` / `release_ms`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback: Option<PlaybackSpec>,
+}
+
+/// Behavior when a held or looping motion is released.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseMode {
+    /// End immediately on release (default — avoids redundantly reversing animations that already settle).
+    #[default]
+    Snap,
+    /// Smoothly rewind visual progress `u` back to `0.0` (shortest path home; skips if already at 0).
+    Rewind,
+    /// Strictly reverse the logical timeline `t` back to `0.0`.
+    RewindTimeline,
+    /// Finish playing the current cycle to completion and stop.
+    Finish,
+}
+
+/// Direction profile mapped across normalized timeline `t` in `0.0..=1.0`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackDirection {
+    /// Forward `0.0 -> 1.0`.
+    #[default]
+    Normal,
+    /// Backward `1.0 -> 0.0`.
+    Reverse,
+    /// Round-trip `0.0 -> 1.0 -> 0.0` within a single cycle.
+    Alternate,
+}
+
+/// Repeat policy for a motion slot playback.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackRepeat {
+    #[default]
+    Once,
+    Loop,
+}
+
+/// Hold policy once a forward cycle reaches completion on a press-and-hold slot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackHold {
+    #[default]
+    None,
+    End,
+}
+
+/// Release behavior for a [`PlaybackSpec`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseSpec {
+    #[serde(default)]
+    pub mode: ReleaseMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+}
+
+/// Unified declarative playback lifecycle for a motion definition.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaybackSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
+    #[serde(default)]
+    pub direction: PlaybackDirection,
+    #[serde(default)]
+    pub repeat: PlaybackRepeat,
+    #[serde(default)]
+    pub hold: PlaybackHold,
+    #[serde(default)]
+    pub release: ReleaseSpec,
+}
+
+impl PlaybackSpec {
+    pub fn validate(&self, motion_id: &str) -> Result<(), String> {
+        if let Some(ms) = self.duration_ms {
+            if !(40..=10000).contains(&ms) {
+                return Err(format!(
+                    "motion '{motion_id}': playback.duration_ms ({ms}) must be in 40..=10000"
+                ));
+            }
+        }
+        if let Some(ms) = self.release.duration_ms {
+            if !(16..=5000).contains(&ms) {
+                return Err(format!(
+                    "motion '{motion_id}': playback.release.duration_ms ({ms}) must be in 16..=5000"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Evaluated rig-local transform deltas produced by sampling a `MotionDef`'s channels.
@@ -453,6 +870,10 @@ pub struct MotionSample {
     pub hue_shift_deg: f32,
     pub ripple_opacity: f32,
     pub particle_opacity: f32,
+    pub rotate_x_deg: f32,
+    pub rotate_y_deg: f32,
+    pub overlay_progress: f32,
+    pub overlay_opacity: f32,
 }
 
 impl Default for MotionSample {
@@ -479,6 +900,10 @@ impl Default for MotionSample {
             hue_shift_deg: 0.0,
             ripple_opacity: 0.0,
             particle_opacity: 0.0,
+            rotate_x_deg: 0.0,
+            rotate_y_deg: 0.0,
+            overlay_progress: 0.0,
+            overlay_opacity: 0.0,
         }
     }
 }
@@ -494,6 +919,8 @@ impl MotionSample {
             && self.hue_shift_deg.abs() < 1e-4
             && self.ripple_opacity < 1e-4
             && self.particle_opacity < 1e-4
+            && self.overlay_progress < 1e-4
+            && self.overlay_opacity < 1e-4
     }
 
     pub fn has_neutral_geometry(&self) -> bool {
@@ -510,6 +937,8 @@ impl MotionSample {
             && self.wave_amplitude.abs() < 1e-4
             && (self.wave_frequency - 1.0).abs() < 1e-4
             && self.bend_tail.abs() < 1e-4
+            && self.rotate_x_deg.abs() < 1e-4
+            && self.rotate_y_deg.abs() < 1e-4
     }
 
     /// Fold sampled channels in order: move, scroll, buttons (left, middle, right), context, finder, switch.
@@ -543,6 +972,10 @@ impl MotionSample {
             hue_shift_deg: self.hue_shift_deg + other.hue_shift_deg,
             ripple_opacity: self.ripple_opacity.max(other.ripple_opacity),
             particle_opacity: self.particle_opacity.max(other.particle_opacity),
+            rotate_x_deg: self.rotate_x_deg + other.rotate_x_deg,
+            rotate_y_deg: self.rotate_y_deg + other.rotate_y_deg,
+            overlay_progress: self.overlay_progress.max(other.overlay_progress),
+            overlay_opacity: self.overlay_opacity.max(other.overlay_opacity),
         }
     }
 }
@@ -563,6 +996,88 @@ impl ResolvedMotion {
 }
 
 impl MotionDef {
+    /// Resolves the effective [`PlaybackSpec`], merging legacy top-level fields when `playback` is omitted.
+    pub fn effective_playback(&self) -> PlaybackSpec {
+        if let Some(pb) = self.playback {
+            return pb;
+        }
+        PlaybackSpec {
+            duration_ms: self.duration_ms,
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::None,
+            release: ReleaseSpec {
+                mode: self.release_mode,
+                duration_ms: self.release_ms,
+            },
+        }
+    }
+
+    /// Resolves the effective [`PlaybackSpec`] with optional user `params` overrides:
+    /// - `duration_ms` (`Float`, clamped to `40..=10000`)
+    /// - `playback_direction` (`Enum`: `normal` | `reverse` | `alternate`)
+    /// - `playback_repeat` (`Enum`: `once` | `loop`)
+    /// - `playback_hold` (`Enum`: `none` | `end`, or `Bool`)
+    /// - `release_mode` (`Enum`: `snap` | `rewind` | `rewind_timeline` | `finish`)
+    /// - `release_ms` (`Float`, clamped to `16..=5000`)
+    pub fn resolve_playback(
+        &self,
+        params: &BTreeMap<String, ParamValue>,
+        fallback_ms: u32,
+    ) -> PlaybackSpec {
+        let mut pb = self.effective_playback();
+        let dur_ms = match params.get("duration_ms") {
+            Some(ParamValue::Float(v)) if v.is_finite() => v.round().clamp(40.0, 10000.0) as u32,
+            _ => pb.duration_ms.unwrap_or(fallback_ms).clamp(40, 10000),
+        };
+        pb.duration_ms = Some(dur_ms);
+        if let Some(ParamValue::Enum(s)) = params.get("playback_direction") {
+            match s.as_str() {
+                "normal" => pb.direction = PlaybackDirection::Normal,
+                "reverse" => pb.direction = PlaybackDirection::Reverse,
+                "alternate" => pb.direction = PlaybackDirection::Alternate,
+                _ => {}
+            }
+        }
+        if let Some(ParamValue::Enum(s)) = params.get("playback_repeat") {
+            match s.as_str() {
+                "once" => pb.repeat = PlaybackRepeat::Once,
+                "loop" => pb.repeat = PlaybackRepeat::Loop,
+                _ => {}
+            }
+        }
+        match params.get("playback_hold") {
+            Some(ParamValue::Bool(b)) => {
+                pb.hold = if *b {
+                    PlaybackHold::End
+                } else {
+                    PlaybackHold::None
+                };
+            }
+            Some(ParamValue::Enum(s)) => match s.as_str() {
+                "none" => pb.hold = PlaybackHold::None,
+                "end" => pb.hold = PlaybackHold::End,
+                _ => {}
+            },
+            _ => {}
+        }
+        if let Some(ParamValue::Enum(s)) = params.get("release_mode") {
+            match s.as_str() {
+                "snap" => pb.release.mode = ReleaseMode::Snap,
+                "rewind" => pb.release.mode = ReleaseMode::Rewind,
+                "rewind_timeline" => pb.release.mode = ReleaseMode::RewindTimeline,
+                "finish" => pb.release.mode = ReleaseMode::Finish,
+                _ => {}
+            }
+        }
+        if let Some(ParamValue::Float(v)) = params.get("release_ms") {
+            if v.is_finite() {
+                pb.release.duration_ms = Some(v.round().clamp(16.0, 5000.0) as u32);
+            }
+        }
+        pb
+    }
+
     pub fn applies_to_event(&self, event: MotionEventKind) -> bool {
         self.applies_to.contains(&event)
     }
@@ -651,6 +1166,10 @@ impl MotionDef {
                 | MotionChannel::HueShiftDeg
                 | MotionChannel::RippleOpacity
                 | MotionChannel::ParticleOpacity
+                | MotionChannel::RotateXDeg
+                | MotionChannel::RotateYDeg
+                | MotionChannel::OverlayProgress
+                | MotionChannel::OverlayOpacity
                 | MotionChannel::TrailOpacity => 0.0,
             };
             let amount = track
@@ -687,6 +1206,10 @@ impl MotionDef {
                 MotionChannel::HueShiftDeg => out.hue_shift_deg = value,
                 MotionChannel::RippleOpacity => out.ripple_opacity = value.clamp(0.0, 1.0),
                 MotionChannel::ParticleOpacity => out.particle_opacity = value.clamp(0.0, 1.0),
+                MotionChannel::RotateXDeg => out.rotate_x_deg = value,
+                MotionChannel::RotateYDeg => out.rotate_y_deg = value,
+                MotionChannel::OverlayProgress => out.overlay_progress = value.clamp(0.0, 1.0),
+                MotionChannel::OverlayOpacity => out.overlay_opacity = value.clamp(0.0, 1.0),
                 MotionChannel::TrailOpacity => out.trail_opacity = value.clamp(0.0, 1.0),
             }
         }
@@ -809,13 +1332,58 @@ impl MotionDef {
             if matches!(
                 channel,
                 MotionChannel::RippleOpacity | MotionChannel::ParticleOpacity
-            ) && (self.operator.is_some() || self.applies_to != [MotionEventKind::Click])
+            ) && self.operator.is_some()
             {
                 return Err(format!(
-                    "motion '{}' click effects require a declarative click motion",
+                    "motion '{}' effects require a declarative motion",
                     self.id
                 ));
             }
+        }
+        if self.overlay_paths.len() > MAX_OVERLAY_PATHS_PER_MOTION {
+            return Err(format!(
+                "motion '{}' exceeds max overlay_paths ({MAX_OVERLAY_PATHS_PER_MOTION})",
+                self.id
+            ));
+        }
+        for overlay in &self.overlay_paths {
+            overlay.validate()?;
+        }
+        if let Some(ms) = self.duration_ms {
+            if !(40..=10000).contains(&ms) {
+                return Err(format!(
+                    "motion '{}': duration_ms ({ms}) must be in 40..=10000",
+                    self.id
+                ));
+            }
+        }
+        if let Some(ms) = self.release_ms {
+            if !(16..=5000).contains(&ms) {
+                return Err(format!(
+                    "motion '{}': release_ms ({ms}) must be in 16..=5000",
+                    self.id
+                ));
+            }
+        }
+        if let Some(pb) = &self.playback {
+            pb.validate(&self.id)?;
+        }
+        if self.emitters.len() > MAX_EMITTERS_PER_MOTION {
+            return Err(format!(
+                "motion '{}' exceeds max emitters ({MAX_EMITTERS_PER_MOTION})",
+                self.id
+            ));
+        }
+        let mut total_particles = 0usize;
+        for emitter in &self.emitters {
+            emitter.validate()?;
+            total_particles += emitter.count as usize;
+        }
+        if total_particles > MAX_EMITTER_PARTICLES_PER_MOTION {
+            return Err(format!(
+                "motion '{}' exceeds max total emitter particles ({MAX_EMITTER_PARTICLES_PER_MOTION})",
+                self.id
+            ));
         }
         Ok(())
     }
@@ -872,6 +1440,9 @@ impl MotionPack {
             }
             if motion.operator.is_some() {
                 uses_operators = true;
+            }
+            if !motion.overlay_paths.is_empty() || !motion.emitters.is_empty() {
+                uses_effects = true;
             }
             for (&ch, track) in &motion.channels {
                 if track.input.is_some() {
@@ -1064,44 +1635,156 @@ impl MotionRegistry {
 pub struct SlotPlayer {
     elapsed_sec: f32,
     duration_sec: f32,
+    release_duration_sec: f32,
     sign: f32,
     active: bool,
     hold: bool,
     holding: bool,
+    looping: bool,
+    reversing: bool,
+    rewind_visual_u: bool,
+    direction: PlaybackDirection,
+    release_mode: ReleaseMode,
 }
 
 impl SlotPlayer {
+    fn map_u(&self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self.direction {
+            PlaybackDirection::Normal => t,
+            PlaybackDirection::Reverse => 1.0 - t,
+            PlaybackDirection::Alternate => 1.0 - (2.0 * t - 1.0).abs(),
+        }
+    }
+
     /// Starts (or restarts) a one-shot forward playback with optional direction `sign`.
     pub fn trigger(&mut self, duration_ms: u32, sign: f32) {
         self.trigger_with_hold(duration_ms, sign, false);
     }
 
-    /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`.
+    /// Starts (or restarts) playback; when `hold` is true, stays at `u = 1.0` until `release_hold()`
+    /// and snaps off immediately on release (no automatic reverse rewind).
     pub fn trigger_with_hold(&mut self, duration_ms: u32, sign: f32, hold: bool) {
-        self.elapsed_sec = 0.0;
-        self.duration_sec = (duration_ms.max(40) as f32) / 1000.0;
-        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
-        self.active = true;
-        self.hold = hold;
-        self.holding = false;
+        let pb = PlaybackSpec {
+            duration_ms: Some(duration_ms),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: if hold {
+                PlaybackHold::End
+            } else {
+                PlaybackHold::None
+            },
+            release: ReleaseSpec {
+                mode: ReleaseMode::Snap,
+                duration_ms: None,
+            },
+        };
+        self.trigger_with_playback(duration_ms, sign, pb);
     }
 
-    /// Releases a held animation back to idle (smoothly clearing hold state).
+    /// Starts playback with an explicit release/rewind duration for held motions.
+    pub fn trigger_with_release(
+        &mut self,
+        duration_ms: u32,
+        release_ms: u32,
+        sign: f32,
+        hold: bool,
+    ) {
+        let pb = PlaybackSpec {
+            duration_ms: Some(duration_ms),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: if hold {
+                PlaybackHold::End
+            } else {
+                PlaybackHold::None
+            },
+            release: ReleaseSpec {
+                mode: ReleaseMode::Rewind,
+                duration_ms: Some(release_ms),
+            },
+        };
+        self.trigger_with_playback(duration_ms, sign, pb);
+    }
+
+    /// Starts playback driven by a unified [`PlaybackSpec`].
+    pub fn trigger_with_playback(&mut self, duration_ms: u32, sign: f32, playback: PlaybackSpec) {
+        let dur_ms = playback.duration_ms.unwrap_or(duration_ms).max(40);
+        let rel_ms = playback.release.duration_ms.unwrap_or(0);
+        self.elapsed_sec = 0.0;
+        self.duration_sec = (dur_ms as f32) / 1000.0;
+        self.release_duration_sec = if rel_ms > 0 {
+            (rel_ms.max(16) as f32) / 1000.0
+        } else {
+            0.0
+        };
+        self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
+        self.active = true;
+        self.hold = playback.hold == PlaybackHold::End;
+        self.holding = false;
+        self.looping = playback.repeat == PlaybackRepeat::Loop;
+        self.reversing = false;
+        self.rewind_visual_u = false;
+        self.direction = playback.direction;
+        self.release_mode = playback.release.mode;
+    }
+
+    /// Releases a held or looping animation according to its configured [`ReleaseMode`].
     pub fn release_hold(&mut self) {
-        if self.hold {
-            self.hold = false;
-            self.holding = false;
-            self.elapsed_sec = 0.0;
-            self.active = false;
+        if !self.active || (!self.hold && !self.looping) {
+            return;
+        }
+        let cur_t = if self.holding {
+            1.0
+        } else {
+            (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0)
+        };
+        let cur_u = self.map_u(cur_t);
+        self.hold = false;
+        self.holding = false;
+        self.looping = false;
+        match self.release_mode {
+            ReleaseMode::Snap => {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                self.reversing = false;
+            }
+            ReleaseMode::Finish => {
+                self.reversing = false;
+            }
+            ReleaseMode::Rewind => {
+                if cur_u <= 1e-4 || self.release_duration_sec <= 0.0 {
+                    self.elapsed_sec = 0.0;
+                    self.active = false;
+                    self.reversing = false;
+                } else {
+                    self.rewind_visual_u = true;
+                    self.elapsed_sec = cur_u * self.release_duration_sec;
+                    self.reversing = true;
+                }
+            }
+            ReleaseMode::RewindTimeline => {
+                if cur_t <= 1e-4 || self.release_duration_sec <= 0.0 {
+                    self.elapsed_sec = 0.0;
+                    self.active = false;
+                    self.reversing = false;
+                } else {
+                    self.rewind_visual_u = false;
+                    self.elapsed_sec = cur_t * self.release_duration_sec;
+                    self.reversing = true;
+                }
+            }
         }
     }
 
-    /// Stops playback immediately and resets to idle.
     pub fn cancel(&mut self) {
-        self.elapsed_sec = 0.0;
         self.active = false;
         self.hold = false;
         self.holding = false;
+        self.looping = false;
+        self.reversing = false;
+        self.rewind_visual_u = false;
+        self.elapsed_sec = 0.0;
     }
 
     pub fn is_active(&self) -> bool {
@@ -1112,26 +1795,56 @@ impl SlotPlayer {
         self.holding
     }
 
-    pub fn sign(&self) -> f32 {
-        self.sign
+    pub fn is_reversing(&self) -> bool {
+        self.reversing
     }
 
-    /// Advances playback by `dt` seconds. Returns `Some((u, sign))` while playing or held, `None` when settled.
-    pub fn step(&mut self, dt: f32) -> Option<(f32, f32)> {
+    /// Advances playback and returns `(u, sign)` while active.
+    pub fn step(&mut self, dt_sec: f32) -> Option<(f32, f32)> {
         if !self.active {
             return None;
         }
-        self.elapsed_sec += dt.max(0.0);
-        let u = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
-        if self.elapsed_sec >= self.duration_sec {
-            if self.hold {
-                self.holding = true;
-                return Some((1.0, self.sign));
+        let dt = if dt_sec.is_finite() {
+            dt_sec.max(0.0)
+        } else {
+            0.0
+        };
+        if self.reversing {
+            self.elapsed_sec -= dt;
+            if self.elapsed_sec <= 0.0 {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                self.reversing = false;
+                self.rewind_visual_u = false;
+                return None;
             }
-            self.active = false;
-            return None;
+            let frac = (self.elapsed_sec / self.release_duration_sec.max(0.016)).clamp(0.0, 1.0);
+            let u = if self.rewind_visual_u {
+                frac
+            } else {
+                self.map_u(frac)
+            };
+            return Some((u, self.sign));
         }
-        Some((u, self.sign))
+        if self.holding {
+            return Some((self.map_u(1.0), self.sign));
+        }
+        self.elapsed_sec += dt;
+        if self.elapsed_sec >= self.duration_sec {
+            if self.looping {
+                self.elapsed_sec = self.elapsed_sec.rem_euclid(self.duration_sec.max(0.04));
+            } else if self.hold {
+                self.elapsed_sec = self.duration_sec;
+                self.holding = true;
+                return Some((self.map_u(1.0), self.sign));
+            } else {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                return None;
+            }
+        }
+        let t = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
+        Some((self.map_u(t), self.sign))
     }
 }
 

@@ -1,5 +1,5 @@
 //! Shared desktop and settings-preview input animations.
-use crate::transform::ClickEffect;
+use crate::transform::{ActiveEmitter, ActiveOverlay, ClickEffect};
 use crate::{FrameTransform, RigVectorRenderer};
 use cursor_core::{
     ButtonAction, Config, CursorKind, CursorSnapshot, GestureButton, MotionRegistry, MotionStyle,
@@ -12,6 +12,8 @@ pub struct PointerAnimator {
     pub(crate) context: cursor_core::ContextPlayer,
     // At most one burst per physical button. Retain storage between frames.
     clicks: Vec<ClickEffect>,
+    overlays: Vec<ActiveOverlay>,
+    emitters: Vec<ActiveEmitter>,
     inertia: VisualInertia,
     heading_angle: f32,
     heading_vel: f32,
@@ -173,8 +175,16 @@ impl PointerAnimator {
                 .filter(|m| config.scroll.enabled && m.operator.is_none() && !m.channels.is_empty())
             {
                 if snap.wheel_delta != 0 && !force_upright {
-                    self.scroll_player
-                        .trigger(360, snap.wheel_delta.signum() as f32);
+                    let params = config.effective_motion_params(motion);
+                    let mut pb = motion.resolve_playback(&params, 360);
+                    let duration_ms = pb.duration_ms.unwrap_or(360);
+                    pb.hold = cursor_core::PlaybackHold::None;
+                    pb.repeat = cursor_core::PlaybackRepeat::Once;
+                    self.scroll_player.trigger_with_playback(
+                        duration_ms,
+                        snap.wheel_delta.signum() as f32,
+                        pb,
+                    );
                 }
                 if let Some((u, sign)) = self.scroll_player.step(dt) {
                     let mut sample = motion.sample(u, &config.effective_motion_params(motion));
@@ -210,6 +220,8 @@ impl PointerAnimator {
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
         frame.clicks = &self.clicks;
+        frame.overlays = &self.overlays;
+        frame.emitters = &self.emitters;
         (frame, active)
     }
 
@@ -222,6 +234,8 @@ impl PointerAnimator {
         frame: &mut FrameTransform,
     ) {
         self.clicks.clear();
+        self.overlays.clear();
+        self.emitters.clear();
         let click = &config.click_feedback;
         let gesture = &config.gestures;
         let energy = click.rebound_energy.clamp(0.0, 4.0) * 0.1;
@@ -229,7 +243,12 @@ impl PointerAnimator {
             config
                 .effective_motion_id(slot)
                 .and_then(|id| registry.get(id))
-                .filter(|m| m.operator.is_none() && !m.channels.is_empty())
+                .filter(|m| {
+                    m.operator.is_none()
+                        && (!m.channels.is_empty()
+                            || !m.overlay_paths.is_empty()
+                            || !m.emitters.is_empty())
+                })
         };
         for (
             players,
@@ -244,7 +263,6 @@ impl PointerAnimator {
                 long_slot,
                 double_enabled,
                 long_enabled,
-                hold,
             ),
         ) in self.buttons.iter_mut().zip([
             (
@@ -258,7 +276,6 @@ impl PointerAnimator {
                 "long_press_left",
                 gesture.double_click_enabled_left,
                 gesture.long_press_enabled_left,
-                gesture.long_press_hold_left,
             ),
             (
                 GestureButton::Middle,
@@ -271,7 +288,6 @@ impl PointerAnimator {
                 "long_press_middle",
                 gesture.double_click_enabled_middle,
                 gesture.long_press_enabled_middle,
-                gesture.long_press_hold_middle,
             ),
             (
                 GestureButton::Right,
@@ -284,7 +300,6 @@ impl PointerAnimator {
                 "long_press_right",
                 gesture.double_click_enabled_right,
                 gesture.long_press_enabled_right,
-                gesture.long_press_hold_right,
             ),
         ]) {
             let events = self.gestures.update_button(
@@ -298,16 +313,38 @@ impl PointerAnimator {
             let single = channels(click_slot).filter(|_| action != ButtonAction::None);
             let double = channels(double_slot).filter(|_| double_enabled);
             let long = channels(long_slot).filter(|_| long_enabled);
-            if double.is_some() && events.double_clicked {
+            if let Some(motion) = double.filter(|_| events.double_clicked) {
+                players.origin = snap.position;
                 players.click.cancel();
                 players.long.cancel();
-                players.double.trigger(220, 1.0);
-            } else if single.is_some() && events.clicked {
+                let params = config.effective_motion_params(motion);
+                let mut pb = motion.resolve_playback(&params, 220);
+                let duration_ms = pb.duration_ms.unwrap_or(220);
+                pb.hold = cursor_core::PlaybackHold::None;
+                pb.repeat = cursor_core::PlaybackRepeat::Once;
+                players.double.trigger_with_playback(duration_ms, 1.0, pb);
+            } else if let Some(motion) = single.filter(|_| events.clicked) {
                 players.origin = snap.position;
-                players.click.trigger(180, 1.0);
+                let params = config.effective_motion_params(motion);
+                let mut pb = motion.resolve_playback(&params, 180);
+                let duration_ms = pb.duration_ms.unwrap_or(180);
+                pb.hold = cursor_core::PlaybackHold::None;
+                pb.repeat = cursor_core::PlaybackRepeat::Once;
+                players.click.trigger_with_playback(duration_ms, 1.0, pb);
             }
-            if long.is_some() && events.long_press_triggered {
-                players.long.trigger_with_hold(240, 1.0, hold);
+            if let Some(motion) = long.filter(|_| events.long_press_triggered) {
+                players.origin = snap.position;
+                let params = config.effective_motion_params(motion);
+                let mut pb = motion.resolve_playback(&params, 240);
+                let duration_ms = pb.duration_ms.unwrap_or(240);
+                if matches!(
+                    pb.release.mode,
+                    cursor_core::ReleaseMode::Rewind | cursor_core::ReleaseMode::RewindTimeline
+                ) && pb.release.duration_ms.is_none()
+                {
+                    pb.release.duration_ms = Some(duration_ms);
+                }
+                players.long.trigger_with_playback(duration_ms, 1.0, pb);
             }
             if events.long_press_released {
                 players.long.release_hold();
@@ -323,13 +360,56 @@ impl PointerAnimator {
                 };
                 if let Some((u, _)) = player.step(dt) {
                     let sample = motion.sample(u, &config.effective_motion_params(motion));
+                    let offset = players.origin - snap.position;
                     if sample.ripple_opacity > 0.0 || sample.particle_opacity > 0.0 {
                         self.clicks.push(ClickEffect {
-                            offset: players.origin - snap.position,
+                            offset,
                             progress: u,
                             ripple: sample.ripple_opacity,
                             particles: sample.particle_opacity,
                         });
+                    }
+                    if !motion.overlay_paths.is_empty() || !motion.emitters.is_empty() {
+                        let has_overlay_progress = motion
+                            .channels
+                            .contains_key(&cursor_core::MotionChannel::OverlayProgress);
+                        let has_overlay_opacity = motion
+                            .channels
+                            .contains_key(&cursor_core::MotionChannel::OverlayOpacity);
+                        let overlay_progress = if has_overlay_progress {
+                            sample.overlay_progress.clamp(0.0, 1.0)
+                        } else {
+                            u.clamp(0.0, 1.0)
+                        };
+                        let overlay_opacity = if has_overlay_opacity {
+                            sample.overlay_opacity.clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        };
+                        let emitter_opacity = if has_overlay_opacity {
+                            sample.overlay_opacity.clamp(0.0, 1.0)
+                        } else if sample.particle_opacity > 0.0 {
+                            sample.particle_opacity.clamp(0.0, 1.0)
+                        } else {
+                            (1.0 - u).clamp(0.0, 1.0)
+                        };
+                        for spec in &motion.overlay_paths {
+                            self.overlays.push(ActiveOverlay {
+                                offset,
+                                progress: u,
+                                overlay_progress,
+                                opacity: overlay_opacity,
+                                spec: spec.clone(),
+                            });
+                        }
+                        for spec in &motion.emitters {
+                            self.emitters.push(ActiveEmitter {
+                                offset,
+                                progress: u,
+                                opacity: emitter_opacity,
+                                spec: spec.clone(),
+                            });
+                        }
                     }
                     frame.apply_sample(sample, motion.pivot);
                 }

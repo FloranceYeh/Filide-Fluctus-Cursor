@@ -745,3 +745,155 @@ fn mapped_ink_changes_stroke_coverage_and_hue_for_both_pivots() -> Result<(), Re
     }
     Ok(())
 }
+
+#[test]
+fn v3_overlay_arc_with_wave_renders_and_respects_progress() -> Result<(), RenderError> {
+    use crate::transform::ActiveOverlay;
+    use cursor_core::{
+        OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape, WaveKind, WaveSpec,
+    };
+
+    let mut renderer = RigVectorRenderer::new(160, 160, ThemeVariant::Dark)?;
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    let base_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+
+    let spec = OverlayPathSpec {
+        shape: OverlayShape::Arc {
+            radius: 26.0,
+            start_deg: -90.0,
+            sweep_deg: 360.0,
+            squash_y: 0.75,
+            tilt_deg: 15.0,
+        },
+        layer: OverlayLayer::Behind,
+        space: cursor_core::OverlaySpace::Cursor,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 0.0],
+        transform: Default::default(),
+        stroke_width: 2.5,
+        track_opacity: 0.25,
+        cap: OverlayCap::Round,
+        trim_start: 0.0,
+        trim_end: 1.0,
+        wave: Some(WaveSpec {
+            kind: WaveKind::Sine,
+            base: 0.0,
+            amplitude: 2.0,
+            frequency: 6.0,
+            phase: 0.0,
+            decay: 0.0,
+        }),
+    };
+
+    let half = [ActiveOverlay {
+        offset: Vec2::ZERO,
+        progress: 0.5,
+        overlay_progress: 0.5,
+        opacity: 1.0,
+        spec: spec.clone(),
+    }];
+    let full = [ActiveOverlay {
+        offset: Vec2::ZERO,
+        progress: 1.0,
+        overlay_progress: 1.0,
+        opacity: 1.0,
+        spec,
+    }];
+
+    let half_frame = FrameTransform {
+        overlays: &half,
+        ..Default::default()
+    };
+    renderer.render_frame(CursorKind::Normal, &half_frame)?;
+    let half_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+
+    let full_frame = FrameTransform {
+        overlays: &full,
+        ..Default::default()
+    };
+    renderer.render_frame(CursorKind::Normal, &full_frame)?;
+    let full_cov: u32 = renderer
+        .frame_pixels()
+        .chunks_exact(4)
+        .map(|px| u32::from(px[3]))
+        .sum();
+
+    assert!(half_cov > base_cov, "half progress ring should add pixels");
+    assert!(
+        full_cov > half_cov,
+        "full progress ring should cover more pixels than half"
+    );
+    Ok(())
+}
+
+#[test]
+fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderError> {
+    use crate::transform::ActiveEmitter;
+    use cursor_core::{EmitterShape, EmitterSpec, OverlayLayer};
+
+    let mut renderer = RigVectorRenderer::new(160, 160, ThemeVariant::Dark)?;
+    let emitter = [ActiveEmitter {
+        offset: Vec2::ZERO,
+        progress: 0.65,
+        opacity: 1.0,
+        spec: EmitterSpec {
+            count: 10,
+            shape: EmitterShape::Star,
+            layer: OverlayLayer::Front,
+            space: cursor_core::OverlaySpace::Local,
+            anchor: MotionPivot::VisualCenter,
+            offset: [0.0, 0.0],
+            transform: Default::default(),
+            angle_deg: -90.0,
+            spread_deg: 45.0,
+            speed_min: 18.0,
+            speed_max: 34.0,
+            size_start: 3.0,
+            size_end: 1.5,
+            gravity_y: 0.0,
+            seed: 42,
+        },
+    }];
+
+    let em_frame = FrameTransform {
+        emitters: &emitter,
+        ..Default::default()
+    };
+    renderer.render_frame(CursorKind::Normal, &em_frame)?;
+    let first = renderer.frame_pixels().to_vec();
+    renderer.render_frame(CursorKind::Normal, &em_frame)?;
+    let second = renderer.frame_pixels().to_vec();
+    assert_eq!(first, second, "seeded emitter must be deterministic");
+
+    let cov = |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u32::from(p[3])).sum::<u32>();
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    let rest_cov = cov(renderer.frame_pixels());
+    assert!(
+        cov(&first) > rest_cov,
+        "emitter stars must add visible coverage"
+    );
+
+    let mut tilted = FrameTransform::default();
+    tilted.apply_sample(
+        cursor_core::MotionSample {
+            rotate_y_deg: 72.0,
+            ..Default::default()
+        },
+        MotionPivot::VisualCenter,
+    );
+    renderer.render_frame(CursorKind::Normal, &tilted)?;
+    let tilted_cov = cov(renderer.frame_pixels());
+    assert!(
+        tilted_cov < rest_cov,
+        "faux-3D rotate_y_deg should foreshorten the cursor silhouette"
+    );
+    Ok(())
+}

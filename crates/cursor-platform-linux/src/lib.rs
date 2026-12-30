@@ -5,10 +5,12 @@
 //! dialogs and `xdg-open`), an honest Wayland capability probe, and a dynamic
 //! X11 overlay runtime loaded via `dlopen` (zero extra compile-time `-l` flags).
 
+pub mod arch_update;
 pub mod cursor_map;
 pub mod http;
 pub mod services;
 pub mod session;
+pub mod single_instance;
 pub mod wayland;
 pub mod x11;
 

@@ -79,6 +79,7 @@ impl PlatformServices for LinuxServices {
             cursor_overlay: false,
             file_dialogs: Self::has_dialog_tool(),
             https: http::is_available(),
+            in_app_update: crate::arch_update::is_in_app_update_supported(),
             ..PlatformCapabilities::default()
         }
     }
