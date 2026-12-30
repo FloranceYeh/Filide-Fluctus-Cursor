@@ -4,6 +4,22 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.3.0] - 2026-12-29
+
+### 新增
+- **动效引擎 V3（`.ffmpack` `format_version: 3`）**：新增分层叠加路径 `overlay_paths`、定向/内吸粒子发射器 `emitters`、伪 3D 倾角通道（`rotate_x_deg` / `rotate_y_deg`）、`overlay_progress` / `overlay_opacity`、坐标系 `OverlaySpace`（`world` / `cursor` / 对齐光标 `rig.axis` 的 `local`）、`LayerTransform`，以及统一播放生命周期 `PlaybackSpec` 与参数覆盖（`duration_ms`、`playback_direction`、`playback_repeat`、`playback_hold`、`release_mode`、`release_ms`）。
+- **Arch Linux 应用内更新（#57）**：在 Arch Linux x86_64 上支持经 SHA-256 与 KWin ABI 校验的 `pkexec pacman -U` 应用内更新，并自动重载 KWin 效果、重启托盘和清理临时更新助手。
+- **条件路径反色与彗星性能优化（#55）**：新增可配置亮度差阈值的 Windows 路径级反色、独立彗星配色与圆点反色继承、异步桌面采样（`screen_sampler`）、圆点层缓存与脏矩形优化，以及托盘双击打开/聚焦设置窗口。
+
+### 变更
+- **移除旧版 `long_press_hold_*` 全局开关**：长按保持与释放回退行为统一由动效自身的 `playback` 定义，并支持通过 `params` 自定义覆盖。
+- **放宽特效通道限制**：`ripple_opacity` 与 `particle_opacity` 现可用于任意声明式动效（不再限于 `click`）。
+
+### 修复
+- **动效包头部版本预检（#61）**：在 `MotionPack::from_json_str` 完整 `serde` 反序列化前先预检 `format_version`（并在存在时附带 `min_ffc_version` 提示），避免高版本新通道只报 `unknown variant`。
+- **dev 模式退出时清理 GUI 子进程**：在 `scripts/dev.ps1` 与 `scripts/dev.sh` 停止或重启时一并结束拉起的 `--gui` 子进程树。
+- **位图光标移动变圆点保留（#55）**：修复位图光标在移动达到完整圆点时丢失显示的问题。
+
 ## [2.2.1] - 2026-12-29
 
 ### 新增

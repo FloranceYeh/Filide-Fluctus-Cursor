@@ -7,6 +7,9 @@ child_pid=""
 
 stop_child() {
     if [[ -n "$child_pid" ]] && kill -0 "$child_pid" 2>/dev/null; then
+        if command -v pkill >/dev/null 2>&1; then
+            pkill -P "$child_pid" 2>/dev/null || true
+        fi
         kill "$child_pid" 2>/dev/null || true
         wait "$child_pid" 2>/dev/null || true
     fi

@@ -17,8 +17,15 @@ function Get-DevSourceSnapshot {
 
 function Stop-DevAppProcess {
     if ($null -ne $script:devAppProcess) {
+        $pidToStop = $script:devAppProcess.Id
         if (-not $script:devAppProcess.HasExited) {
-            Stop-Process -Id $script:devAppProcess.Id -Force
+            # Kill the full process tree so any spawned --gui child window exits with the daemon.
+            $taskkill = Get-Command taskkill.exe -ErrorAction SilentlyContinue
+            if ($null -ne $taskkill) {
+                & $taskkill.Source /PID $pidToStop /T /F | Out-Null
+            } else {
+                Stop-Process -Id $pidToStop -Force -ErrorAction SilentlyContinue
+            }
             $script:devAppProcess.WaitForExit()
         }
         $script:devAppProcess = $null
