@@ -4,6 +4,14 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.3.2] - 2026-12-30
+
+### 新增
+- **社区市场下载量统计与热门排序（#68）**：支持后台懒加载并缓存社区 `stats.json`（来自滚动 Release `packs-dist`）；安装社区包时优先走 Release 资产下载并校验 SHA-256 与文件大小，失败时自动回退到 raw/外部链接；市场卡片显示累计下载次数，新增「默认 / 热门」排序与 `#N` 排名徽章，「关于」页展示软件累计下载量与最新正式版下载次数。
+
+### 修复
+- **Release 工作流更新日志提取**：修复 `.github/workflows/release.yml` 中 `$notes` 未在匹配循环内赋值的顺序问题，避免每次发版都回退到 GitHub 自动生成的 commit 记录，确保正确读取 `CHANGELOG.zh-CN.md`（回退 `CHANGELOG.md`）。
+
 ## [2.3.1] - 2026-12-30
 
 ### 新增

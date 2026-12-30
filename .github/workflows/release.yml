@@ -204,12 +204,12 @@ jobs:
               $content = Get-Content $candidate -Raw -Encoding utf8
               if ($content -match $pattern) {
                 $sourceFile = $candidate
-                    break
+                $notes = $Matches[1].Trim()
+                break
               }
             }
           }
           if ($null -ne $notes) {
-            $notes = $Matches[1].Trim()
             $currentTag = "${{ needs.version.outputs.tag }}"
             $prevTag = git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
             $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
