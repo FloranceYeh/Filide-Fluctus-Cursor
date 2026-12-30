@@ -413,6 +413,22 @@ impl ChannelTrack {
 }
 
 /// Z-order layer for overlay paths and particle emitters relative to the cursor body.
+/// Compositing blend mode for overlay paths and particle emitters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayBlendMode {
+    #[default]
+    Normal,
+    Screen,
+    Add,
+}
+
+impl OverlayBlendMode {
+    pub fn is_normal(&self) -> bool {
+        matches!(self, Self::Normal)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OverlayLayer {
@@ -671,6 +687,8 @@ pub struct OverlayPathSpec {
     pub wave: Option<WaveSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "OverlayBlendMode::is_normal")]
+    pub blend_mode: OverlayBlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -815,6 +833,8 @@ pub struct EmitterSpec {
     pub seed: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    #[serde(default, skip_serializing_if = "OverlayBlendMode::is_normal")]
+    pub blend_mode: OverlayBlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

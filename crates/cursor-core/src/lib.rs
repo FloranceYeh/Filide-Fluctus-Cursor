@@ -33,11 +33,12 @@ pub use motion_pack::{
     window_progress, ButtonGestureEvents, ChannelTrack, EmitterChannel, EmitterShape, EmitterSpec,
     EventBinding, GestureButton, Interpolation, LayerTransform, MotionChannel, MotionDef,
     MotionEventKind, MotionInput, MotionPack, MotionPackCapabilities, MotionPivot, MotionPreset,
-    MotionRegistry, MotionSample, MoveDriver, OverlayCap, OverlayChannel, OverlayLayer,
-    OverlayPathSpec, OverlayShape, OverlaySpace, ParamKind, ParamOption, ParamSchema, ParamValue,
-    PlaybackDirection, PlaybackHold, PlaybackRepeat, PlaybackSpec, PointerGestureDetector,
-    ReleaseMode, ReleaseSpec, SlotPlayer, WaveKind, WaveSpec, MAX_EMITTERS_PER_MOTION,
-    MAX_EMITTER_PARTICLES_PER_MOTION, MAX_OVERLAY_PATHS_PER_MOTION, MOTION_PACK_FORMAT_VERSION,
+    MotionRegistry, MotionSample, MoveDriver, OverlayBlendMode, OverlayCap, OverlayChannel,
+    OverlayLayer, OverlayPathSpec, OverlayShape, OverlaySpace, ParamKind, ParamOption, ParamSchema,
+    ParamValue, PlaybackDirection, PlaybackHold, PlaybackRepeat, PlaybackSpec,
+    PointerGestureDetector, ReleaseMode, ReleaseSpec, SlotPlayer, WaveKind, WaveSpec,
+    MAX_EMITTERS_PER_MOTION, MAX_EMITTER_PARTICLES_PER_MOTION, MAX_OVERLAY_PATHS_PER_MOTION,
+    MOTION_PACK_FORMAT_VERSION,
 };
 pub use move_player::{MovePlayer, TrailPoint};
 pub use pacer::{FramePacer, PaceMode};

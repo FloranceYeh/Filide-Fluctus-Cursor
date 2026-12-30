@@ -1,9 +1,9 @@
 use cursor_core::presentation::CometBounds;
 use cursor_core::{
     window_progress, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig, EmitterChannel,
-    EmitterShape, MotionPivot, MotionStyle, OverlayCap, OverlayChannel, OverlayLayer, OverlayShape,
-    OverlaySpace, PackBitmap, PackCmd, PackCursor, PackPalette, PackShape, ThemeVariant,
-    VisualInertia,
+    EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode, OverlayCap, OverlayChannel,
+    OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd, PackCursor, PackPalette,
+    PackShape, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -1279,6 +1279,11 @@ fn draw_overlays_and_emitters(
             .sample_channel(OverlayChannel::HueShiftDeg, local_u)
             .unwrap_or(0.0);
         let [or, og, ob] = shift_hue(overlay.spec.color.unwrap_or(color), base_hue + dyn_hue);
+        paint.blend_mode = match overlay.spec.blend_mode {
+            OverlayBlendMode::Normal => tiny_skia::BlendMode::SourceOver,
+            OverlayBlendMode::Screen => tiny_skia::BlendMode::Screen,
+            OverlayBlendMode::Add => tiny_skia::BlendMode::Plus,
+        };
         let spec_eff = resolve_overlay_spec(&overlay.spec, local_u);
         let t_start = overlay
             .spec
@@ -1347,6 +1352,11 @@ fn draw_overlays_and_emitters(
             .sample_channel(EmitterChannel::HueShiftDeg, u)
             .unwrap_or(0.0);
         let [er, eg, eb] = shift_hue(emitter.spec.color.unwrap_or(color), base_hue + em_hue);
+        paint.blend_mode = match emitter.spec.blend_mode {
+            OverlayBlendMode::Normal => tiny_skia::BlendMode::SourceOver,
+            OverlayBlendMode::Screen => tiny_skia::BlendMode::Screen,
+            OverlayBlendMode::Add => tiny_skia::BlendMode::Plus,
+        };
         let base_rot = if emitter.spec.space == OverlaySpace::Local {
             local_rotation_rad
         } else {
