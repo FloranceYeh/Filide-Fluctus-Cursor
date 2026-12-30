@@ -3,9 +3,9 @@ use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
 use crate::widgets::{
-    animation_header, button_anim_card, chip_button, dashed_collapsible_chip_box, field_label,
-    group_motions_by_source, page_heading, render_motion_params, render_param_schema_row,
-    slider_label, sub_tab_bar, sub_tab_bar_compact,
+    animation_header, button_anim_card, dashed_collapsible_chip_box, field_label,
+    group_motions_by_source, outlined_action_button, page_heading, render_motion_params,
+    render_param_schema_row, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{ButtonAnimTab, ButtonEventSubTab, ContextStateTab, SettingsApp};
 
@@ -779,6 +779,8 @@ impl SettingsApp {
         if !self.context_state_tab.needs_test_strip() {
             return;
         }
+        const TEST_STRIP_ROW_HEIGHT: f32 = 28.0;
+
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(8.0);
@@ -792,11 +794,13 @@ impl SettingsApp {
                 let total_w = ui.available_width().max(220.0);
                 let jump_btn_w = 96.0_f32;
                 let left_w = (total_w - jump_btn_w - 8.0).max(120.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.set_min_height(TEST_STRIP_ROW_HEIGHT);
                     ui.allocate_ui_with_layout(
-                        egui::vec2(left_w, 0.0),
+                        egui::vec2(left_w, TEST_STRIP_ROW_HEIGHT),
                         egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
                         |ui| {
+                            ui.set_min_height(TEST_STRIP_ROW_HEIGHT);
                             ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
                             ui.label(
                                 egui::RichText::new("快速测试")
@@ -813,6 +817,7 @@ impl SettingsApp {
                                         "悬停即可触发系统等待光标（Wait）",
                                         egui::CursorIcon::Wait,
                                         false,
+                                        TEST_STRIP_ROW_HEIGHT,
                                         tokens,
                                     );
                                     hover_cursor_pill(
@@ -821,6 +826,7 @@ impl SettingsApp {
                                         "悬停即可触发后台处理光标（Progress）",
                                         egui::CursorIcon::Progress,
                                         false,
+                                        TEST_STRIP_ROW_HEIGHT,
                                         tokens,
                                     );
                                 }
@@ -831,26 +837,31 @@ impl SettingsApp {
                                         "悬停即可触发手形链接光标（Pointer）",
                                         egui::CursorIcon::PointingHand,
                                         true,
+                                        TEST_STRIP_ROW_HEIGHT,
                                         tokens,
                                     );
                                 }
                                 ContextStateTab::TextSelecting => {
                                     let mut sample: &str = "按住左键划选这段示例文字";
+                                    let text_w = 184.0_f32.min((left_w - 64.0).max(100.0));
                                     let frame_resp = egui::Frame::new()
                                         .fill(tokens.surface_container_high)
                                         .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                                        .corner_radius(CornerRadius::same(10))
-                                        .inner_margin(Margin::symmetric(8, 4))
+                                        .corner_radius(CornerRadius::same(14))
+                                        .inner_margin(Margin::symmetric(8, 0))
                                         .show(ui, |ui| {
-                                            ui.add(
-                                                egui::TextEdit::singleline(&mut sample)
-                                                    .frame(false)
-                                                    .desired_width(184.0_f32.min(left_w))
-                                                    .text_color(tokens.on_surface),
-                                            )
-                                            .on_hover_cursor(egui::CursorIcon::Text)
-                                            .on_hover_text(
-                                                "在文字上按住左键拖动即可触发选择文本动效",
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(text_w, TEST_STRIP_ROW_HEIGHT),
+                                                egui::Layout::left_to_right(egui::Align::Center),
+                                                |ui| {
+                                                    ui.add(
+                                                        egui::TextEdit::singleline(&mut sample)
+                                                            .frame(false)
+                                                            .desired_width(text_w)
+                                                            .text_color(tokens.on_surface),
+                                                    )
+                                                    .on_hover_cursor(egui::CursorIcon::Text);
+                                                },
                                             );
                                         });
                                     frame_resp
@@ -859,15 +870,28 @@ impl SettingsApp {
                                         .on_hover_text("在文字上按住左键拖动即可触发选择文本动效");
                                 }
                                 ContextStateTab::Dragging => {
-                                    drag_test_track(ui, &mut self.context_drag_test_pos, tokens);
+                                    drag_test_track(
+                                        ui,
+                                        &mut self.context_drag_test_pos,
+                                        TEST_STRIP_ROW_HEIGHT,
+                                        tokens,
+                                    );
                                 }
                             }
                         },
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if chip_button(ui, false, "放大预览 ↗", tokens)
-                            .on_hover_text("跳转到光标预览页并切换到对应光标形态")
-                            .clicked()
+                        ui.set_min_height(TEST_STRIP_ROW_HEIGHT);
+                        if outlined_action_button(
+                            ui,
+                            "放大预览 ↗",
+                            egui::vec2(jump_btn_w, TEST_STRIP_ROW_HEIGHT),
+                            14,
+                            tokens,
+                            true,
+                        )
+                        .on_hover_text("跳转到光标预览页并切换到对应光标形态")
+                        .clicked()
                         {
                             self.preview_kind = self.context_state_tab.preview_cursor_kind();
                             self.page = crate::NavPage::Preview;
@@ -884,6 +908,7 @@ fn hover_cursor_pill(
     tooltip: &str,
     icon: egui::CursorIcon,
     accent_text: bool,
+    height: f32,
     tokens: Md3Tokens,
 ) {
     let font_id = egui::FontId::proportional(11.5);
@@ -891,7 +916,6 @@ fn hover_cursor_pill(
         .painter()
         .layout_no_wrap(label.to_owned(), font_id.clone(), tokens.on_surface);
     let pad_x = 12.0_f32;
-    let height = 26.0_f32;
     let width = (galley.size().x + pad_x * 2.0).max(68.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let hovered = resp.hovered();
@@ -915,7 +939,7 @@ fn hover_cursor_pill(
     let painter = ui.painter();
     painter.rect(
         rect,
-        CornerRadius::same(13),
+        CornerRadius::same(14),
         fill,
         Stroke::new(1.0_f32, stroke_color),
         egui::StrokeKind::Inside,
@@ -929,11 +953,11 @@ fn hover_cursor_pill(
     resp.on_hover_cursor(icon).on_hover_text(tooltip);
 }
 
-fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, tokens: Md3Tokens) {
-    let track_size = egui::vec2(176.0, 26.0);
+fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, height: f32, tokens: Md3Tokens) {
+    let track_size = egui::vec2(176.0, height);
     let (track_rect, resp) = ui.allocate_exact_size(track_size, egui::Sense::click_and_drag());
     let thumb_w = 54.0_f32;
-    let thumb_h = 20.0_f32;
+    let thumb_h = 22.0_f32;
     let min_center_x = track_rect.left() + 3.0 + thumb_w * 0.5;
     let max_center_x = track_rect.right() - 3.0 - thumb_w * 0.5;
     let span = (max_center_x - min_center_x).max(1.0);
@@ -982,14 +1006,14 @@ fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, tokens: Md3Tokens) {
     let painter = ui.painter();
     painter.rect(
         track_rect,
-        CornerRadius::same(13),
+        CornerRadius::same(14),
         tokens.surface_container_high,
         Stroke::new(1.0_f32, tokens.outline_variant),
         egui::StrokeKind::Inside,
     );
     painter.rect(
         thumb_rect,
-        CornerRadius::same(10),
+        CornerRadius::same(11),
         thumb_fill,
         Stroke::new(1.0_f32, thumb_stroke),
         egui::StrokeKind::Inside,
