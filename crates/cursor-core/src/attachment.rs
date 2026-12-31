@@ -493,6 +493,22 @@ mod tests {
     }
 
     #[test]
+    fn sample_system_hud_pack_is_valid() -> Result<(), String> {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/system-hud.ffapack");
+        let pack = AttachmentPack::from_file(&path)?;
+        assert_eq!(pack.name, "System HUD");
+        assert_eq!(pack.attachments.len(), 12);
+        let interest = pack
+            .attachments
+            .iter()
+            .filter_map(|a| a.signals.as_ref())
+            .fold(SignalInterest::NONE, |acc, s| acc.union(s.interest()));
+        assert_eq!(interest, SignalInterest::ALL);
+        Ok(())
+    }
+
+    #[test]
     fn assignment_precedence_respects_fingerprint_over_kind_and_default() {
         let p_default = AttachmentProfile {
             id: "def".to_owned(),
