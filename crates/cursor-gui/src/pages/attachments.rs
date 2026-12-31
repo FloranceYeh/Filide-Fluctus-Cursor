@@ -8,8 +8,8 @@ use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
     chip_button, cursor_kind_label, dashed_collapsible_chip_box, dashed_collapsible_multi_chip_box,
     field_label, group_motions_by_source, outlined_action_button, page_heading,
-    render_grouped_motion_chips, render_motion_params, section_caption, slider_label, sub_tab_bar,
-    sub_tab_bar_compact, MultiChipItem,
+    render_grouped_motion_chips, render_motion_params, section_caption, single_line_chip_button,
+    slider_label, sub_tab_bar, sub_tab_bar_compact, MultiChipItem,
 };
 use crate::{
     AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
@@ -143,47 +143,57 @@ impl SettingsApp {
         let mut changed = false;
         let mut delete_profile_id: Option<String> = None;
 
-        // Profile chip bar — right-click a chip to delete (no standalone delete button).
-        ui.horizontal_wrapped(|ui| {
-            let can_delete = self.config.attachment_profiles.len() > 1;
-            for profile in &self.config.attachment_profiles {
-                let selected = profile.id == self.selected_attachment_profile_id;
-                let resp = chip_button(ui, selected, &profile.name, tokens);
-                if resp.clicked() {
-                    self.selected_attachment_profile_id = profile.id.clone();
-                    self.selected_attachment_entry_idx = 0;
-                }
-                if can_delete {
-                    let pid = profile.id.clone();
-                    resp.context_menu(|ui| {
-                        if ui.button("删除此配置").clicked() {
-                            delete_profile_id = Some(pid.clone());
-                            ui.close_menu();
-                        }
-                    });
-                }
-            }
-            if outlined_action_button(ui, "新建配置", egui::vec2(78.0, 28.0), 14, tokens, true)
-                .clicked()
-            {
-                let mut next_num = 1usize;
-                let id = loop {
-                    let cand = format!("profile_{next_num}");
-                    if !self.config.attachment_profiles.iter().any(|p| p.id == cand) {
-                        break cand;
+        // Profile selector card — mirrors the 「应用」tab's "选择要应用的配置" card.
+        let can_delete = self.config.attachment_profiles.len() > 1;
+        md3_card(ui, tokens, |ui| {
+            section_caption(
+                ui,
+                "选择要修改的配置",
+                "在本页直接修改选中配置的内容；右键标签可删除该配置",
+                tokens,
+            );
+            ui.horizontal_wrapped(|ui| {
+                for profile in &self.config.attachment_profiles {
+                    let selected = profile.id == self.selected_attachment_profile_id;
+                    let resp = single_line_chip_button(ui, selected, &profile.name, tokens);
+                    if resp.clicked() {
+                        self.selected_attachment_profile_id = profile.id.clone();
+                        self.selected_attachment_entry_idx = 0;
                     }
-                    next_num += 1;
-                };
-                let mut new_profile = AttachmentProfile::empty_default();
-                new_profile.id = id.clone();
-                new_profile.name = format!("挂件配置 {next_num}");
-                self.config.attachment_profiles.push(new_profile);
-                self.selected_attachment_profile_id = id;
-                self.selected_attachment_entry_idx = 0;
-                changed = true;
-            }
+                    if can_delete {
+                        let pid = profile.id.clone();
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此配置").clicked() {
+                                delete_profile_id = Some(pid.clone());
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                }
+                let button_size = egui::vec2(78.0, 28.0);
+                if ui.available_size_before_wrap().x < button_size.x {
+                    ui.end_row();
+                }
+                if outlined_action_button(ui, "新建配置", button_size, 14, tokens, true).clicked()
+                {
+                    let mut next_num = 1usize;
+                    let id = loop {
+                        let cand = format!("profile_{next_num}");
+                        if !self.config.attachment_profiles.iter().any(|p| p.id == cand) {
+                            break cand;
+                        }
+                        next_num += 1;
+                    };
+                    let mut new_profile = AttachmentProfile::empty_default();
+                    new_profile.id = id.clone();
+                    new_profile.name = format!("挂件配置 {next_num}");
+                    self.config.attachment_profiles.push(new_profile);
+                    self.selected_attachment_profile_id = id;
+                    self.selected_attachment_entry_idx = 0;
+                    changed = true;
+                }
+            });
         });
-        slider_label(ui, "提示：右键配置标签可删除该配置。", tokens);
         ui.add_space(10.0);
 
         if let Some(pid) = delete_profile_id {
@@ -692,7 +702,7 @@ impl SettingsApp {
             ui.horizontal_wrapped(|ui| {
                 for profile in &self.config.attachment_profiles {
                     let selected = profile.id == self.selected_attachment_profile_id;
-                    if chip_button(ui, selected, &profile.name, tokens).clicked() {
+                    if single_line_chip_button(ui, selected, &profile.name, tokens).clicked() {
                         self.selected_attachment_profile_id = profile.id.clone();
                     }
                 }

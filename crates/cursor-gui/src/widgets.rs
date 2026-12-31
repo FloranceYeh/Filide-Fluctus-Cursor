@@ -165,6 +165,26 @@ pub(crate) fn chip_button_enabled(
     label: &str,
     tokens: Md3Tokens,
 ) -> egui::Response {
+    render_chip_button(ui, selected, enabled, label, tokens, false)
+}
+
+pub(crate) fn single_line_chip_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: &str,
+    tokens: Md3Tokens,
+) -> egui::Response {
+    render_chip_button(ui, selected, true, label, tokens, true)
+}
+
+fn render_chip_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    enabled: bool,
+    label: &str,
+    tokens: Md3Tokens,
+    single_line: bool,
+) -> egui::Response {
     let fill = if selected {
         tokens.primary
     } else {
@@ -180,13 +200,33 @@ pub(crate) fn chip_button_enabled(
     } else {
         Stroke::new(1.0_f32, tokens.outline_variant)
     };
-    ui.add_enabled(
+    let mut text = egui::WidgetText::from(egui::RichText::new(label).size(12.5).color(fg));
+    let mut elided = false;
+    if single_line {
+        // A wrapping layout's available width spans a full row, so a chip can
+        // move to the next row before it needs to shorten its text.
+        let text_width = (ui.available_width() - 2.0 * ui.spacing().button_padding.x).max(0.0);
+        let galley = text.into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            text_width,
+            egui::TextStyle::Button,
+        );
+        elided = galley.elided;
+        text = egui::WidgetText::Galley(galley);
+    }
+    let response = ui.add_enabled(
         enabled,
-        egui::Button::new(egui::RichText::new(label).size(12.5).color(fg))
+        egui::Button::new(text)
             .fill(fill)
             .stroke(stroke)
             .corner_radius(CornerRadius::same(16)),
-    )
+    );
+    if elided {
+        response.on_hover_text(label)
+    } else {
+        response
+    }
 }
 
 pub(crate) fn outlined_action_button(
