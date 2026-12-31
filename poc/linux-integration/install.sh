@@ -38,14 +38,22 @@ cat > "$APP_DIR/filide-fluctus-cursor.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Filide Fluctus Cursor
-Name[zh_CN]=Filide Fluctus Cursor 设置
-Comment=Dynamic vector cursor engine settings and live preview
-Exec="$APP_BIN" --gui %f
+Name[zh_CN]=Filide Fluctus Cursor
+Comment=Dynamic vector cursor engine for Filide Cursor
+Comment[zh_CN]=Filide 动态矢量光标引擎与设置
+Exec="$TRAY_BIN" --launch %f
 Icon=$ICON_PATH
 Terminal=false
 Categories=Utility;Settings;
-StartupNotify=true
-Keywords=cursor;filide;fluctus;settings;
+StartupNotify=false
+Keywords=cursor;filide;fluctus;settings;tray;
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Open Settings
+Name[zh_CN]=打开设置
+Exec="$APP_BIN" --gui
+Icon=$ICON_PATH
 EOF
 
 echo "==> installing tray autostart"
@@ -63,7 +71,7 @@ EOF
 
 echo "installed:"
 echo "  settings binary: $APP_BIN"
-echo "  settings entry : $APP_DIR/filide-fluctus-cursor.desktop"
+echo "  desktop entry  : $APP_DIR/filide-fluctus-cursor.desktop"
 echo "  tray binary    : $TRAY_BIN"
 echo "  tray autostart : $AUTOSTART_DIR/filide-fluctus-cursor-tray.desktop"
 echo "  icon           : $ICON_PATH"

@@ -83,14 +83,22 @@ package() {
 [Desktop Entry]
 Type=Application
 Name=Filide Fluctus Cursor
-Name[zh_CN]=Filide Fluctus Cursor 设置
-Comment=Dynamic vector cursor engine settings and live preview
-Exec=Filide-Fluctus-Cursor --gui %f
+Name[zh_CN]=Filide Fluctus Cursor
+Comment=Dynamic vector cursor engine for Filide Cursor
+Comment[zh_CN]=Filide 动态矢量光标引擎与设置
+Exec=fluctus-cursor-tray --launch %f
 Icon=filide-fluctus-cursor
 Terminal=false
 Categories=Utility;Settings;
-StartupNotify=true
-Keywords=cursor;filide;fluctus;settings;
+StartupNotify=false
+Keywords=cursor;filide;fluctus;settings;tray;
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Open Settings
+Name[zh_CN]=打开设置
+Exec=Filide-Fluctus-Cursor --gui
+Icon=filide-fluctus-cursor
 EOF
 
     install -d "$pkgdir/etc/xdg/autostart"
