@@ -4,7 +4,10 @@ use std::path::Path;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::{CursorKind, CursorRig, PackCursor, PackPalette};
+use crate::{
+    AttachmentSignalConfig, CursorKind, CursorRig, MountSignalDelta, PackCursor, PackPalette,
+    SignalInterest, SystemSignalSnapshot,
+};
 
 pub const ATTACHMENT_PACK_FORMAT_VERSION: u32 = 1;
 
@@ -115,6 +118,9 @@ pub struct AttachmentDef {
     pub mount: AttachmentMount,
     /// Reuses `PackCursor` directly for vector shapes, hotspot, rig anchors, and palette tokens.
     pub cursor: PackCursor,
+    /// Optional declarative system-signal visibility, bindings, and cached text badge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signals: Option<AttachmentSignalConfig>,
 }
 
 impl AttachmentDef {
@@ -131,11 +137,19 @@ impl AttachmentDef {
             return Err("attachment id must not be empty".to_owned());
         }
         self.mount.validate(&self.id)?;
-        if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() {
+        let has_signal_text = self
+            .signals
+            .as_ref()
+            .and_then(|s| s.text.as_ref())
+            .is_some();
+        if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() && !has_signal_text {
             return Err(format!(
-                "attachment '{}' must define at least one shape or a bitmap",
+                "attachment '{}' must define at least one shape, a bitmap, or a signal text overlay",
                 self.id
             ));
+        }
+        if let Some(signals) = &self.signals {
+            signals.validate(&self.id)?;
         }
         Ok(())
     }
@@ -277,6 +291,35 @@ pub struct ResolvedAttachment {
     pub motion_bindings: BTreeMap<String, String>,
     pub cursor: PackCursor,
     pub palette: PackPalette,
+    pub signals: Option<AttachmentSignalConfig>,
+}
+
+impl ResolvedAttachment {
+    #[must_use]
+    pub fn required_signals(&self) -> SignalInterest {
+        self.signals
+            .as_ref()
+            .map_or(SignalInterest::NONE, AttachmentSignalConfig::interest)
+    }
+
+    #[must_use]
+    pub fn is_visible_for(&self, snapshot: Option<&SystemSignalSnapshot>) -> bool {
+        let Some(signals) = &self.signals else {
+            return true;
+        };
+        if signals.when.is_none() {
+            return true;
+        }
+        snapshot.is_some_and(|snap| signals.is_visible(snap))
+    }
+
+    #[must_use]
+    pub fn evaluate_mount_delta(&self, snapshot: Option<&SystemSignalSnapshot>) -> MountSignalDelta {
+        match (&self.signals, snapshot) {
+            (Some(signals), Some(snap)) => signals.evaluate_mount_delta(snap),
+            _ => MountSignalDelta::default(),
+        }
+    }
 }
 
 /// Canonical assignment key for a `CursorKind` inside `Config::attachment_assignments`.
@@ -369,6 +412,7 @@ pub fn resolve_attachments_for_cursor(
                     motion_bindings: bindings,
                     cursor: def.cursor.clone(),
                     palette: pack.palette.clone(),
+                    signals: def.signals.clone(),
                 });
                 break;
             }
