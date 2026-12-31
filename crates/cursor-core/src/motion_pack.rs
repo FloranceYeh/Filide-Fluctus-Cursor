@@ -953,6 +953,9 @@ pub struct MotionDef {
     pub presets: Vec<MotionPreset>,
     #[serde(default)]
     pub channels: BTreeMap<MotionChannel, ChannelTrack>,
+    /// Optional per-part localized animation tracks keyed by `PackShape::part`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub part_tracks: BTreeMap<String, BTreeMap<MotionChannel, ChannelTrack>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlay_paths: Vec<OverlayPathSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1598,6 +1601,14 @@ impl MotionDef {
             emitter.validate()?;
             total_particles += emitter.count as usize;
         }
+        for (part, tracks) in &self.part_tracks {
+            if part.trim().is_empty() {
+                return Err(format!("motion '{}' has an empty part_tracks key", self.id));
+            }
+            for (channel, track) in tracks {
+                track.validate(*channel)?;
+            }
+        }
         if total_particles > MAX_EMITTER_PARTICLES_PER_MOTION {
             return Err(format!(
                 "motion '{}' exceeds max total emitter particles ({MAX_EMITTER_PARTICLES_PER_MOTION})",
@@ -2235,3 +2246,116 @@ impl PointerGestureDetector {
 #[cfg(test)]
 #[path = "tests/motion_pack.rs"]
 mod tests;
+
+/// Localized transform and style delta applied to shapes matching a `PackShape::part` label.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PartSample {
+    pub translate_x: f32,
+    pub translate_y: f32,
+    pub rotate_deg: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub opacity: f32,
+    pub stroke_scale: f32,
+    pub hue_shift_deg: f32,
+}
+
+impl Default for PartSample {
+    fn default() -> Self {
+        Self {
+            translate_x: 0.0,
+            translate_y: 0.0,
+            rotate_deg: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            opacity: 1.0,
+            stroke_scale: 1.0,
+            hue_shift_deg: 0.0,
+        }
+    }
+}
+
+impl PartSample {
+    /// Returns true when this sample leaves geometry and style unchanged.
+    pub fn is_identity(&self) -> bool {
+        self.translate_x.abs() < 1e-4
+            && self.translate_y.abs() < 1e-4
+            && self.rotate_deg.abs() < 1e-4
+            && (self.scale_x - 1.0).abs() < 1e-4
+            && (self.scale_y - 1.0).abs() < 1e-4
+            && (self.opacity - 1.0).abs() < 1e-4
+            && (self.stroke_scale - 1.0).abs() < 1e-4
+            && self.hue_shift_deg.abs() < 1e-4
+    }
+
+    /// Combines another localized delta on top of `self`.
+    pub fn combine(&mut self, other: Self) {
+        self.translate_x += other.translate_x;
+        self.translate_y += other.translate_y;
+        self.rotate_deg += other.rotate_deg;
+        self.scale_x *= other.scale_x;
+        self.scale_y *= other.scale_y;
+        self.opacity = (self.opacity * other.opacity).clamp(0.0, 1.0);
+        self.stroke_scale = (self.stroke_scale * other.stroke_scale).clamp(0.0, 8.0);
+        self.hue_shift_deg += other.hue_shift_deg;
+    }
+
+    /// Applies local scale, rotation, and translation to `point` around `pivot`.
+    pub fn apply_point(&self, point: glam::Vec2, pivot: glam::Vec2) -> glam::Vec2 {
+        let mut p = point - pivot;
+        p.x *= self.scale_x;
+        p.y *= self.scale_y;
+        if self.rotate_deg.abs() > 1e-4 {
+            let (s, c) = self.rotate_deg.to_radians().sin_cos();
+            p = glam::Vec2::new(p.x * c - p.y * s, p.x * s + p.y * c);
+        }
+        p + pivot + glam::Vec2::new(self.translate_x, self.translate_y)
+    }
+}
+
+impl MotionDef {
+    /// Samples the localized [`PartSample`] for `part` at normalized progress `u`.
+    pub fn sample_part(&self, part: &str, u: f32) -> Option<PartSample> {
+        let tracks = self.part_tracks.get(part)?;
+        let mut out = PartSample::default();
+        for (channel, track) in tracks {
+            let value = track.sample_normalized(u);
+            if !value.is_finite() {
+                continue;
+            }
+            match channel {
+                MotionChannel::TranslateAlong | MotionChannel::TranslateScreenX => {
+                    out.translate_x += value;
+                }
+                MotionChannel::TranslateAcross | MotionChannel::TranslateScreenY => {
+                    out.translate_y += value;
+                }
+                MotionChannel::RotateDeg => out.rotate_deg += value,
+                MotionChannel::ScaleUniform => {
+                    out.scale_x *= value;
+                    out.scale_y *= value;
+                }
+                MotionChannel::ScaleAlong => out.scale_x *= value,
+                MotionChannel::ScaleAcross => out.scale_y *= value,
+                MotionChannel::Opacity => out.opacity = (out.opacity * value).clamp(0.0, 1.0),
+                MotionChannel::StrokeScale => {
+                    out.stroke_scale = (out.stroke_scale * value).clamp(0.0, 8.0);
+                }
+                MotionChannel::HueShiftDeg => out.hue_shift_deg += value,
+                _ => {}
+            }
+        }
+        Some(out)
+    }
+
+    /// Samples all configured `part_tracks` entries at normalized progress `u`.
+    pub fn sample_all_parts(&self, u: f32) -> Vec<(String, PartSample)> {
+        self.part_tracks
+            .keys()
+            .filter_map(|part| {
+                let sample = self.sample_part(part, u)?;
+                (!sample.is_identity()).then(|| (part.clone(), sample))
+            })
+            .collect()
+    }
+}

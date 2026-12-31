@@ -472,6 +472,64 @@ pub struct PackShape {
     pub dash: Option<PackDash>,
     #[serde(default, skip_serializing_if = "InvertTarget::is_none")]
     pub invert: InvertTarget,
+    /// Optional semantic part label (e.g. `body`, `badge`, `eye_left`, `charm`)
+    /// targeted by `.ffmpack` `part_tracks` for localized animations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    /// Optional local pivot `[x, y]` for rotating/scaling this shape as a part.
+    /// Falls back to the shape's control-point bounding-box center when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<[f32; 2]>,
+}
+
+impl PackShape {
+    /// Resolves the shape's local pivot, falling back to its control-point bounding-box center.
+    pub fn resolved_pivot(&self) -> Vec2 {
+        if let Some([x, y]) = self.pivot {
+            if x.is_finite() && y.is_finite() {
+                return Vec2::new(x, y);
+            }
+        }
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut include = |x: f32, y: f32| {
+            if x.is_finite() && y.is_finite() {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        };
+        for &cmd in &self.cmds {
+            match cmd {
+                PackCmd::MoveTo { p: [x, y] } | PackCmd::LineTo { p: [x, y] } => include(x, y),
+                PackCmd::QuadTo {
+                    c: [cx, cy],
+                    p: [x, y],
+                } => {
+                    include(cx, cy);
+                    include(x, y);
+                }
+                PackCmd::CubicTo {
+                    c1: [c1x, c1y],
+                    c2: [c2x, c2y],
+                    p: [x, y],
+                } => {
+                    include(c1x, c1y);
+                    include(c2x, c2y);
+                    include(x, y);
+                }
+                PackCmd::Close => {}
+            }
+        }
+        if min_x.is_finite() && max_x.is_finite() && min_y.is_finite() && max_y.is_finite() {
+            Vec2::new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5)
+        } else {
+            Vec2::ZERO
+        }
+    }
 }
 
 /// Optional inline PNG bitmap entry for static `.cur` or frame-based `.ani` compatibility.

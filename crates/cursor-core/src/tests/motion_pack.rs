@@ -801,3 +801,60 @@ fn velocity_space_and_overlay_only_context_motion_validate() -> Result<(), Strin
     assert_eq!(pack.motions[1].overlay_paths.len(), 1);
     Ok(())
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn part_tracks_validate_and_sample() {
+    let raw = r#"{
+        "format_version": 3,
+        "name": "Part Test",
+        "version": "1.0.0",
+        "motions": [
+            {
+                "id": "badge-hop",
+                "name": "Badge Hop",
+                "applies_to": ["click"],
+                "part_tracks": {
+                    "badge": {
+                        "translate_screen_y": { "keys": [[0.0, 0.0], [1.0, -4.0]] },
+                        "opacity": { "keys": [[0.0, 1.0], [1.0, 0.5]] },
+                        "rotate_deg": { "keys": [[0.0, 0.0], [1.0, 90.0]] }
+                    }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(raw).expect("valid pack with part_tracks");
+    let m = &pack.motions[0];
+    let ps = m.sample_part("badge", 1.0).expect("badge sample");
+    assert!((ps.translate_y + 4.0).abs() < 1e-4);
+    assert!((ps.opacity - 0.5).abs() < 1e-4);
+    assert!((ps.rotate_deg - 90.0).abs() < 1e-4);
+    assert!(m.sample_part("missing", 1.0).is_none());
+
+    let rotated = ps.apply_point(glam::Vec2::new(11.0, 10.0), glam::Vec2::new(10.0, 10.0));
+    assert!((rotated.x - 10.0).abs() < 1e-4);
+    assert!((rotated.y - 7.0).abs() < 1e-4);
+
+    let shape = crate::PackShape {
+        cmds: vec![
+            crate::PackCmd::MoveTo { p: [2.0, 4.0] },
+            crate::PackCmd::LineTo { p: [6.0, 12.0] },
+        ],
+        fill: None,
+        stroke: None,
+        stroke_width: 1.0,
+        opacity: 1.0,
+        recolorable: true,
+        dash: None,
+        invert: crate::InvertTarget::None,
+        part: Some("badge".to_owned()),
+        pivot: None,
+    };
+    let pivot = shape.resolved_pivot();
+    assert!((pivot.x - 4.0).abs() < 1e-4);
+    assert!((pivot.y - 8.0).abs() < 1e-4);
+
+    let bad = raw.replace(r#""badge""#, r#""  ""#);
+    assert!(MotionPack::from_json_str(&bad).is_err());
+}

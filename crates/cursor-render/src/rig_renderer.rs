@@ -641,9 +641,21 @@ impl RigVectorRenderer {
         dirty_2x: &mut Option<[f32; 4]>,
     ) {
         for (index, shape) in cursor.shapes.iter().enumerate() {
+            let part_sample = shape
+                .part
+                .as_deref()
+                .map(|part| transform.part_sample(part))
+                .filter(|s| !s.is_identity());
+            let part_pivot = part_sample
+                .map(|_| shape.resolved_pivot())
+                .unwrap_or(Vec2::ZERO);
             let deform = |point| {
-                Self::deform_pt(point, rig, transform, is_radial)
-                    + offsets.offset(&cursor.rig_anchors, index, point, rig.hotspot)
+                let local_pt = match part_sample {
+                    Some(ps) => ps.apply_point(point, part_pivot),
+                    None => point,
+                };
+                Self::deform_pt(local_pt, rig, transform, is_radial)
+                    + offsets.offset(&cursor.rig_anchors, index, local_pt, rig.hotspot)
             };
             let mut pb = PathBuilder::new();
             for &cmd in &shape.cmds {
@@ -681,12 +693,23 @@ impl RigVectorRenderer {
             let Some(path) = pb.finish() else {
                 continue;
             };
-            let style = Style::resolve(self, shape, palette);
+            let mut style = Style::resolve(self, shape, palette);
+            let mut local_transform;
+            let draw_transform = if let Some(ps) = part_sample {
+                style.fill.alpha = (style.fill.alpha * ps.opacity).clamp(0.0, 1.0);
+                style.stroke.alpha = (style.stroke.alpha * ps.opacity).clamp(0.0, 1.0);
+                style.width *= ps.stroke_scale;
+                local_transform = *transform;
+                local_transform.motion_sample.hue_shift_deg += ps.hue_shift_deg;
+                &local_transform
+            } else {
+                transform
+            };
             style.draw(
                 pixmap,
                 invert_mask.as_deref_mut(),
                 &path,
-                transform,
+                draw_transform,
                 xf,
                 dirty_2x,
             );
@@ -1829,19 +1852,21 @@ impl CursorRenderer for RigVectorRenderer {
                     }
                 })
         };
-        let key = (!transform.has_screen_effects()).then(|| {
-            let mut pose: FrameTransform<'static> = FrameTransform {
-                trail: &[],
-                clicks: &[],
-                overlays: &[],
-                emitters: &[],
-                ..*transform
-            };
-            if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
-                pose.time_sec = 0.0;
-            }
-            (kind, pose)
-        });
+        let key =
+            (!transform.has_screen_effects() && transform.part_samples.is_empty()).then(|| {
+                let mut pose: FrameTransform<'static> = FrameTransform {
+                    trail: &[],
+                    clicks: &[],
+                    overlays: &[],
+                    emitters: &[],
+                    part_samples: &[],
+                    ..*transform
+                };
+                if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
+                    pose.time_sec = 0.0;
+                }
+                (kind, pose)
+            });
         if key.is_some() && self.last_pose == key {
             return Ok(());
         }

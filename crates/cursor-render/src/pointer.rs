@@ -14,6 +14,7 @@ pub struct PointerAnimator {
     clicks: Vec<ClickEffect>,
     overlays: Vec<ActiveOverlay>,
     emitters: Vec<ActiveEmitter>,
+    part_samples: Vec<(String, cursor_core::PartSample)>,
     inertia: VisualInertia,
     heading_angle: f32,
     heading_vel: f32,
@@ -386,6 +387,9 @@ impl PointerAnimator {
                         sign,
                         None,
                     );
+                    if !motion.part_tracks.is_empty() {
+                        self.part_samples.extend(motion.sample_all_parts(u));
+                    }
                     frame.apply_sample(sample, motion.pivot);
                 }
             } else {
@@ -430,6 +434,7 @@ impl PointerAnimator {
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
         frame.clicks = &self.clicks;
+        frame.part_samples = &self.part_samples;
         (frame, active)
     }
 
@@ -445,6 +450,7 @@ impl PointerAnimator {
         emitters: &mut Vec<ActiveEmitter>,
     ) {
         self.clicks.clear();
+        self.part_samples.clear();
         let click = &config.click_feedback;
         let gesture = &config.gestures;
         let energy = click.rebound_energy.clamp(0.0, 4.0) * 0.1;
