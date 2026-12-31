@@ -1,6 +1,6 @@
 use cursor_core::{
     cursor_kind_assignment_key, load_raw_attachment_packs, AttachmentAnchor, AttachmentEntry,
-    AttachmentLayer, AttachmentOffsetSpace, AttachmentProfile, CursorKind, MotionEventKind,
+    AttachmentLayer, AttachmentOffsetSpace, AttachmentProfile, MotionEventKind,
 };
 use eframe::egui;
 
@@ -13,17 +13,6 @@ use crate::widgets::{
 use crate::{
     AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
 };
-
-const ASSIGNABLE_KINDS: &[CursorKind] = &[
-    CursorKind::Normal,
-    CursorKind::Pointer,
-    CursorKind::Text,
-    CursorKind::Wait,
-    CursorKind::Progress,
-    CursorKind::Grab,
-    CursorKind::Grabbing,
-    CursorKind::NotAllowed,
-];
 
 fn slot_for_tabs(
     tab: AttachmentMotionTab,
@@ -731,17 +720,24 @@ impl SettingsApp {
                     .unwrap_or_else(|| key.to_owned())
             };
 
-            let mut targets: Vec<(String, String)> = ASSIGNABLE_KINDS
-                .iter()
-                .map(|&kind| {
-                    (
-                        cursor_kind_assignment_key(kind),
-                        cursor_kind_label(kind).to_owned(),
-                    )
-                })
-                .collect();
+            let grouped_kinds = self.preview_renderer.grouped_cursor_kinds(self.config.theme);
+            let mut targets: Vec<(String, String)> = Vec::new();
+            let mut seen_keys = std::collections::BTreeSet::new();
+            for (_source, kinds) in &grouped_kinds {
+                for &kind in kinds {
+                    let key = cursor_kind_assignment_key(kind);
+                    if seen_keys.insert(key.clone()) {
+                        targets.push((key, cursor_kind_label(kind).to_owned()));
+                    }
+                }
+            }
+            for (fp_key, fp_label) in &available_fps {
+                if seen_keys.insert(fp_key.clone()) {
+                    targets.push((fp_key.clone(), fp_label.clone()));
+                }
+            }
             for key in self.config.attachment_assignments.keys() {
-                if key.starts_with("fp:") {
+                if key.starts_with("fp:") && seen_keys.insert(key.clone()) {
                     targets.push((key.clone(), fp_label_for(key)));
                 }
             }
