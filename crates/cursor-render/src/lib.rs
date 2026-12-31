@@ -7,6 +7,7 @@ pub mod cursor_geometry;
 mod pointer;
 mod scene;
 pub use scene::{SceneAnimator, SceneFrame};
+pub mod fx_layer;
 pub mod overlay_surface;
 pub mod rig_renderer;
 pub mod transform;
@@ -16,6 +17,9 @@ pub use budget::{
     FrameBudgetTracker, FrameSample, PlatformCapabilitiesHint, PlatformDegradationPolicy,
 };
 pub use cache::GeometryCache;
+pub use fx_layer::{
+    coalesce_damage_rects, FxFramePlan, FxLayerPlanner, FxLayerPolicy, ScreenRect, MAX_DAMAGE_RECTS,
+};
 pub use overlay_surface::{
     compute_dpi_overlay_edge, edge_feather_alpha, estimate_frame_logical_radius,
     AdaptiveSurfaceSizer, OverlaySurfacePolicy, SURFACE_TIERS_LOGICAL,
