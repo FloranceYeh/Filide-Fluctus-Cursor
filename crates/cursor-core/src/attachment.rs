@@ -140,8 +140,7 @@ impl AttachmentDef {
         let has_signal_text = self
             .signals
             .as_ref()
-            .and_then(|s| s.text.as_ref())
-            .is_some();
+            .is_some_and(AttachmentSignalConfig::has_text);
         if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() && !has_signal_text {
             return Err(format!(
                 "attachment '{}' must define at least one shape, a bitmap, or a signal text overlay",
@@ -318,6 +317,17 @@ impl ResolvedAttachment {
         match (&self.signals, snapshot) {
             (Some(signals), Some(snap)) => signals.evaluate_mount_delta(snap),
             _ => MountSignalDelta::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn evaluate_part_samples(
+        &self,
+        snapshot: Option<&SystemSignalSnapshot>,
+    ) -> Vec<(String, crate::PartSample)> {
+        match (&self.signals, snapshot) {
+            (Some(signals), Some(snap)) => signals.evaluate_part_samples(snap),
+            _ => Vec::new(),
         }
     }
 }

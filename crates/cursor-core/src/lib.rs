@@ -64,8 +64,8 @@ pub use rig::{
 };
 pub use scroll::ScrollSpinner;
 pub use signals::{
-    AttachmentSignalConfig, BatterySignal, ImeMode, ImeSignal, MountSignalDelta, PerfSignal,
-    SignalBinding, SignalCondition, SignalInterest, SignalKey, SignalTarget, SignalTextOverlay,
+    AttachmentSignalConfig, BatterySignal, ImeMode, ImeSignal, MountSignalDelta, PartSignalRule, PerfSignal,
+    SignalBinding, SignalCondition, SignalInterest, SignalKey, SignalStateVariant, SignalTarget, SignalTextOverlay,
     SignalValue, SystemSignalSnapshot, TimeSignal,
 };
 pub use snapshot::{ButtonMask, CursorSnapshot};

@@ -1,7 +1,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::ColorRef;
+use crate::{ColorRef, PartSample};
 
 /// Bitmask-style struct indicating which system signal categories are actively needed.
 /// Used to lazily poll OS APIs only for signals referenced by enabled attachments.
@@ -498,6 +498,10 @@ fn default_clamp() -> bool {
 pub struct SignalBinding {
     pub signal: SignalKey,
     pub target: SignalTarget,
+    /// Optional `PackShape::part` name. When set, drives that shape around its own pivot
+    /// instead of transforming the whole attachment mount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
     #[serde(default = "default_in_range")]
     pub in_range: [f32; 2],
     pub out_range: [f32; 2],
@@ -521,6 +525,13 @@ impl SignalBinding {
     }
 
     pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
+        if let Some(part) = &self.part {
+            if part.trim().is_empty() {
+                return Err(format!(
+                    "attachment '{attachment_id}' signal binding part name must not be empty"
+                ));
+            }
+        }
         if !self.in_range.iter().all(|v| v.is_finite())
             || !self.out_range.iter().all(|v| v.is_finite())
         {
@@ -657,6 +668,52 @@ impl SignalTextOverlay {
     }
 }
 
+/// Per-part visibility rule inside a single multi-part attachment (e.g. charging bolt inside a battery HUD).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartSignalRule {
+    pub part: String,
+    pub when: SignalCondition,
+}
+
+impl PartSignalRule {
+    pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
+        if self.part.trim().is_empty() {
+            return Err(format!(
+                "attachment '{attachment_id}' part_rule part name must not be empty"
+            ));
+        }
+        self.when.validate(attachment_id)
+    }
+}
+
+/// Conditional text/style override evaluated in order inside a single attachment
+/// (e.g. switching one IME badge between `A` / `EN` / `中` and background colors).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignalStateVariant {
+    pub when: SignalCondition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<SignalTextOverlay>,
+}
+
+impl SignalStateVariant {
+    #[must_use]
+    pub fn interest(&self) -> SignalInterest {
+        let mut out = self.when.interest();
+        if let Some(text) = &self.text {
+            out = out.union(text.interest());
+        }
+        out
+    }
+
+    pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
+        self.when.validate(attachment_id)?;
+        if let Some(text) = &self.text {
+            text.validate(attachment_id)?;
+        }
+        Ok(())
+    }
+}
+
 /// Optional declarative system-signal behavior attached to an [`AttachmentDef`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AttachmentSignalConfig {
@@ -664,11 +721,20 @@ pub struct AttachmentSignalConfig {
     pub when: Option<SignalCondition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bindings: Vec<SignalBinding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part_rules: Vec<PartSignalRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<SignalStateVariant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<SignalTextOverlay>,
 }
 
 impl AttachmentSignalConfig {
+    #[must_use]
+    pub fn has_text(&self) -> bool {
+        self.text.is_some() || self.variants.iter().any(|v| v.text.is_some())
+    }
+
     #[must_use]
     pub fn interest(&self) -> SignalInterest {
         let mut out = self
@@ -677,6 +743,12 @@ impl AttachmentSignalConfig {
             .map_or(SignalInterest::NONE, SignalCondition::interest);
         for binding in &self.bindings {
             out = out.union(binding.signal.interest());
+        }
+        for rule in &self.part_rules {
+            out = out.union(rule.when.interest());
+        }
+        for variant in &self.variants {
+            out = out.union(variant.interest());
         }
         if let Some(text) = &self.text {
             out = out.union(text.interest());
@@ -691,10 +763,28 @@ impl AttachmentSignalConfig {
             .is_none_or(|cond| cond.evaluate(snapshot))
     }
 
+    /// Resolves the active text pill overlay: first matching `variant` with `text`,
+    /// falling back to the base `self.text`.
+    #[must_use]
+    pub fn resolve_text_overlay(&self, snapshot: &SystemSignalSnapshot) -> Option<&SignalTextOverlay> {
+        for variant in &self.variants {
+            if variant.when.evaluate(snapshot) {
+                if let Some(text) = &variant.text {
+                    return Some(text);
+                }
+            }
+        }
+        self.text.as_ref()
+    }
+
+    /// Evaluates mount-level bindings (`part.is_none()`) applied to the entire attachment.
     #[must_use]
     pub fn evaluate_mount_delta(&self, snapshot: &SystemSignalSnapshot) -> MountSignalDelta {
         let mut delta = MountSignalDelta::default();
         for binding in &self.bindings {
+            if binding.part.is_some() {
+                continue;
+            }
             let Some(val) = binding.evaluate(snapshot) else {
                 continue;
             };
@@ -709,12 +799,63 @@ impl AttachmentSignalConfig {
         delta
     }
 
+    /// Evaluates per-part bindings (`part.is_some()`) and `part_rules` into `PartSample` entries.
+    #[must_use]
+    pub fn evaluate_part_samples(&self, snapshot: &SystemSignalSnapshot) -> Vec<(String, PartSample)> {
+        let mut samples: Vec<(String, PartSample)> = Vec::new();
+        let get_or_insert = |list: &mut Vec<(String, PartSample)>, name: &str| -> usize {
+            if let Some(idx) = list.iter().position(|(n, _)| n == name) {
+                idx
+            } else {
+                list.push((name.to_owned(), PartSample::default()));
+                list.len() - 1
+            }
+        };
+
+        for rule in &self.part_rules {
+            let idx = get_or_insert(&mut samples, &rule.part);
+            if !rule.when.evaluate(snapshot) {
+                samples[idx].1.opacity = 0.0;
+            }
+        }
+
+        for binding in &self.bindings {
+            let Some(part_name) = binding.part.as_deref() else {
+                continue;
+            };
+            let Some(val) = binding.evaluate(snapshot) else {
+                continue;
+            };
+            let idx = get_or_insert(&mut samples, part_name);
+            let s = &mut samples[idx].1;
+            match binding.target {
+                SignalTarget::RotationDeg => s.rotate_deg += val,
+                SignalTarget::Scale => {
+                    let f = val.max(0.05);
+                    s.scale_x *= f;
+                    s.scale_y *= f;
+                }
+                SignalTarget::Opacity => s.opacity *= val.clamp(0.0, 1.0),
+                SignalTarget::OffsetX => s.translate_x += val,
+                SignalTarget::OffsetY => s.translate_y += val,
+            }
+        }
+
+        samples
+    }
+
     pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
         if let Some(when) = &self.when {
             when.validate(attachment_id)?;
         }
         for binding in &self.bindings {
             binding.validate(attachment_id)?;
+        }
+        for rule in &self.part_rules {
+            rule.validate(attachment_id)?;
+        }
+        for variant in &self.variants {
+            variant.validate(attachment_id)?;
         }
         if let Some(text) = &self.text {
             text.validate(attachment_id)?;
@@ -815,6 +956,7 @@ mod tests {
             bindings: vec![
                 SignalBinding {
                     signal: SignalKey::TimeMinute,
+                    part: None,
                     target: SignalTarget::RotationDeg,
                     in_range: [0.0, 1.0],
                     out_range: [0.0, 360.0],
@@ -822,6 +964,7 @@ mod tests {
                 },
                 SignalBinding {
                     signal: SignalKey::BatteryPercent,
+                    part: None,
                     target: SignalTarget::Scale,
                     in_range: [0.0, 1.0],
                     out_range: [0.5, 1.5],
@@ -876,5 +1019,106 @@ mod tests {
                 ..SignalInterest::NONE
             }
         ));
+    }
+
+    #[test]
+    fn single_attachment_drives_clock_hands_battery_parts_and_ime_variants() {
+        let mut snap = sample_snapshot();
+        let clock_cfg = AttachmentSignalConfig {
+            bindings: vec![
+                SignalBinding {
+                    signal: SignalKey::TimeHour12,
+                    part: Some("hour_hand".to_owned()),
+                    target: SignalTarget::RotationDeg,
+                    in_range: [0.0, 1.0],
+                    out_range: [0.0, 360.0],
+                    clamp: true,
+                },
+                SignalBinding {
+                    signal: SignalKey::TimeMinute,
+                    part: Some("minute_hand".to_owned()),
+                    target: SignalTarget::RotationDeg,
+                    in_range: [0.0, 1.0],
+                    out_range: [0.0, 360.0],
+                    clamp: true,
+                },
+            ],
+            part_rules: vec![PartSignalRule {
+                part: "charging_bolt".to_owned(),
+                when: SignalCondition::Eq {
+                    signal: SignalKey::BatteryCharging,
+                    value: SignalValue::Bool(true),
+                },
+            }],
+            ..Default::default()
+        };
+        // Mount delta stays neutral because bindings target individual parts
+        assert_eq!(clock_cfg.evaluate_mount_delta(&snap).rotation_deg, 0.0);
+        let parts = clock_cfg.evaluate_part_samples(&snap);
+        let hour = parts.iter().find(|(n, _)| n == "hour_hand").unwrap().1;
+        let minute = parts.iter().find(|(n, _)| n == "minute_hand").unwrap().1;
+        let bolt = parts.iter().find(|(n, _)| n == "charging_bolt").unwrap().1;
+        assert!((hour.rotate_deg - 75.125).abs() < 0.05);
+        assert!((minute.rotate_deg - 181.5).abs() < 0.05);
+        assert_eq!(bolt.opacity, 1.0);
+
+        snap.battery.charging = false;
+        let parts2 = clock_cfg.evaluate_part_samples(&snap);
+        let bolt2 = parts2.iter().find(|(n, _)| n == "charging_bolt").unwrap().1;
+        assert_eq!(bolt2.opacity, 0.0);
+
+        // Single IME badge switches text & color via variants
+        let ime_cfg = AttachmentSignalConfig {
+            variants: vec![
+                SignalStateVariant {
+                    when: SignalCondition::Eq {
+                        signal: SignalKey::ImeCapsLock,
+                        value: SignalValue::Bool(true),
+                    },
+                    text: Some(SignalTextOverlay {
+                        template: "A".to_owned(),
+                        offset: [0.0, 0.0],
+                        size: 7.0,
+                        color: ColorRef::Rgb([255, 255, 255]),
+                        bg_color: Some(ColorRef::Rgb([217, 119, 6])),
+                        padding: 2.0,
+                        radius: 3.0,
+                        bold: true,
+                    }),
+                },
+                SignalStateVariant {
+                    when: SignalCondition::Eq {
+                        signal: SignalKey::ImeMode,
+                        value: SignalValue::Text("ascii".to_owned()),
+                    },
+                    text: Some(SignalTextOverlay {
+                        template: "EN".to_owned(),
+                        offset: [0.0, 0.0],
+                        size: 6.5,
+                        color: ColorRef::Rgb([255, 255, 255]),
+                        bg_color: Some(ColorRef::Rgb([71, 85, 105])),
+                        padding: 2.0,
+                        radius: 3.0,
+                        bold: true,
+                    }),
+                },
+            ],
+            text: Some(SignalTextOverlay {
+                template: "{ime.badge}".to_owned(),
+                offset: [0.0, 0.0],
+                size: 7.5,
+                color: ColorRef::Rgb([255, 255, 255]),
+                bg_color: Some(ColorRef::Rgb([103, 80, 164])),
+                padding: 2.0,
+                radius: 3.0,
+                bold: true,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(ime_cfg.resolve_text_overlay(&snap).unwrap().resolve_text(&snap), "中");
+        snap.ime = ImeSignal::new("en", ImeMode::Ascii, false);
+        assert_eq!(ime_cfg.resolve_text_overlay(&snap).unwrap().resolve_text(&snap), "EN");
+        snap.ime = ImeSignal::new("zh", ImeMode::Native, true);
+        assert_eq!(ime_cfg.resolve_text_overlay(&snap).unwrap().resolve_text(&snap), "A");
     }
 }
