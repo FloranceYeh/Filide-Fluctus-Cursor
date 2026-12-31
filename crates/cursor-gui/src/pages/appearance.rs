@@ -700,7 +700,98 @@ impl SettingsApp {
                 }
             });
 
-            ui.add_space(10.0);
+            if let Some((path, preset_n)) = top_preset_entry {
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if chip_button(ui, false, "套用整套预设", tokens)
+                        .on_hover_text(format!(
+                            "将当前顶层动效包的 {preset_n} 个槽位预设一键绑定并开启对应开关"
+                        ))
+                        .clicked()
+                    {
+                        apply_preset_path = Some(path);
+                    }
+                });
+            }
+            if let Some(preset_path) = apply_preset_path {
+                match cursor_core::MotionPack::from_file(&preset_path) {
+                    Ok(pack) => {
+                        let path_str = preset_path.to_string_lossy().into_owned();
+                        enable_motion_pack(&mut self.config, path_str);
+                        let applied = apply_motion_pack_presets(&mut self.config, &pack);
+                        let active = self.config.active_motion_pack_paths();
+                        let (reg, _) = load_motion_registry_paths_for_gui(&active);
+                        self.motion_registry = reg;
+                        self.status_text = format!(
+                            "已套用「{}」的 {applied} 个槽位预设并开启对应开关",
+                            pack.name
+                        );
+                        self.dirty = true;
+                    }
+                    Err(err) => {
+                        self.status_text = format!("套用动效包预设失败：{err}");
+                    }
+                }
+            }
+
+            ui.add_space(8.0);
+            let move_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Move)
+                .len();
+            let switch_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Switch)
+                .len();
+            let click_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Click)
+                .len();
+            let scroll_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Scroll)
+                .len();
+            let context_n = self
+                .motion_registry
+                .motions_for(MotionEventKind::Context)
+                .len();
+            let (active_motion_label, active_motion_ver) = self
+                .config
+                .motion_pack_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|p| {
+                    self.installed_motion_packs
+                        .iter()
+                        .find(|e| {
+                            e.path
+                                .as_deref()
+                                .is_some_and(|ep| ep.to_string_lossy() == p)
+                        })
+                        .map(|e| (e.name.as_str(), e.version.as_str()))
+                        .or_else(|| {
+                            Path::new(p)
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .map(|s| (s, "1.0.0"))
+                        })
+                })
+                .unwrap_or(("Fluctus Motion", "1.0.0"));
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!(
+                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n} · 状态动画 {context_n}）"
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
+        });
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
                 field_label(ui, "挂件包 (.ffapack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -717,7 +808,7 @@ impl SettingsApp {
                     }
                     if chip_button(ui, false, "导入挂件包", tokens).clicked() {
                         if let Some(selected) =
-                            self.pick_file(cursor_platform::FileDialogKind::CursorPack)
+                            self.pick_file(cursor_platform::FileDialogKind::AttachmentPack)
                         {
                             match import_attachment_pack_file(&selected, &self.packs_dir) {
                                 Ok((dest, pack)) => {
@@ -854,95 +945,6 @@ impl SettingsApp {
                     }
                 });
             }
-
-            if let Some((path, preset_n)) = top_preset_entry {
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    if chip_button(ui, false, "套用整套预设", tokens)
-                        .on_hover_text(format!(
-                            "将当前顶层动效包的 {preset_n} 个槽位预设一键绑定并开启对应开关"
-                        ))
-                        .clicked()
-                    {
-                        apply_preset_path = Some(path);
-                    }
-                });
-            }
-            if let Some(preset_path) = apply_preset_path {
-                match cursor_core::MotionPack::from_file(&preset_path) {
-                    Ok(pack) => {
-                        let path_str = preset_path.to_string_lossy().into_owned();
-                        enable_motion_pack(&mut self.config, path_str);
-                        let applied = apply_motion_pack_presets(&mut self.config, &pack);
-                        let active = self.config.active_motion_pack_paths();
-                        let (reg, _) = load_motion_registry_paths_for_gui(&active);
-                        self.motion_registry = reg;
-                        self.status_text = format!(
-                            "已套用「{}」的 {applied} 个槽位预设并开启对应开关",
-                            pack.name
-                        );
-                        self.dirty = true;
-                    }
-                    Err(err) => {
-                        self.status_text = format!("套用动效包预设失败：{err}");
-                    }
-                }
-            }
-
-            ui.add_space(8.0);
-            let move_n = self
-                .motion_registry
-                .motions_for(MotionEventKind::Move)
-                .len();
-            let switch_n = self
-                .motion_registry
-                .motions_for(MotionEventKind::Switch)
-                .len();
-            let click_n = self
-                .motion_registry
-                .motions_for(MotionEventKind::Click)
-                .len();
-            let scroll_n = self
-                .motion_registry
-                .motions_for(MotionEventKind::Scroll)
-                .len();
-            let context_n = self
-                .motion_registry
-                .motions_for(MotionEventKind::Context)
-                .len();
-            let (active_motion_label, active_motion_ver) = self
-                .config
-                .motion_pack_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .and_then(|p| {
-                    self.installed_motion_packs
-                        .iter()
-                        .find(|e| {
-                            e.path
-                                .as_deref()
-                                .is_some_and(|ep| ep.to_string_lossy() == p)
-                        })
-                        .map(|e| (e.name.as_str(), e.version.as_str()))
-                        .or_else(|| {
-                            Path::new(p)
-                                .file_stem()
-                                .and_then(|s| s.to_str())
-                                .map(|s| (s, "1.0.0"))
-                        })
-                })
-                .unwrap_or(("Fluctus Motion", "1.0.0"));
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(format!(
-                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n} · 状态动画 {context_n}）"
-                    ))
-                    .size(11.5)
-                    .color(tokens.on_surface_variant),
-                )
-                .wrap(),
-            );
         });
     }
 }

@@ -484,6 +484,8 @@ impl SettingsApp {
         let installed_packs = scan_packs_dir(&packs_dir);
         let installed_motion_packs = scan_motion_packs_dir(&packs_dir);
         let installed_attachment_packs = scan_attachment_packs_dir(&packs_dir);
+        let attachment_packs =
+            cursor_core::load_raw_attachment_packs(&config.enabled_attachment_packs);
         let theme_for_preview = config.theme;
         let mut preview_renderer =
             RigVectorRenderer::new(preview::FRAME_SIZE, preview::FRAME_SIZE, theme_for_preview)?;
@@ -572,7 +574,7 @@ impl SettingsApp {
             preview_scene,
             preview_input: preview::PreviewInput::default(),
             preview_texture: None,
-            attachment_packs: Vec::new(),
+            attachment_packs,
             attachment_page_tab: AttachmentPageTab::Configure,
             attachment_motion_tab: AttachmentMotionTab::Move,
             attachment_event_sub_tab: ButtonEventSubTab::Click,

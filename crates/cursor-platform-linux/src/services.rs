@@ -126,6 +126,7 @@ fn dialog_meta(kind: FileDialogKind) -> (&'static str, &'static str, bool) {
     let (title, ext) = match kind {
         FileDialogKind::CursorPack => ("Fluctus Cursor Pack", "ffcpack"),
         FileDialogKind::MotionPack => ("Fluctus Motion Pack", "ffmpack"),
+        FileDialogKind::AttachmentPack => ("Fluctus Attachment Pack", "ffapack"),
         FileDialogKind::FingerprintImport | FileDialogKind::FingerprintExport => {
             ("Fingerprint JSON", "json")
         }
