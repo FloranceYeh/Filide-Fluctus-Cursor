@@ -319,8 +319,32 @@ impl RigVectorRenderer {
                     cursor_core::RigOffsets::default(),
                 )
             };
+            let signal_parts = att.evaluate_part_samples(transform.signals.as_ref());
+            let mut merged_parts: Vec<(String, cursor_core::PartSample)>;
+            let effective_parts = if signal_parts.is_empty() {
+                owned_parts
+            } else if owned_parts.is_empty() {
+                signal_parts.as_slice()
+            } else {
+                merged_parts = owned_parts.to_vec();
+                for (name, sp) in signal_parts {
+                    if let Some((_, existing)) = merged_parts.iter_mut().find(|(n, _)| n == &name) {
+                        existing.translate_x += sp.translate_x;
+                        existing.translate_y += sp.translate_y;
+                        existing.rotate_deg += sp.rotate_deg;
+                        existing.scale_x *= sp.scale_x;
+                        existing.scale_y *= sp.scale_y;
+                        existing.opacity *= sp.opacity;
+                        existing.stroke_scale *= sp.stroke_scale;
+                        existing.hue_shift_deg += sp.hue_shift_deg;
+                    } else {
+                        merged_parts.push((name, sp));
+                    }
+                }
+                merged_parts.as_slice()
+            };
             let att_transform = FrameTransform {
-                part_samples: owned_parts,
+                part_samples: effective_parts,
                 rig_offsets: att_rig_offsets,
                 ..att_transform
             };
@@ -364,7 +388,7 @@ impl RigVectorRenderer {
                 );
             }
             if let (Some(sig_cfg), Some(snap)) = (&att.signals, transform.signals.as_ref()) {
-                if let Some(text_spec) = &sig_cfg.text {
+                if let Some(text_spec) = sig_cfg.resolve_text_overlay(snap) {
                     let rendered = text_spec.resolve_text(snap);
                     if !rendered.is_empty() {
                         let fg_rgb = self.resolve_color(&text_spec.color, &att.palette, true);
