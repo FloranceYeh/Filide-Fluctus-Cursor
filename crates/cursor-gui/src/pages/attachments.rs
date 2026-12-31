@@ -6,7 +6,7 @@ use eframe::egui;
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, chip_button, chip_button_enabled, cursor_kind_label, field_label, group_motions_by_source,
+    animation_header, chip_button, cursor_kind_label, dashed_collapsible_chip_box, dashed_collapsible_multi_chip_box, field_label, group_motions_by_source, MultiChipItem,
     outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
     section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
@@ -264,28 +264,42 @@ impl SettingsApp {
                         });
                     }
                 }
-                if let Some((def_id, _, def_mount)) = available_defs.first() {
-                    if outlined_action_button(
-                        ui,
-                        "添加挂件",
-                        egui::vec2(78.0, 26.0),
-                        13,
-                        tokens,
-                        true,
-                    )
-                    .clicked()
-                    {
+            });
+            ui.add_space(6.0);
+            section_caption(ui, "点击挂件添加到当前配置（按挂件包分组）", tokens);
+            ui.add_space(2.0);
+            for (pack_idx, pack) in self.attachment_packs.iter().enumerate() {
+                let pack_items: Vec<(usize, &str)> = pack
+                    .attachments
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| a.cursor.bitmap.is_none())
+                    .map(|(idx, a)| (idx, a.display_name()))
+                    .collect();
+                if pack_items.is_empty() {
+                    continue;
+                }
+                if let Some(clicked_att_idx) = dashed_collapsible_chip_box(
+                    ui,
+                    &format!("att_add_pack_{pack_idx}_{}", pack.name),
+                    &pack_items,
+                    None,
+                    &pack.name,
+                    tokens,
+                ) {
+                    if let Some(def) = pack.attachments.get(clicked_att_idx) {
                         profile.entries.push(AttachmentEntry {
-                            attachment_id: def_id.clone(),
+                            attachment_id: def.id.clone(),
                             enabled: true,
-                            mount: *def_mount,
+                            mount: def.mount,
                             motion_bindings: Default::default(),
                         });
                         self.selected_attachment_entry_idx = profile.entries.len() - 1;
                         changed = true;
                     }
                 }
-            });
+                ui.add_space(4.0);
+            }
             if let Some(idx) = remove_entry_idx {
                 profile.entries.remove(idx);
                 self.selected_attachment_entry_idx = self
@@ -300,25 +314,6 @@ impl SettingsApp {
             let Some(entry) = profile.entries.get_mut(self.selected_attachment_entry_idx) else {
                 return;
             };
-            ui.add_space(6.0);
-            egui::ComboBox::from_id_salt("att_entry_def_combo")
-                .selected_text(
-                    available_defs
-                        .iter()
-                        .find(|(id, _, _)| id == &entry.attachment_id)
-                        .map(|(_, l, _)| l.clone())
-                        .unwrap_or_else(|| entry.attachment_id.clone()),
-                )
-                .show_ui(ui, |ui| {
-                    for (def_id, label, _) in &available_defs {
-                        if ui
-                            .selectable_value(&mut entry.attachment_id, def_id.clone(), label)
-                            .changed()
-                        {
-                            changed = true;
-                        }
-                    }
-                });
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
@@ -651,6 +646,9 @@ impl SettingsApp {
                     );
                 }
             }
+            if self.attachment_motion_tab == AttachmentMotionTab::Context {
+                self.render_context_test_strip(ui, tokens);
+            }
         });
 
         changed
@@ -723,74 +721,135 @@ impl SettingsApp {
             let grouped_kinds = self.preview_renderer.grouped_cursor_kinds(self.config.theme);
             let mut targets: Vec<(String, String)> = Vec::new();
             let mut seen_keys = std::collections::BTreeSet::new();
-            for (_source, kinds) in &grouped_kinds {
+            let mut cursor_groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
+            for (source, kinds) in &grouped_kinds {
+                let mut entries: Vec<(String, String)> = Vec::new();
                 for &kind in kinds {
                     let key = cursor_kind_assignment_key(kind);
+                    let label = cursor_kind_label(kind).to_owned();
                     if seen_keys.insert(key.clone()) {
-                        targets.push((key, cursor_kind_label(kind).to_owned()));
+                        targets.push((key.clone(), label.clone()));
+                        entries.push((key, label));
                     }
                 }
+                if !entries.is_empty() {
+                    cursor_groups.push((source.clone(), entries));
+                }
             }
+            let mut fp_entries: Vec<(String, String)> = Vec::new();
             for (fp_key, fp_label) in &available_fps {
                 if seen_keys.insert(fp_key.clone()) {
                     targets.push((fp_key.clone(), fp_label.clone()));
+                    fp_entries.push((fp_key.clone(), fp_label.clone()));
                 }
             }
             for key in self.config.attachment_assignments.keys() {
                 if key.starts_with("fp:") && seen_keys.insert(key.clone()) {
-                    targets.push((key.clone(), fp_label_for(key)));
+                    let label = fp_label_for(key);
+                    targets.push((key.clone(), label.clone()));
+                    fp_entries.push((key.clone(), label));
                 }
             }
 
-            let mut remove_fp: Option<String> = None;
-            ui.horizontal_wrapped(|ui| {
-                for (key, label) in &targets {
-                    let owner_id = self
-                        .config
-                        .attachment_assignments
-                        .get(key)
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty());
-                    let is_mine = owner_id == Some(current_pid.as_str());
-                    let other_owner_name = owner_id
-                        .filter(|id| *id != current_pid.as_str())
-                        .and_then(|id| {
-                            self.config
-                                .attachment_profiles
-                                .iter()
-                                .find(|p| p.id == id)
-                                .map(|p| p.name.as_str())
-                        });
-                    let occupied_by_other = other_owner_name.is_some();
+            let assignments = &self.config.attachment_assignments;
+            let profiles = &self.config.attachment_profiles;
+            let build_chip_items = |entries: &[(String, String)]| -> Vec<(String, bool, bool, Option<String>)> {
+                entries
+                    .iter()
+                    .map(|(key, _)| {
+                        let owner_id = assignments
+                            .get(key)
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty());
+                        let is_mine = owner_id == Some(current_pid.as_str());
+                        let other_owner_name = owner_id
+                            .filter(|id| *id != current_pid.as_str())
+                            .and_then(|id| {
+                                profiles
+                                    .iter()
+                                    .find(|p| p.id == id)
+                                    .map(|p| p.name.as_str())
+                            });
+                        let occupied_by_other = other_owner_name.is_some();
+                        let hint = other_owner_name.map(|n| format!("已被「{n}」占用"));
+                        (key.clone(), is_mine, !occupied_by_other, hint)
+                    })
+                    .collect()
+            };
 
-                    let resp =
-                        chip_button_enabled(ui, is_mine, !occupied_by_other, label, tokens);
-                    let resp = if let Some(other_name) = other_owner_name {
-                        resp.on_disabled_hover_text(format!("已被「{other_name}」占用"))
-                    } else {
-                        resp
-                    };
-                    if resp.clicked() {
-                        if is_mine {
-                            self.config.attachment_assignments.remove(key);
-                        } else {
-                            self.config
-                                .attachment_assignments
-                                .insert(key.clone(), current_pid.clone());
-                        }
-                        changed = true;
-                    }
-                    if key.starts_with("fp:") && !occupied_by_other {
-                        let fk = key.clone();
-                        resp.context_menu(|ui| {
-                            if ui.button("删除指纹规则").clicked() {
-                                remove_fp = Some(fk.clone());
-                                ui.close_menu();
-                            }
-                        });
+            let mut toggle_key: Option<(String, bool)> = None;
+            let mut remove_fp: Option<String> = None;
+
+            for (source, entries) in &cursor_groups {
+                let meta = build_chip_items(entries);
+                let items: Vec<MultiChipItem<'_>> = entries
+                    .iter()
+                    .zip(meta.iter())
+                    .map(|((_, label), (_, selected, enabled, hint))| MultiChipItem {
+                        label: label.as_str(),
+                        selected: *selected,
+                        enabled: *enabled,
+                        disabled_hint: hint.clone(),
+                    })
+                    .collect();
+                let (clicked, _) = dashed_collapsible_multi_chip_box(
+                    ui,
+                    &format!("att_apply_cursor_group_{source}"),
+                    &items,
+                    &format!("来源：{source}"),
+                    tokens,
+                );
+                if let Some(idx) = clicked {
+                    toggle_key = Some((meta[idx].0.clone(), meta[idx].1));
+                }
+                ui.add_space(6.0);
+            }
+
+            if fp_entries.is_empty() {
+                section_caption(
+                    ui,
+                    "自定义指纹：暂无可绑定的指纹映射（请先在「指纹映射」页面添加）",
+                    tokens,
+                );
+            } else {
+                let meta = build_chip_items(&fp_entries);
+                let items: Vec<MultiChipItem<'_>> = fp_entries
+                    .iter()
+                    .zip(meta.iter())
+                    .map(|((_, label), (_, selected, enabled, hint))| MultiChipItem {
+                        label: label.as_str(),
+                        selected: *selected,
+                        enabled: *enabled,
+                        disabled_hint: hint.clone(),
+                    })
+                    .collect();
+                let (clicked, right_clicked) = dashed_collapsible_multi_chip_box(
+                    ui,
+                    "att_apply_custom_fingerprints",
+                    &items,
+                    "自定义指纹（右键可解绑）",
+                    tokens,
+                );
+                if let Some(idx) = clicked {
+                    toggle_key = Some((meta[idx].0.clone(), meta[idx].1));
+                }
+                if let Some(idx) = right_clicked {
+                    if meta[idx].2 {
+                        remove_fp = Some(meta[idx].0.clone());
                     }
                 }
-            });
+            }
+
+            if let Some((key, is_mine)) = toggle_key {
+                if is_mine {
+                    self.config.attachment_assignments.remove(&key);
+                } else {
+                    self.config
+                        .attachment_assignments
+                        .insert(key, current_pid.clone());
+                }
+                changed = true;
+            }
             if let Some(fk) = remove_fp {
                 self.config.attachment_assignments.remove(&fk);
                 changed = true;
@@ -867,39 +926,6 @@ impl SettingsApp {
                 }
             });
 
-            ui.add_space(10.0);
-            field_label(ui, "添加指纹映射规则", tokens);
-            let unassigned_fps: Vec<(String, String)> = available_fps
-                .into_iter()
-                .filter(|(k, _)| {
-                    self.config
-                        .attachment_assignments
-                        .get(k)
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .is_none()
-                })
-                .collect();
-            if unassigned_fps.is_empty() {
-                section_caption(
-                    ui,
-                    "暂无可添加的指纹映射（请先在「指纹映射」页面添加）",
-                    tokens,
-                );
-            } else {
-                egui::ComboBox::from_id_salt("att_add_existing_fp_combo")
-                    .selected_text("选择已有指纹映射…")
-                    .show_ui(ui, |ui| {
-                        for (key, label) in unassigned_fps {
-                            if ui.selectable_label(false, label).clicked() {
-                                self.config
-                                    .attachment_assignments
-                                    .insert(key, current_pid.clone());
-                                changed = true;
-                            }
-                        }
-                    });
-            }
         });
 
         ui.add_space(10.0);

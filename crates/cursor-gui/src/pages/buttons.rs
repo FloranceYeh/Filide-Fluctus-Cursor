@@ -768,7 +768,7 @@ impl SettingsApp {
         }
     }
 
-    fn render_context_test_strip(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
+    pub(crate) fn render_context_test_strip(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         if !self.context_state_tab.needs_test_strip() {
             return;
         }
