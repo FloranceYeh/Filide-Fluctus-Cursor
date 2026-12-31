@@ -178,6 +178,15 @@ def draw_ffmpack_icon():
 
 
 
+def four_point_star(cx, cy, r_outer, r_inner):
+    pts = []
+    for i in range(8):
+        angle = math.radians(i * 45.0 - 90.0)
+        r = r_outer if i % 2 == 0 else r_inner
+        pts.append((cx + math.cos(angle) * r, cy + math.sin(angle) * r))
+    return pts
+
+
 def draw_ffapack_icon():
     img = make_folder_base(
         back_fill=(221, 214, 254, 255),     # violet-200
@@ -189,42 +198,36 @@ def draw_ffapack_icon():
     )
     d = ImageDraw.Draw(img)
 
-    # Subtle 3-dot attachment pack accent in upper-left
-    dot_col = (124, 58, 237, 65)
-    for cx, cy in [(226, 454), (274, 454), (226, 502)]:
-        d.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], fill=dot_col)
-
-    # Soft violet offset backing behind the main cursor
-    shadow_pts = filide_cursor_pts(532, 656, 290, angle_deg=-4.0)
+    # Soft violet offset backing (exact same cursor position & scale as ffcpack)
+    shadow_pts = filide_cursor_pts(534, 622, 345, angle_deg=-4.0)
     d.polygon(shadow_pts, fill=(196, 181, 253, 185))
 
-    # Matching rounded triangular floating cat-ear attachments hovering above the cursor
-    ear_left = rounded_poly(
-        [(392, 514), (420, 408), (492, 488)],
-        radii=[22, 26, 22],
-        steps=24,
-    )
-    ear_right = rounded_poly(
-        [(522, 492), (598, 412), (620, 518)],
-        radii=[22, 26, 22],
-        steps=24,
-    )
-    ear_left_shadow = [(x + 12, y + 10) for x, y in ear_left]
-    ear_right_shadow = [(x + 12, y + 10) for x, y in ear_right]
-    d.polygon(ear_left_shadow, fill=(196, 181, 253, 175))
-    d.polygon(ear_right_shadow, fill=(196, 181, 253, 175))
-
-    for ear_pts in (ear_left, ear_right):
-        d.polygon(ear_pts, fill=(255, 255, 255, 255))
-        smooth_closed_stroke(d, ear_pts, (124, 58, 237, 255), width=28)
-
-    # Crisp centered Filide Cursor silhouette (same base geometry as ffcpack)
-    main_pts = filide_cursor_pts(512, 640, 290, angle_deg=-4.0)
+    # Crisp centered Filide Cursor silhouette (matches ffcpack)
+    main_pts = filide_cursor_pts(512, 604, 345, angle_deg=-4.0)
     d.polygon(main_pts, fill=(255, 255, 255, 255))
-    smooth_closed_stroke(d, main_pts, (124, 58, 237, 255), width=34)
+    smooth_closed_stroke(d, main_pts, (124, 58, 237, 255), width=36)
+
+    # Bottom-left 4-point star attachment accent
+    star_pts = four_point_star(276, 704, 68, 22)
+    star_shadow = [(x + 8, y + 8) for x, y in star_pts]
+    d.polygon(star_shadow, fill=(196, 181, 253, 175))
+    d.polygon(star_pts, fill=(255, 255, 255, 255))
+    smooth_closed_stroke(d, star_pts, (124, 58, 237, 255), width=20)
+
+    # Top-right small circle attachment accent
+    ocx, ocy, orad = 746, 488, 38
+    d.ellipse(
+        [ocx - orad + 8, ocy - orad + 8, ocx + orad + 8, ocy + orad + 8],
+        fill=(196, 181, 253, 175),
+    )
+    d.ellipse(
+        [ocx - orad, ocy - orad, ocx + orad, ocy + orad],
+        fill=(255, 255, 255, 255),
+        outline=(124, 58, 237, 255),
+        width=20,
+    )
 
     return img
-
 
 def save_ico(img: Image.Image, path: Path):
     base = img.resize((256, 256), Image.Resampling.LANCZOS)
