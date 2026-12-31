@@ -314,9 +314,54 @@ impl SceneAnimator {
                 .attachment_animators
                 .entry(att.instance_id.clone())
                 .or_default();
-            if anim.cached_config.is_none() || anim.configured_bindings != att.motion_bindings {
+            let params_changed = anim.cached_config.as_ref().map_or(true, |c| {
+                c.motion_param_overrides != config.motion_param_overrides
+            });
+            if anim.cached_config.is_none()
+                || anim.configured_bindings != att.motion_bindings
+                || params_changed
+            {
                 let mut att_cfg = config.clone();
                 att_cfg.motion_bindings = att.motion_bindings.clone();
+                let has = |slot: &str| {
+                    att.motion_bindings
+                        .get(slot)
+                        .is_some_and(|s| !s.trim().is_empty())
+                };
+                let move_id = att.motion_bindings.get("move").map(String::as_str);
+                att_cfg.inertia.enabled = has("move");
+                att_cfg.inertia.style = match move_id {
+                    Some("anchored-drag") => cursor_core::MotionStyle::AnchoredDrag,
+                    Some("elastic-bend") => cursor_core::MotionStyle::ElasticBend,
+                    Some("glide-tilt") => cursor_core::MotionStyle::GlideTilt,
+                    Some("follow-heading") => cursor_core::MotionStyle::FollowHeading,
+                    _ => cursor_core::MotionStyle::Off,
+                };
+                let button_action = |slot: &str, fallback: cursor_core::ButtonAction| {
+                    if !has(slot) {
+                        return cursor_core::ButtonAction::None;
+                    }
+                    match att.motion_bindings.get(slot).map(String::as_str) {
+                        Some("primary-press") => cursor_core::ButtonAction::Primary,
+                        Some("squeeze") => cursor_core::ButtonAction::Squeeze,
+                        Some("secondary-wing") => cursor_core::ButtonAction::Secondary,
+                        Some("rotate-tap") => cursor_core::ButtonAction::RotateTap,
+                        _ => fallback,
+                    }
+                };
+                att_cfg.click_feedback.left =
+                    button_action("click_left", cursor_core::ButtonAction::Primary);
+                att_cfg.click_feedback.right =
+                    button_action("click_right", cursor_core::ButtonAction::Secondary);
+                att_cfg.click_feedback.middle =
+                    button_action("click_middle", cursor_core::ButtonAction::Squeeze);
+                att_cfg.gestures.double_click_enabled_left = has("double_click_left");
+                att_cfg.gestures.double_click_enabled_right = has("double_click_right");
+                att_cfg.gestures.double_click_enabled_middle = has("double_click_middle");
+                att_cfg.gestures.long_press_enabled_left = has("long_press_left");
+                att_cfg.gestures.long_press_enabled_right = has("long_press_right");
+                att_cfg.gestures.long_press_enabled_middle = has("long_press_middle");
+                att_cfg.scroll.enabled = has("scroll");
                 att_cfg.finder.enabled = false;
                 anim.pointer.movement.configure(&att_cfg, registry);
                 anim.pointer.context.configure(&att_cfg, registry);
@@ -344,7 +389,12 @@ impl SceneAnimator {
                     || !anim.overlays.is_empty()
                     || !anim.emitters.is_empty()
                     || rig_offsets != cursor_core::RigOffsets::default()
-                    || !att_xf.part_samples.is_empty();
+                    || !att_xf.part_samples.is_empty()
+                    || att_xf.primary_press > 0.001
+                    || att_xf.squeeze_press > 0.001
+                    || att_xf.secondary_press > 0.001
+                    || att_xf.rotate_tap_press > 0.001
+                    || att_xf.drag_offset.length_squared() > 0.0001;
                 any_att_active |= att_active;
                 self.attachment_frames.push(AttachmentMotionFrame {
                     instance_id: att.instance_id.clone(),
@@ -354,6 +404,13 @@ impl SceneAnimator {
                     rig_offsets,
                     overlays: anim.overlays.clone(),
                     emitters: anim.emitters.clone(),
+                    drag_offset: att_xf.drag_offset,
+                    motion_style: att_xf.motion_style,
+                    motion_pivot: att_xf.motion_pivot,
+                    primary_press: att_xf.primary_press,
+                    squeeze_press: att_xf.squeeze_press,
+                    secondary_press: att_xf.secondary_press,
+                    rotate_tap_press: att_xf.rotate_tap_press,
                     angle_rad: att_xf.angle_rad,
                     opacity: att_xf.opacity,
                     active: att_active,

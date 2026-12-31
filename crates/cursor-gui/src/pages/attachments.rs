@@ -11,7 +11,9 @@ use crate::widgets::{
     outlined_action_button, page_heading, primary_action_button, render_grouped_motion_chips,
     render_motion_params, section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
-use crate::{AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, SettingsApp};
+use crate::{
+    AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
+};
 
 const ASSIGNABLE_KINDS: &[CursorKind] = &[
     CursorKind::Normal,
@@ -27,26 +29,60 @@ const ASSIGNABLE_KINDS: &[CursorKind] = &[
 fn slot_for_tabs(
     tab: AttachmentMotionTab,
     sub: ButtonEventSubTab,
-) -> (&'static str, MotionEventKind) {
+    ctx: ContextStateTab,
+) -> (&'static str, MotionEventKind, &'static str) {
     match tab {
-        AttachmentMotionTab::Move => ("move", MotionEventKind::Move),
+        AttachmentMotionTab::Move => ("move", MotionEventKind::Move, "启用移动动画"),
         AttachmentMotionTab::Left => match sub {
-            ButtonEventSubTab::DoubleClick => ("double_click_left", MotionEventKind::Click),
-            ButtonEventSubTab::LongPress => ("long_press_left", MotionEventKind::Click),
-            _ => ("click_left", MotionEventKind::Click),
+            ButtonEventSubTab::DoubleClick => (
+                "double_click_left",
+                MotionEventKind::DoubleClick,
+                "启用双击动画",
+            ),
+            ButtonEventSubTab::LongPress => (
+                "long_press_left",
+                MotionEventKind::LongPress,
+                "启用长按动画",
+            ),
+            _ => ("click_left", MotionEventKind::Click, "启用点击动画"),
         },
         AttachmentMotionTab::Right => match sub {
-            ButtonEventSubTab::DoubleClick => ("double_click_right", MotionEventKind::Click),
-            ButtonEventSubTab::LongPress => ("long_press_right", MotionEventKind::Click),
-            _ => ("click_right", MotionEventKind::Click),
+            ButtonEventSubTab::DoubleClick => (
+                "double_click_right",
+                MotionEventKind::DoubleClick,
+                "启用双击动画",
+            ),
+            ButtonEventSubTab::LongPress => (
+                "long_press_right",
+                MotionEventKind::LongPress,
+                "启用长按动画",
+            ),
+            _ => ("click_right", MotionEventKind::Click, "启用点击动画"),
         },
         AttachmentMotionTab::Middle => match sub {
-            ButtonEventSubTab::DoubleClick => ("double_click_middle", MotionEventKind::Click),
-            ButtonEventSubTab::LongPress => ("long_press_middle", MotionEventKind::Click),
-            ButtonEventSubTab::Scroll => ("scroll", MotionEventKind::Scroll),
-            _ => ("click_middle", MotionEventKind::Click),
+            ButtonEventSubTab::DoubleClick => (
+                "double_click_middle",
+                MotionEventKind::DoubleClick,
+                "启用双击动画",
+            ),
+            ButtonEventSubTab::LongPress => (
+                "long_press_middle",
+                MotionEventKind::LongPress,
+                "启用长按动画",
+            ),
+            ButtonEventSubTab::Scroll => ("scroll", MotionEventKind::Scroll, "启用滚轮动画"),
+            _ => ("click_middle", MotionEventKind::Click, "启用点击动画"),
         },
-        AttachmentMotionTab::Context => ("context", MotionEventKind::Context),
+        AttachmentMotionTab::Context => {
+            let slot = match ctx {
+                ContextStateTab::Idle => "idle",
+                ContextStateTab::Dragging => "dragging",
+                ContextStateTab::TextSelecting => "text-selecting",
+                ContextStateTab::HoverLink => "hover-link",
+                ContextStateTab::Busy => "busy",
+            };
+            (slot, MotionEventKind::Context, "启用状态动画")
+        }
     }
 }
 
@@ -435,7 +471,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 "随光标一起旋转",
-                "关闭后保持正立（适合文字角标）",
+                "开启后跟随主光标旋转；关闭后保持正立（适合文字角标）",
                 &mut entry.mount.follow_rotation,
                 tokens,
             ) {
@@ -472,31 +508,49 @@ impl SettingsApp {
             {
                 self.attachment_event_sub_tab = ButtonEventSubTab::Click;
             }
-            if !matches!(
-                self.attachment_motion_tab,
-                AttachmentMotionTab::Move | AttachmentMotionTab::Context
-            ) {
-                let sub_items: &[(ButtonEventSubTab, &str)] =
-                    if self.attachment_motion_tab == AttachmentMotionTab::Middle {
+            match self.attachment_motion_tab {
+                AttachmentMotionTab::Move => {}
+                AttachmentMotionTab::Context => {
+                    sub_tab_bar_compact(
+                        ui,
+                        &mut self.attachment_context_tab,
                         &[
-                            (ButtonEventSubTab::Click, "单击"),
-                            (ButtonEventSubTab::DoubleClick, "双击"),
-                            (ButtonEventSubTab::LongPress, "长按"),
-                            (ButtonEventSubTab::Scroll, "滚轮"),
-                        ]
-                    } else {
-                        &[
-                            (ButtonEventSubTab::Click, "单击"),
-                            (ButtonEventSubTab::DoubleClick, "双击"),
-                            (ButtonEventSubTab::LongPress, "长按"),
-                        ]
-                    };
-                sub_tab_bar_compact(ui, &mut self.attachment_event_sub_tab, sub_items, tokens);
-                ui.add_space(8.0);
+                            (ContextStateTab::Idle, "闲置"),
+                            (ContextStateTab::Dragging, "拖拽"),
+                            (ContextStateTab::TextSelecting, "文本选择"),
+                            (ContextStateTab::HoverLink, "悬停链接"),
+                            (ContextStateTab::Busy, "忙碌"),
+                        ],
+                        tokens,
+                    );
+                    ui.add_space(8.0);
+                }
+                _ => {
+                    let sub_items: &[(ButtonEventSubTab, &str)] =
+                        if self.attachment_motion_tab == AttachmentMotionTab::Middle {
+                            &[
+                                (ButtonEventSubTab::Click, "单击"),
+                                (ButtonEventSubTab::DoubleClick, "双击"),
+                                (ButtonEventSubTab::LongPress, "长按"),
+                                (ButtonEventSubTab::Scroll, "滚轮"),
+                            ]
+                        } else {
+                            &[
+                                (ButtonEventSubTab::Click, "单击"),
+                                (ButtonEventSubTab::DoubleClick, "双击"),
+                                (ButtonEventSubTab::LongPress, "长按"),
+                            ]
+                        };
+                    sub_tab_bar_compact(ui, &mut self.attachment_event_sub_tab, sub_items, tokens);
+                    ui.add_space(8.0);
+                }
             }
 
-            let (slot, event_kind) =
-                slot_for_tabs(self.attachment_motion_tab, self.attachment_event_sub_tab);
+            let (slot, event_kind, enable_label) = slot_for_tabs(
+                self.attachment_motion_tab,
+                self.attachment_event_sub_tab,
+                self.attachment_context_tab,
+            );
             let grouped = group_motions_by_source(&self.motion_registry, event_kind);
             let profile_id = self.selected_attachment_profile_id.clone();
             let entry_idx = self.selected_attachment_entry_idx;
@@ -507,17 +561,54 @@ impl SettingsApp {
                 .iter()
                 .find(|p| p.id == profile_id)
                 .and_then(|p| p.entries.get(entry_idx))
-                .map(|entry| entry.motion_bindings.get(slot).cloned())
+                .map(|entry| {
+                    entry
+                        .motion_bindings
+                        .get(slot)
+                        .cloned()
+                        .filter(|id| !id.trim().is_empty())
+                })
             else {
                 return;
             };
+
+            let mut enabled = selected_id.is_some();
+            if md3_switch_row(ui, enable_label, "", &mut enabled, tokens) {
+                if enabled {
+                    let default_id = grouped
+                        .first()
+                        .and_then(|(_, ms)| ms.first())
+                        .map(|m| m.id.clone());
+                    selected_id = default_id;
+                } else {
+                    selected_id = None;
+                }
+                if let Some(entry) = self
+                    .config
+                    .attachment_profiles
+                    .iter_mut()
+                    .find(|p| p.id == profile_id)
+                    .and_then(|p| p.entries.get_mut(entry_idx))
+                {
+                    if let Some(chosen_id) = selected_id.clone() {
+                        entry.motion_bindings.insert(slot.to_owned(), chosen_id);
+                    } else {
+                        entry.motion_bindings.remove(slot);
+                    }
+                    changed = true;
+                }
+            }
+            if !enabled {
+                return;
+            }
+            ui.add_space(4.0);
 
             if render_grouped_motion_chips(
                 ui,
                 &format!("att_motion_chips_{profile_id}_{entry_idx}_{slot}"),
                 &grouped,
                 &mut selected_id,
-                Some("无动效"),
+                None,
                 tokens,
             ) {
                 if let Some(entry) = self

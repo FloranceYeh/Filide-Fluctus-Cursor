@@ -238,6 +238,13 @@ impl RigVectorRenderer {
             let (att_transform, owned_parts, att_rig_offsets) = if let Some(f) = frame {
                 (
                     FrameTransform {
+                        drag_offset: f.drag_offset,
+                        motion_style: f.motion_style,
+                        motion_pivot: f.motion_pivot,
+                        primary_press: f.primary_press,
+                        squeeze_press: f.squeeze_press,
+                        secondary_press: f.secondary_press,
+                        rotate_tap_press: f.rotate_tap_press,
                         angle_rad: resolved.rotation_rad + f.angle_rad,
                         opacity: transform.opacity * f.opacity,
                         time_sec: transform.time_sec,
