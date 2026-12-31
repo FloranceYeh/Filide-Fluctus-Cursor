@@ -16,7 +16,7 @@ use cursor_platform_linux::wayland;
 use cursor_platform_linux::x11::{X11CursorHider, X11CursorInput, X11OverlayPresenter};
 use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
 
-const CURSOR_EDGE: u32 = 128;
+const CURSOR_EDGE: u32 = 256;
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 extern "C" fn request_stop(_: libc::c_int) {

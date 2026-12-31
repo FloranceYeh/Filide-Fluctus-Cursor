@@ -23,7 +23,9 @@ use cursor_platform_win::system_cursor::{StaticCursorImage, SystemCursorHider, S
 use cursor_platform_win::timer::HighResTimerGuard;
 use cursor_platform_win::tracker::CursorTracker;
 use cursor_platform_win::PlatformError;
-use cursor_render::{CursorRenderer, FrameTransform, RigVectorRenderer, SceneAnimator};
+use cursor_render::{
+    CursorRenderer, FrameTransform, OverlaySurfacePolicy, RigVectorRenderer, SceneAnimator,
+};
 
 use crate::settings::{update_config, ConfigWatcher};
 use crate::windows_tray::{
@@ -362,7 +364,14 @@ impl AppRuntime {
         let initial_exclude = config.exclude_from_capture
             && !(initial_remote_source.is_active()
                 && compat_mode == RemoteControlCompat::AllowCapture);
-        let mut overlay = OverlayWindow::new(OVERLAY_SIZE, OVERLAY_SIZE)?;
+        let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
+        let overlay_edge = OverlaySurfacePolicy {
+            base_logical_edge: OVERLAY_SIZE,
+            min_physical_edge: OVERLAY_SIZE,
+            max_physical_edge: 1024,
+        }
+        .physical_edge_for_dpi(dpi_scale);
+        let mut overlay = OverlayWindow::new(overlay_edge, overlay_edge)?;
         overlay.set_invert_threshold(config.invert_cursor_threshold);
         let mut capture_affinity = CaptureAffinitySync::new(overlay.is_excluded_from_capture());
         if let Some(Err(err)) = capture_affinity.sync(0.0, initial_exclude, true, |exclude| {
@@ -376,7 +385,7 @@ impl AppRuntime {
                 );
             }
         }
-        let mut renderer = RigVectorRenderer::new(OVERLAY_SIZE, OVERLAY_SIZE, config.theme)?;
+        let mut renderer = RigVectorRenderer::new(overlay_edge, overlay_edge, config.theme)?;
         let cursor_paths = config.active_cursor_pack_paths();
         let cursor_pack_sigs = pack_file_signatures(&cursor_paths);
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
@@ -386,7 +395,6 @@ impl AppRuntime {
         let scene = SceneAnimator::new(&config, &motion_registry);
         renderer.set_seed_color(config.cursor_seed_color);
         renderer.set_supersample_2x(config.supersample_2x);
-        let dpi_scale = (cursor_platform_win::dpi::system_dpi() as f32 / 96.0).clamp(1.0, 4.0);
         renderer.set_base_scale(config.cursor_size_scale);
         renderer.set_output_scale(
             cursor_core::CoordinateScale::new(dpi_scale)
