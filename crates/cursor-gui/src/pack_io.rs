@@ -38,11 +38,18 @@ pub(crate) struct MotionPackListEntry {
     pub(crate) error: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingPackKind {
+    Cursor,
+    Motion,
+    Attachment,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct PendingPackImport {
     pub(crate) source: PathBuf,
     pub(crate) file_name: String,
-    pub(crate) is_motion_pack: bool,
+    pub(crate) kind: PendingPackKind,
     pub(crate) pack_name: Option<String>,
     pub(crate) pack_version: Option<String>,
     pub(crate) error: Option<String>,

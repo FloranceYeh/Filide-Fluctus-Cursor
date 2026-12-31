@@ -206,6 +206,16 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
+                "关联 .ffapack 文件（用 Filide Fluctus Cursor 打开）",
+                "双击 .ffapack 挂件包时自动唤起本应用并弹出导入确认",
+                &mut self.config.associate_ffapack,
+                tokens,
+            ) {
+                self.dirty = true;
+            }
+            ui.add_space(4.0);
+            if md3_switch_row(
+                ui,
                 "截图 / 录屏时隐藏光标",
                 "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标；会同时作用于所有基于系统捕获的画面（含 Sunshine、UU远程、ToDesk、会议共享等）",
                 &mut self.config.exclude_from_capture,

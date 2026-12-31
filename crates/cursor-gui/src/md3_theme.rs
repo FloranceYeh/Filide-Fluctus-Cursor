@@ -29,8 +29,9 @@ impl LayoutTokens {
     pub(crate) const NAV_RAIL_WIDTH: f32 = 176.0;
 }
 
-/// Semantic pack badge colors matching `assets/ffcpack-file-icon.ico` (emerald)
-/// and `assets/ffmpack-file-icon.ico` (sky blue). Independent of the user's seed color.
+/// Semantic pack badge colors matching `assets/ffcpack-file-icon.ico` (emerald),
+/// `assets/ffmpack-file-icon.ico` (sky blue), and `assets/ffapack-file-icon.ico` (violet).
+/// Independent of the user's seed color.
 #[derive(Debug, Clone, Copy)]
 pub struct PackBadgeColors {
     pub bg: Color32,
@@ -75,6 +76,25 @@ impl PackBadgeColors {
                 border: Color32::from_rgb(3, 105, 161),     // sky-700
                 bg_active: Color32::from_rgb(56, 189, 248), // sky-400
                 fg_active: Color32::from_rgb(8, 47, 73),
+            },
+        }
+    }
+
+    pub fn attachment(theme: ThemeVariant) -> Self {
+        match theme {
+            ThemeVariant::Light => Self {
+                bg: Color32::from_rgb(237, 233, 254),       // violet-100
+                fg: Color32::from_rgb(46, 16, 101),         // deep plum ink
+                border: Color32::from_rgb(196, 181, 253),   // violet-300
+                bg_active: Color32::from_rgb(124, 58, 237), // violet-600
+                fg_active: Color32::WHITE,
+            },
+            ThemeVariant::Dark => Self {
+                bg: Color32::from_rgb(76, 29, 149),          // violet-900
+                fg: Color32::from_rgb(221, 214, 254),        // violet-200
+                border: Color32::from_rgb(109, 40, 217),     // violet-700
+                bg_active: Color32::from_rgb(167, 139, 250), // violet-400
+                fg_active: Color32::from_rgb(46, 16, 101),
             },
         }
     }

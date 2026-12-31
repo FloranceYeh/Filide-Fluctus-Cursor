@@ -350,6 +350,7 @@ impl AppRuntime {
         sync_startup_registration(config.launch_on_startup, &config_path);
         sync_file_association(config.associate_ffcpack);
         sync_motion_file_association(config.associate_ffmpack);
+        sync_attachment_file_association(config.associate_ffapack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let rdp_session_active = is_remote_desktop_session();
         let compat_mode = config.resolved_remote_control_compat();
@@ -548,6 +549,7 @@ impl AppRuntime {
         let hide_tray_changed = self.config.hide_tray_icon != next.hide_tray_icon;
         let ffc_assoc_changed = self.config.associate_ffcpack != next.associate_ffcpack;
         let ffm_assoc_changed = self.config.associate_ffmpack != next.associate_ffmpack;
+        let ffa_assoc_changed = self.config.associate_ffapack != next.associate_ffapack;
         let hotkeys_changed = self.config.hotkeys != next.hotkeys;
         let sync_requested = next.shell_cursor_fallback
             && (!was_fallback || next.static_sync_revision != self.applied_static_revision);
@@ -597,6 +599,9 @@ impl AppRuntime {
         }
         if ffm_assoc_changed {
             sync_motion_file_association(self.config.associate_ffmpack);
+        }
+        if ffa_assoc_changed {
+            sync_attachment_file_association(self.config.associate_ffapack);
         }
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
@@ -1362,6 +1367,22 @@ fn sync_motion_file_association(enabled: bool) {
 
 #[cfg(not(windows))]
 fn sync_motion_file_association(_enabled: bool) {}
+
+#[cfg(windows)]
+fn sync_attachment_file_association(enabled: bool) {
+    // Icon index 3 is our embedded `assets/ffapack-file-icon.ico` resource (id "4").
+    if let Err(err) = cursor_platform_win::file_assoc::sync_attachment_pack_association(enabled, 3)
+    {
+        tracing::error!(
+            ?err,
+            enabled,
+            "failed to sync HKCU .ffapack file association"
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn sync_attachment_file_association(_enabled: bool) {}
 
 fn render_static_cursor_image(
     renderer: &mut RigVectorRenderer,

@@ -99,7 +99,9 @@ fn parse_import_path(args: &[String]) -> Option<PathBuf> {
         path.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("ffcpack") || ext.eq_ignore_ascii_case("ffmpack")
+                ext.eq_ignore_ascii_case("ffcpack")
+                    || ext.eq_ignore_ascii_case("ffmpack")
+                    || ext.eq_ignore_ascii_case("ffapack")
             })
             .then_some(path)
     })

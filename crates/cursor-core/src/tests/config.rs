@@ -39,6 +39,7 @@ fn older_config_defaults_startup_to_disabled() {
             remote_control_compat: None,
             associate_ffcpack: true,
             associate_ffmpack: true,
+            associate_ffapack: true,
             auto_check_updates: true,
             ignored_update_version: None,
             cursor_size_scale: 1.0,

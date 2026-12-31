@@ -584,6 +584,8 @@ pub struct Config {
     pub associate_ffcpack: bool,
     #[serde(default = "default_true")]
     pub associate_ffmpack: bool,
+    #[serde(default = "default_true")]
+    pub associate_ffapack: bool,
     /// Exclude the overlay window from screenshots and screen recordings via
     /// Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
     #[serde(default)]
@@ -660,6 +662,7 @@ impl Default for Config {
             hide_tray_icon: false,
             associate_ffcpack: true,
             associate_ffmpack: true,
+            associate_ffapack: true,
             exclude_from_capture: false,
             remote_control_compat: Some(RemoteControlCompat::AllowCapture),
             invert_cursor_paths: false,

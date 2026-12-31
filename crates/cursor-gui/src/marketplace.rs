@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use cursor_core::{CursorPack, MotionPack, ThemeVariant};
+use cursor_core::{AttachmentPack, CursorPack, MotionPack, ThemeVariant};
 use cursor_platform::PlatformServices;
 use eframe::egui;
 use serde::Deserialize;
@@ -54,6 +54,7 @@ const PREVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub enum CommunityPackKind {
     Cursor,
     Motion,
+    Attachment,
 }
 
 impl CommunityPackKind {
@@ -61,6 +62,7 @@ impl CommunityPackKind {
         match self {
             Self::Cursor => "ffcpack",
             Self::Motion => "ffmpack",
+            Self::Attachment => "ffapack",
         }
     }
 
@@ -68,6 +70,7 @@ impl CommunityPackKind {
         match self {
             Self::Cursor => "光标包",
             Self::Motion => "动效包",
+            Self::Attachment => "挂件包",
         }
     }
 }
@@ -260,6 +263,8 @@ pub struct CommunityPackEntry {
     pub supports_path_invert: Option<bool>,
     #[serde(default)]
     pub motion_count: Option<usize>,
+    #[serde(default)]
+    pub attachment_count: Option<usize>,
     #[serde(default)]
     pub preset_count: Option<usize>,
     #[serde(default)]
@@ -474,6 +479,7 @@ pub enum MarketFilter {
     All,
     Cursor,
     Motion,
+    Attachment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1281,6 +1287,7 @@ pub fn install_pack_bytes(
     let validation = match entry.kind {
         CommunityPackKind::Cursor => CursorPack::from_file(&tmp).map(|_| ()),
         CommunityPackKind::Motion => MotionPack::from_file(&tmp).map(|_| ()),
+        CommunityPackKind::Attachment => AttachmentPack::from_file(&tmp).map(|_| ()),
     };
     if let Err(err) = validation {
         let _ = fs::remove_file(&tmp);

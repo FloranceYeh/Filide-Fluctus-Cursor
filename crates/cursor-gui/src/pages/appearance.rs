@@ -820,11 +820,23 @@ impl SettingsApp {
                                         &self.config.enabled_attachment_packs,
                                     );
                                     self.attachment_packs_dirty = true;
-                                    self.status_text = format!(
-                                        "已导入并启用挂件包：{}（{} 个挂件）",
-                                        pack.name,
-                                        pack.attachments.len()
-                                    );
+                                    self.status_text = if let Some(warn) =
+                                        crate::marketplace::min_version_warning(
+                                            pack.min_ffc_version.as_deref(),
+                                            env!("CARGO_PKG_VERSION"),
+                                        ) {
+                                        format!(
+                                            "已导入并启用挂件包：{}（{} 个挂件）；⚠ {warn}",
+                                            pack.name,
+                                            pack.attachments.len()
+                                        )
+                                    } else {
+                                        format!(
+                                            "已导入并启用挂件包：{}（{} 个挂件）",
+                                            pack.name,
+                                            pack.attachments.len()
+                                        )
+                                    };
                                     self.dirty = true;
                                 }
                                 Err(err) => {
@@ -870,7 +882,7 @@ impl SettingsApp {
                             ui,
                             is_selected,
                             &label,
-                            PackBadgeColors::cursor(self.config.theme),
+                            PackBadgeColors::attachment(self.config.theme),
                         );
                         if let Some(err) = entry.error {
                             let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
@@ -945,6 +957,27 @@ impl SettingsApp {
                     }
                 });
             }
+
+            ui.add_space(8.0);
+            let enabled_pack_n = self.config.enabled_attachment_packs.len();
+            let loaded_att_n: usize = self
+                .attachment_packs
+                .iter()
+                .map(|p| p.attachments.len())
+                .sum();
+            let summary_text = if enabled_pack_n == 0 {
+                "当前未启用外部挂件包（可在社区市场下载或导入 .ffapack）".to_owned()
+            } else {
+                format!("当前加载：{enabled_pack_n} 个挂件包（共 {loaded_att_n} 个挂件）")
+            };
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(summary_text)
+                        .size(11.5)
+                        .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
         });
     }
 }

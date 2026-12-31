@@ -908,12 +908,23 @@ impl SettingsApp {
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("ffmpack"));
+        let is_ffapack = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ffapack"));
+        let kind = if is_ffmpack {
+            PendingPackKind::Motion
+        } else if is_ffapack {
+            PendingPackKind::Attachment
+        } else {
+            PendingPackKind::Cursor
+        };
 
         let pending = if !source.exists() {
             PendingPackImport {
                 source,
                 file_name,
-                is_motion_pack: is_ffmpack,
+                kind,
                 pack_name: None,
                 pack_version: None,
                 error: Some("找不到该文件，可能已被移动或删除。".to_owned()),
@@ -923,7 +934,7 @@ impl SettingsApp {
                 Ok(pack) => PendingPackImport {
                     source,
                     file_name,
-                    is_motion_pack: true,
+                    kind: PendingPackKind::Motion,
                     pack_name: Some(pack.name),
                     pack_version: Some(pack.version),
                     error: None,
@@ -931,27 +942,46 @@ impl SettingsApp {
                 Err(err) => PendingPackImport {
                     source,
                     file_name,
-                    is_motion_pack: true,
+                    kind: PendingPackKind::Motion,
                     pack_name: None,
                     pack_version: None,
                     error: Some(format!("动效包格式校验失败：{err}")),
+                },
+            }
+        } else if is_ffapack {
+            match cursor_core::AttachmentPack::from_file(&source) {
+                Ok(pack) => PendingPackImport {
+                    source,
+                    file_name,
+                    kind: PendingPackKind::Attachment,
+                    pack_name: Some(pack.name),
+                    pack_version: Some(pack.version),
+                    error: None,
+                },
+                Err(err) => PendingPackImport {
+                    source,
+                    file_name,
+                    kind: PendingPackKind::Attachment,
+                    pack_name: None,
+                    pack_version: None,
+                    error: Some(format!("挂件包格式校验失败：{err}")),
                 },
             }
         } else if !is_ffcpack {
             PendingPackImport {
                 source,
                 file_name,
-                is_motion_pack: false,
+                kind: PendingPackKind::Cursor,
                 pack_name: None,
                 pack_version: None,
-                error: Some("文件扩展名不是 .ffcpack 或 .ffmpack，无法导入。".to_owned()),
+                error: Some("文件扩展名不是 .ffcpack、.ffmpack 或 .ffapack，无法导入。".to_owned()),
             }
         } else {
             match cursor_core::CursorPack::from_file(&source) {
                 Ok(pack) => PendingPackImport {
                     source,
                     file_name,
-                    is_motion_pack: false,
+                    kind: PendingPackKind::Cursor,
                     pack_name: Some(pack.name),
                     pack_version: Some(pack.version),
                     error: None,
@@ -959,7 +989,7 @@ impl SettingsApp {
                 Err(err) => PendingPackImport {
                     source,
                     file_name,
-                    is_motion_pack: false,
+                    kind: PendingPackKind::Cursor,
                     pack_name: None,
                     pack_version: None,
                     error: Some(format!("光标包格式校验失败：{err}")),
@@ -1005,7 +1035,9 @@ impl SettingsApp {
                 .iter()
                 .find(|p| {
                     p.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("ffcpack") || ext.eq_ignore_ascii_case("ffmpack")
+                        ext.eq_ignore_ascii_case("ffcpack")
+                            || ext.eq_ignore_ascii_case("ffmpack")
+                            || ext.eq_ignore_ascii_case("ffapack")
                     })
                 })
                 .cloned()
@@ -1078,7 +1110,7 @@ impl SettingsApp {
                         tokens.primary,
                     );
                     let sub = painter.layout_no_wrap(
-                        "支持 .ffcpack 光标包 与 .ffmpack 动效包".to_owned(),
+                        "支持 .ffcpack 光标包、.ffmpack 动效包 与 .ffapack 挂件包".to_owned(),
                         egui::FontId::proportional(13.0),
                         tokens.on_surface_variant,
                     );
@@ -1131,11 +1163,13 @@ impl SettingsApp {
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_width(modal_w);
-                        let title = match (pending.is_motion_pack, pending.error.is_some()) {
-                            (true, true) => "无法导入动效包",
-                            (true, false) => "导入动效包",
-                            (false, true) => "无法导入光标包",
-                            (false, false) => "导入光标包",
+                        let title = match (pending.kind, pending.error.is_some()) {
+                            (PendingPackKind::Motion, true) => "无法导入动效包",
+                            (PendingPackKind::Motion, false) => "导入动效包",
+                            (PendingPackKind::Attachment, true) => "无法导入挂件包",
+                            (PendingPackKind::Attachment, false) => "导入挂件包",
+                            (PendingPackKind::Cursor, true) => "无法导入光标包",
+                            (PendingPackKind::Cursor, false) => "导入光标包",
                         };
                         ui.label(
                             egui::RichText::new(title)
@@ -1200,49 +1234,110 @@ impl SettingsApp {
                                             )
                                             .clicked()
                                     {
-                                        if pending.is_motion_pack {
-                                            match import_motion_pack_file(
-                                                &pending.source,
-                                                &self.packs_dir,
-                                            ) {
-                                                Ok((dest, pack)) => {
-                                                    let dest_str =
-                                                        dest.to_string_lossy().into_owned();
-                                                    enable_motion_pack(&mut self.config, dest_str);
-                                                    self.installed_motion_packs =
-                                                        scan_motion_packs_dir(&self.packs_dir);
-                                                    let (reg, _) =
-                                                        load_motion_registry_paths_for_gui(
-                                                            &self.config.active_motion_pack_paths(),
+                                        match pending.kind {
+                                            PendingPackKind::Motion => {
+                                                match import_motion_pack_file(
+                                                    &pending.source,
+                                                    &self.packs_dir,
+                                                ) {
+                                                    Ok((dest, pack)) => {
+                                                        let dest_str =
+                                                            dest.to_string_lossy().into_owned();
+                                                        enable_motion_pack(
+                                                            &mut self.config,
+                                                            dest_str,
                                                         );
-                                                    self.motion_registry = reg;
-                                                    let msg = if let Some(warn) =
-                                                        marketplace::min_version_warning(
-                                                            pack.min_ffc_version.as_deref(),
-                                                            env!("CARGO_PKG_VERSION"),
-                                                        )
-                                                    {
-                                                        format!(
-                                                            "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
-                                                            pack.name,
-                                                            pack.motions.len()
-                                                        )
-                                                    } else {
-                                                        format!(
-                                                            "已导入并启用动效包：{}（{} 个动效）",
-                                                            pack.name,
-                                                            pack.motions.len()
-                                                        )
-                                                    };
-                                                    self.set_status(msg);
-                                                    self.dirty = true;
-                                                }
-                                                Err(err) => {
-                                                    self.set_status(format!("动效包导入失败：{err}"));
+                                                        self.installed_motion_packs =
+                                                            scan_motion_packs_dir(&self.packs_dir);
+                                                        let (reg, _) =
+                                                            load_motion_registry_paths_for_gui(
+                                                                &self
+                                                                    .config
+                                                                    .active_motion_pack_paths(),
+                                                            );
+                                                        self.motion_registry = reg;
+                                                        let msg = if let Some(warn) =
+                                                            marketplace::min_version_warning(
+                                                                pack.min_ffc_version.as_deref(),
+                                                                env!("CARGO_PKG_VERSION"),
+                                                            )
+                                                        {
+                                                            format!(
+                                                                "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
+                                                                pack.name,
+                                                                pack.motions.len()
+                                                            )
+                                                        } else {
+                                                            format!(
+                                                                "已导入并启用动效包：{}（{} 个动效）",
+                                                                pack.name,
+                                                                pack.motions.len()
+                                                            )
+                                                        };
+                                                        self.set_status(msg);
+                                                        self.dirty = true;
+                                                    }
+                                                    Err(err) => {
+                                                        self.set_status(format!(
+                                                            "动效包导入失败：{err}"
+                                                        ));
+                                                    }
                                                 }
                                             }
-                                        } else {
-                                            self.import_and_activate_pack(&pending.source);
+                                            PendingPackKind::Attachment => {
+                                                match import_attachment_pack_file(
+                                                    &pending.source,
+                                                    &self.packs_dir,
+                                                ) {
+                                                    Ok((dest, pack)) => {
+                                                        let dest_str =
+                                                            dest.to_string_lossy().into_owned();
+                                                        enable_attachment_pack(
+                                                            &mut self.config,
+                                                            dest_str,
+                                                        );
+                                                        self.installed_attachment_packs =
+                                                            scan_attachment_packs_dir(
+                                                                &self.packs_dir,
+                                                            );
+                                                        self.attachment_packs =
+                                                            cursor_core::load_raw_attachment_packs(
+                                                                &self
+                                                                    .config
+                                                                    .enabled_attachment_packs,
+                                                            );
+                                                        self.attachment_packs_dirty = true;
+                                                        let msg = if let Some(warn) =
+                                                            marketplace::min_version_warning(
+                                                                pack.min_ffc_version.as_deref(),
+                                                                env!("CARGO_PKG_VERSION"),
+                                                            )
+                                                        {
+                                                            format!(
+                                                                "已导入并启用挂件包：{}（{} 个挂件）；⚠ {warn}",
+                                                                pack.name,
+                                                                pack.attachments.len()
+                                                            )
+                                                        } else {
+                                                            format!(
+                                                                "已导入并启用挂件包：{}（{} 个挂件）",
+                                                                pack.name,
+                                                                pack.attachments.len()
+                                                            )
+                                                        };
+                                                        self.set_status(msg);
+                                                        self.dirty = true;
+                                                    }
+                                                    Err(err) => {
+                                                        self.set_status(format!(
+                                                            "挂件包导入失败：{err}"
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                            PendingPackKind::Cursor => {
+                                                self.import_and_activate_pack(&pending.source);
+                                            }
                                         }
                                         self.save();
                                         self.pending_import = None;
@@ -1269,7 +1364,12 @@ impl SettingsApp {
                                     {
                                         self.pending_import = None;
                                         if pending.error.is_none() {
-                                            self.status_text = "已取消导入光标包".to_owned();
+                                            self.status_text = match pending.kind {
+                                                PendingPackKind::Motion => "已取消导入动效包",
+                                                PendingPackKind::Attachment => "已取消导入挂件包",
+                                                PendingPackKind::Cursor => "已取消导入光标包",
+                                            }
+                                            .to_owned();
                                         }
                                     }
                                 },
@@ -1509,10 +1609,10 @@ impl SettingsApp {
             let items = [
                 (NavPage::Preview, "光标预览"),
                 (NavPage::Appearance, "主题与拓展"),
-                (NavPage::Attachments, "挂件设置"),
                 (NavPage::Marketplace, "社区市场"),
                 (NavPage::Motion, "移动动画"),
                 (NavPage::Buttons, "事件动画"),
+                (NavPage::Attachments, "挂件设置"),
                 (NavPage::Fingerprints, "指纹映射"),
                 (NavPage::Performance, "辅助与性能"),
                 (NavPage::Playground, "关于"),
