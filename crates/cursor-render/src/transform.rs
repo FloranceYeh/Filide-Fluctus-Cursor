@@ -4,6 +4,22 @@ use cursor_core::{
 };
 use glam::Vec2;
 
+/// Per-frame animated local transform for one active attachment, produced by `SceneAnimator`
+/// reusing `PointerAnimator` and `SecondaryRig`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttachmentMotionFrame {
+    pub instance_id: String,
+    pub sample: MotionSample,
+    pub center_sample: MotionSample,
+    pub part_samples: Vec<(String, cursor_core::PartSample)>,
+    pub rig_offsets: cursor_core::RigOffsets,
+    pub overlays: Vec<ActiveOverlay>,
+    pub emitters: Vec<ActiveEmitter>,
+    pub angle_rad: f32,
+    pub opacity: f32,
+    pub active: bool,
+}
+
 /// A bounded press burst, positioned relative to this frame's pointer in logical units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClickEffect {
@@ -46,6 +62,7 @@ pub struct FrameTransform<'a> {
     pub overlays: &'a [ActiveOverlay],
     pub emitters: &'a [ActiveEmitter],
     pub part_samples: &'a [(String, cursor_core::PartSample)],
+    pub attachment_frames: &'a [AttachmentMotionFrame],
     pub rig_offsets: cursor_core::RigOffsets,
     pub source_offsets: cursor_core::RigOffsets,
     /// Hotspot displacement from the frame center, in logical animation units.
@@ -194,6 +211,7 @@ impl Default for FrameTransform<'_> {
             overlays: &[],
             emitters: &[],
             part_samples: &[],
+            attachment_frames: &[],
             rig_offsets: Default::default(),
             source_offsets: Default::default(),
             hotspot: Vec2::ZERO,

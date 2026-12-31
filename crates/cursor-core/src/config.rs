@@ -532,6 +532,22 @@ pub struct Config {
     /// Ordered list of enabled external `.ffmpack` motion pack paths (later overrides earlier).
     #[serde(default)]
     pub enabled_motion_packs: Vec<String>,
+    /// Ordered list of enabled external `.ffapack` attachment asset pack paths.
+    #[serde(default)]
+    pub enabled_attachment_packs: Vec<String>,
+    /// Reusable named attachment profiles (each can hold multiple attachments and motion bindings).
+    #[serde(default)]
+    pub attachment_profiles: Vec<crate::AttachmentProfile>,
+    /// Target key (`"default"`, `CursorKind`, or `"fp:<hash>"`) -> `AttachmentProfile::id`.
+    /// Empty string `""` explicitly disables attachments for that target.
+    #[serde(default)]
+    pub attachment_assignments: BTreeMap<String, String>,
+    /// Unified transition toggle when switching between different attachment profiles.
+    #[serde(default)]
+    pub attachment_switch_enabled: bool,
+    /// Optional `.ffmpack` motion ID used when switching between attachment profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_switch_motion: Option<String>,
     /// Selected motion ID per event or context slot (`"move"`, `"switch"`, `"click_left"`, `"click_middle"`, `"click_right"`, `"scroll"`).
     #[serde(default)]
     pub motion_bindings: BTreeMap<String, String>,
@@ -619,6 +635,11 @@ impl Default for Config {
             motion_pack_path: None,
             enabled_cursor_packs: Vec::new(),
             enabled_motion_packs: Vec::new(),
+            enabled_attachment_packs: Vec::new(),
+            attachment_profiles: Vec::new(),
+            attachment_assignments: BTreeMap::new(),
+            attachment_switch_enabled: false,
+            attachment_switch_motion: None,
             motion_bindings: BTreeMap::new(),
             motion_param_overrides: BTreeMap::new(),
             theme: ThemeVariant::Light,

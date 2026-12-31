@@ -1,18 +1,29 @@
 //! Shared live cursor scene. Input sampling, visibility policy, pacing and
 //! presentation belong to native runtimes. This module only advances animation.
 use crate::pointer::push_motion_effects;
-use crate::transform::{ActiveEmitter, ActiveOverlay};
+use crate::transform::{ActiveEmitter, ActiveOverlay, AttachmentMotionFrame};
 use crate::{FrameTransform, PointerAnimator, RigVectorRenderer};
 use cursor_core::{
     Config, CursorKind, CursorSnapshot, MotionRegistry, PointerFinder, TransitionAnimator,
 };
 use glam::Vec2;
+use std::collections::BTreeMap;
 
 #[derive(Debug)]
 pub struct SceneFrame<'a> {
     pub kind: CursorKind,
     pub transform: FrameTransform<'a>,
     pub active: bool,
+}
+
+#[derive(Debug, Default)]
+struct AttachmentAnimator {
+    pointer: PointerAnimator,
+    secondary: cursor_core::SecondaryRig,
+    overlays: Vec<ActiveOverlay>,
+    emitters: Vec<ActiveEmitter>,
+    configured_bindings: BTreeMap<String, String>,
+    cached_config: Option<Config>,
 }
 
 #[derive(Debug)]
@@ -30,6 +41,8 @@ pub struct SceneAnimator {
     last_offsets: cursor_core::RigOffsets,
     source_offsets: cursor_core::RigOffsets,
     was_active: bool,
+    attachment_animators: BTreeMap<String, AttachmentAnimator>,
+    attachment_frames: Vec<AttachmentMotionFrame>,
 }
 
 impl SceneAnimator {
@@ -51,6 +64,8 @@ impl SceneAnimator {
             last_offsets: Default::default(),
             source_offsets: Default::default(),
             was_active: false,
+            attachment_animators: BTreeMap::new(),
+            attachment_frames: Vec::new(),
         };
         scene.configure(config, registry);
         scene
@@ -62,6 +77,9 @@ impl SceneAnimator {
         );
         self.pointer.movement.configure(config, registry);
         self.pointer.context.configure(config, registry);
+        for anim in self.attachment_animators.values_mut() {
+            anim.cached_config = None;
+        }
     }
     /// One delayed wake-up for event-driven previews while an idle binding is pending.
     pub fn idle_delay(&self) -> Option<std::time::Duration> {
@@ -82,6 +100,12 @@ impl SceneAnimator {
         self.finder_cycle = 0.0;
         self.rig_key = None;
         self.was_active = false;
+        for anim in self.attachment_animators.values_mut() {
+            anim.pointer.reset();
+            anim.overlays.clear();
+            anim.emitters.clear();
+        }
+        self.attachment_frames.clear();
         self.last_input.buttons = Default::default();
     }
     pub fn reset_transition(&mut self, kind: CursorKind) {
@@ -280,7 +304,64 @@ impl SceneAnimator {
         } else {
             self.finder_cycle = 0.0;
         }
+        self.attachment_frames.clear();
+        let mut any_att_active = false;
+        for att in renderer.active_attachments() {
+            if att.motion_bindings.is_empty() && att.cursor.rig_anchors.is_empty() {
+                continue;
+            }
+            let anim = self
+                .attachment_animators
+                .entry(att.instance_id.clone())
+                .or_default();
+            if anim.cached_config.is_none() || anim.configured_bindings != att.motion_bindings {
+                let mut att_cfg = config.clone();
+                att_cfg.motion_bindings = att.motion_bindings.clone();
+                att_cfg.finder.enabled = false;
+                anim.pointer.movement.configure(&att_cfg, registry);
+                anim.pointer.context.configure(&att_cfg, registry);
+                anim.configured_bindings = att.motion_bindings.clone();
+                anim.cached_config = Some(att_cfg);
+            }
+            if let Some(att_cfg) = anim.cached_config.as_ref() {
+                let (att_xf, att_pointer_active) = anim.pointer.step_into_buffers(
+                    snap,
+                    dt,
+                    att_cfg,
+                    registry,
+                    renderer,
+                    true,
+                    &mut anim.overlays,
+                    &mut anim.emitters,
+                );
+                let rig_offsets = if att.cursor.rig_anchors.is_empty() {
+                    cursor_core::RigOffsets::default()
+                } else {
+                    anim.secondary
+                        .step(&att.cursor.rig_anchors, snap.velocity, dt)
+                };
+                let att_active = att_pointer_active
+                    || !anim.overlays.is_empty()
+                    || !anim.emitters.is_empty()
+                    || rig_offsets != cursor_core::RigOffsets::default()
+                    || !att_xf.part_samples.is_empty();
+                any_att_active |= att_active;
+                self.attachment_frames.push(AttachmentMotionFrame {
+                    instance_id: att.instance_id.clone(),
+                    sample: att_xf.motion_sample,
+                    center_sample: att_xf.center_sample,
+                    part_samples: att_xf.part_samples.to_vec(),
+                    rig_offsets,
+                    overlays: anim.overlays.clone(),
+                    emitters: anim.emitters.clone(),
+                    angle_rad: att_xf.angle_rad,
+                    opacity: att_xf.opacity,
+                    active: att_active,
+                });
+            }
+        }
         let active = pointer_active
+            || any_att_active
             || !self.overlays.is_empty()
             || !self.emitters.is_empty()
             || self.last_offsets != Default::default()
@@ -289,6 +370,7 @@ impl SceneAnimator {
             || raw_finder_scale > 1.01;
         transform.overlays = &self.overlays;
         transform.emitters = &self.emitters;
+        transform.attachment_frames = &self.attachment_frames;
         transform.scale = finder_scale;
         // Publish a clean frame even when the next tick arrives after the idle timeout.
         let was_active = std::mem::replace(&mut self.was_active, active);

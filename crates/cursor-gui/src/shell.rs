@@ -367,6 +367,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                         NavPage::Preview => app.render_preview(ui, tokens),
                                         NavPage::Playground => app.render_playground(ui, tokens),
                                         NavPage::Appearance => app.render_appearance(ui, tokens),
+                                        NavPage::Attachments => app.render_attachments(ui, tokens),
                                         NavPage::Marketplace => app.render_marketplace(ui, tokens),
                                         NavPage::Motion => app.render_motion(ui, tokens),
                                         NavPage::Buttons => app.render_buttons(ui, tokens),

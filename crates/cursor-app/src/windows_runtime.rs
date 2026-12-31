@@ -380,6 +380,9 @@ impl AppRuntime {
         let cursor_paths = config.active_cursor_pack_paths();
         let cursor_pack_sigs = pack_file_signatures(&cursor_paths);
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
+        renderer.set_attachment_packs(cursor_core::load_raw_attachment_packs(
+            &config.enabled_attachment_packs,
+        ));
         let motion_paths = config.active_motion_pack_paths();
         let motion_pack_sigs = pack_file_signatures(&motion_paths);
         let motion_registry = load_motion_registry_paths(&motion_paths);
@@ -533,6 +536,10 @@ impl AppRuntime {
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
         self.renderer.set_base_scale(next.cursor_size_scale);
+        self.renderer
+            .set_attachment_packs(cursor_core::load_raw_attachment_packs(
+                &next.enabled_attachment_packs,
+            ));
         self.shell_guard
             .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
         let was_fallback = self.config.shell_cursor_fallback;
@@ -1022,6 +1029,8 @@ impl AppRuntime {
             self.shell_guard.invalidate_z_order();
         }
 
+        self.renderer
+            .sync_active_attachments(&self.config, motion.kind, None);
         let scene_frame = self.scene.step(
             &motion,
             dt,

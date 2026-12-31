@@ -119,6 +119,7 @@ enum NavPage {
     Preview,
     Playground,
     Appearance,
+    Attachments,
     Marketplace,
     Motion,
     Buttons,
@@ -178,6 +179,21 @@ enum CaptureMode {
         last_raw: isize,
         captured: usize,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttachmentPageTab {
+    Configure,
+    Apply,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttachmentMotionTab {
+    Move,
+    Left,
+    Right,
+    Middle,
+    Context,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -350,6 +366,15 @@ struct SettingsApp {
     preview_scene: SceneAnimator,
     preview_input: preview::PreviewInput,
     preview_texture: Option<egui::TextureHandle>,
+    attachment_packs: Vec<cursor_core::AttachmentPack>,
+    attachment_page_tab: AttachmentPageTab,
+    attachment_motion_tab: AttachmentMotionTab,
+    attachment_event_sub_tab: ButtonEventSubTab,
+    selected_attachment_profile_id: String,
+    selected_attachment_entry_idx: usize,
+    selected_assignment_targets: std::collections::BTreeSet<String>,
+    new_attachment_fingerprint: String,
+    attachment_packs_dirty: bool,
     show_hotspot: bool,
     issue_template: IssueTemplate,
     issue_title: String,
@@ -545,6 +570,15 @@ impl SettingsApp {
             preview_scene,
             preview_input: preview::PreviewInput::default(),
             preview_texture: None,
+            attachment_packs: Vec::new(),
+            attachment_page_tab: AttachmentPageTab::Configure,
+            attachment_motion_tab: AttachmentMotionTab::Move,
+            attachment_event_sub_tab: ButtonEventSubTab::Click,
+            selected_attachment_profile_id: "cat_ears_default".to_owned(),
+            selected_attachment_entry_idx: 0,
+            selected_assignment_targets: std::collections::BTreeSet::new(),
+            new_attachment_fingerprint: String::new(),
+            attachment_packs_dirty: true,
             show_hotspot: false,
             issue_template,
             issue_title,
@@ -1472,6 +1506,7 @@ impl SettingsApp {
             let items = [
                 (NavPage::Preview, "光标预览"),
                 (NavPage::Appearance, "主题与拓展"),
+                (NavPage::Attachments, "挂件设置"),
                 (NavPage::Marketplace, "社区市场"),
                 (NavPage::Motion, "移动动画"),
                 (NavPage::Buttons, "事件动画"),

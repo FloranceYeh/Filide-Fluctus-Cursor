@@ -283,6 +283,9 @@ fn make_renderer(
     renderer.set_seed_color(config.cursor_seed_color);
     renderer.set_supersample_2x(config.supersample_2x);
     renderer.set_packs(packs.to_vec());
+    renderer.set_attachment_packs(cursor_core::load_raw_attachment_packs(
+        &config.enabled_attachment_packs,
+    ));
     renderer.set_base_scale(config.cursor_size_scale);
     renderer.set_output_scale(
         cursor_core::CoordinateScale::new(scale as f32)
@@ -378,6 +381,9 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
                 (motion_registry, packs) = timings.measure("reload", || load_packs(&next));
                 scene.configure(&next, &motion_registry);
                 renderer.set_packs(packs.clone());
+                renderer.set_attachment_packs(cursor_core::load_raw_attachment_packs(
+                    &next.enabled_attachment_packs,
+                ));
                 renderer.set_theme(next.theme);
                 renderer.set_seed_color(next.cursor_seed_color);
                 renderer.set_supersample_2x(next.supersample_2x);
@@ -426,6 +432,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
             renderer = timings.measure("rebuild", || make_renderer(&config, &packs, scale))?;
         }
         let late_latch = timings.measure("render", || {
+            renderer.sync_active_attachments(&config, motion.kind, None);
             let frame = scene.step(
                 &motion,
                 elapsed.as_secs_f32(),

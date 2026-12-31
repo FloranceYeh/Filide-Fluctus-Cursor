@@ -110,11 +110,19 @@ impl SettingsApp {
             .set_supersample_2x(self.config.supersample_2x);
         self.preview_renderer
             .set_seed_color(self.config.cursor_seed_color);
+        if self.attachment_packs_dirty {
+            let packs =
+                cursor_core::load_raw_attachment_packs(&self.config.enabled_attachment_packs);
+            self.preview_renderer.set_attachment_packs(packs);
+            self.attachment_packs_dirty = false;
+        }
         self.preview_renderer.set_base_scale(scale);
         let (w, h) = self.preview_renderer.frame_size();
         let mut snap = self.preview_input.sample(&response, elapsed);
         snap.kind = self.preview_kind;
         snap.timestamp_sec = now.duration_since(self.start_time).as_secs_f64();
+        self.preview_renderer
+            .sync_active_attachments(&self.config, snap.kind, None);
         let mut frame = self.preview_scene.step(
             &snap,
             elapsed,
