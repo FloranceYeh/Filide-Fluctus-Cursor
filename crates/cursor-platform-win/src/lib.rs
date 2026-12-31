@@ -17,6 +17,8 @@ pub mod refresh;
 pub mod remote;
 #[cfg(windows)]
 pub mod services;
+#[cfg(windows)]
+pub mod signals;
 pub mod shell_guard;
 pub mod single_instance;
 pub mod system_cursor;
