@@ -217,6 +217,14 @@ test -s "$VERIFY_DIR/usr/share/filide-fluctus-cursor/kwin-abi-version" || {
     echo "error: empty kwin-abi-version metadata file" >&2
     exit 1
 }
+grep -q '^Exec=fluctus-cursor-tray --launch' "$VERIFY_DIR/usr/share/applications/filide-fluctus-cursor.desktop" || {
+    echo "error: desktop entry does not use unified fluctus-cursor-tray --launch command" >&2
+    exit 1
+}
+grep -q '^\[Desktop Action Settings\]' "$VERIFY_DIR/usr/share/applications/filide-fluctus-cursor.desktop" || {
+    echo "error: desktop entry is missing [Desktop Action Settings]" >&2
+    exit 1
+}
 
 for bin_path in \
     "$VERIFY_DIR/usr/lib/qt6/plugins/kwin/effects/plugins/fluctuscursor.so" \

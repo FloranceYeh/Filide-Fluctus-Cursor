@@ -15,6 +15,7 @@
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QString>
+#include <QTimer>
 
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -74,7 +75,8 @@ bool focusExistingSettingsWindow()
     return sent;
 }
 
-bool startSettingsProcess(const QString &binary, const QString &activationToken)
+bool startSettingsProcess(const QString &binary, const QStringList &extraArgs,
+                          const QString &activationToken)
 {
     const QString systemdRun = QStandardPaths::findExecutable(QStringLiteral("systemd-run"));
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -82,16 +84,20 @@ bool startSettingsProcess(const QString &binary, const QString &activationToken)
         env.insert(QStringLiteral("XDG_ACTIVATION_TOKEN"), activationToken);
     }
 
+    QStringList appArgs{QStringLiteral("--gui")};
+    appArgs.append(extraArgs);
+
     QProcess process;
     process.setProcessEnvironment(env);
     if (!systemdRun.isEmpty()) {
+        QStringList args{QStringLiteral("--user"), QStringLiteral("--scope"),
+                         QStringLiteral("--collect"), QStringLiteral("--"), binary};
+        args.append(appArgs);
         process.setProgram(systemdRun);
-        process.setArguments({QStringLiteral("--user"), QStringLiteral("--scope"),
-                              QStringLiteral("--collect"), QStringLiteral("--"), binary,
-                              QStringLiteral("--gui")});
+        process.setArguments(args);
     } else {
         process.setProgram(binary);
-        process.setArguments({QStringLiteral("--gui")});
+        process.setArguments(appArgs);
     }
     return process.startDetached();
 }
@@ -111,6 +117,36 @@ QString settingsBinary()
         return fallback;
     }
     return QString();
+}
+
+bool openOrFocusSettings(const QString &importPath, const QString &activationToken,
+                         KStatusNotifierItem *item)
+{
+    if (importPath.isEmpty() && focusExistingSettingsWindow()) {
+        return true;
+    }
+    const QString binary = settingsBinary();
+    if (binary.isEmpty()) {
+        if (item) {
+            item->showMessage(QStringLiteral("Filide Fluctus Cursor"),
+                              QStringLiteral("找不到设置程序 Filide-Fluctus-Cursor"),
+                              QStringLiteral("dialog-information"));
+        }
+        return false;
+    }
+    QStringList extraArgs;
+    if (!importPath.isEmpty()) {
+        extraArgs.append(importPath);
+    }
+    if (!startSettingsProcess(binary, extraArgs, activationToken)) {
+        if (item) {
+            item->showMessage(QStringLiteral("Filide Fluctus Cursor"),
+                              QStringLiteral("无法启动设置程序 Filide-Fluctus-Cursor"),
+                              QStringLiteral("dialog-warning"));
+        }
+        return false;
+    }
+    return true;
 }
 
 QString iconPath()
@@ -152,7 +188,13 @@ bool setEffectLoaded(bool loaded)
 {
     const QDBusMessage reply = callEffects(
         loaded ? QStringLiteral("loadEffect") : QStringLiteral("unloadEffect"), {kEffectName});
-    return reply.type() == QDBusMessage::ReplyMessage;
+    if (reply.type() != QDBusMessage::ReplyMessage) {
+        return false;
+    }
+    if (loaded && !reply.arguments().isEmpty()) {
+        return reply.arguments().constFirst().toBool();
+    }
+    return true;
 }
 
 QString autostartPath()
@@ -197,9 +239,24 @@ int main(int argc, char **argv)
     app.setApplicationDisplayName(QStringLiteral("Filide Fluctus Cursor"));
     app.setQuitOnLastWindowClosed(false);
 
+    bool launchMode = false;
+    QString importPath;
+    const QStringList args = app.arguments();
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &arg = args.at(i);
+        if (arg == QStringLiteral("--launch")) {
+            launchMode = true;
+        } else if (importPath.isEmpty() && !arg.startsWith(QLatin1Char('-'))) {
+            importPath = arg;
+        }
+    }
+
     QLockFile lockFile(runtimeDir() + QStringLiteral("/fluctus-cursor-tray.lock"));
     lockFile.setStaleLockTime(0);
     if (!lockFile.tryLock(100)) {
+        if (launchMode || !importPath.isEmpty()) {
+            openOrFocusSettings(importPath, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"), nullptr);
+        }
         return 0;
     }
 
@@ -248,22 +305,7 @@ int main(int argc, char **argv)
             return;
         }
         lastOpenTimer.start();
-        if (focusExistingSettingsWindow()) {
-            return;
-        }
-        const QString binary = settingsBinary();
-        if (binary.isEmpty()) {
-            item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
-                             QStringLiteral("找不到设置程序 Filide-Fluctus-Cursor"),
-                             QStringLiteral("dialog-information"));
-            return;
-        }
-        const QString token = item.providedToken();
-        if (!startSettingsProcess(binary, token)) {
-            item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
-                             QStringLiteral("无法启动设置程序 Filide-Fluctus-Cursor"),
-                             QStringLiteral("dialog-warning"));
-        }
+        openOrFocusSettings(QString(), item.providedToken(), &item);
     });
 
     QObject::connect(toggleAction, &QAction::triggered, &app, [&item, refreshToggle]() {
@@ -294,6 +336,33 @@ int main(int argc, char **argv)
 
     item.setContextMenu(menu);
     item.setStatus(KStatusNotifierItem::Active);
+
+    const QString launchToken = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+    if (launchMode) {
+        bool effectReady = false;
+        if (QDBusConnection::sessionBus().isConnected()) {
+            if (!isEffectLoaded()) {
+                setEffectLoaded(true);
+                refreshToggle();
+            }
+            effectReady = isEffectLoaded();
+        }
+        if (effectReady) {
+            if (!importPath.isEmpty()) {
+                openOrFocusSettings(importPath, launchToken, &item);
+            } else {
+                QTimer::singleShot(0, &app, [&item]() {
+                    item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
+                                     QStringLiteral("动态光标已在后台运行，左键点击托盘图标可打开设置"),
+                                     QStringLiteral("dialog-information"), 3000);
+                });
+            }
+        } else {
+            openOrFocusSettings(importPath, launchToken, &item);
+        }
+    } else if (!importPath.isEmpty()) {
+        openOrFocusSettings(importPath, launchToken, &item);
+    }
 
     return app.exec();
 }
