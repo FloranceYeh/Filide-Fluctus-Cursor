@@ -330,6 +330,17 @@ impl ResolvedAttachment {
             _ => Vec::new(),
         }
     }
+
+    #[must_use]
+    pub fn evaluate_motion_sample(
+        &self,
+        snapshot: Option<&SystemSignalSnapshot>,
+    ) -> crate::MotionSample {
+        match (&self.signals, snapshot) {
+            (Some(signals), Some(snap)) => signals.evaluate_motion_sample(snap),
+            _ => crate::MotionSample::default(),
+        }
+    }
 }
 
 /// Canonical assignment key for a `CursorKind` inside `Config::attachment_assignments`.

@@ -1,7 +1,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::{ColorRef, PartSample};
+use crate::{ColorRef, MotionSample, OverlayChannel, OverlayPathSpec, OverlayShape, PartSample};
 
 /// Bitmask-style struct indicating which system signal categories are actively needed.
 /// Used to lazily poll OS APIs only for signals referenced by enabled attachments.
@@ -474,15 +474,24 @@ fn matches_eq(snapshot: &SystemSignalSnapshot, key: SignalKey, expected: &Signal
     }
 }
 
-/// Mount property driven by a continuous [`SignalBinding`].
+/// Mount, part, or motion-sample channel driven by a continuous [`SignalBinding`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SignalTarget {
     RotationDeg,
     Scale,
+    ScaleX,
+    ScaleY,
     Opacity,
     OffsetX,
     OffsetY,
+    StrokeScale,
+    HueShiftDeg,
+    Shear,
+    TwistDeg,
+    WaveAmplitude,
+    WaveFrequency,
+    BendTail,
 }
 
 fn default_in_range() -> [f32; 2] {
@@ -715,6 +724,260 @@ impl SignalStateVariant {
 }
 
 /// Optional declarative system-signal behavior attached to an [`AttachmentDef`].
+/// Linear binding from a system signal to any V3 [`OverlayChannel`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignalOverlayBinding {
+    pub channel: OverlayChannel,
+    pub signal: SignalKey,
+    #[serde(default = "default_in_range")]
+    pub in_range: [f32; 2],
+    pub out_range: [f32; 2],
+    #[serde(default = "default_clamp")]
+    pub clamp: bool,
+}
+
+impl SignalOverlayBinding {
+    #[must_use]
+    pub fn evaluate(&self, snapshot: &SystemSignalSnapshot) -> Option<f32> {
+        let raw = snapshot.numeric_value(self.signal)?;
+        let span = self.in_range[1] - self.in_range[0];
+        if span.abs() <= 1e-6 {
+            return None;
+        }
+        let mut t = (raw - self.in_range[0]) / span;
+        if self.clamp {
+            t = t.clamp(0.0, 1.0);
+        }
+        Some(self.out_range[0] + t * (self.out_range[1] - self.out_range[0]))
+    }
+
+    pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
+        if !self.in_range.iter().all(|v| v.is_finite())
+            || !self.out_range.iter().all(|v| v.is_finite())
+        {
+            return Err(format!(
+                "attachment '{attachment_id}' overlay binding ranges must be finite"
+            ));
+        }
+        if (self.in_range[1] - self.in_range[0]).abs() <= 1e-6 {
+            return Err(format!(
+                "attachment '{attachment_id}' overlay binding in_range must have non-zero span"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Signal-driven V3 [`OverlayPathSpec`] (supports wavy circular progress rings, arcs, and lines).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignalOverlaySpec {
+    #[serde(flatten)]
+    pub spec: OverlayPathSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<SignalCondition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bindings: Vec<SignalOverlayBinding>,
+    /// Optional continuous wave-phase scrolling speed in radians/second.
+    #[serde(default)]
+    pub wave_phase_speed: f32,
+}
+
+impl SignalOverlaySpec {
+    #[must_use]
+    pub fn interest(&self) -> SignalInterest {
+        let mut out = self
+            .when
+            .as_ref()
+            .map_or(SignalInterest::NONE, SignalCondition::interest);
+        for binding in &self.bindings {
+            out = out.union(binding.signal.interest());
+        }
+        if self.wave_phase_speed.abs() > 1e-5 {
+            out.time = true;
+        }
+        out
+    }
+
+    #[must_use]
+    pub fn is_visible(&self, snapshot: &SystemSignalSnapshot) -> bool {
+        self.when
+            .as_ref()
+            .is_none_or(|cond| cond.evaluate(snapshot))
+    }
+
+    /// Applies signal bindings and optional continuous wave flow to produce `(spec, progress, opacity)`.
+    #[must_use]
+    pub fn evaluate_overlay(
+        &self,
+        snapshot: &SystemSignalSnapshot,
+        time_sec: f64,
+    ) -> (OverlayPathSpec, f32, f32) {
+        let mut spec = self.spec.clone();
+        let mut progress = 1.0f32;
+        let mut opacity = 1.0f32;
+
+        if self.wave_phase_speed.abs() > 1e-5 {
+            if let Some(wave) = spec.wave.as_mut() {
+                wave.phase += (time_sec as f32) * self.wave_phase_speed;
+            }
+        }
+
+        for binding in &self.bindings {
+            let Some(val) = binding.evaluate(snapshot) else {
+                continue;
+            };
+            match binding.channel {
+                OverlayChannel::Progress => progress = val.clamp(0.0, 1.0),
+                OverlayChannel::Opacity => opacity = (opacity * val).clamp(0.0, 1.0),
+                OverlayChannel::TrackOpacity => spec.track_opacity = val.clamp(0.0, 1.0),
+                OverlayChannel::StrokeScale => {
+                    spec.stroke_width = (spec.stroke_width * val.max(0.05)).max(0.1);
+                }
+                OverlayChannel::TrimStart => spec.trim_start = val.clamp(0.0, 1.0),
+                OverlayChannel::TrimEnd => spec.trim_end = val.clamp(0.0, 1.0),
+                OverlayChannel::TranslateX => spec.transform.translate[0] += val,
+                OverlayChannel::TranslateY => spec.transform.translate[1] += val,
+                OverlayChannel::RotateDeg => spec.transform.rotate_deg += val,
+                OverlayChannel::Scale => spec.transform.scale = (spec.transform.scale * val).max(0.05),
+                OverlayChannel::HueShiftDeg => {
+                    let base = spec.color.unwrap_or([255, 255, 255]);
+                    spec.color = Some(shift_rgb_hue(base, val));
+                }
+                OverlayChannel::Radius => {
+                    if let OverlayShape::Arc { radius, .. } = &mut spec.shape {
+                        *radius = val.max(0.5);
+                    }
+                }
+                OverlayChannel::StartDeg => {
+                    if let OverlayShape::Arc { start_deg, .. } = &mut spec.shape {
+                        *start_deg = val;
+                    }
+                }
+                OverlayChannel::SweepDeg => {
+                    if let OverlayShape::Arc { sweep_deg, .. } = &mut spec.shape {
+                        *sweep_deg = val;
+                    }
+                }
+                OverlayChannel::SquashY => {
+                    if let OverlayShape::Arc { squash_y, .. } = &mut spec.shape {
+                        *squash_y = val.max(0.05);
+                    }
+                }
+                OverlayChannel::TiltDeg => {
+                    if let OverlayShape::Arc { tilt_deg, .. } = &mut spec.shape {
+                        *tilt_deg = val;
+                    }
+                }
+                OverlayChannel::FromX => {
+                    if let OverlayShape::Line { from, .. } = &mut spec.shape {
+                        from[0] = val;
+                    }
+                }
+                OverlayChannel::FromY => {
+                    if let OverlayShape::Line { from, .. } = &mut spec.shape {
+                        from[1] = val;
+                    }
+                }
+                OverlayChannel::ToX => {
+                    if let OverlayShape::Line { to, .. } = &mut spec.shape {
+                        to[0] = val;
+                    }
+                }
+                OverlayChannel::ToY => {
+                    if let OverlayShape::Line { to, .. } = &mut spec.shape {
+                        to[1] = val;
+                    }
+                }
+                OverlayChannel::WaveBase => {
+                    if let Some(wave) = spec.wave.as_mut() {
+                        wave.base = val;
+                    }
+                }
+                OverlayChannel::WaveAmplitude => {
+                    if let Some(wave) = spec.wave.as_mut() {
+                        wave.amplitude = val;
+                    }
+                }
+                OverlayChannel::WaveFrequency => {
+                    if let Some(wave) = spec.wave.as_mut() {
+                        wave.frequency = val;
+                    }
+                }
+                OverlayChannel::WavePhase => {
+                    if let Some(wave) = spec.wave.as_mut() {
+                        wave.phase = val;
+                    }
+                }
+                OverlayChannel::WaveDecay => {
+                    if let Some(wave) = spec.wave.as_mut() {
+                        wave.decay = val;
+                    }
+                }
+            }
+        }
+        (spec, progress, opacity)
+    }
+
+    pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
+        self.spec
+            .validate()
+            .map_err(|e| format!("attachment '{attachment_id}' overlay invalid: {e}"))?;
+        if !self.wave_phase_speed.is_finite() {
+            return Err(format!(
+                "attachment '{attachment_id}' overlay wave_phase_speed must be finite"
+            ));
+        }
+        if let Some(when) = &self.when {
+            when.validate(attachment_id)?;
+        }
+        for binding in &self.bindings {
+            binding.validate(attachment_id)?;
+        }
+        Ok(())
+    }
+}
+
+fn shift_rgb_hue(rgb: [u8; 3], deg: f32) -> [u8; 3] {
+    if !deg.is_finite() || deg.abs() <= 1e-4 {
+        return rgb;
+    }
+    let r = f32::from(rgb[0]) / 255.0;
+    let g = f32::from(rgb[1]) / 255.0;
+    let b = f32::from(rgb[2]) / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    if delta <= 1e-5 {
+        return rgb;
+    }
+    let mut h = if (max - r).abs() <= 1e-5 {
+        ((g - b) / delta).rem_euclid(6.0)
+    } else if (max - g).abs() <= 1e-5 {
+        (b - r) / delta + 2.0
+    } else {
+        (r - g) / delta + 4.0
+    };
+    h = (h * 60.0 + deg).rem_euclid(360.0) / 60.0;
+    let s = if max > 1e-5 { delta / max } else { 0.0 };
+    let v = max;
+    let c = v * s;
+    let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
+    let (r1, g1, b1) = match h.floor() as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    [
+        ((r1 + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((g1 + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((b1 + m).clamp(0.0, 1.0) * 255.0).round() as u8,
+    ]
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AttachmentSignalConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -725,6 +988,8 @@ pub struct AttachmentSignalConfig {
     pub part_rules: Vec<PartSignalRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<SignalStateVariant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlays: Vec<SignalOverlaySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<SignalTextOverlay>,
 }
@@ -749,6 +1014,9 @@ impl AttachmentSignalConfig {
         }
         for variant in &self.variants {
             out = out.union(variant.interest());
+        }
+        for overlay in &self.overlays {
+            out = out.union(overlay.interest());
         }
         if let Some(text) = &self.text {
             out = out.union(text.interest());
@@ -794,6 +1062,16 @@ impl AttachmentSignalConfig {
                 SignalTarget::Opacity => delta.opacity_mul *= val.clamp(0.0, 1.0),
                 SignalTarget::OffsetX => delta.offset.x += val,
                 SignalTarget::OffsetY => delta.offset.y += val,
+                // Non-mount channels are routed through evaluate_motion_sample().
+                SignalTarget::ScaleX
+                | SignalTarget::ScaleY
+                | SignalTarget::StrokeScale
+                | SignalTarget::HueShiftDeg
+                | SignalTarget::Shear
+                | SignalTarget::TwistDeg
+                | SignalTarget::WaveAmplitude
+                | SignalTarget::WaveFrequency
+                | SignalTarget::BendTail => {}
             }
         }
         delta
@@ -835,13 +1113,55 @@ impl AttachmentSignalConfig {
                     s.scale_x *= f;
                     s.scale_y *= f;
                 }
+                SignalTarget::ScaleX => s.scale_x *= val.max(0.05),
+                SignalTarget::ScaleY => s.scale_y *= val.max(0.05),
                 SignalTarget::Opacity => s.opacity *= val.clamp(0.0, 1.0),
                 SignalTarget::OffsetX => s.translate_x += val,
                 SignalTarget::OffsetY => s.translate_y += val,
+                SignalTarget::StrokeScale => s.stroke_scale *= val.max(0.05),
+                SignalTarget::HueShiftDeg => s.hue_shift_deg += val,
+                // Whole-attachment deformation channels are routed through evaluate_motion_sample().
+                SignalTarget::Shear
+                | SignalTarget::TwistDeg
+                | SignalTarget::WaveAmplitude
+                | SignalTarget::WaveFrequency
+                | SignalTarget::BendTail => {}
             }
         }
 
         samples
+    }
+
+    /// Evaluates whole-attachment deformation & appearance bindings (`part.is_none()`)
+    /// into a [`MotionSample`] merged into the attachment's render transform.
+    #[must_use]
+    pub fn evaluate_motion_sample(&self, snapshot: &SystemSignalSnapshot) -> MotionSample {
+        let mut m = MotionSample::default();
+        for binding in &self.bindings {
+            if binding.part.is_some() {
+                continue;
+            }
+            let Some(val) = binding.evaluate(snapshot) else {
+                continue;
+            };
+            match binding.target {
+                SignalTarget::ScaleX => m.scale_across *= val.max(0.05),
+                SignalTarget::ScaleY => m.scale_along *= val.max(0.05),
+                SignalTarget::StrokeScale => m.stroke_scale *= val.max(0.05),
+                SignalTarget::HueShiftDeg => m.hue_shift_deg += val,
+                SignalTarget::Shear => m.shear += val,
+                SignalTarget::TwistDeg => m.twist_deg += val,
+                SignalTarget::WaveAmplitude => m.wave_amplitude += val,
+                SignalTarget::WaveFrequency => m.wave_frequency += val,
+                SignalTarget::BendTail => m.bend_tail += val,
+                SignalTarget::RotationDeg
+                | SignalTarget::Scale
+                | SignalTarget::Opacity
+                | SignalTarget::OffsetX
+                | SignalTarget::OffsetY => {}
+            }
+        }
+        m
     }
 
     pub fn validate(&self, attachment_id: &str) -> Result<(), String> {
@@ -856,6 +1176,9 @@ impl AttachmentSignalConfig {
         }
         for variant in &self.variants {
             variant.validate(attachment_id)?;
+        }
+        for overlay in &self.overlays {
+            overlay.validate(attachment_id)?;
         }
         if let Some(text) = &self.text {
             text.validate(attachment_id)?;
