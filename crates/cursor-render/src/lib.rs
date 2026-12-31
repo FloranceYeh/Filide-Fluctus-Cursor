@@ -26,7 +26,7 @@ pub use overlay_surface::{
 };
 pub use pointer::PointerAnimator;
 pub use rig_renderer::{PackCoverageSnapshot, PackLayerCoverage, RigVectorRenderer};
-pub use transform::FrameTransform;
+pub use transform::{AttachmentMotionFrame, FrameTransform};
 
 use cursor_core::CursorKind;
 use thiserror::Error;

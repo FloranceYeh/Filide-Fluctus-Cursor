@@ -1477,7 +1477,8 @@ impl MotionDef {
             if self.operator.is_some()
                 || (self.channels.is_empty()
                     && self.overlay_paths.is_empty()
-                    && self.emitters.is_empty())
+                    && self.emitters.is_empty()
+                    && self.part_tracks.is_empty())
             {
                 return Err(format!(
                     "motion '{}' context requires declarative channels or effects",
@@ -1861,6 +1862,13 @@ impl MotionRegistry {
 
     pub fn get(&self, id: &str) -> Option<&MotionDef> {
         self.motions.get(id)
+    }
+
+    pub fn all(&self) -> Vec<&MotionDef> {
+        self.order
+            .iter()
+            .filter_map(|id| self.motions.get(id))
+            .collect()
     }
 
     pub fn preset(&self, slot: &str) -> Option<&EventBinding> {

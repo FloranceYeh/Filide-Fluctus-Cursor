@@ -1,9 +1,10 @@
 use cursor_core::presentation::CometBounds;
 use cursor_core::{
-    window_progress_with_outside, ColorRef, CursorKind, CursorPack, CursorPose, CursorRig,
-    EmitterChannel, EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode, OverlayCap,
-    OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd, PackCursor,
-    PackPalette, PackShape, ThemeVariant, VisualInertia,
+    resolve_attachment_mount, resolve_attachments_for_cursor, window_progress_with_outside,
+    AttachmentLayer, AttachmentPack, ColorRef, Config, CursorKind, CursorPack, CursorPose,
+    CursorRig, EmitterChannel, EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode,
+    OverlayCap, OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd,
+    PackCursor, PackPalette, PackShape, ResolvedAttachment, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -77,6 +78,8 @@ pub struct RigVectorRenderer {
     output_scale: cursor_core::CoordinateScale,
     default_pack: CursorPack,
     extra_packs: Vec<CursorPack>,
+    attachment_packs: Vec<AttachmentPack>,
+    active_attachments: Vec<ResolvedAttachment>,
     pack_revision: u64,
     bitmap_cache: HashMap<(CursorKind, usize), Option<Pixmap>>,
     invert_mask_pixmap: Option<Pixmap>,
@@ -110,6 +113,8 @@ impl RigVectorRenderer {
             output_scale: cursor_core::CoordinateScale::ONE,
             default_pack,
             extra_packs: Vec::new(),
+            attachment_packs: Vec::new(),
+            active_attachments: Vec::new(),
             pack_revision: 0,
             bitmap_cache: HashMap::new(),
             invert_mask_pixmap: None,
@@ -180,6 +185,192 @@ impl RigVectorRenderer {
     }
 
     /// Restores the built-in Filide Cursor `.ffcpack` template.
+    pub fn set_attachment_packs(&mut self, packs: Vec<AttachmentPack>) {
+        self.attachment_packs = packs;
+        self.last_pose = None;
+        self.pack_revision = self.pack_revision.wrapping_add(1);
+    }
+
+    pub fn attachment_packs(&self) -> &[AttachmentPack] {
+        &self.attachment_packs
+    }
+
+    pub fn sync_active_attachments(
+        &mut self,
+        config: &Config,
+        kind: CursorKind,
+        fingerprint: Option<&str>,
+    ) {
+        self.active_attachments = resolve_attachments_for_cursor(
+            &self.attachment_packs,
+            &config.attachment_profiles,
+            &config.attachment_assignments,
+            kind,
+            fingerprint,
+        );
+        self.last_pose = None;
+    }
+
+    pub fn active_attachments(&self) -> &[ResolvedAttachment] {
+        &self.active_attachments
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_attachments_for_layer(
+        &self,
+        target: &mut Pixmap,
+        layer: AttachmentLayer,
+        parent_rig: CursorRig,
+        parent_is_radial: bool,
+        parent_origin_px: Vec2,
+        unit_scale: f32,
+        transform: &FrameTransform,
+        dirty_bounds: &mut Option<[f32; 4]>,
+    ) {
+        if self.active_attachments.is_empty() {
+            return;
+        }
+        let parent_angle_rad = if parent_is_radial {
+            0.0
+        } else if transform.angle_rad.abs() > 1e-6 {
+            transform.angle_rad
+        } else {
+            transform.heading_angle + transform.scroll_angle
+        } + (transform.motion_sample.rotate_deg
+            + transform.center_sample.rotate_deg)
+            .to_radians();
+        let parent_uniform = (transform.motion_sample.scale_uniform
+            * transform.center_sample.scale_uniform)
+            .max(0.05);
+        let parent_scale = transform.switch_scale * parent_uniform;
+
+        for att in &self.active_attachments {
+            if att.mount.layer != layer {
+                continue;
+            }
+            let resolved = resolve_attachment_mount(
+                parent_rig,
+                &att.mount,
+                parent_scale,
+                parent_angle_rad,
+                parent_origin_px,
+                unit_scale,
+            );
+            let [ahx, ahy] = att.cursor.hotspot;
+            let att_scale = (unit_scale * resolved.scale).max(0.05);
+            let xf = Transform::from_translate(-ahx, -ahy)
+                .post_scale(att_scale, att_scale)
+                .post_translate(resolved.position.x, resolved.position.y);
+            let frame = transform
+                .attachment_frames
+                .iter()
+                .find(|f| f.instance_id == att.instance_id);
+            let (att_transform, owned_parts, att_rig_offsets) = if let Some(f) = frame {
+                (
+                    FrameTransform {
+                        drag_offset: f.drag_offset,
+                        motion_style: f.motion_style,
+                        motion_pivot: f.motion_pivot,
+                        primary_press: f.primary_press,
+                        squeeze_press: f.squeeze_press,
+                        secondary_press: f.secondary_press,
+                        rotate_tap_press: f.rotate_tap_press,
+                        angle_rad: resolved.rotation_rad + f.angle_rad,
+                        opacity: transform.opacity * f.opacity,
+                        time_sec: transform.time_sec,
+                        motion_sample: f.sample,
+                        center_sample: f.center_sample,
+                        clicks: f.clicks.as_slice(),
+                        overlays: f.overlays.as_slice(),
+                        emitters: f.emitters.as_slice(),
+                        ..Default::default()
+                    },
+                    f.part_samples.as_slice(),
+                    f.rig_offsets,
+                )
+            } else {
+                (
+                    FrameTransform {
+                        angle_rad: resolved.rotation_rad,
+                        opacity: transform.opacity,
+                        time_sec: transform.time_sec,
+                        ..Default::default()
+                    },
+                    &[][..],
+                    cursor_core::RigOffsets::default(),
+                )
+            };
+            let att_transform = FrameTransform {
+                part_samples: owned_parts,
+                rig_offsets: att_rig_offsets,
+                ..att_transform
+            };
+            let (att_accent, _) = self.dot_colors(&att.palette);
+            let att_rig = att.cursor.resolved_rig();
+            let att_visual_center = att_rig.center - att_rig.hotspot;
+            let has_att_fx =
+                !att_transform.overlays.is_empty() || !att_transform.emitters.is_empty();
+            let fx_output_scale = if unit_scale > 0.0 {
+                unit_scale / self.raster_scale().max(0.05)
+            } else {
+                self.output_scale.factor()
+            };
+            if has_att_fx {
+                draw_overlays_and_emitters(
+                    target,
+                    &att_transform,
+                    OverlayLayer::Behind,
+                    att_accent,
+                    resolved.position,
+                    att_visual_center,
+                    att_transform.angle_rad,
+                    transform.velocity_angle,
+                    att_scale,
+                    fx_output_scale,
+                    dirty_bounds,
+                );
+            }
+            self.draw_cursor_shapes(
+                target,
+                None,
+                &att.cursor,
+                &att.palette,
+                att_rig,
+                false,
+                att_rig_offsets,
+                &att_transform,
+                xf,
+                dirty_bounds,
+            );
+            if !att_transform.clicks.is_empty() {
+                draw_clicks(
+                    target,
+                    &att_transform,
+                    att_accent,
+                    resolved.position,
+                    att_scale,
+                    fx_output_scale,
+                    dirty_bounds,
+                );
+            }
+            if has_att_fx {
+                draw_overlays_and_emitters(
+                    target,
+                    &att_transform,
+                    OverlayLayer::Front,
+                    att_accent,
+                    resolved.position,
+                    att_visual_center,
+                    att_transform.angle_rad,
+                    transform.velocity_angle,
+                    att_scale,
+                    fx_output_scale,
+                    dirty_bounds,
+                );
+            }
+        }
+    }
+
     pub fn reset_default_pack(&mut self) {
         self.extra_packs.clear();
         self.pack_revision = self.pack_revision.wrapping_add(1);
@@ -1882,21 +2073,25 @@ impl CursorRenderer for RigVectorRenderer {
                     }
                 })
         };
-        let key =
-            (!transform.has_screen_effects() && transform.part_samples.is_empty()).then(|| {
-                let mut pose: FrameTransform<'static> = FrameTransform {
-                    trail: &[],
-                    clicks: &[],
-                    overlays: &[],
-                    emitters: &[],
-                    part_samples: &[],
-                    ..*transform
-                };
-                if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
-                    pose.time_sec = 0.0;
-                }
-                (kind, pose)
-            });
+        let key = (!transform.has_screen_effects()
+            && transform.part_samples.is_empty()
+            && transform.attachment_frames.is_empty()
+            && self.active_attachments.is_empty())
+        .then(|| {
+            let mut pose: FrameTransform<'static> = FrameTransform {
+                trail: &[],
+                clicks: &[],
+                overlays: &[],
+                emitters: &[],
+                part_samples: &[],
+                attachment_frames: &[],
+                ..*transform
+            };
+            if !time_sensitive(kind) && !transform.morph_from.is_some_and(time_sensitive) {
+                pose.time_sec = 0.0;
+            }
+            (kind, pose)
+        });
         if key.is_some() && self.last_pose == key {
             return Ok(());
         }
@@ -2051,6 +2246,18 @@ impl CursorRenderer for RigVectorRenderer {
         } else {
             None
         };
+        let parent_rig = cursor.resolved_rig();
+        let parent_is_radial = cursor.is_radial(kind);
+        self.draw_attachments_for_layer(
+            &mut target,
+            AttachmentLayer::Behind,
+            parent_rig,
+            parent_is_radial,
+            center,
+            scale,
+            transform,
+            &mut dirty_bounds,
+        );
         let mut dot_bounds = None;
         if bitmap.is_some() {
             // Composite the original bitmap after downsampling the effects below.
@@ -2135,6 +2342,16 @@ impl CursorRenderer for RigVectorRenderer {
             );
         }
 
+        self.draw_attachments_for_layer(
+            &mut target,
+            AttachmentLayer::Front,
+            parent_rig,
+            parent_is_radial,
+            center,
+            scale,
+            transform,
+            &mut dirty_bounds,
+        );
         if !transform.overlays.is_empty() || !transform.emitters.is_empty() {
             draw_overlays_and_emitters(
                 &mut target,

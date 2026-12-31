@@ -157,6 +157,7 @@ impl PlatformServices for DesktopServices {
             let (title, ext) = match kind {
                 FileDialogKind::CursorPack => ("Fluctus Cursor Pack", "ffcpack"),
                 FileDialogKind::MotionPack => ("Fluctus Motion Pack", "ffmpack"),
+                FileDialogKind::AttachmentPack => ("Fluctus Attachment Pack", "ffapack"),
                 FileDialogKind::FingerprintImport | FileDialogKind::FingerprintExport => {
                     ("Fingerprint JSON", "json")
                 }

@@ -467,7 +467,8 @@ impl PointerAnimator {
                     m.operator.is_none()
                         && (!m.channels.is_empty()
                             || !m.overlay_paths.is_empty()
-                            || !m.emitters.is_empty())
+                            || !m.emitters.is_empty()
+                            || !m.part_tracks.is_empty())
                 })
         };
         for (

@@ -116,6 +116,7 @@ pub(crate) fn build_diagnostics_text(
         .unwrap_or_else(|| "不适用".into());
     let cursor_packs = config.active_cursor_pack_paths();
     let motion_packs = config.active_motion_pack_paths();
+    let attachment_packs = config.enabled_attachment_packs.clone();
     format!(
         "- 版本: {version_prefix}{version}
 - 系统版本: {os_version} ({arch})
@@ -128,7 +129,8 @@ pub(crate) fn build_diagnostics_text(
 - 远程控制自动兼容 (remote_control_compat): {remote_compat}
 - 局部 2x 超采样 (supersample_2x): {ss2x}
 - 光标包 (.ffcpack): {cursor_packs}
-- 动效包 (.ffmpack): {motion_packs}",
+- 动效包 (.ffmpack): {motion_packs}
+- 挂件包 (.ffapack): {attachment_packs}",
         version = crate::raw_version_for_diag(),
         version_prefix = if crate::is_debug_mode() { "" } else { "v" },
         os_version = os_version,
@@ -147,6 +149,20 @@ pub(crate) fn build_diagnostics_text(
         ss2x = config.supersample_2x,
         cursor_packs = format_pack_list(&cursor_packs, "Filide Cursor"),
         motion_packs = format_pack_list(&motion_packs, "Fluctus Motion"),
+        attachment_packs = if attachment_packs.is_empty() {
+            "无".to_owned()
+        } else {
+            attachment_packs
+                .iter()
+                .map(|p| {
+                    std::path::Path::new(p)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(p.as_str())
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
     )
 }
 

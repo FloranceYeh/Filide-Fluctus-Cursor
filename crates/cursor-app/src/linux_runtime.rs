@@ -104,6 +104,9 @@ fn make_renderer(
     renderer.set_seed_color(config.cursor_seed_color);
     renderer.set_supersample_2x(config.supersample_2x);
     renderer.set_packs(packs.to_vec());
+    renderer.set_attachment_packs(cursor_core::load_raw_attachment_packs(
+        &config.enabled_attachment_packs,
+    ));
     renderer.set_base_scale(config.cursor_size_scale);
     renderer.set_output_scale(
         CoordinateScale::new(scale).ok_or_else(|| anyhow::anyhow!("invalid X11 scale {scale}"))?,
@@ -178,6 +181,9 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
                 (motion_registry, packs) = load_packs(&next);
                 scene.configure(&next, &motion_registry);
                 renderer.set_packs(packs.clone());
+                renderer.set_attachment_packs(cursor_core::load_raw_attachment_packs(
+                    &next.enabled_attachment_packs,
+                ));
                 renderer.set_theme(next.theme);
                 renderer.set_seed_color(next.cursor_seed_color);
                 renderer.set_supersample_2x(next.supersample_2x);
@@ -200,6 +206,7 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
         }
 
         let motion = motion_coordinates.normalize(&sample, coord_scale);
+        renderer.sync_active_attachments(&config, motion.kind, None);
         let frame = scene.step(&motion, dt, &config, &motion_registry, &renderer);
         let pace = pacer.update(now_sec, frame.active, false);
         let period = config.active_frame_period(60.0);

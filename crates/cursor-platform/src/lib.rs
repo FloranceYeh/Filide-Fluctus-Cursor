@@ -61,6 +61,7 @@ pub struct PlatformDiagnostics {
 pub enum FileDialogKind {
     CursorPack,
     MotionPack,
+    AttachmentPack,
     FingerprintImport,
     FingerprintExport,
     CursorMappingsImport,

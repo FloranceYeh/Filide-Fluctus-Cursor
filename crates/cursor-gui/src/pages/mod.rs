@@ -1,5 +1,6 @@
 pub(crate) mod about;
 mod appearance;
+mod attachments;
 mod buttons;
 #[cfg(windows)]
 mod fingerprints;

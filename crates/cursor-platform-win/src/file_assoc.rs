@@ -8,6 +8,11 @@ pub const MOTION_EXT_KEY_STR: &str = "Software\\Classes\\.ffmpack";
 pub const MOTION_PROG_ID: &str = "FilideFluctusCursor.MotionPack";
 pub const MOTION_PROG_ID_KEY_STR: &str = "Software\\Classes\\FilideFluctusCursor.MotionPack";
 
+pub const ATTACHMENT_EXT_KEY_STR: &str = "Software\\Classes\\.ffapack";
+pub const ATTACHMENT_PROG_ID: &str = "FilideFluctusCursor.AttachmentPack";
+pub const ATTACHMENT_PROG_ID_KEY_STR: &str =
+    "Software\\Classes\\FilideFluctusCursor.AttachmentPack";
+
 /// Synchronizes the current-user (HKCU, no-admin) `.ffcpack` file association.
 #[cfg(windows)]
 pub fn sync_association(enabled: bool, icon_index: u32) -> Result<(), PlatformError> {
@@ -37,6 +42,25 @@ pub fn sync_motion_pack_association(enabled: bool, icon_index: u32) -> Result<()
         w!("Software\\Classes\\FilideFluctusCursor.MotionPack\\shell\\open\\command"),
         MOTION_PROG_ID,
         "Fluctus Motion Pack",
+    )
+}
+
+/// Synchronizes the current-user (HKCU, no-admin) `.ffapack` file association.
+#[cfg(windows)]
+pub fn sync_attachment_pack_association(
+    enabled: bool,
+    icon_index: u32,
+) -> Result<(), PlatformError> {
+    use windows::core::w;
+    sync_ext_association(
+        enabled,
+        icon_index,
+        w!("Software\\Classes\\.ffapack"),
+        w!("Software\\Classes\\FilideFluctusCursor.AttachmentPack"),
+        w!("Software\\Classes\\FilideFluctusCursor.AttachmentPack\\DefaultIcon"),
+        w!("Software\\Classes\\FilideFluctusCursor.AttachmentPack\\shell\\open\\command"),
+        ATTACHMENT_PROG_ID,
+        "Fluctus Attachment Pack",
     )
 }
 
@@ -229,5 +253,13 @@ pub fn sync_association(_enabled: bool, _icon_index: u32) -> Result<(), Platform
 
 #[cfg(not(windows))]
 pub fn sync_motion_pack_association(_enabled: bool, _icon_index: u32) -> Result<(), PlatformError> {
+    Err(PlatformError::UnsupportedPlatform)
+}
+
+#[cfg(not(windows))]
+pub fn sync_attachment_pack_association(
+    _enabled: bool,
+    _icon_index: u32,
+) -> Result<(), PlatformError> {
     Err(PlatformError::UnsupportedPlatform)
 }

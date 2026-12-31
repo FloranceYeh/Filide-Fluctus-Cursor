@@ -636,30 +636,17 @@ pub(crate) fn button_anim_card(
                     .any(|(_, ms)| ms.iter().any(|m| &m.id == id))
             })
             .or_else(|| action.motion_id().map(str::to_owned));
-        for (group_idx, (pack_source, motions)) in click_groups.iter().enumerate() {
-            if group_idx > 0 {
-                ui.add_space(6.0);
-            }
-            let items: Vec<(usize, &str)> = motions
-                .iter()
-                .enumerate()
-                .map(|(i, m)| (i, m.name.as_str()))
-                .collect();
-            let selected_idx = selected_motion_id
-                .as_deref()
-                .and_then(|id| motions.iter().position(|m| m.id == id));
-            if let Some(clicked_idx) = dashed_collapsible_chip_box(
-                ui,
-                &format!("btn_action_chips_{slot_key}_{pack_source}"),
-                &items,
-                selected_idx,
-                pack_source,
-                tokens,
-            ) {
-                let chosen = motions[clicked_idx];
-                selected_motion_id = Some(chosen.id.clone());
-                motion_bindings.insert(slot_key.to_owned(), chosen.id.clone());
-                if let Some(builtin_action) = button_action_for_motion_id(&chosen.id) {
+        if render_grouped_motion_chips(
+            ui,
+            &format!("btn_action_chips_{slot_key}"),
+            click_groups,
+            &mut selected_motion_id,
+            None,
+            tokens,
+        ) {
+            if let Some(chosen_id) = selected_motion_id.as_deref() {
+                motion_bindings.insert(slot_key.to_owned(), chosen_id.to_owned());
+                if let Some(builtin_action) = button_action_for_motion_id(chosen_id) {
                     *action = builtin_action;
                 } else if *action == ButtonAction::None {
                     *action = default_action;
@@ -689,6 +676,64 @@ pub(crate) fn button_anim_card(
             .add(egui::Slider::new(strength, 0.0..=2.0).suffix("×"))
             .changed();
     });
+    changed
+}
+
+pub(crate) fn render_grouped_motion_chips(
+    ui: &mut egui::Ui,
+    id_prefix: &str,
+    groups: &[(String, Vec<&cursor_core::MotionDef>)],
+    selected_motion_id: &mut Option<String>,
+    none_label: Option<&str>,
+    tokens: Md3Tokens,
+) -> bool {
+    let mut changed = false;
+    if let Some(label) = none_label {
+        let is_none = matches!(selected_motion_id.as_deref(), None | Some(""));
+        ui.horizontal_wrapped(|ui| {
+            if chip_button(ui, is_none, label, tokens).clicked() && !is_none {
+                *selected_motion_id = None;
+                changed = true;
+            }
+        });
+        if !groups.is_empty() {
+            ui.add_space(6.0);
+        }
+    }
+    for (group_idx, (pack_source, motions)) in groups.iter().enumerate() {
+        if group_idx > 0 {
+            ui.add_space(6.0);
+        }
+        let items: Vec<(usize, &str)> = motions
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let label = if m.name.trim().is_empty() {
+                    m.id.as_str()
+                } else {
+                    m.name.as_str()
+                };
+                (i, label)
+            })
+            .collect();
+        let selected_idx = selected_motion_id
+            .as_deref()
+            .and_then(|id| motions.iter().position(|m| m.id == id));
+        if let Some(clicked_idx) = dashed_collapsible_chip_box(
+            ui,
+            &format!("{id_prefix}_{pack_source}"),
+            &items,
+            selected_idx,
+            pack_source,
+            tokens,
+        ) {
+            let chosen = motions[clicked_idx];
+            if selected_motion_id.as_deref() != Some(chosen.id.as_str()) {
+                *selected_motion_id = Some(chosen.id.clone());
+                changed = true;
+            }
+        }
+    }
     changed
 }
 

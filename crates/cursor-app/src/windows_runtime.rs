@@ -352,6 +352,7 @@ impl AppRuntime {
         sync_startup_registration(config.launch_on_startup, &config_path);
         sync_file_association(config.associate_ffcpack);
         sync_motion_file_association(config.associate_ffmpack);
+        sync_attachment_file_association(config.associate_ffapack);
         let pacer = FramePacer::new(config.idle_sleep_after_ms);
         let rdp_session_active = is_remote_desktop_session();
         let compat_mode = config.resolved_remote_control_compat();
@@ -389,6 +390,9 @@ impl AppRuntime {
         let cursor_paths = config.active_cursor_pack_paths();
         let cursor_pack_sigs = pack_file_signatures(&cursor_paths);
         apply_packs_to_renderer(&mut renderer, &cursor_paths);
+        renderer.set_attachment_packs(cursor_core::load_raw_attachment_packs(
+            &config.enabled_attachment_packs,
+        ));
         let motion_paths = config.active_motion_pack_paths();
         let motion_pack_sigs = pack_file_signatures(&motion_paths);
         let motion_registry = load_motion_registry_paths(&motion_paths);
@@ -541,6 +545,10 @@ impl AppRuntime {
         self.renderer.set_seed_color(next.cursor_seed_color);
         self.renderer.set_supersample_2x(next.supersample_2x);
         self.renderer.set_base_scale(next.cursor_size_scale);
+        self.renderer
+            .set_attachment_packs(cursor_core::load_raw_attachment_packs(
+                &next.enabled_attachment_packs,
+            ));
         self.shell_guard
             .set_cursor_scale(self.dpi_scale * next.cursor_size_scale);
         let was_fallback = self.config.shell_cursor_fallback;
@@ -549,6 +557,7 @@ impl AppRuntime {
         let hide_tray_changed = self.config.hide_tray_icon != next.hide_tray_icon;
         let ffc_assoc_changed = self.config.associate_ffcpack != next.associate_ffcpack;
         let ffm_assoc_changed = self.config.associate_ffmpack != next.associate_ffmpack;
+        let ffa_assoc_changed = self.config.associate_ffapack != next.associate_ffapack;
         let hotkeys_changed = self.config.hotkeys != next.hotkeys;
         let sync_requested = next.shell_cursor_fallback
             && (!was_fallback || next.static_sync_revision != self.applied_static_revision);
@@ -598,6 +607,9 @@ impl AppRuntime {
         }
         if ffm_assoc_changed {
             sync_motion_file_association(self.config.associate_ffmpack);
+        }
+        if ffa_assoc_changed {
+            sync_attachment_file_association(self.config.associate_ffapack);
         }
         tracing::info!(?self.config.theme, max_fps = self.config.max_fps, "reloaded configuration");
         Ok(())
@@ -1030,6 +1042,8 @@ impl AppRuntime {
             self.shell_guard.invalidate_z_order();
         }
 
+        self.renderer
+            .sync_active_attachments(&self.config, motion.kind, None);
         let scene_frame = self.scene.step(
             &motion,
             dt,
@@ -1361,6 +1375,22 @@ fn sync_motion_file_association(enabled: bool) {
 
 #[cfg(not(windows))]
 fn sync_motion_file_association(_enabled: bool) {}
+
+#[cfg(windows)]
+fn sync_attachment_file_association(enabled: bool) {
+    // Icon index 3 is our embedded `assets/ffapack-file-icon.ico` resource (id "4").
+    if let Err(err) = cursor_platform_win::file_assoc::sync_attachment_pack_association(enabled, 3)
+    {
+        tracing::error!(
+            ?err,
+            enabled,
+            "failed to sync HKCU .ffapack file association"
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn sync_attachment_file_association(_enabled: bool) {}
 
 fn render_static_cursor_image(
     renderer: &mut RigVectorRenderer,

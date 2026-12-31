@@ -3,8 +3,9 @@ use eframe::egui::{self, CornerRadius, Margin, Stroke};
 use crate::marketplace;
 use crate::md3_theme::{md3_card, semibold_family, Md3Tokens, PackBadgeColors};
 use crate::pack_io::{
-    apply_packs_to_renderer_gui, enable_motion_pack, load_motion_registry_paths_for_gui,
-    scan_motion_packs_dir, scan_packs_dir,
+    apply_packs_to_renderer_gui, enable_attachment_pack, enable_motion_pack,
+    load_motion_registry_paths_for_gui, scan_attachment_packs_dir, scan_motion_packs_dir,
+    scan_packs_dir,
 };
 use crate::widgets::{
     chip_button, outlined_action_button, page_heading, primary_action_button, sub_tab_bar,
@@ -158,6 +159,18 @@ impl SettingsApp {
                 );
                 self.dirty = true;
             }
+            marketplace::CommunityPackKind::Attachment => {
+                self.installed_attachment_packs = scan_attachment_packs_dir(&self.packs_dir);
+                enable_attachment_pack(&mut self.config, dest_str);
+                self.attachment_packs =
+                    cursor_core::load_raw_attachment_packs(&self.config.enabled_attachment_packs);
+                self.attachment_packs_dirty = true;
+                self.status_text = format!(
+                    "已从社区市场安装并启用挂件包：{} v{}",
+                    outcome.entry.name, outcome.entry.version
+                );
+                self.dirty = true;
+            }
         }
     }
 
@@ -209,6 +222,23 @@ impl SettingsApp {
                 };
                 self.dirty = true;
             }
+            marketplace::CommunityPackKind::Attachment => {
+                self.config
+                    .enabled_attachment_packs
+                    .retain(|p| p != &path_str);
+                if enable {
+                    self.config.enabled_attachment_packs.push(path_str);
+                }
+                self.attachment_packs =
+                    cursor_core::load_raw_attachment_packs(&self.config.enabled_attachment_packs);
+                self.attachment_packs_dirty = true;
+                self.status_text = if enable {
+                    format!("已启用挂件包：{name}")
+                } else {
+                    format!("已停用挂件包：{name}")
+                };
+                self.dirty = true;
+            }
         }
     }
 
@@ -234,12 +264,16 @@ impl SettingsApp {
                     (marketplace::MarketFilter::All, "全部"),
                     (marketplace::MarketFilter::Cursor, "光标包"),
                     (marketplace::MarketFilter::Motion, "动效包"),
+                    (marketplace::MarketFilter::Attachment, "挂件包"),
                 ],
                 tokens,
             );
             if self.marketplace.filter != prev_filter {
                 self.marketplace.page = 0;
-                if self.marketplace.filter == marketplace::MarketFilter::Motion {
+                if matches!(
+                    self.marketplace.filter,
+                    marketplace::MarketFilter::Motion | marketplace::MarketFilter::Attachment
+                ) {
                     self.marketplace.filter_supports_seed = false;
                     self.marketplace.filter_supports_invert = false;
                 }
@@ -376,7 +410,10 @@ impl SettingsApp {
                         };
                     }
                 }
-                if self.marketplace.filter != marketplace::MarketFilter::Motion {
+                if matches!(
+                    self.marketplace.filter,
+                    marketplace::MarketFilter::All | marketplace::MarketFilter::Cursor
+                ) {
                     if chip_button(ui, self.marketplace.filter_supports_seed, "可变色", tokens)
                         .on_hover_text("仅显示支持主题种子色着色的光标包")
                         .clicked()
@@ -482,6 +519,9 @@ impl SettingsApp {
                 marketplace::MarketFilter::Motion => {
                     entry.kind == marketplace::CommunityPackKind::Motion
                 }
+                marketplace::MarketFilter::Attachment => {
+                    entry.kind == marketplace::CommunityPackKind::Attachment
+                }
             })
             .filter(|entry| {
                 if require_seed && entry.supports_seed != Some(true) {
@@ -503,6 +543,11 @@ impl SettingsApp {
                             .map(|p| p.version.as_str()),
                         (marketplace::CommunityPackKind::Motion, Some(lp)) => self
                             .installed_motion_packs
+                            .iter()
+                            .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                            .map(|p| p.version.as_str()),
+                        (marketplace::CommunityPackKind::Attachment, Some(lp)) => self
+                            .installed_attachment_packs
                             .iter()
                             .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
                             .map(|p| p.version.as_str()),
@@ -564,6 +609,7 @@ impl SettingsApp {
 
         let active_cursor_paths = self.config.active_cursor_pack_paths();
         let active_motion_paths = self.config.active_motion_pack_paths();
+        let active_attachment_paths = self.config.enabled_attachment_packs.clone();
         let theme = self.config.theme;
         let stats_snapshot = self.marketplace.stats().cloned();
 
@@ -615,6 +661,11 @@ impl SettingsApp {
                     .iter()
                     .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
                     .map(|p| p.version.clone()),
+                (marketplace::CommunityPackKind::Attachment, Some(lp)) => self
+                    .installed_attachment_packs
+                    .iter()
+                    .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                    .map(|p| p.version.clone()),
                 _ => None,
             };
             let installed_cursor_stats = installed_cursor_meta.map(|(_, l, d, caps)| (l, d, caps));
@@ -624,6 +675,9 @@ impl SettingsApp {
                 }
                 (marketplace::CommunityPackKind::Motion, Some(ps)) => {
                     active_motion_paths.iter().any(|p| p == ps)
+                }
+                (marketplace::CommunityPackKind::Attachment, Some(ps)) => {
+                    active_attachment_paths.iter().any(|p| p == ps)
                 }
                 _ => false,
             };
@@ -661,6 +715,9 @@ impl SettingsApp {
                     let badge_colors = match entry.kind {
                         marketplace::CommunityPackKind::Cursor => PackBadgeColors::cursor(theme),
                         marketplace::CommunityPackKind::Motion => PackBadgeColors::motion(theme),
+                        marketplace::CommunityPackKind::Attachment => {
+                            PackBadgeColors::attachment(theme)
+                        }
                     };
                     egui::Frame::NONE
                         .fill(badge_colors.bg)
@@ -773,6 +830,9 @@ impl SettingsApp {
                 }
                 if let Some(mc) = entry.motion_count {
                     meta_parts.push(format!("{mc} 个动效"));
+                }
+                if let Some(ac) = entry.attachment_count {
+                    meta_parts.push(format!("{ac} 个挂件"));
                 }
                 if let Some(pc) = entry.preset_count.filter(|&n| n > 0) {
                     meta_parts.push(format!("{pc} 个预设"));

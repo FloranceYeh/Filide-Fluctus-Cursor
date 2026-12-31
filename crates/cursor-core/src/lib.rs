@@ -2,6 +2,7 @@
 
 //! OS-agnostic simulation, policy, and configuration types for Filide-Fluctus-Cursor.
 
+pub mod attachment;
 pub mod config;
 pub mod context;
 pub mod coordinates;
@@ -20,6 +21,13 @@ pub mod spring;
 pub mod state;
 pub mod transition;
 
+pub use attachment::{
+    cursor_kind_assignment_key, fingerprint_assignment_key, load_raw_attachment_packs,
+    resolve_attachment_mount, resolve_attachment_profile, resolve_attachments_for_cursor,
+    AttachmentAnchor, AttachmentDef, AttachmentEntry, AttachmentLayer, AttachmentMount,
+    AttachmentOffsetSpace, AttachmentPack, AttachmentProfile, ResolvedAttachment,
+    ResolvedAttachmentMount, ATTACHMENT_PACK_FORMAT_VERSION,
+};
 pub use config::{
     ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig,
     InertiaConfig, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig, ThemeVariant,
