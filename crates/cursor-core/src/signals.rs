@@ -1217,6 +1217,8 @@ impl Default for MountSignalDelta {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     fn sample_snapshot() -> SystemSignalSnapshot {

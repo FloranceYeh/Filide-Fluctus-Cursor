@@ -32,12 +32,10 @@ pub fn win_lang_id_to_tag(lang_id: u16) -> &'static str {
 
 /// Interprets `IMC_GETCONVERSIONMODE` bitflags (`IME_CMODE_NATIVE = 0x0001`).
 #[must_use]
-pub fn win_ime_mode_from_conversion(lang_tag: &str, conv_mode: usize) -> ImeMode {
+pub fn win_ime_mode_from_conversion(_lang_tag: &str, conv_mode: usize) -> ImeMode {
     const IME_CMODE_NATIVE: usize = 0x0001;
     if conv_mode & IME_CMODE_NATIVE != 0 {
         ImeMode::Native
-    } else if lang_tag == "en" {
-        ImeMode::Ascii
     } else {
         ImeMode::Ascii
     }

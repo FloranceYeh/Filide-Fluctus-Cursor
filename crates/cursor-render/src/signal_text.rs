@@ -238,6 +238,8 @@ fn rasterize_pill_text(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
     use super::*;
 
     #[test]
