@@ -1,15 +1,14 @@
 use cursor_core::{
-    cursor_kind_assignment_key, fingerprint_assignment_key, load_raw_attachment_packs,
-    AttachmentAnchor, AttachmentEntry, AttachmentLayer, AttachmentOffsetSpace, AttachmentProfile,
-    CursorKind, MotionEventKind,
+    cursor_kind_assignment_key, load_raw_attachment_packs, AttachmentAnchor, AttachmentEntry,
+    AttachmentLayer, AttachmentOffsetSpace, AttachmentProfile, CursorKind, MotionEventKind,
 };
 use eframe::egui;
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
     animation_header, chip_button, cursor_kind_label, field_label, group_motions_by_source,
-    outlined_action_button, page_heading, primary_action_button, render_grouped_motion_chips,
-    render_motion_params, section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
+    outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
+    section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{
     AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
@@ -649,6 +648,30 @@ impl SettingsApp {
         changed
     }
 
+    #[cfg(windows)]
+    fn available_fingerprint_targets(&self) -> Vec<(String, String)> {
+        self.fp_config
+            .custom
+            .iter()
+            .map(|entry| {
+                let key =
+                    cursor_core::fingerprint_assignment_key(&format!("{:016x}", entry.exact_hash));
+                let short_hash = format!("0x{:08x}", entry.exact_hash & 0xffff_ffff);
+                let label = if entry.label.trim().is_empty() {
+                    short_hash
+                } else {
+                    format!("{} ({short_hash})", entry.label.trim())
+                };
+                (key, label)
+            })
+            .collect()
+    }
+
+    #[cfg(not(windows))]
+    fn available_fingerprint_targets(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     fn render_attachments_apply_tab(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) -> bool {
         let mut changed = false;
 
@@ -656,7 +679,7 @@ impl SettingsApp {
             animation_header(
                 ui,
                 "选择要应用的配置",
-                "先选择一套配置，再多选下方的光标或指纹标签批量应用",
+                "先选中一套配置，再直接点击下方标签即可启用或取消；已被其他配置占用的标签会置灰",
                 tokens,
             );
             ui.horizontal_wrapped(|ui| {
@@ -674,64 +697,78 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             animation_header(
                 ui,
-                "分配到光标与指纹",
-                "可多选标签后批量应用；优先级：指纹规则 (fp:) > 指定光标 > 默认",
+                "应用到光标与指纹",
+                "点击标签直接启用/取消当前配置；已被其他配置选中的标签无法重复选择",
                 tokens,
             );
 
-            let mut targets: Vec<(String, String)> =
-                vec![("default".to_owned(), "默认（全部光标）".to_owned())];
-            for &kind in ASSIGNABLE_KINDS {
-                targets.push((
-                    cursor_kind_assignment_key(kind),
-                    cursor_kind_label(kind).to_owned(),
-                ));
-            }
-            let fp_keys: Vec<String> = self
-                .config
-                .attachment_assignments
-                .keys()
-                .filter(|k| k.starts_with("fp:"))
-                .cloned()
+            let current_pid = self.selected_attachment_profile_id.clone();
+            let available_fps = self.available_fingerprint_targets();
+            let fp_label_for = |key: &str| -> String {
+                available_fps
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, l)| l.clone())
+                    .unwrap_or_else(|| key.to_owned())
+            };
+
+            let mut targets: Vec<(String, String)> = ASSIGNABLE_KINDS
+                .iter()
+                .map(|&kind| {
+                    (
+                        cursor_kind_assignment_key(kind),
+                        cursor_kind_label(kind).to_owned(),
+                    )
+                })
                 .collect();
-            for fp in &fp_keys {
-                targets.push((fp.clone(), fp.clone()));
+            for key in self.config.attachment_assignments.keys() {
+                if key.starts_with("fp:") {
+                    targets.push((key.clone(), fp_label_for(key)));
+                }
             }
 
             let mut remove_fp: Option<String> = None;
             ui.horizontal_wrapped(|ui| {
                 for (key, label) in &targets {
-                    let assigned_name = self
+                    let owner_id = self
                         .config
                         .attachment_assignments
                         .get(key)
-                        .and_then(|pid| {
-                            if pid.is_empty() {
-                                Some("禁用")
-                            } else {
-                                self.config
-                                    .attachment_profiles
-                                    .iter()
-                                    .find(|p| &p.id == pid)
-                                    .map(|p| p.name.as_str())
-                            }
-                        })
-                        .unwrap_or(if key == "default" {
-                            "无"
-                        } else {
-                            "跟随默认"
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty());
+                    let is_mine = owner_id == Some(current_pid.as_str());
+                    let other_owner_name = owner_id
+                        .filter(|id| *id != current_pid.as_str())
+                        .and_then(|id| {
+                            self.config
+                                .attachment_profiles
+                                .iter()
+                                .find(|p| p.id == id)
+                                .map(|p| p.name.as_str())
                         });
-                    let chip_text = format!("{label} · {assigned_name}");
-                    let selected = self.selected_assignment_targets.contains(key);
-                    let resp = chip_button(ui, selected, &chip_text, tokens);
+                    let occupied_by_other = other_owner_name.is_some();
+
+                    let resp = ui
+                        .add_enabled_ui(!occupied_by_other, |ui| {
+                            chip_button(ui, is_mine, label, tokens)
+                        })
+                        .inner;
+                    let resp = if let Some(other_name) = other_owner_name {
+                        resp.on_disabled_hover_text(format!("已被「{other_name}」占用"))
+                    } else {
+                        resp
+                    };
                     if resp.clicked() {
-                        if selected {
-                            self.selected_assignment_targets.remove(key);
+                        if is_mine {
+                            self.config.attachment_assignments.remove(key);
                         } else {
-                            self.selected_assignment_targets.insert(key.clone());
+                            self.config
+                                .attachment_assignments
+                                .insert(key.clone(), current_pid.clone());
                         }
+                        changed = true;
                     }
-                    if key.starts_with("fp:") {
+                    if key.starts_with("fp:") && !occupied_by_other {
                         let fk = key.clone();
                         resp.context_menu(|ui| {
                             if ui.button("删除指纹规则").clicked() {
@@ -744,106 +781,113 @@ impl SettingsApp {
             });
             if let Some(fk) = remove_fp {
                 self.config.attachment_assignments.remove(&fk);
-                self.selected_assignment_targets.remove(&fk);
                 changed = true;
             }
 
             ui.add_space(10.0);
-            let has_selection = !self.selected_assignment_targets.is_empty();
+            let can_select_all = targets.iter().any(|(key, _)| {
+                self.config
+                    .attachment_assignments
+                    .get(key)
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .is_none()
+            });
+            let can_clear_current = targets.iter().any(|(key, _)| {
+                self.config
+                    .attachment_assignments
+                    .get(key)
+                    .map(|s| s.trim())
+                    == Some(current_pid.as_str())
+            });
             ui.horizontal_wrapped(|ui| {
-                if primary_action_button(
-                    ui,
-                    "应用到所选",
-                    egui::vec2(96.0, 30.0),
-                    15,
-                    tokens,
-                    has_selection,
-                )
-                .clicked()
-                {
-                    let pid = self.selected_attachment_profile_id.clone();
-                    for key in &self.selected_assignment_targets {
-                        self.config
-                            .attachment_assignments
-                            .insert(key.clone(), pid.clone());
-                    }
-                    changed = true;
-                }
                 if outlined_action_button(
                     ui,
-                    "禁用所选",
-                    egui::vec2(84.0, 30.0),
+                    "全选",
+                    egui::vec2(72.0, 30.0),
                     15,
                     tokens,
-                    has_selection,
+                    can_select_all,
                 )
                 .clicked()
                 {
-                    for key in &self.selected_assignment_targets {
-                        self.config
+                    for (key, _) in &targets {
+                        let occupied = self
+                            .config
                             .attachment_assignments
-                            .insert(key.clone(), String::new());
-                    }
-                    changed = true;
-                }
-                if outlined_action_button(
-                    ui,
-                    "恢复跟随默认",
-                    egui::vec2(98.0, 30.0),
-                    15,
-                    tokens,
-                    has_selection,
-                )
-                .clicked()
-                {
-                    for key in &self.selected_assignment_targets {
-                        if key != "default" {
-                            self.config.attachment_assignments.remove(key);
+                            .get(key)
+                            .map(|s| s.trim())
+                            .is_some_and(|s| !s.is_empty());
+                        if !occupied {
+                            self.config
+                                .attachment_assignments
+                                .insert(key.clone(), current_pid.clone());
+                            changed = true;
                         }
                     }
-                    changed = true;
                 }
                 if outlined_action_button(
                     ui,
-                    "清除选择",
+                    "清空当前",
                     egui::vec2(84.0, 30.0),
                     15,
                     tokens,
-                    has_selection,
+                    can_clear_current,
                 )
                 .clicked()
                 {
-                    self.selected_assignment_targets.clear();
+                    let to_remove: Vec<String> = targets
+                        .iter()
+                        .filter_map(|(key, _)| {
+                            let is_mine = self
+                                .config
+                                .attachment_assignments
+                                .get(key)
+                                .map(|s| s.trim())
+                                == Some(current_pid.as_str());
+                            is_mine.then(|| key.clone())
+                        })
+                        .collect();
+                    for key in to_remove {
+                        self.config.attachment_assignments.remove(&key);
+                    }
+                    changed = true;
                 }
             });
 
             ui.add_space(10.0);
-            field_label(ui, "添加自定义指纹规则", tokens);
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_attachment_fingerprint)
-                        .hint_text("输入指纹哈希…")
-                        .desired_width(160.0),
-                );
-                let can_add = !self.new_attachment_fingerprint.trim().is_empty();
-                if outlined_action_button(
-                    ui,
-                    "添加并应用",
-                    egui::vec2(92.0, 28.0),
-                    14,
-                    tokens,
-                    can_add,
-                )
-                .clicked()
-                {
-                    let key = fingerprint_assignment_key(&self.new_attachment_fingerprint);
+            field_label(ui, "添加指纹映射规则", tokens);
+            let unassigned_fps: Vec<(String, String)> = available_fps
+                .into_iter()
+                .filter(|(k, _)| {
                     self.config
                         .attachment_assignments
-                        .insert(key, self.selected_attachment_profile_id.clone());
-                    self.new_attachment_fingerprint.clear();
-                    changed = true;
-                }
-            });
+                        .get(k)
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .is_none()
+                })
+                .collect();
+            if unassigned_fps.is_empty() {
+                section_caption(
+                    ui,
+                    "暂无可添加的指纹映射（请先在「指纹映射」页面添加）",
+                    tokens,
+                );
+            } else {
+                egui::ComboBox::from_id_salt("att_add_existing_fp_combo")
+                    .selected_text("选择已有指纹映射…")
+                    .show_ui(ui, |ui| {
+                        for (key, label) in unassigned_fps {
+                            if ui.selectable_label(false, label).clicked() {
+                                self.config
+                                    .attachment_assignments
+                                    .insert(key, current_pid.clone());
+                                changed = true;
+                            }
+                        }
+                    });
+            }
         });
 
         ui.add_space(10.0);
