@@ -699,9 +699,10 @@ impl SettingsApp {
                 }
             });
 
-            if let Some((path, preset_n)) = top_preset_entry {
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
+            ui.add_space(8.0);
+            let mut reset_motions_clicked = false;
+            ui.horizontal_wrapped(|ui| {
+                if let Some((path, preset_n)) = top_preset_entry {
                     if chip_button(ui, false, "套用整套预设", tokens)
                         .on_hover_text(format!(
                             "将当前顶层动效包的 {preset_n} 个槽位预设一键绑定并开启对应开关"
@@ -710,8 +711,16 @@ impl SettingsApp {
                     {
                         apply_preset_path = Some(path);
                     }
-                });
-            }
+                }
+                if chip_button(ui, false, "还原默认动效", tokens)
+                    .on_hover_text(
+                        "清空所有动效槽位绑定与参数覆盖，并将移动/点击/手势/滚轮/寻针恢复为出厂默认（保留已安装动效包与主题设置）",
+                    )
+                    .clicked()
+                {
+                    reset_motions_clicked = true;
+                }
+            });
             if let Some(preset_path) = apply_preset_path {
                 match cursor_core::MotionPack::from_file(&preset_path) {
                     Ok(pack) => {
@@ -731,6 +740,9 @@ impl SettingsApp {
                         self.status_text = format!("套用动效包预设失败：{err}");
                     }
                 }
+            }
+            if reset_motions_clicked {
+                self.apply_motion_default_reset();
             }
 
             ui.add_space(8.0);

@@ -1,9 +1,11 @@
-use eframe::egui::{self};
+use eframe::egui::{self, CornerRadius, Stroke};
 
-use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
+use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::widgets::format_recorded_hotkey;
-use crate::widgets::{field_label, page_heading, section_caption};
+use crate::widgets::{
+    chip_button, field_label, outlined_action_button, page_heading, section_caption,
+};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::HotkeySlot;
 use crate::SettingsApp;
@@ -164,6 +166,67 @@ impl SettingsApp {
         self.render_windows_performance(ui, tokens);
         #[cfg(target_os = "macos")]
         self.render_macos_performance(ui, tokens);
+
+        ui.add_space(10.0);
+        md3_card(ui, tokens, |ui| {
+            section_caption(ui, "配置管理", tokens);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(
+                        "将主题、缩放、已启用的光标包与动效包、所有动效绑定、快捷键、避让和性能选项全部恢复为出厂默认（不会删除本地已导入的包文件或自定义指纹）。",
+                    )
+                    .size(12.0)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
+            ui.add_space(8.0);
+            if !self.confirm_reset_all_config {
+                if outlined_action_button(
+                    ui,
+                    "恢复全部默认设置",
+                    egui::vec2(144.0, 32.0),
+                    16,
+                    tokens,
+                    true,
+                )
+                .clicked()
+                {
+                    self.confirm_reset_all_config = true;
+                }
+            } else {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "确认将所有设置恢复为出厂默认？当前自定义配置将被覆盖。",
+                        )
+                        .size(12.0)
+                        .family(semibold_family())
+                        .color(tokens.error),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let confirm_btn = egui::Button::new(
+                        egui::RichText::new("确认恢复默认")
+                            .size(12.5)
+                            .family(semibold_family())
+                            .color(tokens.error),
+                    )
+                    .fill(tokens.surface_container_low)
+                    .stroke(Stroke::new(1.2_f32, tokens.error))
+                    .corner_radius(CornerRadius::same(16))
+                    .min_size(egui::vec2(0.0, 32.0));
+                    if ui.add(confirm_btn).clicked() {
+                        self.apply_full_default_reset();
+                    }
+                    if chip_button(ui, false, "取消", tokens).clicked() {
+                        self.confirm_reset_all_config = false;
+                    }
+                });
+            }
+        });
         // Keep the shared notice-box severity reachable on non-Windows builds where the
         // remote-control compatibility hint is not rendered.
         let _ = crate::widgets::NoticeSeverity::Hint;

@@ -363,6 +363,7 @@ struct SettingsApp {
     last_seen_static: StaticCursorKey,
     pending_import: Option<PendingPackImport>,
     hide_tray_alert_open: bool,
+    confirm_reset_all_config: bool,
     marketplace: marketplace::MarketplaceState,
     updater: updater::UpdaterState,
     last_saved_config: Config,
@@ -557,6 +558,7 @@ impl SettingsApp {
             last_seen_static: initial_static_key,
             pending_import: None,
             hide_tray_alert_open: false,
+            confirm_reset_all_config: false,
             marketplace: marketplace::MarketplaceState::new(Arc::clone(&services)),
             services,
             last_saved_config,
@@ -1400,6 +1402,41 @@ impl SettingsApp {
         self.last_config_sig = saved_sig;
         self.apply_synced_external_config(merged);
         Ok(())
+    }
+
+    pub(crate) fn apply_motion_default_reset(&mut self) {
+        pack_io::reset_motion_settings_to_default(&mut self.config);
+        self.preview_scene = SceneAnimator::new(&self.config, &self.motion_registry);
+        self.dirty = true;
+        self.save();
+        if !self.dirty {
+            self.set_status("已还原所有动效绑定、参数与开关为默认设置");
+        }
+    }
+
+    pub(crate) fn apply_full_default_reset(&mut self) {
+        pack_io::reset_all_settings_to_default(&mut self.config);
+        apply_packs_to_renderer_gui(&mut self.preview_renderer, &[]);
+        self.preview_renderer.set_theme(self.config.theme);
+        self.preview_renderer
+            .set_base_scale(4.16 * self.config.cursor_size_scale);
+        self.preview_renderer
+            .set_seed_color(self.config.cursor_seed_color);
+        let (reg, _) = load_motion_registry_paths_for_gui(&[]);
+        self.motion_registry = reg;
+        self.preview_scene = SceneAnimator::new(&self.config, &self.motion_registry);
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            self.recording_hotkey = None;
+        }
+        self.confirm_reset_all_config = false;
+        self.static_sync_prompt_visible =
+            self.last_synced_static != Some(self.current_static_key());
+        self.dirty = true;
+        self.save();
+        if !self.dirty {
+            self.set_status("已恢复全部设置为出厂默认");
+        }
     }
 
     fn save(&mut self) {
