@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "System HUD",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "FloranceYeh",
   "canvas_size": 32.0,
   "palette": {
@@ -392,6 +392,40 @@
             ],
             "clamp": true
           }
+        ],
+        "overlays": [
+          {
+            "shape": "arc",
+            "radius": 12.2,
+            "start_deg": -90.0,
+            "sweep_deg": 360.0,
+            "layer": "front",
+            "stroke_width": 1.15,
+            "track_opacity": 0.14,
+            "cap": "round",
+            "trim_start": 0.0,
+            "trim_end": 1.0,
+            "color": [
+              139,
+              92,
+              246
+            ],
+            "bindings": [
+              {
+                "channel": "trim_end",
+                "signal": "time.second_smooth",
+                "in_range": [
+                  0.0,
+                  1.0
+                ],
+                "out_range": [
+                  0.0,
+                  1.0
+                ],
+                "clamp": true
+              }
+            ]
+          }
         ]
       }
     },
@@ -714,7 +748,61 @@
           "padding": 2.2,
           "radius": 3.0,
           "bold": false
-        }
+        },
+        "overlays": [
+          {
+            "shape": "arc",
+            "radius": 13.5,
+            "start_deg": -90.0,
+            "sweep_deg": 360.0,
+            "layer": "behind",
+            "stroke_width": 1.8,
+            "track_opacity": 0.22,
+            "cap": "round",
+            "trim_start": 0.0,
+            "trim_end": 1.0,
+            "color": [
+              239,
+              68,
+              68
+            ],
+            "wave": {
+              "kind": "sine",
+              "amplitude": 1.35,
+              "frequency": 8.0,
+              "phase": 0.0
+            },
+            "wave_phase_speed": 2.2,
+            "bindings": [
+              {
+                "channel": "trim_end",
+                "signal": "battery.percent",
+                "in_range": [
+                  0.0,
+                  1.0
+                ],
+                "out_range": [
+                  0.0,
+                  1.0
+                ],
+                "clamp": true
+              },
+              {
+                "channel": "hue_shift_deg",
+                "signal": "battery.percent",
+                "in_range": [
+                  0.0,
+                  1.0
+                ],
+                "out_range": [
+                  0.0,
+                  145.0
+                ],
+                "clamp": true
+              }
+            ]
+          }
+        ]
       }
     },
     {
