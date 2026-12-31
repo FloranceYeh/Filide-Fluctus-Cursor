@@ -1,8 +1,25 @@
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
+use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 const MAX_CACHE_ENTRIES: usize = 64;
+
+const FILIDE_SC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
+const FILIDE_SC_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
+
+fn font_regular() -> Option<&'static FontRef<'static>> {
+    static FONT: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
+    FONT.get_or_init(|| FontRef::try_from_slice(FILIDE_SC_REGULAR).ok())
+        .as_ref()
+}
+
+fn font_semibold() -> Option<&'static FontRef<'static>> {
+    static FONT: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
+    FONT.get_or_init(|| FontRef::try_from_slice(FILIDE_SC_SEMIBOLD).ok())
+        .as_ref()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct TextCacheKey {
@@ -15,8 +32,9 @@ struct TextCacheKey {
     bold: bool,
 }
 
-/// Bounded bitmap cache for dynamic attachment text badges.
-/// Rasterizes only when the displayed text or visual style changes.
+/// Bounded bitmap cache for dynamic attachment text badges rendered with the
+/// bundled `FilideFontSC` TrueType fonts. Rasterizes only when the displayed
+/// string or visual style changes.
 #[derive(Debug, Default)]
 pub struct SignalTextCache {
     entries: HashMap<TextCacheKey, Pixmap>,
@@ -96,98 +114,30 @@ fn rounded_rect_path(w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
     pb.finish()
 }
 
-fn glyph_for(ch: char) -> (&'static [u8], u8, u8) {
-    // (row bitmasks, width, height)
-    match ch {
-        '0' => (&[0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110], 5, 7),
-        '1' => (&[0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110], 5, 7),
-        '2' => (&[0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111], 5, 7),
-        '3' => (&[0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110], 5, 7),
-        '4' => (&[0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010], 5, 7),
-        '5' => (&[0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110], 5, 7),
-        '6' => (&[0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110], 5, 7),
-        '7' => (&[0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000], 5, 7),
-        '8' => (&[0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110], 5, 7),
-        '9' => (&[0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100], 5, 7),
-        'A' | 'a' => (&[0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001], 5, 7),
-        'B' | 'b' => (&[0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110], 5, 7),
-        'C' | 'c' => (&[0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110], 5, 7),
-        'D' | 'd' => (&[0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100], 5, 7),
-        'E' | 'e' => (&[0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111], 5, 7),
-        'F' | 'f' => (&[0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000], 5, 7),
-        'G' | 'g' => (&[0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110], 5, 7),
-        'H' | 'h' => (&[0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001], 5, 7),
-        'I' | 'i' => (&[0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110], 5, 7),
-        'J' | 'j' => (&[0b00111, 0b00010, 0b00010, 0b00010, 0b10010, 0b10010, 0b01100], 5, 7),
-        'K' | 'k' => (&[0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001], 5, 7),
-        'L' | 'l' => (&[0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111], 5, 7),
-        'M' | 'm' => (&[0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001], 5, 7),
-        'N' | 'n' => (&[0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001], 5, 7),
-        'O' | 'o' => (&[0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110], 5, 7),
-        'P' | 'p' => (&[0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000], 5, 7),
-        'Q' | 'q' => (&[0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101], 5, 7),
-        'R' | 'r' => (&[0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001], 5, 7),
-        'S' | 's' => (&[0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110], 5, 7),
-        'T' | 't' => (&[0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100], 5, 7),
-        'U' | 'u' => (&[0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110], 5, 7),
-        'V' | 'v' => (&[0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100], 5, 7),
-        'W' | 'w' => (&[0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001], 5, 7),
-        'X' | 'x' => (&[0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001], 5, 7),
-        'Y' | 'y' => (&[0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100], 5, 7),
-        'Z' | 'z' => (&[0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111], 5, 7),
-        ':' => (&[0b000, 0b010, 0b010, 0b000, 0b010, 0b010, 0b000], 3, 7),
-        '.' => (&[0b000, 0b000, 0b000, 0b000, 0b000, 0b010, 0b010], 3, 7),
-        '-' => (&[0b0000, 0b0000, 0b0000, 0b1111, 0b0000, 0b0000, 0b0000], 4, 7),
-        '+' => (&[0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000], 5, 7),
-        '/' => (&[0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000], 5, 7),
-        '%' => (&[0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011], 5, 7),
-        '?' => (&[0b01110, 0b10001, 0b00010, 0b00100, 0b00100, 0b00000, 0b00100], 5, 7),
-        '!' => (&[0b010, 0b010, 0b010, 0b010, 0b010, 0b000, 0b010], 3, 7),
-        ' ' => (&[0, 0, 0, 0, 0, 0, 0], 3, 7),
-        // Crisp 7x7 glyph for "中"
-        '中' => (
-            &[
-                0b0001000,
-                0b1111111,
-                0b1001001,
-                0b1001001,
-                0b1111111,
-                0b0001000,
-                0b0001000,
-            ],
-            7,
-            7,
-        ),
-        // Crisp 7x7 glyph for "あ"
-        'あ' => (
-            &[
-                0b0011100,
-                0b1111111,
-                0b0010000,
-                0b0111110,
-                0b1010101,
-                0b1001001,
-                0b0110010,
-            ],
-            7,
-            7,
-        ),
-        // Crisp 7x7 glyph for "한"
-        '한' => (
-            &[
-                0b0100001,
-                0b1111001,
-                0b0110011,
-                0b1001001,
-                0b0110001,
-                0b0100000,
-                0b0111110,
-            ],
-            7,
-            7,
-        ),
-        _ => (&[0b01110, 0b10001, 0b00010, 0b00100, 0b00100, 0b00000, 0b00100], 5, 7),
+fn blend_premultiplied_over(dst: &mut [u8], src_rgb: [u8; 3], src_alpha: f32) {
+    let sa = src_alpha.clamp(0.0, 1.0);
+    if sa <= 0.001 {
+        return;
     }
+    let inv = 1.0 - sa;
+    let sr = (f32::from(src_rgb[0]) / 255.0) * sa;
+    let sg = (f32::from(src_rgb[1]) / 255.0) * sa;
+    let sb = (f32::from(src_rgb[2]) / 255.0) * sa;
+
+    let dr = f32::from(dst[0]) / 255.0;
+    let dg = f32::from(dst[1]) / 255.0;
+    let db = f32::from(dst[2]) / 255.0;
+    let da = f32::from(dst[3]) / 255.0;
+
+    let out_r = (sr + dr * inv).clamp(0.0, 1.0);
+    let out_g = (sg + dg * inv).clamp(0.0, 1.0);
+    let out_b = (sb + db * inv).clamp(0.0, 1.0);
+    let out_a = (sa + da * inv).clamp(0.0, 1.0);
+
+    dst[0] = (out_r * 255.0).round() as u8;
+    dst[1] = (out_g * 255.0).round() as u8;
+    dst[2] = (out_b * 255.0).round() as u8;
+    dst[3] = (out_a * 255.0).round() as u8;
 }
 
 fn rasterize_pill_text(
@@ -199,24 +149,51 @@ fn rasterize_pill_text(
     radius_px: f32,
     bold: bool,
 ) -> Option<Pixmap> {
-    let dot = (pixel_size / 7.0).max(0.75);
-    let gap = dot * 1.0;
-    let mut text_w = 0.0f32;
-    let chars: Vec<char> = text.chars().collect();
-    for (idx, ch) in chars.iter().enumerate() {
-        let (_, gw, _) = glyph_for(*ch);
-        text_w += f32::from(gw) * dot;
-        if bold {
-            text_w += dot * 0.35;
+    let font = if bold {
+        font_semibold().or_else(font_regular)
+    } else {
+        font_regular()
+    }?;
+    let scale = PxScale::from(pixel_size.max(4.0));
+    let scaled = font.as_scaled(scale);
+
+    let mut glyphs = Vec::new();
+    let mut pen_x = 0.0f32;
+    let mut prev_id = None;
+    let baseline = scaled.ascent();
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+
+    for ch in text.chars() {
+        let gid = font.glyph_id(ch);
+        if let Some(prev) = prev_id {
+            pen_x += scaled.kern(prev, gid);
         }
-        if idx + 1 < chars.len() {
-            text_w += gap;
+        let glyph = gid.with_scale_and_position(scale, point(pen_x, baseline));
+        if let Some(outlined) = font.outline_glyph(glyph.clone()) {
+            let bounds = outlined.px_bounds();
+            min_x = min_x.min(bounds.min.x);
+            max_x = max_x.max(bounds.max.x);
+            min_y = min_y.min(bounds.min.y);
+            max_y = max_y.max(bounds.max.y);
+            glyphs.push(outlined);
         }
+        pen_x += scaled.h_advance(gid);
+        prev_id = Some(gid);
     }
-    let text_h = 7.0 * dot;
-    let pad = padding_px.max(0.0);
-    let total_w = (text_w + pad * 2.0).ceil().max(1.0) as u32;
-    let total_h = (text_h + pad * 2.0).ceil().max(1.0) as u32;
+
+    if !min_x.is_finite() || !max_x.is_finite() || !min_y.is_finite() || !max_y.is_finite() {
+        return None;
+    }
+
+    let pad_x = padding_px.max(0.0);
+    let pad_y = (padding_px * 0.85).max(0.0);
+    let ink_w = (max_x - min_x).max(1.0);
+    let ink_h = (max_y - min_y).max(1.0);
+    let total_w = (ink_w + pad_x * 2.0).ceil().max(1.0) as u32;
+    let total_h = (ink_h + pad_y * 2.0).ceil().max(1.0) as u32;
 
     let mut pixmap = Pixmap::new(total_w, total_h)?;
     if let Some([r, g, b, a]) = bg {
@@ -230,29 +207,24 @@ fn rasterize_pill_text(
         }
     }
 
-    let mut paint = Paint::default();
-    paint.set_color(Color::from_rgba8(fg[0], fg[1], fg[2], fg[3]));
-    paint.anti_alias = true;
+    let shift_x = pad_x - min_x;
+    let shift_y = (total_h as f32 - ink_h) * 0.5 - min_y;
+    let fg_rgb = [fg[0], fg[1], fg[2]];
+    let fg_opacity = f32::from(fg[3]) / 255.0;
+    let width = pixmap.width() as i32;
+    let height = pixmap.height() as i32;
+    let data = pixmap.data_mut();
 
-    let mut cursor_x = pad;
-    let base_y = (total_h as f32 - text_h) * 0.5;
-    let stroke_w = if bold { dot * 1.32 } else { dot * 1.02 };
-
-    for ch in chars {
-        let (rows, gw, _) = glyph_for(ch);
-        for (ry, row) in rows.iter().enumerate() {
-            for col in 0..gw {
-                let bit = 1u8 << (gw - 1 - col);
-                if (row & bit) != 0 {
-                    let x = cursor_x + f32::from(col) * dot;
-                    let y = base_y + ry as f32 * dot;
-                    if let Some(rect) = Rect::from_xywh(x, y, stroke_w, dot * 1.02) {
-                        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                    }
-                }
+    for outlined in glyphs {
+        let bounds = outlined.px_bounds();
+        outlined.draw(|gx, gy, coverage| {
+            let px = (bounds.min.x + gx as f32 + shift_x).round() as i32;
+            let py = (bounds.min.y + gy as f32 + shift_y).round() as i32;
+            if px >= 0 && py >= 0 && px < width && py < height {
+                let idx = ((py * width + px) * 4) as usize;
+                blend_premultiplied_over(&mut data[idx..idx + 4], fg_rgb, coverage * fg_opacity);
             }
-        }
-        cursor_x += f32::from(gw) * dot + gap + if bold { dot * 0.35 } else { 0.0 };
+        });
     }
 
     Some(pixmap)
@@ -263,20 +235,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn renders_and_caches_ascii_and_cjk_badges() {
+    fn renders_and_caches_ascii_and_cjk_badges_with_bundled_font() {
         let mut cache = SignalTextCache::new();
         let pm1 = cache
             .get_or_render(
                 "中",
-                12.0,
+                14.0,
                 [255, 255, 255, 255],
                 Some([110, 72, 230, 235]),
-                3.0,
+                3.5,
                 4.0,
                 true,
             )
-            .expect("should render CJK badge");
-        assert!(pm1.width() > 6 && pm1.height() > 6);
+            .expect("should render CJK badge with FilideFontSC-SemiBold");
+        assert!(pm1.width() > 10 && pm1.height() > 10);
         assert!(pm1.pixels().iter().any(|p| p.alpha() > 0));
         assert_eq!(cache.misses(), 1);
         assert_eq!(cache.hits(), 0);
@@ -285,15 +257,29 @@ mod tests {
         let _pm2 = cache
             .get_or_render(
                 "中",
-                12.0,
+                14.0,
                 [255, 255, 255, 255],
                 Some([110, 72, 230, 235]),
-                3.0,
+                3.5,
                 4.0,
                 true,
             )
             .expect("should hit cache");
         assert_eq!(cache.misses(), 1);
         assert_eq!(cache.hits(), 1);
+
+        // Verify Regular weight renders multi-character strings cleanly
+        let pm3 = cache
+            .get_or_render(
+                "14:30 85%",
+                12.0,
+                [255, 255, 255, 255],
+                Some([24, 24, 34, 230]),
+                3.0,
+                3.5,
+                false,
+            )
+            .expect("should render digits and symbols with FilideFontSC-Regular");
+        assert!(pm3.width() > 30);
     }
 }
