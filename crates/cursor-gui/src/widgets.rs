@@ -165,6 +165,16 @@ pub(crate) fn chip_button(
     label: &str,
     tokens: Md3Tokens,
 ) -> egui::Response {
+    chip_button_enabled(ui, selected, true, label, tokens)
+}
+
+pub(crate) fn chip_button_enabled(
+    ui: &mut egui::Ui,
+    selected: bool,
+    enabled: bool,
+    label: &str,
+    tokens: Md3Tokens,
+) -> egui::Response {
     let fill = if selected {
         tokens.primary
     } else {
@@ -180,7 +190,8 @@ pub(crate) fn chip_button(
     } else {
         Stroke::new(1.0_f32, tokens.outline_variant)
     };
-    ui.add(
+    ui.add_enabled(
+        enabled,
         egui::Button::new(egui::RichText::new(label).size(12.5).color(fg))
             .fill(fill)
             .stroke(stroke)

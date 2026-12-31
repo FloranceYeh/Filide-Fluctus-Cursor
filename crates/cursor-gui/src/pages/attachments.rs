@@ -6,7 +6,7 @@ use eframe::egui;
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, chip_button, cursor_kind_label, field_label, group_motions_by_source,
+    animation_header, chip_button, chip_button_enabled, cursor_kind_label, field_label, group_motions_by_source,
     outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
     section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
@@ -763,11 +763,8 @@ impl SettingsApp {
                         });
                     let occupied_by_other = other_owner_name.is_some();
 
-                    let resp = ui
-                        .add_enabled_ui(!occupied_by_other, |ui| {
-                            chip_button(ui, is_mine, label, tokens)
-                        })
-                        .inner;
+                    let resp =
+                        chip_button_enabled(ui, is_mine, !occupied_by_other, label, tokens);
                     let resp = if let Some(other_name) = other_owner_name {
                         resp.on_disabled_hover_text(format!("已被「{other_name}」占用"))
                     } else {
