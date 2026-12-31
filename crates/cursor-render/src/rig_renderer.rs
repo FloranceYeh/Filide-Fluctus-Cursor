@@ -1,10 +1,11 @@
+use crate::signal_text::SignalTextCache;
 use cursor_core::presentation::CometBounds;
 use cursor_core::{
     resolve_attachment_mount, resolve_attachments_for_cursor, window_progress_with_outside,
     AttachmentLayer, AttachmentPack, ColorRef, Config, CursorKind, CursorPack, CursorPose,
     CursorRig, EmitterChannel, EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode,
     OverlayCap, OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd,
-    PackCursor, PackPalette, PackShape, ResolvedAttachment, ThemeVariant, VisualInertia,
+    PackCursor, PackPalette, PackShape, ResolvedAttachment, SignalInterest, ThemeVariant, VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -80,6 +81,7 @@ pub struct RigVectorRenderer {
     extra_packs: Vec<CursorPack>,
     attachment_packs: Vec<AttachmentPack>,
     active_attachments: Vec<ResolvedAttachment>,
+    signal_text_cache: std::cell::RefCell<SignalTextCache>,
     pack_revision: u64,
     bitmap_cache: HashMap<(CursorKind, usize), Option<Pixmap>>,
     invert_mask_pixmap: Option<Pixmap>,
@@ -115,6 +117,7 @@ impl RigVectorRenderer {
             extra_packs: Vec::new(),
             attachment_packs: Vec::new(),
             active_attachments: Vec::new(),
+            signal_text_cache: std::cell::RefCell::new(SignalTextCache::new()),
             pack_revision: 0,
             bitmap_cache: HashMap::new(),
             invert_mask_pixmap: None,
@@ -215,6 +218,15 @@ impl RigVectorRenderer {
         &self.active_attachments
     }
 
+    /// Union of all system signal categories referenced by currently active attachments.
+    /// Used by runtime pollers to lazily query OS APIs only when needed.
+    #[must_use]
+    pub fn required_attachment_signals(&self) -> SignalInterest {
+        self.active_attachments
+            .iter()
+            .fold(SignalInterest::NONE, |acc, att| acc.union(att.required_signals()))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_attachments_for_layer(
         &self,
@@ -248,7 +260,11 @@ impl RigVectorRenderer {
             if att.mount.layer != layer {
                 continue;
             }
-            let resolved = resolve_attachment_mount(
+            if !att.is_visible_for(transform.signals.as_ref()) {
+                continue;
+            }
+            let signal_delta = att.evaluate_mount_delta(transform.signals.as_ref());
+            let mut resolved = resolve_attachment_mount(
                 parent_rig,
                 &att.mount,
                 parent_scale,
@@ -256,6 +272,9 @@ impl RigVectorRenderer {
                 parent_origin_px,
                 unit_scale,
             );
+            resolved.position += signal_delta.offset * unit_scale;
+            resolved.rotation_rad += signal_delta.rotation_deg.to_radians();
+            resolved.scale = (resolved.scale * signal_delta.scale_mul).max(0.05);
             let [ahx, ahy] = att.cursor.hotspot;
             let att_scale = (unit_scale * resolved.scale).max(0.05);
             let xf = Transform::from_translate(-ahx, -ahy)
@@ -276,7 +295,7 @@ impl RigVectorRenderer {
                         secondary_press: f.secondary_press,
                         rotate_tap_press: f.rotate_tap_press,
                         angle_rad: resolved.rotation_rad + f.angle_rad,
-                        opacity: transform.opacity * f.opacity,
+                        opacity: (transform.opacity * f.opacity * signal_delta.opacity_mul).clamp(0.0, 1.0),
                         time_sec: transform.time_sec,
                         motion_sample: f.sample,
                         center_sample: f.center_sample,
@@ -292,7 +311,7 @@ impl RigVectorRenderer {
                 (
                     FrameTransform {
                         angle_rad: resolved.rotation_rad,
-                        opacity: transform.opacity,
+                        opacity: (transform.opacity * signal_delta.opacity_mul).clamp(0.0, 1.0),
                         time_sec: transform.time_sec,
                         ..Default::default()
                     },
@@ -330,18 +349,76 @@ impl RigVectorRenderer {
                     dirty_bounds,
                 );
             }
-            self.draw_cursor_shapes(
-                target,
-                None,
-                &att.cursor,
-                &att.palette,
-                att_rig,
-                false,
-                att_rig_offsets,
-                &att_transform,
-                xf,
-                dirty_bounds,
-            );
+            if !att.cursor.shapes.is_empty() {
+                self.draw_cursor_shapes(
+                    target,
+                    None,
+                    &att.cursor,
+                    &att.palette,
+                    att_rig,
+                    false,
+                    att_rig_offsets,
+                    &att_transform,
+                    xf,
+                    dirty_bounds,
+                );
+            }
+            if let (Some(sig_cfg), Some(snap)) = (&att.signals, transform.signals.as_ref()) {
+                if let Some(text_spec) = &sig_cfg.text {
+                    let rendered = text_spec.resolve_text(snap);
+                    if !rendered.is_empty() {
+                        let fg_rgb = self.resolve_color(&text_spec.color, &att.palette, true);
+                        let bg_rgba = text_spec.bg_color.as_ref().map(|c| {
+                            let rgb = self.resolve_color(c, &att.palette, false);
+                            [rgb[0], rgb[1], rgb[2], 230]
+                        });
+                        let fg_rgba = [fg_rgb[0], fg_rgb[1], fg_rgb[2], 255];
+                        let px_size = (text_spec.size * att_scale).max(4.0);
+                        let pad_px = text_spec.padding * att_scale;
+                        let rad_px = text_spec.radius * att_scale;
+                        let mut cache = self.signal_text_cache.borrow_mut();
+                        if let Some(pm) = cache.get_or_render(
+                            &rendered,
+                            px_size,
+                            fg_rgba,
+                            bg_rgba,
+                            pad_px,
+                            rad_px,
+                            text_spec.bold,
+                        ) {
+                            let tx = resolved.position.x + text_spec.offset[0] * att_scale
+                                - pm.width() as f32 * 0.5;
+                            let ty = resolved.position.y + text_spec.offset[1] * att_scale
+                                - pm.height() as f32 * 0.5;
+                            let paint = tiny_skia::PixmapPaint {
+                                opacity: att_transform.opacity.clamp(0.0, 1.0),
+                                blend_mode: tiny_skia::BlendMode::SourceOver,
+                                quality: tiny_skia::FilterQuality::Bilinear,
+                            };
+                            target.draw_pixmap(
+                                0,
+                                0,
+                                pm.as_ref(),
+                                &paint,
+                                Transform::from_translate(tx, ty),
+                                None,
+                            );
+                            let bx0 = tx;
+                            let by0 = ty;
+                            let bx1 = tx + pm.width() as f32;
+                            let by1 = ty + pm.height() as f32;
+                            if let Some(b) = dirty_bounds.as_mut() {
+                                b[0] = b[0].min(bx0);
+                                b[1] = b[1].min(by0);
+                                b[2] = b[2].max(bx1);
+                                b[3] = b[3].max(by1);
+                            } else {
+                                *dirty_bounds = Some([bx0, by0, bx1, by1]);
+                            }
+                        }
+                    }
+                }
+            }
             if !att_transform.clicks.is_empty() {
                 draw_clicks(
                     target,

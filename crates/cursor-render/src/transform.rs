@@ -113,6 +113,8 @@ pub struct FrameTransform<'a> {
     pub motion_sample: MotionSample,
     /// Monotonic time in seconds (drives continuous aurora sweeps on `Wait`/`Progress`).
     pub time_sec: f64,
+    /// Optional system signal snapshot driving dynamic `.ffapack` attachments.
+    pub signals: Option<cursor_core::SystemSignalSnapshot>,
 }
 
 impl FrameTransform<'_> {
@@ -243,6 +245,7 @@ impl Default for FrameTransform<'_> {
             rotate_tap_press: 0.0,
             motion_sample: MotionSample::default(),
             time_sec: 0.0,
+            signals: None,
         }
     }
 }
