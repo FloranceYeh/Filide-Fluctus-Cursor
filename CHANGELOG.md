@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-31
+
+### Added
+- **System HUD attachment pack**: Display system metrics on the cursor with separate CPU and memory widgets, a wavy battery ring, and a smooth seconds ring.
+- **Signal-driven attachments**: Bind system signals to individual parts to control visibility, motion, overlay paths, state variants, and text badges. Signals are polled on demand across platforms.
+- **Attachment pack management**: Import and manage external `.ffapack` files from Appearance, with dedicated navigation, a purple theme, marketplace support, and file associations.
+- **Attachment configuration and testing**: Configure and apply v2 attachment profiles in separate tabs. Assign targets directly with conflict prevention, inspect active cursor pack types and fingerprints, and preview contexts in a test strip. Pack and target groups are collapsible.
+
+### Changed
+- **Built-in attachments**: Removed the bundled Cat Ears pack as attachment packs move to external `.ffapack` files.
+- **Pack icons**: Standardized the cursor glyph across pack icons and gave `.ffapack` files a distinct star-and-circle icon.
+
+### Fixed
+- **Attachment loading and effects**: Load attachment packs on startup, deduplicate profile IDs, correct slot mappings, isolate runtime settings, and forward click ripple and spark effects.
+- **Layout and rendering**: Let cursor chips wrap in the Apply tab and align signal text badges to whole pixels.
+- **Runtime and build**: Initialize signal polling correctly on macOS and synchronize `Cargo.lock` with the renderer’s `ab_glyph` dependency.
+
 ## [2.5.0] - 2026-12-31
 
 ### Added
