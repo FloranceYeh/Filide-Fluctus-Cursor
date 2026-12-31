@@ -10,6 +10,7 @@ pub use scene::{SceneAnimator, SceneFrame};
 pub mod fx_layer;
 pub mod overlay_surface;
 pub mod rig_renderer;
+pub mod text;
 pub mod transform;
 
 pub use budget::{

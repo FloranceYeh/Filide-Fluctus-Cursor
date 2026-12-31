@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "name": "Clock Widgets",
+  "version": "1.0.0",
+  "author": "Fluctus",
+  "canvas_size": 32.0,
+  "palette": {
+    "supports_seed": true,
+    "default_seed": [124, 58, 237],
+    "tokens": {
+      "dial_bg": { "mode": "fixed", "color": [255, 255, 255] },
+      "badge_bg": { "mode": "fixed", "color": [15, 23, 42] },
+      "accent": { "mode": "primary_tone", "tone": 50 },
+      "hand_hour": { "mode": "fixed", "color": [30, 41, 59] },
+      "hand_minute": { "mode": "fixed", "color": [51, 65, 85] },
+      "tick": { "mode": "fixed", "color": [100, 116, 139] }
+    }
+  },
+  "attachments": [
+    {
+      "id": "analog_clock",
+      "label": "圆盘时钟",
+      "mount": {
+        "anchor": { "kind": "center" },
+        "offset": [16.0, -14.0],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "rotation_deg": 0.0,
+        "scale": 0.9,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [16.0, 16.0],
+        "center": [16.0, 16.0],
+        "shapes": [
+          {
+            "fill": "dial_bg",
+            "stroke": "accent",
+            "stroke_width": 1.6,
+            "cmds": [
+              { "op": "M", "p": [16.0, 4.0] },
+              { "op": "C", "c1": [22.627, 4.0], "c2": [28.0, 9.373], "p": [28.0, 16.0] },
+              { "op": "C", "c1": [28.0, 22.627], "c2": [22.627, 28.0], "p": [16.0, 28.0] },
+              { "op": "C", "c1": [9.373, 28.0], "c2": [4.0, 22.627], "p": [4.0, 16.0] },
+              { "op": "C", "c1": [4.0, 9.373], "c2": [9.373, 4.0], "p": [16.0, 4.0] },
+              { "op": "Z" }
+            ]
+          },
+          {
+            "stroke": "tick",
+            "stroke_width": 1.1,
+            "cmds": [
+              { "op": "M", "p": [16.0, 6.4] },
+              { "op": "L", "p": [16.0, 8.2] },
+              { "op": "M", "p": [25.6, 16.0] },
+              { "op": "L", "p": [23.8, 16.0] },
+              { "op": "M", "p": [16.0, 25.6] },
+              { "op": "L", "p": [16.0, 23.8] },
+              { "op": "M", "p": [6.4, 16.0] },
+              { "op": "L", "p": [8.2, 16.0] }
+            ]
+          },
+          {
+            "part": "hour_hand",
+            "pivot": [16.0, 16.0],
+            "stroke": "hand_hour",
+            "stroke_width": 2.0,
+            "cmds": [
+              { "op": "M", "p": [16.0, 16.0] },
+              { "op": "L", "p": [16.0, 10.6] }
+            ]
+          },
+          {
+            "part": "minute_hand",
+            "pivot": [16.0, 16.0],
+            "stroke": "hand_minute",
+            "stroke_width": 1.4,
+            "cmds": [
+              { "op": "M", "p": [16.0, 16.0] },
+              { "op": "L", "p": [16.0, 8.0] }
+            ]
+          },
+          {
+            "part": "second_hand",
+            "pivot": [16.0, 16.0],
+            "stroke": "accent",
+            "stroke_width": 0.9,
+            "cmds": [
+              { "op": "M", "p": [16.0, 17.6] },
+              { "op": "L", "p": [16.0, 6.8] }
+            ]
+          },
+          {
+            "fill": "accent",
+            "cmds": [
+              { "op": "M", "p": [16.0, 14.7] },
+              { "op": "C", "c1": [16.718, 14.7], "c2": [17.3, 15.282], "p": [17.3, 16.0] },
+              { "op": "C", "c1": [17.3, 16.718], "c2": [16.718, 17.3], "p": [16.0, 17.3] },
+              { "op": "C", "c1": [15.282, 17.3], "c2": [14.7, 16.718], "p": [14.7, 16.0] },
+              { "op": "C", "c1": [14.7, 15.282], "c2": [15.282, 14.7], "p": [16.0, 14.7] },
+              { "op": "Z" }
+            ]
+          }
+        ]
+      },
+      "dynamic": {
+        "kind": "analog_clock",
+        "smooth_seconds": true,
+        "hour_part": "hour_hand",
+        "minute_part": "minute_hand",
+        "second_part": "second_hand",
+        "pivot": [16.0, 16.0]
+      }
+    },
+    {
+      "id": "digital_clock",
+      "label": "数字时钟",
+      "mount": {
+        "anchor": { "kind": "center" },
+        "offset": [20.0, -14.0],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "rotation_deg": 0.0,
+        "scale": 0.95,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [16.0, 16.0],
+        "center": [16.0, 16.0],
+        "shapes": [
+          {
+            "fill": "badge_bg",
+            "stroke": "accent",
+            "stroke_width": 1.2,
+            "cmds": [
+              { "op": "M", "p": [6.0, 9.5] },
+              { "op": "L", "p": [26.0, 9.5] },
+              { "op": "Q", "c": [30.0, 9.5], "p": [30.0, 13.5] },
+              { "op": "L", "p": [30.0, 18.5] },
+              { "op": "Q", "c": [30.0, 22.5], "p": [26.0, 22.5] },
+              { "op": "L", "p": [6.0, 22.5] },
+              { "op": "Q", "c": [2.0, 22.5], "p": [2.0, 18.5] },
+              { "op": "L", "p": [2.0, 13.5] },
+              { "op": "Q", "c": [2.0, 9.5], "p": [6.0, 9.5] },
+              { "op": "Z" }
+            ]
+          }
+        ]
+      },
+      "dynamic": {
+        "kind": "digital_clock",
+        "format": "HH:MM",
+        "weight": "semibold",
+        "font_size": 7.2,
+        "position": [16.0, 16.0],
+        "color": "white",
+        "use_24h": true
+      }
+    }
+  ]
+}

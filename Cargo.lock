@@ -914,6 +914,7 @@ dependencies = [
 name = "cursor-render"
 version = "2.5.0"
 dependencies = [
+ "ab_glyph",
  "cursor-core",
  "cursor-platform",
  "glam",

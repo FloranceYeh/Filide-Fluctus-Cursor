@@ -305,7 +305,7 @@ impl RigVectorRenderer {
                 rig_offsets: att_rig_offsets,
                 ..att_transform
             };
-            let (att_accent, _) = self.dot_colors(&att.palette);
+            let (att_accent, att_edge) = self.dot_colors(&att.palette);
             let att_rig = att.cursor.resolved_rig();
             let att_visual_center = att_rig.center - att_rig.hotspot;
             let has_att_fx =
@@ -330,18 +330,116 @@ impl RigVectorRenderer {
                     dirty_bounds,
                 );
             }
-            self.draw_cursor_shapes(
-                target,
-                None,
-                &att.cursor,
-                &att.palette,
-                att_rig,
-                false,
-                att_rig_offsets,
-                &att_transform,
-                xf,
-                dirty_bounds,
-            );
+            match &att.dynamic {
+                Some(cursor_core::AttachmentDynamic::AnalogClock {
+                    smooth_seconds,
+                    hour_part,
+                    minute_part,
+                    second_part,
+                    pivot,
+                }) => {
+                    let angles = cursor_core::analog_clock_angles(
+                        crate::text::local_clock_now(),
+                        *smooth_seconds,
+                    );
+                    let [px, py] = pivot.unwrap_or(att.cursor.hotspot);
+                    let hand_angle = |part: Option<&str>| -> Option<f32> {
+                        let name = part?;
+                        if hour_part.as_deref() == Some(name) {
+                            Some(angles.hour_deg)
+                        } else if minute_part.as_deref() == Some(name) {
+                            Some(angles.minute_deg)
+                        } else if second_part.as_deref() == Some(name) {
+                            Some(angles.second_deg)
+                        } else {
+                            None
+                        }
+                    };
+                    // Preserve original z-order: draw each shape individually when rotating hands.
+                    for shape in &att.cursor.shapes {
+                        let mut single = att.cursor.clone();
+                        single.shapes = vec![shape.clone()];
+                        let shape_xf = match hand_angle(shape.part.as_deref()) {
+                            Some(deg) => xf.pre_concat(Transform::from_rotate_at(deg, px, py)),
+                            None => xf,
+                        };
+                        self.draw_cursor_shapes(
+                            target,
+                            None,
+                            &single,
+                            &att.palette,
+                            att_rig,
+                            false,
+                            att_rig_offsets,
+                            &att_transform,
+                            shape_xf,
+                            dirty_bounds,
+                        );
+                    }
+                }
+                Some(cursor_core::AttachmentDynamic::DigitalClock {
+                    format,
+                    weight,
+                    font_size,
+                    position,
+                    color,
+                    use_24h,
+                }) => {
+                    self.draw_cursor_shapes(
+                        target,
+                        None,
+                        &att.cursor,
+                        &att.palette,
+                        att_rig,
+                        false,
+                        att_rig_offsets,
+                        &att_transform,
+                        xf,
+                        dirty_bounds,
+                    );
+                    let text = cursor_core::format_clock_text(
+                        format,
+                        *use_24h,
+                        crate::text::local_clock_now(),
+                    );
+                    let mut rgba = color.resolve(att_accent, att_edge);
+                    rgba[3] = ((rgba[3] as f32) * att_transform.opacity.clamp(0.0, 1.0)) as u8;
+                    let text_xf = if att_transform.angle_rad.abs() > 1e-6 {
+                        xf.pre_concat(Transform::from_rotate_at(
+                            att_transform.angle_rad.to_degrees(),
+                            ahx,
+                            ahy,
+                        ))
+                    } else {
+                        xf
+                    };
+                    crate::text::draw_centered_text(
+                        target,
+                        &text,
+                        position[0],
+                        position[1],
+                        *font_size,
+                        *weight,
+                        rgba,
+                        text_xf,
+                        dirty_bounds,
+                    );
+                }
+                None => {
+                    self.draw_cursor_shapes(
+                        target,
+                        None,
+                        &att.cursor,
+                        &att.palette,
+                        att_rig,
+                        false,
+                        att_rig_offsets,
+                        &att_transform,
+                        xf,
+                        dirty_bounds,
+                    );
+                }
+            }
             if !att_transform.clicks.is_empty() {
                 draw_clicks(
                     target,

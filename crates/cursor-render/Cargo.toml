@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+ab_glyph.workspace = true
 cursor-core.workspace = true
 glam.workspace = true
 material-colors.workspace = true

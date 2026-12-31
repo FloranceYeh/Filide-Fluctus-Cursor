@@ -21,6 +21,7 @@ license = "GPL-3.0-only"
 rust-version = "1.80"
 
 [workspace.dependencies]
+ab_glyph = "0.2.33"
 anyhow = "1.0"
 crc32fast = "1.5"
 eframe = "0.31"

@@ -361,8 +361,7 @@ pub fn plot_curve(ui: &mut egui::Ui, tokens: Md3Tokens, sample: impl Fn(f32) -> 
     painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
 }
 
-const FILIDE_SC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
-const FILIDE_SC_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
+use cursor_render::text::{FILIDE_SC_REGULAR, FILIDE_SC_SEMIBOLD};
 
 /// Font family backed by the real `FilideFontSC-SemiBold` static weight.
 pub fn semibold_family() -> egui::FontFamily {

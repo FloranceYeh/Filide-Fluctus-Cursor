@@ -28,6 +28,217 @@ fn default_scale() -> f32 {
     1.0
 }
 
+fn default_clock_format() -> String {
+    "HH:MM".to_owned()
+}
+
+fn default_clock_font_size() -> f32 {
+    10.0
+}
+
+/// Font weight used for dynamic attachment text rendered with built-in `FilideFontSC`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentTextWeight {
+    Regular,
+    #[default]
+    #[serde(rename = "semibold", alias = "semi_bold")]
+    SemiBold,
+}
+
+/// Color selector for dynamic attachment text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentTextColor {
+    #[default]
+    Accent,
+    Edge,
+    White,
+    Black,
+    Hex(String),
+}
+
+impl AttachmentTextColor {
+    /// Resolves to `[r, g, b, a]` using the attachment palette's `accent` and `edge` colors.
+    pub fn resolve(&self, accent: [u8; 3], edge: [u8; 3]) -> [u8; 4] {
+        match self {
+            Self::Accent => [accent[0], accent[1], accent[2], 255],
+            Self::Edge => [edge[0], edge[1], edge[2], 255],
+            Self::White => [255, 255, 255, 255],
+            Self::Black => [20, 20, 24, 255],
+            Self::Hex(raw) => {
+                parse_hex_color(raw).unwrap_or([accent[0], accent[1], accent[2], 255])
+            }
+        }
+    }
+}
+
+fn parse_hex_color(raw: &str) -> Option<[u8; 4]> {
+    let hex = raw.trim().strip_prefix('#').unwrap_or(raw.trim());
+    match hex.len() {
+        6 => {
+            let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            Some([r, g, b, 255])
+        }
+        8 => {
+            let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            let a = u8::from_str_radix(&hex[6..8], 16).ok()?;
+            Some([r, g, b, a])
+        }
+        _ => None,
+    }
+}
+
+/// Optional declarative dynamic widget behavior attached to an [`AttachmentDef`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AttachmentDynamic {
+    /// Rotates specified `PackShape::part` groups around `pivot` using local system time.
+    AnalogClock {
+        #[serde(default)]
+        smooth_seconds: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hour_part: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minute_part: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second_part: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pivot: Option<[f32; 2]>,
+    },
+    /// Draws a formatted clock/date string using the built-in `FilideFontSC` typeface.
+    DigitalClock {
+        #[serde(default = "default_clock_format")]
+        format: String,
+        #[serde(default)]
+        weight: AttachmentTextWeight,
+        #[serde(default = "default_clock_font_size")]
+        font_size: f32,
+        #[serde(default)]
+        position: [f32; 2],
+        #[serde(default)]
+        color: AttachmentTextColor,
+        #[serde(default = "default_true")]
+        use_24h: bool,
+    },
+}
+
+impl AttachmentDynamic {
+    pub fn validate(&self, id: &str) -> Result<(), String> {
+        match self {
+            Self::AnalogClock { pivot, .. } => {
+                if let Some(p) = pivot {
+                    if !p.iter().all(|v| v.is_finite()) {
+                        return Err(format!("attachment '{}' dynamic.pivot must be finite", id));
+                    }
+                }
+            }
+            Self::DigitalClock {
+                format,
+                font_size,
+                position,
+                color,
+                ..
+            } => {
+                if format.trim().is_empty() {
+                    return Err(format!(
+                        "attachment '{}' dynamic.format must not be empty",
+                        id
+                    ));
+                }
+                if !font_size.is_finite() || *font_size < 3.0 || *font_size > 64.0 {
+                    return Err(format!(
+                        "attachment '{}' dynamic.font_size must be within [3.0, 64.0]",
+                        id
+                    ));
+                }
+                if !position.iter().all(|v| v.is_finite()) {
+                    return Err(format!(
+                        "attachment '{}' dynamic.position must be finite",
+                        id
+                    ));
+                }
+                if let AttachmentTextColor::Hex(raw) = color {
+                    if parse_hex_color(raw).is_none() {
+                        return Err(format!(
+                            "attachment '{}' dynamic.color hex '{}' must be #RRGGBB or #RRGGBBAA",
+                            id, raw
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Broken-down local wall-clock timestamp used to drive clock widgets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LocalClockTime {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+    pub subsec: f32,
+}
+
+/// Clock hand rotation angles in clockwise degrees from 12 o'clock.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnalogClockAngles {
+    pub hour_deg: f32,
+    pub minute_deg: f32,
+    pub second_deg: f32,
+}
+
+pub fn analog_clock_angles(time: LocalClockTime, smooth_seconds: bool) -> AnalogClockAngles {
+    let sec = time.second as f32 + if smooth_seconds { time.subsec } else { 0.0 };
+    let min = time.minute as f32 + sec / 60.0;
+    let hour12 = (time.hour % 12) as f32 + min / 60.0;
+    AnalogClockAngles {
+        hour_deg: hour12 * 30.0,
+        minute_deg: min * 6.0,
+        second_deg: sec * 6.0,
+    }
+}
+
+/// Formats a `DigitalClock` format template (supports `YYYY`, `HH`, `hh`, `MM`, `SS`, `DD`, `MO`, `AP`/`ap`).
+/// Note: in `MM/DD` or `MM-DD`, `MM` is interpreted as month; otherwise `MM` is minute.
+pub fn format_clock_text(format: &str, use_24h: bool, time: LocalClockTime) -> String {
+    let display_hour = if use_24h {
+        time.hour
+    } else {
+        match time.hour % 12 {
+            0 => 12,
+            h => h,
+        }
+    };
+    let am_pm_upper = if time.hour < 12 { "AM" } else { "PM" };
+    let am_pm_lower = if time.hour < 12 { "am" } else { "pm" };
+
+    let mut out = format.to_owned();
+    let date_like = out.contains("DD") || out.contains("YYYY") || out.contains("MO");
+    out = out.replace("YYYY", &format!("{:04}", time.year));
+    out = out.replace("MO", &format!("{:02}", time.month));
+    out = out.replace("DD", &format!("{:02}", time.day));
+    out = out.replace("HH", &format!("{display_hour:02}"));
+    out = out.replace("hh", &format!("{display_hour:02}"));
+    if date_like && !out.contains(':') {
+        out = out.replace("MM", &format!("{:02}", time.month));
+    } else {
+        out = out.replace("MM", &format!("{:02}", time.minute));
+    }
+    out = out.replace("SS", &format!("{:02}", time.second));
+    out = out.replace("AP", am_pm_upper);
+    out = out.replace("ap", am_pm_lower);
+    out
+}
+
 /// Pure static asset pack (`*.ffapack`) containing reusable vector attachments.
 /// Assignment and motion bindings live in [`AttachmentProfile`] and `Config`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,6 +326,9 @@ pub struct AttachmentDef {
     pub mount: AttachmentMount,
     /// Reuses `PackCursor` directly for vector shapes, hotspot, rig anchors, and palette tokens.
     pub cursor: PackCursor,
+    /// Optional declarative dynamic widget behavior (e.g. analog/digital clock).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic: Option<AttachmentDynamic>,
 }
 
 impl AttachmentDef {
@@ -131,9 +345,12 @@ impl AttachmentDef {
             return Err("attachment id must not be empty".to_owned());
         }
         self.mount.validate(&self.id)?;
-        if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() {
+        if let Some(dynamic) = &self.dynamic {
+            dynamic.validate(&self.id)?;
+        }
+        if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() && self.dynamic.is_none() {
             return Err(format!(
-                "attachment '{}' must define at least one shape or a bitmap",
+                "attachment '{}' must define at least one shape, a bitmap, or a dynamic widget",
                 self.id
             ));
         }
@@ -277,6 +494,7 @@ pub struct ResolvedAttachment {
     pub motion_bindings: BTreeMap<String, String>,
     pub cursor: PackCursor,
     pub palette: PackPalette,
+    pub dynamic: Option<AttachmentDynamic>,
 }
 
 /// Canonical assignment key for a `CursorKind` inside `Config::attachment_assignments`.
@@ -369,6 +587,7 @@ pub fn resolve_attachments_for_cursor(
                     motion_bindings: bindings,
                     cursor: def.cursor.clone(),
                     palette: pack.palette.clone(),
+                    dynamic: def.dynamic.clone(),
                 });
                 break;
             }
@@ -517,5 +736,63 @@ mod tests {
             (resolved.rotation_rad - (std::f32::consts::FRAC_PI_2 + 15.0_f32.to_radians())).abs()
                 < 1e-4
         );
+    }
+
+    #[test]
+    fn computes_analog_clock_angles_and_formats_digital_clock() {
+        let t = LocalClockTime {
+            year: 2026,
+            month: 12,
+            day: 31,
+            hour: 15,
+            minute: 30,
+            second: 45,
+            subsec: 0.5,
+        };
+        let snapped = analog_clock_angles(t, false);
+        assert!((snapped.second_deg - 270.0).abs() < 1e-3);
+        assert!((snapped.minute_deg - 184.5).abs() < 1e-3);
+        assert!((snapped.hour_deg - 105.375).abs() < 1e-3);
+
+        let smooth = analog_clock_angles(t, true);
+        assert!((smooth.second_deg - 273.0).abs() < 1e-3);
+
+        assert_eq!(format_clock_text("HH:MM", true, t), "15:30");
+        assert_eq!(format_clock_text("HH:MM:SS", true, t), "15:30:45");
+        assert_eq!(format_clock_text("hh:MM AP", false, t), "03:30 PM");
+        assert_eq!(format_clock_text("MM/DD", true, t), "12/31");
+    }
+
+    #[test]
+    fn parses_dynamic_clock_attachment_pack_json() {
+        let json = r#"{
+            "schema_version": 1,
+            "name": "Clock Widgets",
+            "attachments": [
+                {
+                    "id": "digital",
+                    "label": "数字时钟",
+                    "cursor": { "hotspot": [16, 16], "shapes": [] },
+                    "dynamic": {
+                        "kind": "digital_clock",
+                        "format": "HH:MM",
+                        "weight": "semibold",
+                        "font_size": 9.5,
+                        "position": [16, 16],
+                        "color": "accent"
+                    }
+                }
+            ]
+        }"#;
+        let pack = AttachmentPack::from_json_str(json).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(pack.attachments.len(), 1);
+        assert!(matches!(
+            pack.attachments[0].dynamic,
+            Some(AttachmentDynamic::DigitalClock { .. })
+        ));
+
+        let sample = include_str!("../../../assets/packs/clock-widgets.ffapack");
+        let sample_pack = AttachmentPack::from_json_str(sample).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(sample_pack.attachments.len(), 2);
     }
 }
