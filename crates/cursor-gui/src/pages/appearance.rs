@@ -792,6 +792,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
+            section_caption(ui, "挂件包", tokens);
             ui.horizontal(|ui| {
                 field_label(ui, "挂件包 (.ffapack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
