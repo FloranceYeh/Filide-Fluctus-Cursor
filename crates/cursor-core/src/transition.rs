@@ -100,7 +100,10 @@ impl TransitionAnimator {
         let motion = config
             .effective_motion_id("switch")
             .and_then(|id| registry.get(id));
-        let channels = motion.filter(|m| m.operator.is_none() && !m.channels.is_empty());
+        let channels = motion.filter(|m| {
+            m.operator.is_none()
+                && (!m.channels.is_empty() || !m.overlay_paths.is_empty() || !m.emitters.is_empty())
+        });
         let style = match motion {
             Some(m) if m.operator.as_deref() == Some("path_morph") => TransitionStyle::PathMorph,
             Some(m) if channels.is_some() => {

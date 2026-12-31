@@ -674,7 +674,9 @@ pub(crate) fn button_anim_card(
             .find(|m| {
                 Some(m.id.as_str()) == selected_motion_id.as_deref()
                     && m.operator.is_none()
-                    && !m.channels.is_empty()
+                    && (!m.channels.is_empty()
+                        || !m.overlay_paths.is_empty()
+                        || !m.emitters.is_empty())
             })
         {
             changed |= render_motion_params(ui, slot_key, motion, config, tokens);

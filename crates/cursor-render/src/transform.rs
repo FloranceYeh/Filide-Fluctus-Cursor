@@ -20,6 +20,7 @@ pub struct ActiveOverlay {
     pub progress: f32,
     pub overlay_progress: f32,
     pub opacity: f32,
+    pub sign: f32,
     pub spec: OverlayPathSpec,
 }
 
@@ -29,6 +30,8 @@ pub struct ActiveEmitter {
     pub offset: Vec2,
     pub progress: f32,
     pub opacity: f32,
+    pub sign: f32,
+    pub loop_time: Option<f32>,
     pub spec: EmitterSpec,
 }
 
@@ -55,6 +58,8 @@ pub struct FrameTransform<'a> {
     pub heading_angle: f32,
     /// Legacy/additive scroll component (kept synced for compatibility).
     pub scroll_angle: f32,
+    /// Pointer travel angle in radians (0 = -Y / up, +pi/2 = +X / right) for `OverlaySpace::Velocity`.
+    pub velocity_angle: Option<f32>,
     pub motion_style: MotionStyle,
     pub scale: f32,
     /// Anisotropic squash/stretch applied during cursor-kind transitions.
@@ -91,6 +96,21 @@ impl FrameTransform<'_> {
             || !self.clicks.is_empty()
             || !self.overlays.is_empty()
             || !self.emitters.is_empty()
+    }
+
+    /// True when rendered pixels are anchored in world/screen coordinates and must
+    /// be presented at the sampled pointer position rather than late-latched.
+    pub fn needs_sampled_anchor(&self) -> bool {
+        !self.trail.is_empty()
+            || !self.clicks.is_empty()
+            || self
+                .overlays
+                .iter()
+                .any(|o| o.spec.space == cursor_core::OverlaySpace::World)
+            || self
+                .emitters
+                .iter()
+                .any(|e| e.spec.space == cursor_core::OverlaySpace::World)
     }
 
     /// Fold in playback order. Each slot chooses its own pivot.
@@ -166,6 +186,7 @@ impl Default for FrameTransform<'_> {
             angle_rad: 0.0,
             heading_angle: 0.0,
             scroll_angle: 0.0,
+            velocity_angle: None,
             motion_style: MotionStyle::AnchoredDrag,
             scale: 1.0,
             switch_scale: Vec2::ONE,
@@ -227,5 +248,138 @@ mod tests {
         assert!((combined.center_sample.rotate_deg - 25.0).abs() < 1e-5);
         assert!((combined.center_sample.scale_uniform - 0.8).abs() < 1e-5);
         assert_eq!(combined.motion_pivot, MotionPivot::Hotspot);
+    }
+
+    #[test]
+    fn needs_sampled_anchor_only_for_world_space_trail_or_clicks() {
+        use cursor_core::{
+            EmitterShape, EmitterSpec, OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape,
+            OverlaySpace,
+        };
+
+        let empty = FrameTransform::default();
+        assert!(!empty.has_screen_effects());
+        assert!(!empty.needs_sampled_anchor());
+
+        let make_overlay = |space| ActiveOverlay {
+            offset: Vec2::ZERO,
+            progress: 0.5,
+            overlay_progress: 0.5,
+            opacity: 1.0,
+            sign: 1.0,
+            spec: OverlayPathSpec {
+                shape: OverlayShape::Arc {
+                    radius: 12.0,
+                    start_deg: 0.0,
+                    sweep_deg: 180.0,
+                    squash_y: 1.0,
+                    tilt_deg: 0.0,
+                },
+                layer: OverlayLayer::Front,
+                space,
+                anchor: MotionPivot::Hotspot,
+                offset: [0.0, 0.0],
+                transform: Default::default(),
+                stroke_width: 1.5,
+                track_opacity: 0.0,
+                cap: OverlayCap::Round,
+                trim_start: 0.0,
+                trim_end: 1.0,
+                wave: None,
+                color: Some([255, 255, 255]),
+                blend_mode: Default::default(),
+                window: None,
+                window_outside: Default::default(),
+                tracks: std::collections::BTreeMap::new(),
+            },
+        };
+        let make_emitter = |space| ActiveEmitter {
+            offset: Vec2::ZERO,
+            progress: 0.5,
+            opacity: 1.0,
+            sign: 1.0,
+            loop_time: None,
+            spec: EmitterSpec {
+                count: 4,
+                shape: EmitterShape::Star,
+                layer: OverlayLayer::Front,
+                space,
+                anchor: MotionPivot::Hotspot,
+                offset: [0.0, 0.0],
+                transform: Default::default(),
+                angle_deg: 0.0,
+                spread_deg: 90.0,
+                speed_min: 10.0,
+                speed_max: 20.0,
+                size_start: 2.0,
+                size_end: 0.5,
+                gravity_y: 0.0,
+                seed: 1,
+                life_stagger: 0.0,
+                color: Some([255, 255, 255]),
+                blend_mode: Default::default(),
+                window: None,
+                window_outside: Default::default(),
+                tracks: std::collections::BTreeMap::new(),
+            },
+        };
+
+        for space in [
+            OverlaySpace::Cursor,
+            OverlaySpace::Local,
+            OverlaySpace::Velocity,
+        ] {
+            let overlays = [make_overlay(space)];
+            let emitters = [make_emitter(space)];
+            let xf_overlay = FrameTransform {
+                overlays: &overlays,
+                ..Default::default()
+            };
+            let xf_emitter = FrameTransform {
+                emitters: &emitters,
+                ..Default::default()
+            };
+            assert!(xf_overlay.has_screen_effects());
+            assert!(!xf_overlay.needs_sampled_anchor());
+            assert!(xf_emitter.has_screen_effects());
+            assert!(!xf_emitter.needs_sampled_anchor());
+        }
+
+        let world_overlays = [make_overlay(OverlaySpace::World)];
+        assert!(FrameTransform {
+            overlays: &world_overlays,
+            ..Default::default()
+        }
+        .needs_sampled_anchor());
+
+        let world_emitters = [make_emitter(OverlaySpace::World)];
+        assert!(FrameTransform {
+            emitters: &world_emitters,
+            ..Default::default()
+        }
+        .needs_sampled_anchor());
+
+        let trail = [TrailPoint {
+            offset: Vec2::ZERO,
+            radius: 4.0,
+            opacity: 1.0,
+        }];
+        assert!(FrameTransform {
+            trail: &trail,
+            ..Default::default()
+        }
+        .needs_sampled_anchor());
+
+        let clicks = [ClickEffect {
+            offset: Vec2::ZERO,
+            progress: 0.3,
+            ripple: 1.0,
+            particles: 0.5,
+        }];
+        assert!(FrameTransform {
+            clicks: &clicks,
+            ..Default::default()
+        }
+        .needs_sampled_anchor());
     }
 }

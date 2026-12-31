@@ -29,6 +29,8 @@ pub struct MovePlayer {
     speed: f32,
     triggered: bool,
     progress: f32,
+    cycle_time: f32,
+    velocity_angle: Option<f32>,
     history: VecDeque<(f64, Vec2)>,
     trail: Vec<TrailPoint>,
 }
@@ -43,7 +45,9 @@ impl MovePlayer {
                 config.inertia.enabled
                     && m.applies_to_event(MotionEventKind::Move)
                     && m.operator.is_none()
-                    && !m.channels.is_empty()
+                    && (!m.channels.is_empty()
+                        || !m.overlay_paths.is_empty()
+                        || !m.emitters.is_empty())
             })
             .map(|motion| ResolvedMotion {
                 params: config.effective_motion_params(motion),
@@ -62,6 +66,8 @@ impl MovePlayer {
                     .channels
                     .values()
                     .any(|track| track.input.is_none())
+                    || !b.motion.overlay_paths.is_empty()
+                    || !b.motion.emitters.is_empty()
             });
             self.binding = binding;
         }
@@ -73,6 +79,8 @@ impl MovePlayer {
         self.pending_ticks = 0.0;
         self.speed = 0.0;
         self.progress = 0.0;
+        self.cycle_time = 0.0;
+        self.velocity_angle = None;
         self.triggered = false;
         self.history.clear();
         self.trail.clear();
@@ -84,6 +92,22 @@ impl MovePlayer {
 
     pub fn is_bound(&self) -> bool {
         self.binding.is_some()
+    }
+
+    pub fn motion(&self) -> Option<&crate::MotionDef> {
+        self.binding.as_ref().map(|b| &b.motion)
+    }
+
+    pub fn progress(&self) -> f32 {
+        self.progress
+    }
+
+    pub fn cycle_time(&self) -> f32 {
+        self.cycle_time
+    }
+
+    pub fn velocity_angle(&self) -> Option<f32> {
+        self.velocity_angle
     }
 
     pub fn pivot(&self) -> crate::MotionPivot {
@@ -115,6 +139,24 @@ impl MovePlayer {
             return MotionSample::default();
         };
         let speed = snap.velocity.length();
+        if speed > 24.0 {
+            let target = snap.velocity.y.atan2(snap.velocity.x) + std::f32::consts::FRAC_PI_2;
+            self.velocity_angle = Some(match self.velocity_angle {
+                Some(prev) => {
+                    let mut delta = target - prev;
+                    let pi = std::f32::consts::PI;
+                    while delta > pi {
+                        delta -= 2.0 * pi;
+                    }
+                    while delta < -pi {
+                        delta += 2.0 * pi;
+                    }
+                    let blend = 1.0 - (-22.0 * dt.max(0.0)).exp();
+                    prev + delta * blend
+                }
+                None => target,
+            });
+        }
         if self.animated {
             // 720 Hz gives 12, 5 and 3 ticks per frame at 60, 144 and 240 Hz. Carry fractional ticks
             // at other rates. The discontinuity check above bounds catch-up to 144 ticks.
@@ -184,6 +226,17 @@ impl MovePlayer {
         } else {
             MotionSample::default()
         };
+        if self.progress > 0.001 || speed > 20.0 {
+            let dur_ms = binding
+                .motion
+                .resolve_playback(&binding.params, 900)
+                .duration_ms
+                .unwrap_or(900)
+                .max(40);
+            self.cycle_time += dt.max(0.0) / (dur_ms as f32 / 1000.0);
+        } else if !self.settling {
+            self.cycle_time = 0.0;
+        }
         if binding
             .motion
             .channels

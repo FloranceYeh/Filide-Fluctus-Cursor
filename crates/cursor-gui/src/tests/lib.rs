@@ -1203,3 +1203,68 @@ fn context_state_test_strip_renders_all_tabs_without_panic_and_maps_preview_kind
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn apply_motion_pack_presets_binds_all_slots_and_enables_switches() {
+    const FIXTURE: &str = r#"{
+      "format_version": 3,
+      "name": "Preset Fixture",
+      "version": "3.1.0",
+      "motions": [
+        { "id": "fx-move", "name": "Move", "applies_to": ["move"], "overlay_paths": [{ "shape": "arc", "radius": 16.0, "start_deg": 0.0, "sweep_deg": 90.0 }] },
+        { "id": "fx-switch", "name": "Switch", "applies_to": ["switch"], "overlay_paths": [{ "shape": "arc", "radius": 14.0, "start_deg": 0.0, "sweep_deg": 360.0 }] },
+        { "id": "fx-click", "name": "Click", "applies_to": ["click"], "overlay_paths": [{ "shape": "arc", "radius": 12.0, "start_deg": 0.0, "sweep_deg": 180.0 }] },
+        { "id": "fx-dbl", "name": "Double", "applies_to": ["double_click"], "overlay_paths": [{ "shape": "arc", "radius": 18.0, "start_deg": 0.0, "sweep_deg": 360.0 }] },
+        { "id": "fx-hold", "name": "Hold", "applies_to": ["long_press"], "overlay_paths": [{ "shape": "arc", "radius": 20.0, "start_deg": 0.0, "sweep_deg": 240.0 }] },
+        { "id": "fx-scroll", "name": "Scroll", "applies_to": ["scroll"], "overlay_paths": [{ "shape": "arc", "radius": 16.0, "start_deg": 0.0, "sweep_deg": 120.0 }] },
+        { "id": "fx-finder", "name": "Finder", "applies_to": ["finder"], "overlay_paths": [{ "shape": "arc", "radius": 22.0, "start_deg": 0.0, "sweep_deg": 360.0 }] },
+        { "id": "fx-ctx", "name": "Context", "applies_to": ["context"], "overlay_paths": [{ "shape": "arc", "radius": 15.0, "start_deg": 0.0, "sweep_deg": 360.0 }] }
+      ],
+      "presets": {
+        "move": { "motion": "fx-move" },
+        "switch": { "motion": "fx-switch", "duration_ms": 260 },
+        "click_left": { "motion": "fx-click" },
+        "click_right": { "motion": "fx-click" },
+        "click_middle": { "motion": "fx-click" },
+        "double_click_left": { "motion": "fx-dbl" },
+        "double_click_right": { "motion": "fx-dbl" },
+        "double_click_middle": { "motion": "fx-dbl" },
+        "long_press_left": { "motion": "fx-hold" },
+        "long_press_right": { "motion": "fx-hold" },
+        "long_press_middle": { "motion": "fx-hold" },
+        "scroll": { "motion": "fx-scroll" },
+        "finder": { "motion": "fx-finder" },
+        "hover-link": { "motion": "fx-ctx" },
+        "busy": { "motion": "fx-ctx" },
+        "dragging": { "motion": "fx-ctx" },
+        "text-selecting": { "motion": "fx-ctx" }
+      }
+    }"#;
+    let pack = cursor_core::MotionPack::from_json_str(FIXTURE).expect("valid fixture pack");
+    let mut cfg = Config::default();
+    cfg.inertia.enabled = false;
+    cfg.transition.enabled = false;
+    cfg.scroll.enabled = false;
+    cfg.finder.enabled = false;
+    cfg.click_feedback.left = cursor_core::ButtonAction::None;
+    let applied = crate::pack_io::apply_motion_pack_presets(&mut cfg, &pack);
+    assert_eq!(applied, 17);
+    assert_eq!(cfg.bound_motion_id("idle"), None);
+    assert!(cfg.inertia.enabled);
+    assert!(cfg.transition.enabled);
+    assert!(cfg.scroll.enabled);
+    assert!(cfg.finder.enabled);
+    assert_ne!(cfg.click_feedback.left, cursor_core::ButtonAction::None);
+    assert!(cfg.gestures.double_click_enabled_left);
+    assert!(cfg.gestures.double_click_enabled_right);
+    assert!(cfg.gestures.double_click_enabled_middle);
+    assert!(cfg.gestures.long_press_enabled_left);
+    assert!(cfg.gestures.long_press_enabled_right);
+    assert!(cfg.gestures.long_press_enabled_middle);
+    assert_eq!(cfg.bound_motion_id("move"), Some("fx-move"));
+    assert_eq!(cfg.bound_motion_id("scroll"), Some("fx-scroll"));
+    assert_eq!(cfg.bound_motion_id("finder"), Some("fx-finder"));
+    assert_eq!(cfg.bound_motion_id("hover-link"), Some("fx-ctx"));
+    assert_eq!(cfg.bound_motion_id("busy"), Some("fx-ctx"));
+}

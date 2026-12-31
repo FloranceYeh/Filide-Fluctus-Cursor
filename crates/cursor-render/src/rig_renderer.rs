@@ -69,6 +69,7 @@ pub struct RigVectorRenderer {
     dot_cache: Option<DotStamp>,
     ssaa_pixmap: Option<Pixmap>,
     last_ssaa_rect: Option<(u32, u32, u32, u32)>,
+    last_frame_rect: Option<(u32, u32, u32, u32)>,
     supersample_2x: bool,
     theme: ThemeVariant,
     seed_color: [u8; 3],
@@ -101,6 +102,7 @@ impl RigVectorRenderer {
             dot_cache: None,
             ssaa_pixmap: None,
             last_ssaa_rect: None,
+            last_frame_rect: None,
             supersample_2x: false,
             theme,
             seed_color: default_pack.palette.default_seed,
@@ -423,6 +425,7 @@ impl RigVectorRenderer {
 
     fn invalidate_render_cache(&mut self) {
         self.last_pose = None;
+        self.last_frame_rect = None;
         self.morph_cache.get_mut().take();
         self.dot_cache = None;
         self.bitmap_cache.clear();
@@ -1130,7 +1133,15 @@ fn build_overlay_subpath(
             squash_y,
             tilt_deg,
         } => {
-            let steps = if spec.wave.is_some() { 96 } else { 64 };
+            let span_deg = (sweep_deg * (t_end - t_start)).abs();
+            let steps = if let Some(w) = spec.wave {
+                let wave_steps =
+                    ((w.frequency * (t_end - t_start) * 10.0).ceil() as usize).clamp(16, 72);
+                let arc_steps = ((span_deg / 360.0) * 64.0).ceil() as usize;
+                wave_steps.max(arc_steps).clamp(16, 72)
+            } else {
+                (((span_deg / 360.0) * 48.0).ceil() as usize).clamp(6, 48)
+            };
             let tilt = tilt_deg.to_radians() + rotation_rad;
             let (sin_t, cos_t) = tilt.sin_cos();
             let r_base = radius * size;
@@ -1164,7 +1175,11 @@ fn build_overlay_subpath(
                 return None;
             }
             let normal = Vec2::new(-delta.y / len, delta.x / len);
-            let steps = if spec.wave.is_some() { 48 } else { 1 };
+            let steps = if let Some(w) = spec.wave {
+                ((w.frequency * (t_end - t_start) * 10.0).ceil() as usize).clamp(16, 36)
+            } else {
+                1
+            };
             for i in 0..=steps {
                 let frac = i as f32 / steps as f32;
                 let t = t_start + (t_end - t_start) * frac;
@@ -1277,6 +1292,7 @@ fn draw_overlays_and_emitters(
     center: Vec2,
     visual_center_offset: Vec2,
     local_rotation_rad: f32,
+    velocity_angle: Option<f32>,
     size: f32,
     density: f32,
     dirty: &mut Option<[f32; 4]>,
@@ -1304,10 +1320,11 @@ fn draw_overlays_and_emitters(
         if effective_opacity <= 0.001 {
             continue;
         }
-        let base_rot = if overlay.spec.space == OverlaySpace::Local {
-            local_rotation_rad
-        } else {
-            0.0
+        let sign = if overlay.sign < 0.0 { -1.0 } else { 1.0 };
+        let base_rot = match overlay.spec.space {
+            OverlaySpace::Local => local_rotation_rad,
+            OverlaySpace::Velocity => velocity_angle.unwrap_or(local_rotation_rad),
+            OverlaySpace::World | OverlaySpace::Cursor => 0.0,
         };
         let lt = overlay.spec.transform;
         let dyn_tx = overlay
@@ -1326,7 +1343,7 @@ fn draw_overlays_and_emitters(
             .spec
             .sample_channel(OverlayChannel::Scale, local_u)
             .map_or(1.0, |v| v.clamp(0.05, 8.0));
-        let rotation_rad = base_rot + (lt.rotate_deg + dyn_rot).to_radians();
+        let rotation_rad = base_rot + (lt.rotate_deg + dyn_rot).to_radians() * sign;
         let draw_size = size * lt.scale * dyn_scale;
         let world_off = if overlay.spec.space == OverlaySpace::World {
             overlay.offset * density
@@ -1373,7 +1390,14 @@ fn draw_overlays_and_emitters(
             OverlayBlendMode::Screen => tiny_skia::BlendMode::Screen,
             OverlayBlendMode::Add => tiny_skia::BlendMode::Plus,
         };
-        let spec_eff = resolve_overlay_spec(&overlay.spec, local_u);
+        let mut spec_eff = resolve_overlay_spec(&overlay.spec, local_u);
+        if sign < 0.0 {
+            if let OverlayShape::Arc { sweep_deg, .. } = &mut spec_eff.to_mut().shape {
+                if sweep_deg.abs() < 359.5 {
+                    *sweep_deg = -*sweep_deg;
+                }
+            }
+        }
         let t_start = overlay
             .spec
             .sample_channel(OverlayChannel::TrimStart, local_u)
@@ -1450,10 +1474,11 @@ fn draw_overlays_and_emitters(
             OverlayBlendMode::Screen => tiny_skia::BlendMode::Screen,
             OverlayBlendMode::Add => tiny_skia::BlendMode::Plus,
         };
-        let base_rot = if emitter.spec.space == OverlaySpace::Local {
-            local_rotation_rad
-        } else {
-            0.0
+        let sign = if emitter.sign < 0.0 { -1.0 } else { 1.0 };
+        let base_rot = match emitter.spec.space {
+            OverlaySpace::Local => local_rotation_rad,
+            OverlaySpace::Velocity => velocity_angle.unwrap_or(local_rotation_rad),
+            OverlaySpace::World | OverlaySpace::Cursor => 0.0,
         };
         let lt = emitter.spec.transform;
         let dyn_tx = emitter
@@ -1472,7 +1497,7 @@ fn draw_overlays_and_emitters(
             .spec
             .sample_channel(EmitterChannel::Scale, u)
             .map_or(1.0, |v| v.clamp(0.05, 8.0));
-        let rotation_rad = base_rot + (lt.rotate_deg + dyn_rot).to_radians();
+        let rotation_rad = base_rot + (lt.rotate_deg + dyn_rot).to_radians() * sign;
         let draw_size = size * lt.scale * dyn_scale;
         let world_off = if emitter.spec.space == OverlaySpace::World {
             emitter.offset * density
@@ -1524,16 +1549,41 @@ fn draw_overlays_and_emitters(
         let life_span = (1.0 - stagger).max(0.05);
         let mut builder = PathBuilder::new();
         for i in 0..emitter.spec.count as u32 {
-            let h_ang = emitter_hash(emitter.spec.seed, i, 1);
-            let h_spd = emitter_hash(emitter.spec.seed, i, 2);
-            let pu = if stagger > 0.0 {
-                let delay = emitter_hash(emitter.spec.seed, i, 3) * stagger;
-                if u < delay || u > delay + life_span {
+            let (h_ang, h_spd, pu, env) = if let Some(loop_t) = emitter.loop_time {
+                let phase = emitter_hash(emitter.spec.seed, i, 3);
+                let raw = loop_t.max(0.0) + phase;
+                let generation = raw.floor() as u32;
+                let pu = raw.fract();
+                let env = (pu * 5.0).min(1.0) * ((1.0 - pu) * 4.0).min(1.0);
+                if env <= 0.02 {
                     continue;
                 }
-                ((u - delay) / life_span).clamp(0.0, 1.0)
+                let p_seed = emitter
+                    .spec
+                    .seed
+                    .wrapping_add(generation.wrapping_mul(0x9e37_79b9));
+                (
+                    emitter_hash(p_seed, i, 1),
+                    emitter_hash(p_seed, i, 2),
+                    pu,
+                    env,
+                )
             } else {
-                u
+                let pu = if stagger > 0.0 {
+                    let delay = emitter_hash(emitter.spec.seed, i, 3) * stagger;
+                    if u < delay || u > delay + life_span {
+                        continue;
+                    }
+                    ((u - delay) / life_span).clamp(0.0, 1.0)
+                } else {
+                    u
+                };
+                (
+                    emitter_hash(emitter.spec.seed, i, 1),
+                    emitter_hash(emitter.spec.seed, i, 2),
+                    pu,
+                    1.0,
+                )
             };
             let angle = (base_angle - half_spread + h_ang * spread).to_radians() + rotation_rad;
             let dir = Vec2::from_angle(angle);
@@ -1547,7 +1597,8 @@ fn draw_overlays_and_emitters(
                 + (emitter.spec.size_end - emitter.spec.size_start) * pu)
                 .max(0.2)
                 * size_scale
-                * draw_size;
+                * draw_size
+                * env;
             match emitter.spec.shape {
                 EmitterShape::Circle => {
                     builder.push_circle(p.x, p.y, sz);
@@ -1796,8 +1847,9 @@ impl CursorRenderer for RigVectorRenderer {
         }
         self.last_pose = None;
         self.has_invert_mask = false;
-        if let Some([x0, y0, x1, y1]) = self.comet_bounds.take().map(|b| b.frame) {
-            clear_rect_transparent(&mut self.pixmap, (x0, y0, x1, y1));
+        self.comet_bounds = None;
+        if let Some(prev) = self.last_frame_rect.take() {
+            clear_rect_transparent(&mut self.pixmap, prev);
         } else {
             self.pixmap.fill(Color::TRANSPARENT);
         }
@@ -1907,6 +1959,7 @@ impl CursorRenderer for RigVectorRenderer {
                 center,
                 visual_center_offset,
                 local_rotation_rad,
+                transform.velocity_angle,
                 self.raster_scale() * ssaa_scale,
                 self.output_scale.factor() * ssaa_scale,
                 &mut dirty_bounds,
@@ -1947,7 +2000,10 @@ impl CursorRenderer for RigVectorRenderer {
         if bitmap.is_some() {
             // Composite the original bitmap after downsampling the effects below.
         } else if transform.motion_sample.dot_morph >= 1.0 {
-            let radius = transform.motion_sample.dot_radius * scale;
+            let dot_scale = (transform.motion_sample.scale_uniform
+                * transform.center_sample.scale_uniform)
+                .max(0.25);
+            let radius = transform.motion_sample.dot_radius * scale * dot_scale;
             if let Some(path) = PathBuilder::from_circle(center.x, center.y, radius) {
                 let invert = if mask_pix.is_some() {
                     dot_inversion(
@@ -2033,6 +2089,7 @@ impl CursorRenderer for RigVectorRenderer {
                 center,
                 visual_center_offset,
                 local_rotation_rad,
+                transform.velocity_angle,
                 self.raster_scale() * ssaa_scale,
                 self.output_scale.factor() * ssaa_scale,
                 &mut dirty_bounds,
@@ -2101,8 +2158,14 @@ impl CursorRenderer for RigVectorRenderer {
         } else {
             self.pixmap = target;
         }
+        self.last_frame_rect = Some(
+            frame_rect
+                .map(|[x0, y0, x1, y1]| (x0, y0, x1, y1))
+                .unwrap_or((0, 0, 0, 0)),
+        );
         // Optional bitmap compatibility path: draw directly at hotspot without vector deformation or recoloring.
         if let Some((cache_key, hotspot, size, pixelated)) = bitmap {
+            self.last_frame_rect = None;
             let canvas_size = self.active_pack().canvas_size.max(1.0);
             if let Some(Some(src)) = self.bitmap_cache.get(&cache_key) {
                 let logical_w = size.map(|s| s[0]).unwrap_or(canvas_size).max(1.0);

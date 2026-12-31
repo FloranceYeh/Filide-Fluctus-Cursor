@@ -435,7 +435,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
             );
             renderer
                 .render_frame(frame.kind, &frame.transform)
-                .map(|_| !frame.transform.has_screen_effects())
+                .map(|_| !frame.transform.needs_sampled_anchor())
         })?;
         let (width, height) = renderer.frame_size();
         timings.measure("present", || {
