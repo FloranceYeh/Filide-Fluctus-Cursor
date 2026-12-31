@@ -277,8 +277,9 @@ fn make_renderer(
     config: &Config,
     packs: &[cursor_core::CursorPack],
     scale: f64,
+    logical_edge: u32,
 ) -> Result<RigVectorRenderer> {
-    let edge = (CURSOR_EDGE as f64 * scale).round() as u32;
+    let edge = ((logical_edge as f64 * scale).round() as u32).max(2) & !1;
     let mut renderer = RigVectorRenderer::new(edge, edge, config.theme)?;
     renderer.set_seed_color(config.cursor_seed_color);
     renderer.set_supersample_2x(config.supersample_2x);
@@ -328,7 +329,8 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
     let initial = input.sample_cursor(0.0)?;
     let mut scale =
         presenter.backing_scale_at((initial.position.x as f64, initial.position.y as f64));
-    let mut renderer = make_renderer(&config, &packs, scale)?;
+    let mut sizer = cursor_render::AdaptiveSurfaceSizer::default();
+    let mut renderer = make_renderer(&config, &packs, scale, sizer.current_logical_edge())?;
     let mut frames = 0u64;
     let mut yielded = 0u64;
     let mut role = None;
@@ -423,7 +425,9 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
         });
         if next_scale != scale {
             scale = next_scale;
-            renderer = timings.measure("rebuild", || make_renderer(&config, &packs, scale))?;
+            renderer = timings.measure("rebuild", || {
+                make_renderer(&config, &packs, scale, sizer.current_logical_edge())
+            })?;
         }
         let late_latch = timings.measure("render", || {
             let frame = scene.step(
@@ -433,6 +437,15 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
                 &motion_registry,
                 &renderer,
             );
+            let logical_edge = sizer.update_for_frame(
+                timestamp,
+                &frame.transform,
+                48.0 * config.cursor_size_scale.max(0.5),
+            );
+            let physical_edge = ((logical_edge as f64 * scale).round() as u32).max(2) & !1;
+            if renderer.resize(physical_edge, physical_edge)? {
+                presenter.resize(logical_edge, logical_edge);
+            }
             renderer
                 .render_frame(frame.kind, &frame.transform)
                 .map(|_| !frame.transform.needs_sampled_anchor())
