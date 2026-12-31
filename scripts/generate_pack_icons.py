@@ -1,4 +1,4 @@
-"""Generate matching rounded line-art multi-size .ico icons for .ffcpack and .ffmpack."""
+"""Generate matching rounded line-art multi-size .ico icons for .ffcpack, .ffmpack, and .ffapack."""
 import math
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -176,6 +176,56 @@ def draw_ffmpack_icon():
     return img
 
 
+
+
+def draw_ffapack_icon():
+    img = make_folder_base(
+        back_fill=(221, 214, 254, 255),     # violet-200
+        back_stroke=(46, 16, 101, 255),     # deep plum ink
+        tab_accent=(245, 243, 255, 255),    # violet-50
+        front_fill=(252, 250, 255, 255),    # crisp lavender-white
+        front_stroke=(46, 16, 101, 255),    # deep plum ink
+        shadow_col=(46, 16, 101, 28),
+    )
+    d = ImageDraw.Draw(img)
+
+    # Subtle 3-dot attachment pack accent in upper-left
+    dot_col = (124, 58, 237, 65)
+    for cx, cy in [(226, 454), (274, 454), (226, 502)]:
+        d.ellipse([cx - 12, cy - 12, cx + 12, cy + 12], fill=dot_col)
+
+    # Soft violet offset backing behind the main cursor
+    shadow_pts = filide_cursor_pts(532, 656, 290, angle_deg=-4.0)
+    d.polygon(shadow_pts, fill=(196, 181, 253, 185))
+
+    # Matching rounded triangular floating cat-ear attachments hovering above the cursor
+    ear_left = rounded_poly(
+        [(392, 514), (420, 408), (492, 488)],
+        radii=[22, 26, 22],
+        steps=24,
+    )
+    ear_right = rounded_poly(
+        [(522, 492), (598, 412), (620, 518)],
+        radii=[22, 26, 22],
+        steps=24,
+    )
+    ear_left_shadow = [(x + 12, y + 10) for x, y in ear_left]
+    ear_right_shadow = [(x + 12, y + 10) for x, y in ear_right]
+    d.polygon(ear_left_shadow, fill=(196, 181, 253, 175))
+    d.polygon(ear_right_shadow, fill=(196, 181, 253, 175))
+
+    for ear_pts in (ear_left, ear_right):
+        d.polygon(ear_pts, fill=(255, 255, 255, 255))
+        smooth_closed_stroke(d, ear_pts, (124, 58, 237, 255), width=28)
+
+    # Crisp centered Filide Cursor silhouette (same base geometry as ffcpack)
+    main_pts = filide_cursor_pts(512, 640, 290, angle_deg=-4.0)
+    d.polygon(main_pts, fill=(255, 255, 255, 255))
+    smooth_closed_stroke(d, main_pts, (124, 58, 237, 255), width=34)
+
+    return img
+
+
 def save_ico(img: Image.Image, path: Path):
     base = img.resize((256, 256), Image.Resampling.LANCZOS)
     base.save(path, format="ICO", sizes=[(s, s) for s in SIZES])
@@ -185,20 +235,22 @@ def save_ico(img: Image.Image, path: Path):
 def main():
     ffc = draw_ffcpack_icon()
     ffm = draw_ffmpack_icon()
+    ffa = draw_ffapack_icon()
 
     save_ico(ffc, REPO_ASSETS / "ffcpack-file-icon.ico")
     save_ico(ffm, REPO_ASSETS / "ffmpack-file-icon.ico")
+    save_ico(ffa, REPO_ASSETS / "ffapack-file-icon.ico")
 
-    # Save preview sheet
-    sheet = Image.new("RGBA", (1120, 620), (244, 246, 245, 255))
+    # Save preview sheet (all 3 pack icons side-by-side)
+    sheet = Image.new("RGBA", (1664, 620), (244, 246, 245, 255))
     sd = ImageDraw.Draw(sheet)
-    sd.rounded_rectangle([32, 32, 544, 460], radius=28, fill=(255, 255, 255, 255), outline=(218, 226, 222, 255), width=2)
-    sheet.alpha_composite(ffc.resize((320, 320), Image.Resampling.LANCZOS), (128, 66))
-    sd.rounded_rectangle([576, 32, 1088, 460], radius=28, fill=(255, 255, 255, 255), outline=(218, 226, 222, 255), width=2)
-    sheet.alpha_composite(ffm.resize((320, 320), Image.Resampling.LANCZOS), (672, 66))
-    sd.rounded_rectangle([32, 484, 1088, 592], radius=24, fill=(24, 32, 30, 255))
+    for idx, icon in enumerate((ffc, ffm, ffa)):
+        left = 32 + idx * 544
+        sd.rounded_rectangle([left, 32, left + 512, 460], radius=28, fill=(255, 255, 255, 255), outline=(218, 226, 222, 255), width=2)
+        sheet.alpha_composite(icon.resize((320, 320), Image.Resampling.LANCZOS), (left + 96, 66))
+    sd.rounded_rectangle([32, 484, 1632, 592], radius=24, fill=(24, 32, 30, 255))
     x = 96
-    for icon in (ffc, ffm):
+    for icon in (ffc, ffm, ffa):
         for s in (64, 48, 32, 24):
             sheet.alpha_composite(icon.resize((s, s), Image.Resampling.LANCZOS), (x, 538 - s // 2))
             x += s + 44
