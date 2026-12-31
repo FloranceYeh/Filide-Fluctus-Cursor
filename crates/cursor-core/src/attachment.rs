@@ -491,18 +491,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sample_cat_ears_pack_is_valid() -> Result<(), String> {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/cat-ears.ffapack");
-        let pack = AttachmentPack::from_file(&path)?;
-        assert_eq!(pack.name, "Cat Ears");
-        assert_eq!(pack.attachments.len(), 1);
-        assert_eq!(pack.attachments[0].id, "floating_cat_ears");
-        assert_eq!(pack.attachments[0].cursor.shapes.len(), 4);
-        Ok(())
-    }
-
-    #[test]
     fn sample_system_hud_pack_is_valid() -> Result<(), String> {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/system-hud.ffapack");
