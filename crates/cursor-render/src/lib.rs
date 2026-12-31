@@ -7,6 +7,7 @@ pub mod cursor_geometry;
 mod pointer;
 mod scene;
 pub use scene::{SceneAnimator, SceneFrame};
+pub mod overlay_surface;
 pub mod rig_renderer;
 pub mod transform;
 
@@ -15,6 +16,7 @@ pub use budget::{
     FrameBudgetTracker, FrameSample, PlatformCapabilitiesHint, PlatformDegradationPolicy,
 };
 pub use cache::GeometryCache;
+pub use overlay_surface::{compute_dpi_overlay_edge, OverlaySurfacePolicy};
 pub use pointer::PointerAnimator;
 pub use rig_renderer::{PackCoverageSnapshot, PackLayerCoverage, RigVectorRenderer};
 pub use transform::FrameTransform;

@@ -11,7 +11,7 @@ use cursor_platform_macos::{
 };
 use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
 
-const CURSOR_EDGE: u32 = 128;
+const CURSOR_EDGE: u32 = 256;
 const CMD_HIDE: u8 = b'H';
 const CMD_SHOW: u8 = b'S';
 const CMD_REASSERT: u8 = b'R';
