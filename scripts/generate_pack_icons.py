@@ -82,10 +82,11 @@ _NORMAL_CURSOR_UNIT_PTS = _load_builtin_normal_cursor_pts()
 
 
 def filide_cursor_pts(cx, cy, scale, angle_deg=0.0):
+    s = scale * 0.84
     rad = math.radians(angle_deg)
     ca, sa = math.cos(rad), math.sin(rad)
     return [
-        (cx + (x * ca - y * sa) * scale, cy + (x * sa + y * ca) * scale)
+        (cx + (x * ca - y * sa) * s, cy + (x * sa + y * ca) * s)
         for x, y in _NORMAL_CURSOR_UNIT_PTS
     ]
 
