@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "System HUD",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "FloranceYeh",
   "canvas_size": 32.0,
   "palette": {
@@ -9,7 +9,6 @@
     "default_seed": [103, 80, 164],
     "tokens": {
       "surface": { "mode": "neutral_tone", "tone": 96 },
-      "surface_dark": { "mode": "neutral_tone", "tone": 16 },
       "outline": { "mode": "primary_tone", "tone": 24 },
       "accent": { "mode": "primary_tone", "tone": 50 },
       "on_accent": { "mode": "fixed", "color": [255, 255, 255] },
@@ -18,126 +17,19 @@
       "charging": { "mode": "fixed", "color": [16, 185, 129] },
       "danger": { "mode": "fixed", "color": [239, 68, 68] },
       "hud_bg": { "mode": "fixed", "color": [24, 24, 34] },
-      "perf_cpu": { "mode": "fixed", "color": [59, 130, 246] },
-      "perf_mem": { "mode": "fixed", "color": [139, 92, 246] }
+      "perf_bg": { "mode": "fixed", "color": [37, 99, 235] }
     }
   },
   "attachments": [
     {
-      "id": "ime_badge_zh",
-      "label": "输入法·中文",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [16.0, 16.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 1.0,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": []
-      },
-      "signals": {
-        "when": {
-          "op": "and",
-          "rules": [
-            { "op": "eq", "signal": "ime.mode", "value": "native" },
-            { "op": "eq", "signal": "ime.caps_lock", "value": false }
-          ]
-        },
-        "text": {
-          "template": "{ime.badge}",
-          "offset": [0.0, 0.0],
-          "size": 7.5,
-          "color": "on_accent",
-          "bg_color": "accent",
-          "padding": 2.4,
-          "radius": 3.5,
-          "bold": true
-        }
-      }
-    },
-    {
-      "id": "ime_badge_en",
-      "label": "输入法·英文",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [16.0, 16.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 1.0,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": []
-      },
-      "signals": {
-        "when": {
-          "op": "and",
-          "rules": [
-            { "op": "eq", "signal": "ime.mode", "value": "ascii" },
-            { "op": "eq", "signal": "ime.caps_lock", "value": false }
-          ]
-        },
-        "text": {
-          "template": "EN",
-          "offset": [0.0, 0.0],
-          "size": 6.5,
-          "color": "on_accent",
-          "bg_color": "en_bg",
-          "padding": 2.2,
-          "radius": 3.2,
-          "bold": true
-        }
-      }
-    },
-    {
-      "id": "ime_badge_caps",
-      "label": "大写锁定",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [16.0, 16.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 1.0,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": []
-      },
-      "signals": {
-        "when": {
-          "op": "eq",
-          "signal": "ime.caps_lock",
-          "value": true
-        },
-        "text": {
-          "template": "A",
-          "offset": [0.0, 0.0],
-          "size": 7.0,
-          "color": "on_accent",
-          "bg_color": "caps_bg",
-          "padding": 2.4,
-          "radius": 3.5,
-          "bold": true
-        }
-      }
-    },
-    {
-      "id": "clock_dial",
-      "label": "迷你表盘",
+      "id": "analog_clock",
+      "label": "迷你时钟",
       "mount": {
         "anchor": { "kind": "hotspot" },
         "offset": [20.0, -4.0],
         "offset_space": "screen",
         "follow_rotation": false,
-        "scale": 0.9,
+        "scale": 0.95,
         "layer": "behind"
       },
       "cursor": {
@@ -145,6 +37,7 @@
         "center": [16.0, 16.0],
         "shapes": [
           {
+            "part": "dial",
             "fill": "surface",
             "stroke": "outline",
             "stroke_width": 1.4,
@@ -158,6 +51,37 @@
             ]
           },
           {
+            "part": "hour_hand",
+            "pivot": [16.0, 16.0],
+            "stroke": "outline",
+            "stroke_width": 1.65,
+            "cmds": [
+              { "op": "M", "p": [16.0, 16.0] },
+              { "op": "L", "p": [16.0, 11.4] }
+            ]
+          },
+          {
+            "part": "minute_hand",
+            "pivot": [16.0, 16.0],
+            "stroke": "accent",
+            "stroke_width": 1.25,
+            "cmds": [
+              { "op": "M", "p": [16.0, 16.0] },
+              { "op": "L", "p": [16.0, 8.8] }
+            ]
+          },
+          {
+            "part": "second_hand",
+            "pivot": [16.0, 16.0],
+            "stroke": "danger",
+            "stroke_width": 0.75,
+            "cmds": [
+              { "op": "M", "p": [16.0, 16.8] },
+              { "op": "L", "p": [16.0, 8.0] }
+            ]
+          },
+          {
+            "part": "center_cap",
             "fill": "outline",
             "cmds": [
               { "op": "M", "p": [16.0, 14.8] },
@@ -169,74 +93,28 @@
             ]
           }
         ]
-      }
-    },
-    {
-      "id": "clock_hour_hand",
-      "label": "迷你时针",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [20.0, -4.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 0.9,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": [
-          {
-            "stroke": "outline",
-            "stroke_width": 1.6,
-            "cmds": [
-              { "op": "M", "p": [16.0, 16.0] },
-              { "op": "L", "p": [16.0, 11.2] }
-            ]
-          }
-        ]
       },
       "signals": {
         "bindings": [
           {
             "signal": "time.hour_12",
+            "part": "hour_hand",
             "target": "rotation_deg",
             "in_range": [0.0, 1.0],
             "out_range": [0.0, 360.0],
             "clamp": true
-          }
-        ]
-      }
-    },
-    {
-      "id": "clock_minute_hand",
-      "label": "迷你分针",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [20.0, -4.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 0.9,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": [
-          {
-            "stroke": "accent",
-            "stroke_width": 1.2,
-            "cmds": [
-              { "op": "M", "p": [16.0, 16.0] },
-              { "op": "L", "p": [16.0, 8.6] }
-            ]
-          }
-        ]
-      },
-      "signals": {
-        "bindings": [
+          },
           {
             "signal": "time.minute",
+            "part": "minute_hand",
+            "target": "rotation_deg",
+            "in_range": [0.0, 1.0],
+            "out_range": [0.0, 360.0],
+            "clamp": true
+          },
+          {
+            "signal": "time.second",
+            "part": "second_hand",
             "target": "rotation_deg",
             "in_range": [0.0, 1.0],
             "out_range": [0.0, 360.0],
@@ -246,8 +124,8 @@
       }
     },
     {
-      "id": "clock_digital_pill",
-      "label": "数字时钟角标",
+      "id": "digital_clock",
+      "label": "数字时钟",
       "mount": {
         "anchor": { "kind": "hotspot" },
         "offset": [24.0, -10.0],
@@ -275,11 +153,11 @@
       }
     },
     {
-      "id": "battery_badge",
-      "label": "电量百分比",
+      "id": "ime_badge",
+      "label": "输入法状态",
       "mount": {
         "anchor": { "kind": "hotspot" },
-        "offset": [24.0, 26.0],
+        "offset": [16.0, 16.0],
         "offset_space": "screen",
         "follow_rotation": false,
         "scale": 1.0,
@@ -291,11 +169,104 @@
         "shapes": []
       },
       "signals": {
+        "variants": [
+          {
+            "when": { "op": "eq", "signal": "ime.caps_lock", "value": true },
+            "text": {
+              "template": "A",
+              "offset": [0.0, 0.0],
+              "size": 7.0,
+              "color": "on_accent",
+              "bg_color": "caps_bg",
+              "padding": 2.4,
+              "radius": 3.5,
+              "bold": true
+            }
+          },
+          {
+            "when": { "op": "eq", "signal": "ime.mode", "value": "ascii" },
+            "text": {
+              "template": "EN",
+              "offset": [0.0, 0.0],
+              "size": 6.5,
+              "color": "on_accent",
+              "bg_color": "en_bg",
+              "padding": 2.2,
+              "radius": 3.2,
+              "bold": true
+            }
+          }
+        ],
+        "text": {
+          "template": "{ime.badge}",
+          "offset": [0.0, 0.0],
+          "size": 7.5,
+          "color": "on_accent",
+          "bg_color": "accent",
+          "padding": 2.4,
+          "radius": 3.5,
+          "bold": true
+        }
+      }
+    },
+    {
+      "id": "battery_hud",
+      "label": "电量状态",
+      "mount": {
+        "anchor": { "kind": "hotspot" },
+        "offset": [24.0, 26.0],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 1.0,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [16.0, 16.0],
+        "center": [16.0, 16.0],
+        "shapes": [
+          {
+            "part": "charging_bolt",
+            "fill": "charging",
+            "cmds": [
+              { "op": "M", "p": [29.0, 10.5] },
+              { "op": "L", "p": [25.0, 16.2] },
+              { "op": "L", "p": [27.8, 16.2] },
+              { "op": "L", "p": [26.8, 21.0] },
+              { "op": "L", "p": [31.2, 14.8] },
+              { "op": "L", "p": [28.4, 14.8] },
+              { "op": "Z" }
+            ]
+          },
+          {
+            "part": "low_dot",
+            "fill": "danger",
+            "cmds": [
+              { "op": "M", "p": [3.5, 13.5] },
+              { "op": "C", "c1": [4.88, 13.5], "c2": [6.0, 14.62], "p": [6.0, 16.0] },
+              { "op": "C", "c1": [6.0, 17.38], "c2": [4.88, 18.5], "p": [3.5, 18.5] },
+              { "op": "C", "c1": [2.12, 18.5], "c2": [1.0, 17.38], "p": [1.0, 16.0] },
+              { "op": "C", "c1": [1.0, 14.62], "c2": [2.12, 13.5], "p": [3.5, 13.5] },
+              { "op": "Z" }
+            ]
+          }
+        ]
+      },
+      "signals": {
         "when": {
           "op": "eq",
           "signal": "battery.present",
           "value": true
         },
+        "part_rules": [
+          {
+            "part": "charging_bolt",
+            "when": { "op": "eq", "signal": "battery.charging", "value": true }
+          },
+          {
+            "part": "low_dot",
+            "when": { "op": "lt", "signal": "battery.percent", "value": 0.2 }
+          }
+        ],
         "text": {
           "template": "{battery.percent}%",
           "offset": [0.0, 0.0],
@@ -309,88 +280,11 @@
       }
     },
     {
-      "id": "battery_charging_bolt",
-      "label": "充电闪电",
+      "id": "perf_hud",
+      "label": "性能监控",
       "mount": {
         "anchor": { "kind": "hotspot" },
-        "offset": [36.0, 24.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 0.75,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": [
-          {
-            "fill": "charging",
-            "cmds": [
-              { "op": "M", "p": [17.5, 8.0] },
-              { "op": "L", "p": [10.5, 17.5] },
-              { "op": "L", "p": [15.5, 17.5] },
-              { "op": "L", "p": [14.0, 24.5] },
-              { "op": "L", "p": [21.5, 14.5] },
-              { "op": "L", "p": [16.5, 14.5] },
-              { "op": "Z" }
-            ]
-          }
-        ]
-      },
-      "signals": {
-        "when": {
-          "op": "and",
-          "rules": [
-            { "op": "eq", "signal": "battery.present", "value": true },
-            { "op": "eq", "signal": "battery.charging", "value": true }
-          ]
-        }
-      }
-    },
-    {
-      "id": "battery_low_dot",
-      "label": "低电量警告",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [10.0, 26.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 0.85,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": [
-          {
-            "fill": "danger",
-            "cmds": [
-              { "op": "M", "p": [16.0, 12.0] },
-              { "op": "C", "c1": [18.21, 12.0], "c2": [20.0, 13.79], "p": [20.0, 16.0] },
-              { "op": "C", "c1": [20.0, 18.21], "c2": [18.21, 20.0], "p": [16.0, 20.0] },
-              { "op": "C", "c1": [13.79, 20.0], "c2": [12.0, 18.21], "p": [12.0, 16.0] },
-              { "op": "C", "c1": [12.0, 13.79], "c2": [13.79, 12.0], "p": [16.0, 12.0] },
-              { "op": "Z" }
-            ]
-          }
-        ]
-      },
-      "signals": {
-        "when": {
-          "op": "and",
-          "rules": [
-            { "op": "eq", "signal": "battery.present", "value": true },
-            { "op": "lt", "signal": "battery.percent", "value": 0.2 }
-          ]
-        }
-      }
-    },
-    {
-      "id": "perf_cpu_pill",
-      "label": "CPU 占用",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [26.0, 38.0],
+        "offset": [28.0, 38.0],
         "offset_space": "screen",
         "follow_rotation": false,
         "scale": 1.0,
@@ -403,42 +297,13 @@
       },
       "signals": {
         "text": {
-          "template": "C{perf.cpu}%",
+          "template": "C{perf.cpu}% M{perf.mem}%",
           "offset": [0.0, 0.0],
-          "size": 6.0,
+          "size": 5.8,
           "color": "on_accent",
-          "bg_color": "perf_cpu",
-          "padding": 2.0,
-          "radius": 2.8,
-          "bold": false
-        }
-      }
-    },
-    {
-      "id": "perf_mem_pill",
-      "label": "内存占用",
-      "mount": {
-        "anchor": { "kind": "hotspot" },
-        "offset": [26.0, 48.0],
-        "offset_space": "screen",
-        "follow_rotation": false,
-        "scale": 1.0,
-        "layer": "front"
-      },
-      "cursor": {
-        "hotspot": [16.0, 16.0],
-        "center": [16.0, 16.0],
-        "shapes": []
-      },
-      "signals": {
-        "text": {
-          "template": "M{perf.mem}%",
-          "offset": [0.0, 0.0],
-          "size": 6.0,
-          "color": "on_accent",
-          "bg_color": "perf_mem",
-          "padding": 2.0,
-          "radius": 2.8,
+          "bg_color": "perf_bg",
+          "padding": 2.2,
+          "radius": 3.0,
           "bold": false
         }
       }
