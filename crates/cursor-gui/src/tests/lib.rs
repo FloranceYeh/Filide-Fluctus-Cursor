@@ -1268,3 +1268,109 @@ fn apply_motion_pack_presets_binds_all_slots_and_enables_switches() {
     assert_eq!(cfg.bound_motion_id("hover-link"), Some("fx-ctx"));
     assert_eq!(cfg.bound_motion_id("busy"), Some("fx-ctx"));
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn reset_motion_and_full_defaults_update_state_and_render_cleanly() {
+    use crate::test_services::TestServices;
+    use cursor_core::{MotionStyle, ParamValue, TransitionStyle};
+
+    let root = std::env::temp_dir().join(format!("ffc-gui-reset-defaults-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("create root");
+    let cfg_path = root.join("config.json");
+    let mut app =
+        SettingsApp::with_services(cfg_path.clone(), Arc::new(TestServices::new(root.clone())))
+            .expect("create app");
+
+    app.config
+        .motion_bindings
+        .insert("move".to_owned(), "custom-move".to_owned());
+    app.config
+        .motion_bindings
+        .insert("scroll".to_owned(), "custom-scroll".to_owned());
+    app.config
+        .motion_bindings
+        .insert("idle".to_owned(), "custom-idle".to_owned());
+    app.config
+        .motion_param_overrides
+        .entry("custom-move".to_owned())
+        .or_default()
+        .insert("strength".to_owned(), ParamValue::Float(1.4));
+    app.config.gestures.double_click_enabled_left = true;
+    app.config.gestures.long_press_enabled_left = true;
+    app.config.inertia.style = MotionStyle::FollowHeading;
+    app.config.transition.style = TransitionStyle::ScalePop;
+    app.config.theme = ThemeVariant::Dark;
+    app.config.cursor_size_scale = 1.5;
+    app.config.max_fps = 90;
+    app.config.gui_window_size = Some([1100.0, 740.0]);
+    app.config.static_sync_revision = 7;
+    app.config.enabled_cursor_packs = vec!["x.ffcpack".to_owned()];
+    app.config.enabled_motion_packs = vec!["y.ffmpack".to_owned()];
+
+    app.apply_motion_default_reset();
+    assert!(app.config.motion_bindings.is_empty());
+    assert!(app.config.motion_param_overrides.is_empty());
+    assert!(!app.config.gestures.double_click_enabled_left);
+    assert!(!app.config.gestures.long_press_enabled_left);
+    assert_eq!(app.config.inertia.style, MotionStyle::AnchoredDrag);
+    assert_eq!(app.config.transition.style, TransitionStyle::PathMorph);
+    // Appearance, scaling, performance, and enabled packs stay intact.
+    assert_eq!(app.config.theme, ThemeVariant::Dark);
+    assert_eq!(app.config.cursor_size_scale, 1.5);
+    assert_eq!(app.config.max_fps, 90);
+    assert_eq!(
+        app.config.enabled_motion_packs,
+        vec!["y.ffmpack".to_owned()]
+    );
+
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+    for theme in [ThemeVariant::Light, ThemeVariant::Dark] {
+        let tokens = Md3Tokens::for_theme(theme, app.config.cursor_seed_color);
+        for size in [egui::vec2(680.0, 560.0), egui::vec2(960.0, 700.0)] {
+            let raw_input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            for confirm in [false, true] {
+                app.confirm_reset_all_config = confirm;
+                let _ = ctx.run(raw_input.clone(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            app.render_appearance(ui, tokens);
+                            app.render_performance(ui, tokens);
+                        });
+                    });
+                });
+            }
+        }
+    }
+
+    app.apply_full_default_reset();
+    assert_eq!(app.config.theme, ThemeVariant::Light);
+    assert_eq!(app.config.cursor_size_scale, 1.0);
+    assert_eq!(app.config.max_fps, 144);
+    assert!(app.config.enabled_cursor_packs.is_empty());
+    assert!(app.config.enabled_motion_packs.is_empty());
+    assert!(app.config.motion_bindings.is_empty());
+    assert!(!app.confirm_reset_all_config);
+    // Window size and static sync revision survive full reset.
+    assert_eq!(app.config.gui_window_size, Some([1100.0, 740.0]));
+    assert_eq!(app.config.static_sync_revision, 7);
+
+    let disk_cfg: Config =
+        serde_json::from_str(&fs::read_to_string(&cfg_path).expect("read saved config"))
+            .expect("parse saved config");
+    assert_eq!(disk_cfg.theme, ThemeVariant::Light);
+    assert_eq!(disk_cfg.cursor_size_scale, 1.0);
+    assert_eq!(disk_cfg.max_fps, 144);
+    assert!(disk_cfg.enabled_cursor_packs.is_empty());
+    assert!(disk_cfg.enabled_motion_packs.is_empty());
+    assert!(disk_cfg.motion_bindings.is_empty());
+    assert_eq!(disk_cfg.gui_window_size, Some([1100.0, 740.0]));
+    assert_eq!(disk_cfg.static_sync_revision, 7);
+
+    let _ = fs::remove_dir_all(&root);
+}

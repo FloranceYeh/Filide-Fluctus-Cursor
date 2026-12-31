@@ -320,6 +320,36 @@ pub(crate) fn apply_motion_pack_presets(config: &mut Config, pack: &MotionPack) 
     count
 }
 
+/// Resets all motion slot bindings, per-motion parameter overrides, and motion sub-configs
+/// to their defaults while keeping theme, scaling, hotkeys, and installed/enabled packs.
+pub(crate) fn reset_motion_settings_to_default(config: &mut Config) {
+    let defaults = Config::default();
+    config.motion_bindings.clear();
+    config.motion_param_overrides.clear();
+    config.inertia = defaults.inertia;
+    config.click_feedback = defaults.click_feedback;
+    config.gestures = defaults.gestures;
+    config.finder = defaults.finder;
+    config.transition = defaults.transition;
+    config.scroll = defaults.scroll;
+    config.custom_comet_trail = defaults.custom_comet_trail;
+    config.comet_trail_color = defaults.comet_trail_color;
+    config.resize_auto_upright = defaults.resize_auto_upright;
+    config.text_auto_upright = defaults.text_auto_upright;
+}
+
+/// Resets the entire configuration back to factory defaults while preserving the window size
+/// and static cursor sync revision.
+pub(crate) fn reset_all_settings_to_default(config: &mut Config) {
+    let gui_window_size = config.gui_window_size;
+    let static_sync_revision = config.static_sync_revision;
+    *config = Config {
+        gui_window_size,
+        static_sync_revision,
+        ..Config::default()
+    };
+}
+
 pub(crate) fn import_motion_pack_file(
     source: &Path,
     packs_dir: &Path,
