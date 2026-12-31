@@ -29,6 +29,29 @@ use morph::MorphPair;
 #[cfg(test)]
 use morph::{flatten_shape_cmds, polyline_length};
 
+/// Per-layer coverage summary across the 30 known cursor roles (`CursorKind::ALL_KNOWN`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackLayerCoverage {
+    pub name: String,
+    pub version: String,
+    pub is_builtin: bool,
+    /// Original index inside `extra_packs` (`None` for the built-in base pack).
+    /// Higher index corresponds to higher priority (topmost).
+    pub extra_index: Option<usize>,
+    pub defines: [bool; 30],
+    pub wins: [bool; 30],
+    pub win_count: usize,
+}
+
+/// Snapshot of active layered cursor packs and which layer wins each of the 30 roles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackCoverageSnapshot {
+    /// Active layers ordered from highest priority (`0` = topmost) down to built-in base (last).
+    pub layers: Vec<PackLayerCoverage>,
+    /// Index into `layers` of the winning pack for each `CursorKind::ALL_KNOWN[i]`.
+    pub winner_layer: [Option<usize>; 30],
+}
+
 /// Hybrid exact + dynamic renderer powered by code-generated Bézier control points
 /// from `Filide-Cursor/svg/{light,dark}/*.svg`.
 ///
@@ -169,26 +192,88 @@ impl RigVectorRenderer {
             .collect()
     }
 
-    /// Returns unified capabilities across the active layered cursor packs.
+    /// Returns unified capabilities strictly from the effective winning cursors across
+    /// active layered packs for both light and dark themes.
     pub fn pack_capabilities(&self) -> cursor_core::PackCapabilities {
-        let supports_seed = self.default_pack.palette.supports_seed
-            || self.extra_packs.iter().any(|p| p.palette.supports_seed);
-        let supports_path_invert =
-            [ThemeVariant::Light, ThemeVariant::Dark]
-                .into_iter()
-                .any(|theme| {
-                    CursorKind::ALL_KNOWN.iter().any(|&kind| {
-                        self.extra_packs
-                            .iter()
-                            .rev()
-                            .find_map(|pack| pack.lookup(theme, kind))
-                            .or_else(|| self.default_pack.lookup(theme, kind))
-                            .is_some_and(cursor_core::PackCursor::has_invert_shapes)
-                    })
-                });
+        let mut supports_seed = false;
+        let mut supports_path_invert = false;
+        for theme in [ThemeVariant::Light, ThemeVariant::Dark] {
+            for &kind in &CursorKind::ALL_KNOWN {
+                if let Some((cursor, palette)) =
+                    Self::lookup_in_packs(&self.extra_packs, &self.default_pack, theme, kind)
+                {
+                    if palette.supports_seed && cursor.bitmap.is_none() {
+                        supports_seed = true;
+                    }
+                    if cursor.has_invert_shapes() {
+                        supports_path_invert = true;
+                    }
+                    if supports_seed && supports_path_invert {
+                        return cursor_core::PackCapabilities {
+                            supports_seed,
+                            supports_path_invert,
+                        };
+                    }
+                }
+            }
+        }
         cursor_core::PackCapabilities {
             supports_seed,
             supports_path_invert,
+        }
+    }
+
+    /// Returns a per-layer, per-cursor coverage snapshot ordered from highest priority
+    /// (`0` = topmost external pack) down to the built-in base pack (last element).
+    pub fn pack_coverage(&self, theme: ThemeVariant) -> PackCoverageSnapshot {
+        let mut layers = Vec::with_capacity(self.extra_packs.len() + 1);
+        for (orig_idx, pack) in self.extra_packs.iter().enumerate().rev() {
+            layers.push(PackLayerCoverage {
+                name: pack.name.clone(),
+                version: pack.version.clone(),
+                is_builtin: false,
+                extra_index: Some(orig_idx),
+                defines: [false; 30],
+                wins: [false; 30],
+                win_count: 0,
+            });
+        }
+        layers.push(PackLayerCoverage {
+            name: self.default_pack.name.clone(),
+            version: self.default_pack.version.clone(),
+            is_builtin: true,
+            extra_index: None,
+            defines: [false; 30],
+            wins: [false; 30],
+            win_count: 0,
+        });
+
+        let mut winner_layer = [None; 30];
+        for (col, &kind) in CursorKind::ALL_KNOWN.iter().enumerate() {
+            let mut claimed = false;
+            for (row, pack) in self
+                .extra_packs
+                .iter()
+                .rev()
+                .chain(std::iter::once(&self.default_pack))
+                .enumerate()
+            {
+                let has_kind = pack.lookup(theme, kind).is_some();
+                if let Some(layer) = layers.get_mut(row) {
+                    layer.defines[col] = has_kind;
+                    if has_kind && !claimed {
+                        layer.wins[col] = true;
+                        layer.win_count += 1;
+                        winner_layer[col] = Some(row);
+                        claimed = true;
+                    }
+                }
+            }
+        }
+
+        PackCoverageSnapshot {
+            layers,
+            winner_layer,
         }
     }
 
