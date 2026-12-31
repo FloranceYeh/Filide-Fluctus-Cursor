@@ -121,6 +121,36 @@ impl RigVectorRenderer {
         })
     }
 
+    /// Resizes the backing pixel surface for dynamic tiered overlay windows.
+    ///
+    /// Returns `Ok(false)` when the requested dimensions already match. When resized,
+    /// all cached frame/dirty-rect/SSAA/mask buffers are invalidated so the next frame
+    /// renders cleanly without stale pixels.
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.pixmap.width(), self.pixmap.height())
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<bool, RenderError> {
+        let w = width.max(1);
+        let h = height.max(1);
+        if self.pixmap.width() == w && self.pixmap.height() == h {
+            return Ok(false);
+        }
+        let pixmap = Pixmap::new(w, h)
+            .ok_or_else(|| RenderError::Backend("failed to reallocate pixmap".to_owned()))?;
+        self.pixmap = pixmap;
+        self.last_pose = None;
+        self.ssaa_pixmap = None;
+        self.last_ssaa_rect = None;
+        self.last_frame_rect = None;
+        self.invert_mask_pixmap = None;
+        self.downsampled_mask = None;
+        self.comet_bounds = None;
+        self.mask_bounds = None;
+        self.has_invert_mask = false;
+        Ok(true)
+    }
+
     pub fn set_theme(&mut self, theme: ThemeVariant) {
         if self.theme != theme {
             self.theme = theme;

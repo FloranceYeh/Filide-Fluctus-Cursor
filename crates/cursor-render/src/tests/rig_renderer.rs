@@ -1674,3 +1674,15 @@ fn part_sample_moves_only_tagged_shape() {
         .count();
     assert_eq!(body_diff, 0);
 }
+
+#[test]
+fn resize_reallocates_and_clears_previous_bounds() -> Result<(), RenderError> {
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Dark)?;
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    assert!(!renderer.resize(128, 128)?);
+    assert!(renderer.resize(256, 256)?);
+    assert_eq!(renderer.dimensions(), (256, 256));
+    renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+    assert!(renderer.frame_pixels().chunks_exact(4).any(|px| px[3] > 0));
+    Ok(())
+}
