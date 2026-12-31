@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-31
+
+### Added
+- **Adaptive overlays**: Added DPI-aware surface sizing with adaptive size tiers, edge feathering, and renderer resizing. On macOS, overlays now resize at runtime.
+- **Screen-space effects**: Added screen-space effects layer planning, merged overlapping redraw regions, and paused effects in fullscreen.
+- **Motion v3.1**: Added a shared driver for overlays and emitters, preset application, and per-shape part tags and pivots with local part tracks.
+- **Settings resets**: Added separate actions to reset motion settings or restore all settings to their defaults.
+- **Cursor pack coverage**: Added a raster diagram that shows which cursor roles a pack covers.
+
+### Changed
+- **Overlay performance**: Increased default overlay edge lengths, capped dynamic overlay size on macOS, and skipped redundant Retina supersampling above 512 px.
+- **Motion rendering**: Optimized rendering for overlays and emitters.
+- **Linux launcher**: Unified the desktop entry so it starts both the tray and the cursor effect in the background.
+
+### Fixed
+- **Motion slots**: Corrected sampling of part tracks, overlays, and emitters in context and button slots.
+- **Seed capability**: Corrected how the GUI determines effective seed support.
+
 ## [2.4.1] - 2026-12-30
 
 ### Added
