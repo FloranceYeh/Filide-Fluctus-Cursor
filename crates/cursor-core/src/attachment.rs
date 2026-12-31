@@ -508,11 +508,18 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/system-hud.ffapack");
         let pack = AttachmentPack::from_file(&path)?;
         assert_eq!(pack.name, "System HUD");
-        assert_eq!(pack.attachments.len(), 5);
+        assert_eq!(pack.attachments.len(), 6);
         let ids: Vec<&str> = pack.attachments.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(
             ids,
-            vec!["analog_clock", "digital_clock", "ime_badge", "battery_hud", "perf_hud"]
+            vec![
+                "analog_clock",
+                "digital_clock",
+                "ime_badge",
+                "battery_hud",
+                "perf_cpu",
+                "perf_mem"
+            ]
         );
         let interest = pack
             .attachments
