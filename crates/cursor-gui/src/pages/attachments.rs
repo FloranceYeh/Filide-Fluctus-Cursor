@@ -87,17 +87,14 @@ fn slot_for_tabs(
 
 impl SettingsApp {
     fn ensure_default_attachment_profile(&mut self) {
-        if self.attachment_packs.is_empty() {
+        if self.attachment_packs_dirty {
             self.attachment_packs =
                 load_raw_attachment_packs(&self.config.enabled_attachment_packs);
         }
         if self.config.attachment_profiles.is_empty() {
-            let def = AttachmentProfile::default_cat_ears();
             self.config
-                .attachment_assignments
-                .entry("default".to_owned())
-                .or_insert_with(|| def.id.clone());
-            self.config.attachment_profiles.push(def);
+                .attachment_profiles
+                .push(AttachmentProfile::empty_default());
         }
         if !self
             .config
@@ -165,7 +162,7 @@ impl SettingsApp {
             {
                 let next_num = self.config.attachment_profiles.len() + 1;
                 let id = format!("profile_{next_num}");
-                let mut new_profile = AttachmentProfile::default_cat_ears();
+                let mut new_profile = AttachmentProfile::empty_default();
                 new_profile.id = id.clone();
                 new_profile.name = format!("挂件配置 {next_num}");
                 self.config.attachment_profiles.push(new_profile);

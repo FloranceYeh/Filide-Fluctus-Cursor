@@ -327,6 +327,7 @@ struct SettingsApp {
     packs_dir: PathBuf,
     installed_packs: Vec<PackListEntry>,
     installed_motion_packs: Vec<MotionPackListEntry>,
+    installed_attachment_packs: Vec<AttachmentPackListEntry>,
     page: NavPage,
     button_tab: ButtonAnimTab,
     button_event_tab: ButtonEventSubTab,
@@ -482,6 +483,7 @@ impl SettingsApp {
             .join("packs");
         let installed_packs = scan_packs_dir(&packs_dir);
         let installed_motion_packs = scan_motion_packs_dir(&packs_dir);
+        let installed_attachment_packs = scan_attachment_packs_dir(&packs_dir);
         let theme_for_preview = config.theme;
         let mut preview_renderer =
             RigVectorRenderer::new(preview::FRAME_SIZE, preview::FRAME_SIZE, theme_for_preview)?;
@@ -530,6 +532,7 @@ impl SettingsApp {
             packs_dir,
             installed_packs,
             installed_motion_packs,
+            installed_attachment_packs,
             page: NavPage::Appearance,
             button_tab: ButtonAnimTab::Left,
             button_event_tab: ButtonEventSubTab::Click,

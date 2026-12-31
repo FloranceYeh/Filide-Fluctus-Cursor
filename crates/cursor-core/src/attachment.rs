@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::{CursorKind, CursorRig, PackCursor, PackPalette};
 
 pub const ATTACHMENT_PACK_FORMAT_VERSION: u32 = 1;
-const BUILTIN_CAT_EARS_JSON: &str = include_str!("../../../assets/packs/cat-ears.ffapack");
 
 fn default_schema_version() -> u32 {
     ATTACHMENT_PACK_FORMAT_VERSION
@@ -55,10 +54,6 @@ impl AttachmentPack {
         let raw = std::fs::read_to_string(path)
             .map_err(|err| format!("failed to read attachment pack '{}': {err}", path.display()))?;
         Self::from_json_str(&raw)
-    }
-
-    pub fn builtin_cat_ears() -> Result<Self, String> {
-        Self::from_json_str(BUILTIN_CAT_EARS_JSON)
     }
 
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
@@ -263,21 +258,12 @@ pub struct AttachmentProfile {
 }
 
 impl AttachmentProfile {
-    pub fn default_cat_ears() -> Self {
-        let mount = AttachmentPack::builtin_cat_ears()
-            .ok()
-            .and_then(|p| p.attachments.first().map(|a| a.mount))
-            .unwrap_or_default();
+    pub fn empty_default() -> Self {
         Self {
-            id: "cat_ears_default".to_owned(),
-            name: "悬浮猫耳".to_owned(),
+            id: "default".to_owned(),
+            name: "默认配置".to_owned(),
             enabled: true,
-            entries: vec![AttachmentEntry {
-                attachment_id: "floating_cat_ears".to_owned(),
-                enabled: true,
-                mount,
-                motion_bindings: BTreeMap::new(),
-            }],
+            entries: Vec::new(),
         }
     }
 }
@@ -311,12 +297,9 @@ pub fn fingerprint_assignment_key(fingerprint: &str) -> String {
     }
 }
 
-/// Loads all raw `.ffapack` asset packs (built-in cat-ears + configured external files).
+/// Loads all enabled external `.ffapack` asset packs from configured file paths.
 pub fn load_raw_attachment_packs(paths: &[String]) -> Vec<AttachmentPack> {
     let mut packs = Vec::new();
-    if let Ok(builtin) = AttachmentPack::builtin_cat_ears() {
-        packs.push(builtin);
-    }
     for raw in paths {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -454,8 +437,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bundled_cat_ears_pack_is_valid() -> Result<(), String> {
-        let pack = AttachmentPack::builtin_cat_ears()?;
+    fn sample_cat_ears_pack_is_valid() -> Result<(), String> {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/cat-ears.ffapack");
+        let pack = AttachmentPack::from_file(&path)?;
         assert_eq!(pack.name, "Cat Ears");
         assert_eq!(pack.attachments.len(), 1);
         assert_eq!(pack.attachments[0].id, "floating_cat_ears");

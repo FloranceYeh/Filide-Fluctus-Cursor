@@ -5,8 +5,9 @@ use eframe::egui::{self, CornerRadius};
 
 use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens, PackBadgeColors};
 use crate::pack_io::{
-    apply_motion_pack_presets, apply_packs_to_renderer_gui, enable_motion_pack,
-    import_motion_pack_file, load_motion_registry_paths_for_gui, scan_motion_packs_dir,
+    apply_motion_pack_presets, apply_packs_to_renderer_gui, enable_attachment_pack,
+    enable_motion_pack, import_attachment_pack_file, import_motion_pack_file,
+    load_motion_registry_paths_for_gui, scan_attachment_packs_dir, scan_motion_packs_dir,
     scan_packs_dir,
 };
 use crate::seed_color_picker;
@@ -698,6 +699,161 @@ impl SettingsApp {
                     }
                 }
             });
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                field_label(ui, "挂件包 (.ffapack)", tokens);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if chip_button(ui, false, "打开目录", tokens).clicked() {
+                        self.open_packs_folder();
+                    }
+                    if chip_button(ui, false, "刷新", tokens).clicked() {
+                        self.installed_attachment_packs =
+                            scan_attachment_packs_dir(&self.packs_dir);
+                        self.status_text = format!(
+                            "已刷新挂件包列表（共 {} 个外部包）",
+                            self.installed_attachment_packs.len()
+                        );
+                    }
+                    if chip_button(ui, false, "导入挂件包", tokens).clicked() {
+                        if let Some(selected) =
+                            self.pick_file(cursor_platform::FileDialogKind::CursorPack)
+                        {
+                            match import_attachment_pack_file(&selected, &self.packs_dir) {
+                                Ok((dest, pack)) => {
+                                    let dest_str = dest.to_string_lossy().into_owned();
+                                    enable_attachment_pack(&mut self.config, dest_str);
+                                    self.installed_attachment_packs =
+                                        scan_attachment_packs_dir(&self.packs_dir);
+                                    self.attachment_packs = cursor_core::load_raw_attachment_packs(
+                                        &self.config.enabled_attachment_packs,
+                                    );
+                                    self.attachment_packs_dirty = true;
+                                    self.status_text = format!(
+                                        "已导入并启用挂件包：{}（{} 个挂件）",
+                                        pack.name,
+                                        pack.attachments.len()
+                                    );
+                                    self.dirty = true;
+                                }
+                                Err(err) => {
+                                    self.status_text = format!("挂件包导入失败：{err}");
+                                }
+                            }
+                        } else {
+                            self.status_text =
+                                "已取消导入，也可直接将 .ffapack 放入光标包目录后点击「刷新」"
+                                    .to_owned();
+                        }
+                    }
+                });
+            });
+
+            ui.add_space(4.0);
+            let att_packs_snapshot = self.installed_attachment_packs.clone();
+            if att_packs_snapshot.is_empty() {
+                ui.label(
+                    egui::RichText::new("挂件包目录中暂无 .ffapack 文件")
+                        .size(12.0)
+                        .color(tokens.on_surface_variant),
+                );
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    let mut delete_att: Option<(std::path::PathBuf, String)> = None;
+                    for entry in att_packs_snapshot {
+                        let Some(entry_path) = entry.path else {
+                            continue;
+                        };
+                        let entry_path_str = entry_path.to_string_lossy().into_owned();
+                        let is_selected = self
+                            .config
+                            .enabled_attachment_packs
+                            .iter()
+                            .any(|p| p == &entry_path_str);
+                        let label = if entry.error.is_some() {
+                            format!("{}（无效）", entry.name)
+                        } else {
+                            format!("{} v{}", entry.name, entry.version)
+                        };
+                        let btn = pack_chip_button(
+                            ui,
+                            is_selected,
+                            &label,
+                            PackBadgeColors::cursor(self.config.theme),
+                        );
+                        if let Some(err) = entry.error {
+                            let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
+                            resp.context_menu(|ui| {
+                                if ui.button("删除此挂件包").clicked() {
+                                    delete_att = Some((entry_path.clone(), entry.name.clone()));
+                                    ui.close_menu();
+                                }
+                            });
+                        } else {
+                            let resp = btn.on_hover_text(format!(
+                                "{} 个挂件{}\n点击启用/停用 · 右键可删除\n{entry_path_str}",
+                                entry.attachment_count,
+                                crate::marketplace::min_version_warning(
+                                    entry.min_ffc_version.as_deref(),
+                                    env!("CARGO_PKG_VERSION"),
+                                )
+                                .map(|w| format!("\n⚠ {w}"))
+                                .unwrap_or_default()
+                            ));
+                            resp.context_menu(|ui| {
+                                if ui.button("删除此挂件包").clicked() {
+                                    delete_att = Some((entry_path.clone(), entry.name.clone()));
+                                    ui.close_menu();
+                                }
+                            });
+                            if resp.clicked() {
+                                if let Some(pos) = self
+                                    .config
+                                    .enabled_attachment_packs
+                                    .iter()
+                                    .position(|p| p == &entry_path_str)
+                                {
+                                    self.config.enabled_attachment_packs.remove(pos);
+                                } else {
+                                    self.config
+                                        .enabled_attachment_packs
+                                        .push(entry_path_str.clone());
+                                }
+                                self.attachment_packs = cursor_core::load_raw_attachment_packs(
+                                    &self.config.enabled_attachment_packs,
+                                );
+                                self.attachment_packs_dirty = true;
+                                self.status_text = format!(
+                                    "已更新挂件包（当前启用 {} 个）",
+                                    self.config.enabled_attachment_packs.len()
+                                );
+                                self.dirty = true;
+                            }
+                        }
+                    }
+                    if let Some((del_path, del_name)) = delete_att {
+                        let del_str = del_path.to_string_lossy().into_owned();
+                        match std::fs::remove_file(&del_path) {
+                            Ok(()) => {
+                                self.config
+                                    .enabled_attachment_packs
+                                    .retain(|p| p != &del_str);
+                                self.installed_attachment_packs =
+                                    scan_attachment_packs_dir(&self.packs_dir);
+                                self.attachment_packs = cursor_core::load_raw_attachment_packs(
+                                    &self.config.enabled_attachment_packs,
+                                );
+                                self.attachment_packs_dirty = true;
+                                self.status_text = format!("已删除挂件包：{del_name}");
+                                self.dirty = true;
+                            }
+                            Err(err) => {
+                                self.status_text = format!("删除挂件包失败：{err}");
+                            }
+                        }
+                    }
+                });
+            }
 
             if let Some((path, preset_n)) = top_preset_entry {
                 ui.add_space(8.0);

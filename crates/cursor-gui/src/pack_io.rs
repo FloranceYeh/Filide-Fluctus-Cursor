@@ -18,6 +18,16 @@ pub(crate) struct PackListEntry {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct AttachmentPackListEntry {
+    pub(crate) path: Option<PathBuf>,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) attachment_count: usize,
+    pub(crate) min_ffc_version: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct MotionPackListEntry {
     pub(crate) path: Option<PathBuf>,
     pub(crate) name: String,
@@ -342,6 +352,82 @@ pub(crate) fn import_motion_pack_file(
         matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
     if !same_file {
         fs::copy(source, &dest).map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
+    }
+    Ok((dest, pack))
+}
+
+pub(crate) fn scan_attachment_packs_dir(dir: &Path) -> Vec<AttachmentPackListEntry> {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = read_dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("ffapack"))
+        })
+        .collect();
+    paths.sort();
+
+    paths
+        .into_iter()
+        .map(|path| match cursor_core::AttachmentPack::from_file(&path) {
+            Ok(pack) => AttachmentPackListEntry {
+                path: Some(path),
+                name: pack.name,
+                version: pack.version,
+                attachment_count: pack.attachments.len(),
+                min_ffc_version: pack.min_ffc_version,
+                error: None,
+            },
+            Err(err) => {
+                let fallback_name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("unknown")
+                    .to_owned();
+                AttachmentPackListEntry {
+                    path: Some(path),
+                    name: fallback_name,
+                    version: String::new(),
+                    attachment_count: 0,
+                    min_ffc_version: None,
+                    error: Some(err),
+                }
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn enable_attachment_pack(config: &mut Config, path: String) {
+    config.enabled_attachment_packs.retain(|p| p != &path);
+    config.enabled_attachment_packs.push(path);
+}
+
+pub(crate) fn import_attachment_pack_file(
+    source: &Path,
+    packs_dir: &Path,
+) -> Result<(PathBuf, cursor_core::AttachmentPack), String> {
+    let is_ffapack = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ffapack"));
+    if !is_ffapack {
+        return Err("仅支持导入 .ffapack 挂件包文件".to_owned());
+    }
+    let pack = cursor_core::AttachmentPack::from_file(source)?;
+    fs::create_dir_all(packs_dir)
+        .map_err(|e| format!("无法创建挂件包目录 '{}': {e}", packs_dir.display()))?;
+    let file_name = source
+        .file_name()
+        .ok_or_else(|| "无效的挂件包文件名".to_owned())?;
+    let dest = packs_dir.join(file_name);
+    let same_file =
+        matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
+    if !same_file {
+        fs::copy(source, &dest).map_err(|e| format!("复制挂件包失败 '{}': {e}", dest.display()))?;
     }
     Ok((dest, pack))
 }
