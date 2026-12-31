@@ -448,6 +448,8 @@ pub enum OverlaySpace {
     Cursor,
     /// Follows cursor position and rotates with the cursor's current axis/orientation.
     Local,
+    /// Follows cursor position and aligns local -Y with pointer travel direction (+Y = wake behind cursor).
+    Velocity,
 }
 
 /// Optional local coordinate transform applied independently to an overlay path or emitter.
@@ -1469,9 +1471,13 @@ impl MotionDef {
             param_kinds.insert(param.key.as_str(), &param.kind);
         }
         if self.applies_to_event(MotionEventKind::Context) {
-            if self.operator.is_some() || self.channels.is_empty() {
+            if self.operator.is_some()
+                || (self.channels.is_empty()
+                    && self.overlay_paths.is_empty()
+                    && self.emitters.is_empty())
+            {
                 return Err(format!(
-                    "motion '{}' context requires declarative channels",
+                    "motion '{}' context requires declarative channels or effects",
                     self.id
                 ));
             }

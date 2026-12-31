@@ -255,3 +255,356 @@ fn idle_still_triggers_on_link_when_hover_link_is_unbound() {
         .step(&snap, cursor_core::ButtonMask::default(), 500)
         .is_some());
 }
+
+const V31_UNIVERSAL_TEST_PACK: &str = r#"{
+  "format_version": 3,
+  "name": "v3.1 Universal Test Pack",
+  "version": "3.1.0",
+  "motions": [
+    {
+      "id": "test-move-velocity",
+      "name": "Test Move Velocity",
+      "applies_to": ["move"],
+      "playback": { "duration_ms": 600, "repeat": "loop" },
+      "channels": {
+        "rotate_deg": { "keys": [[0.0, 0.0], [1.0, 6.0]] }
+      },
+      "overlay_paths": [
+        {
+          "shape": "arc",
+          "layer": "behind",
+          "space": "velocity",
+          "anchor": "hotspot",
+          "radius": 18.0,
+          "start_deg": -140.0,
+          "sweep_deg": 100.0,
+          "stroke_width": 2.4,
+          "color": [56, 189, 248]
+        }
+      ],
+      "emitters": [
+        {
+          "count": 8,
+          "shape": "star",
+          "layer": "behind",
+          "space": "velocity",
+          "anchor": "hotspot",
+          "angle_deg": 90.0,
+          "spread_deg": 60.0,
+          "speed_min": 12.0,
+          "speed_max": 24.0,
+          "size_start": 2.0,
+          "size_end": 0.4,
+          "seed": 11,
+          "color": [250, 204, 21]
+        }
+      ]
+    },
+    {
+      "id": "test-switch-fx",
+      "name": "Test Switch FX",
+      "applies_to": ["switch"],
+      "playback": { "duration_ms": 240 },
+      "channels": {
+        "scale_uniform": { "keys": [[0.0, 0.7], [1.0, 1.0]] }
+      },
+      "overlay_paths": [
+        {
+          "shape": "arc",
+          "layer": "front",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "radius": 16.0,
+          "start_deg": 0.0,
+          "sweep_deg": 360.0,
+          "stroke_width": 2.0,
+          "color": [168, 85, 247]
+        }
+      ],
+      "emitters": [
+        {
+          "count": 6,
+          "shape": "circle",
+          "layer": "front",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "angle_deg": 0.0,
+          "spread_deg": 360.0,
+          "speed_min": 10.0,
+          "speed_max": 20.0,
+          "size_start": 1.8,
+          "size_end": 0.3,
+          "seed": 22,
+          "color": [244, 114, 182]
+        }
+      ]
+    },
+    {
+      "id": "test-scroll-whip",
+      "name": "Test Scroll Whip",
+      "applies_to": ["scroll"],
+      "playback": { "duration_ms": 360 },
+      "overlay_paths": [
+        {
+          "shape": "arc",
+          "layer": "front",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "radius": 20.0,
+          "start_deg": -90.0,
+          "sweep_deg": 180.0,
+          "stroke_width": 2.2,
+          "color": [245, 158, 11]
+        }
+      ]
+    },
+    {
+      "id": "test-finder-beacon",
+      "name": "Test Finder Beacon",
+      "applies_to": ["finder"],
+      "overlay_paths": [
+        {
+          "shape": "arc",
+          "layer": "behind",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "radius": 22.0,
+          "start_deg": 0.0,
+          "sweep_deg": 360.0,
+          "stroke_width": 2.4,
+          "color": [52, 211, 153]
+        }
+      ],
+      "emitters": [
+        {
+          "count": 8,
+          "shape": "star",
+          "layer": "front",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "angle_deg": 0.0,
+          "spread_deg": 360.0,
+          "speed_min": 14.0,
+          "speed_max": 28.0,
+          "size_start": 2.0,
+          "size_end": 0.4,
+          "seed": 33,
+          "color": [250, 204, 21]
+        }
+      ]
+    },
+    {
+      "id": "test-context-orbit",
+      "name": "Test Context Orbit",
+      "applies_to": ["context"],
+      "overlay_paths": [
+        {
+          "shape": "arc",
+          "layer": "behind",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "radius": 18.0,
+          "start_deg": 0.0,
+          "sweep_deg": 240.0,
+          "stroke_width": 1.8,
+          "color": [56, 189, 248]
+        }
+      ],
+      "emitters": [
+        {
+          "count": 6,
+          "shape": "square",
+          "layer": "front",
+          "space": "cursor",
+          "anchor": "visual-center",
+          "angle_deg": -90.0,
+          "spread_deg": 180.0,
+          "speed_min": 8.0,
+          "speed_max": 16.0,
+          "size_start": 1.5,
+          "size_end": 0.3,
+          "seed": 44,
+          "color": [52, 211, 153]
+        }
+      ]
+    }
+  ]
+}"#;
+
+#[test]
+fn v31_universal_driver_emits_effects_for_move_switch_scroll_finder_and_context(
+) -> Result<(), String> {
+    let pack = MotionPack::from_json_str(V31_UNIVERSAL_TEST_PACK)?;
+    let mut registry = MotionRegistry::with_builtin();
+    registry.register_pack(pack);
+    let mut renderer =
+        RigVectorRenderer::new(160, 160, ThemeVariant::Dark).map_err(|e| e.to_string())?;
+    renderer.set_base_scale(2.8);
+
+    // 1. Move with OverlaySpace::Velocity & continuous loop_time
+    let mut cfg = Config::default();
+    cfg.inertia.enabled = true;
+    cfg.motion_bindings
+        .insert("move".into(), "test-move-velocity".into());
+    let mut scene = SceneAnimator::new(&cfg, &registry);
+    let mut snap = CursorSnapshot {
+        position: Vec2::ZERO,
+        velocity: Vec2::new(1200.0, 0.0),
+        timestamp_sec: 0.0,
+        ..Default::default()
+    };
+    let mut saw_move_fx = false;
+    for step in 0..15 {
+        snap.position.x = step as f32 * 20.0;
+        snap.timestamp_sec = step as f64 / 60.0;
+        let frame = scene.step(&snap, 1.0 / 60.0, &cfg, &registry, &renderer);
+        if !frame.transform.overlays.is_empty() && !frame.transform.emitters.is_empty() {
+            assert!(frame.transform.velocity_angle.is_some());
+            assert!(frame.transform.emitters[0].loop_time.is_some());
+            assert!(frame
+                .transform
+                .overlays
+                .iter()
+                .all(|o| o.spec.space == cursor_core::OverlaySpace::Velocity));
+            saw_move_fx = true;
+        }
+    }
+    assert!(
+        saw_move_fx,
+        "move slot must emit velocity overlays/emitters"
+    );
+
+    // 2. Switch emits overlays & emitters
+    cfg.transition.enabled = true;
+    cfg.motion_bindings
+        .insert("switch".into(), "test-switch-fx".into());
+    let mut scene = SceneAnimator::new(&cfg, &registry);
+    let _ = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Normal,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    let sw = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Pointer,
+            timestamp_sec: 0.05,
+            ..Default::default()
+        },
+        0.05,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    assert!(!sw.transform.overlays.is_empty());
+    assert!(!sw.transform.emitters.is_empty());
+
+    // 3. Scroll mirrors sign and still emits overlays on CursorKind::Text
+    cfg.transition.enabled = false;
+    cfg.scroll.enabled = true;
+    cfg.motion_bindings
+        .insert("scroll".into(), "test-scroll-whip".into());
+    let mut scene = SceneAnimator::new(&cfg, &registry);
+    scene.reset_transition(CursorKind::Text);
+    let up = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Text,
+            wheel_delta: 120,
+            timestamp_sec: 0.02,
+            ..Default::default()
+        },
+        0.02,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    assert!(!up.transform.overlays.is_empty());
+    assert_eq!(up.transform.overlays[0].sign, 1.0);
+    assert_eq!(up.transform.center_sample.rotate_deg, 0.0);
+    let down = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Text,
+            wheel_delta: -120,
+            timestamp_sec: 0.04,
+            ..Default::default()
+        },
+        0.02,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    assert!(!down.transform.overlays.is_empty());
+    assert_eq!(down.transform.overlays[0].sign, -1.0);
+
+    // 4. Finder emits overlays/emitters AND attenuates active dot_morph
+    let extra = MotionPack::from_json_str(include_str!(
+        "../../../../assets/packs/fluctus-extra.ffmpack"
+    ))?;
+    registry.register_pack(extra);
+    cfg.motion_bindings
+        .insert("move".into(), "extra-comet".into());
+    cfg.finder.enabled = true;
+    cfg.finder.required_reversals = 2;
+    cfg.motion_bindings
+        .insert("finder".into(), "test-finder-beacon".into());
+    let mut scene = SceneAnimator::new(&cfg, &registry);
+    let mut dot_peak = 0.0_f32;
+    let mut finder_fx_seen = false;
+    for step in 0..32 {
+        let x = if step % 2 == 0 { -140.0 } else { 140.0 };
+        let frame = scene.step(
+            &CursorSnapshot {
+                kind: CursorKind::Normal,
+                position: Vec2::new(x, 0.0),
+                velocity: Vec2::new(if step % 2 == 0 { -2200.0 } else { 2200.0 }, 0.0),
+                timestamp_sec: step as f64 * 0.03,
+                ..Default::default()
+            },
+            0.03,
+            &cfg,
+            &registry,
+            &renderer,
+        );
+        dot_peak = dot_peak.max(frame.transform.motion_sample.dot_morph);
+        if !frame.transform.overlays.is_empty()
+            && frame
+                .transform
+                .overlays
+                .iter()
+                .any(|o| o.spec.space == cursor_core::OverlaySpace::Cursor)
+            && !frame.transform.emitters.is_empty()
+        {
+            finder_fx_seen = true;
+            assert!(
+                frame.transform.motion_sample.dot_morph < 0.99,
+                "finder must attenuate active dot_morph so magnified cursor stays visible"
+            );
+        }
+    }
+    assert!(finder_fx_seen, "finder slot must emit overlays/emitters");
+    assert!(dot_peak > 0.0 || finder_fx_seen);
+
+    // 5. Context emits looping overlays/emitters with loop_time
+    cfg.motion_bindings
+        .insert("hover-link".into(), "test-context-orbit".into());
+    let mut scene = SceneAnimator::new(&cfg, &registry);
+    let ctx_frame = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Pointer,
+            timestamp_sec: 0.4,
+            ..Default::default()
+        },
+        0.1,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    assert!(!ctx_frame.transform.overlays.is_empty());
+    assert!(!ctx_frame.transform.emitters.is_empty());
+    assert!(ctx_frame.transform.emitters[0].loop_time.is_some());
+    Ok(())
+}

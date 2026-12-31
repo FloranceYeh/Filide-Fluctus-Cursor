@@ -23,6 +23,7 @@ pub(crate) struct MotionPackListEntry {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) motion_count: usize,
+    pub(crate) preset_count: usize,
     pub(crate) min_ffc_version: Option<String>,
     pub(crate) error: Option<String>,
 }
@@ -150,6 +151,7 @@ pub(crate) fn scan_motion_packs_dir(dir: &Path) -> Vec<MotionPackListEntry> {
                 name: pack.name,
                 version: pack.version,
                 motion_count: pack.motions.len(),
+                preset_count: pack.presets.len(),
                 min_ffc_version: pack.min_ffc_version,
                 error: None,
             },
@@ -164,6 +166,7 @@ pub(crate) fn scan_motion_packs_dir(dir: &Path) -> Vec<MotionPackListEntry> {
                     name: fallback_name,
                     version: String::new(),
                     motion_count: 0,
+                    preset_count: 0,
                     min_ffc_version: None,
                     error: Some(err),
                 }
@@ -265,6 +268,56 @@ pub(crate) fn enable_motion_pack(config: &mut Config, path: String) {
     paths.push(path.clone());
     config.enabled_motion_packs = paths;
     config.motion_pack_path = Some(path);
+}
+
+/// Applies every slot preset declared by `pack` into `config` and enables the matching
+/// top-level switches so the pack's full experience activates immediately.
+pub(crate) fn apply_motion_pack_presets(config: &mut Config, pack: &MotionPack) -> usize {
+    let mut count = 0usize;
+    for (slot, binding) in &pack.presets {
+        config
+            .motion_bindings
+            .insert(slot.clone(), binding.motion.clone());
+        if !binding.params.is_empty() {
+            let entry = config
+                .motion_param_overrides
+                .entry(binding.motion.clone())
+                .or_default();
+            for (k, v) in &binding.params {
+                entry.insert(k.clone(), v.clone());
+            }
+        }
+        match slot.as_str() {
+            "move" => config.inertia.enabled = true,
+            "switch" => config.transition.enabled = true,
+            "scroll" => config.scroll.enabled = true,
+            "finder" => config.finder.enabled = true,
+            "click_left" => {
+                if config.click_feedback.left == cursor_core::ButtonAction::None {
+                    config.click_feedback.left = cursor_core::ButtonAction::Primary;
+                }
+            }
+            "click_right" => {
+                if config.click_feedback.right == cursor_core::ButtonAction::None {
+                    config.click_feedback.right = cursor_core::ButtonAction::Secondary;
+                }
+            }
+            "click_middle" => {
+                if config.click_feedback.middle == cursor_core::ButtonAction::None {
+                    config.click_feedback.middle = cursor_core::ButtonAction::Squeeze;
+                }
+            }
+            "double_click_left" => config.gestures.double_click_enabled_left = true,
+            "double_click_right" => config.gestures.double_click_enabled_right = true,
+            "double_click_middle" => config.gestures.double_click_enabled_middle = true,
+            "long_press_left" => config.gestures.long_press_enabled_left = true,
+            "long_press_right" => config.gestures.long_press_enabled_right = true,
+            "long_press_middle" => config.gestures.long_press_enabled_middle = true,
+            _ => {}
+        }
+        count += 1;
+    }
+    count
 }
 
 pub(crate) fn import_motion_pack_file(

@@ -1,9 +1,12 @@
 //! Shared live cursor scene. Input sampling, visibility policy, pacing and
 //! presentation belong to native runtimes. This module only advances animation.
+use crate::pointer::push_motion_effects;
+use crate::transform::{ActiveEmitter, ActiveOverlay};
 use crate::{FrameTransform, PointerAnimator, RigVectorRenderer};
 use cursor_core::{
     Config, CursorKind, CursorSnapshot, MotionRegistry, PointerFinder, TransitionAnimator,
 };
+use glam::Vec2;
 
 #[derive(Debug)]
 pub struct SceneFrame<'a> {
@@ -18,6 +21,10 @@ pub struct SceneAnimator {
     finder: PointerFinder,
     transition: TransitionAnimator,
     last_input: CursorSnapshot,
+    overlays: Vec<ActiveOverlay>,
+    emitters: Vec<ActiveEmitter>,
+    switch_origin: Vec2,
+    finder_cycle: f32,
     secondary: cursor_core::SecondaryRig,
     rig_key: Option<(CursorKind, u64, cursor_core::ThemeVariant)>,
     last_offsets: cursor_core::RigOffsets,
@@ -35,6 +42,10 @@ impl SceneAnimator {
             ),
             transition: TransitionAnimator::new(CursorKind::Normal),
             last_input: CursorSnapshot::default(),
+            overlays: Vec::new(),
+            emitters: Vec::new(),
+            switch_origin: Vec2::ZERO,
+            finder_cycle: 0.0,
             secondary: Default::default(),
             rig_key: None,
             last_offsets: Default::default(),
@@ -62,9 +73,13 @@ impl SceneAnimator {
             config.finder.window_ms as f64 / 1000.0,
             config.finder.required_reversals,
         );
+        self.finder_cycle = 0.0;
     }
     pub fn reset_pointer(&mut self) {
         self.pointer.reset();
+        self.overlays.clear();
+        self.emitters.clear();
+        self.finder_cycle = 0.0;
         self.rig_key = None;
         self.was_active = false;
         self.last_input.buttons = Default::default();
@@ -100,9 +115,16 @@ impl SceneAnimator {
                 timestamp_sec: snap.timestamp_sec - f64::from(first_frame),
                 ..self.last_input
             };
-            let (pose, _) = self
-                .pointer
-                .step(&previous, idle, config, registry, renderer, true);
+            let (pose, _) = self.pointer.step_into_buffers(
+                &previous,
+                idle,
+                config,
+                registry,
+                renderer,
+                true,
+                &mut self.overlays,
+                &mut self.emitters,
+            );
             self.transition
                 .update_bound(previous.kind, idle, config, registry, |kind| {
                     renderer.center_offset(kind, pose.angle_rad)
@@ -115,17 +137,32 @@ impl SceneAnimator {
         } else {
             dt
         };
+        if snap.kind != self.last_input.kind {
+            self.switch_origin = snap.position;
+        }
         self.last_input = *snap;
         let now_sec = snap.timestamp_sec;
-        let (mut transform, pointer_active) = self
-            .pointer
-            .step(snap, dt, config, registry, renderer, true);
+        let (mut transform, pointer_active) = self.pointer.step_into_buffers(
+            snap,
+            dt,
+            config,
+            registry,
+            renderer,
+            true,
+            &mut self.overlays,
+            &mut self.emitters,
+        );
 
         let finder_motion = config
             .effective_motion_id("finder")
             .and_then(|id| registry.get(id));
         let finder_uses_decl = config.finder.enabled
-            && finder_motion.is_some_and(|m| m.operator.is_none() && !m.channels.is_empty());
+            && finder_motion.is_some_and(|m| {
+                m.operator.is_none()
+                    && (!m.channels.is_empty()
+                        || !m.overlay_paths.is_empty()
+                        || !m.emitters.is_empty())
+            });
         let (finder_max_scale, finder_sensitivity) = if let Some(m) = finder_motion {
             if m.operator.as_deref() == Some("magnify_focus") {
                 let params = config.effective_motion_params(m);
@@ -162,6 +199,31 @@ impl SceneAnimator {
             .update_bound(snap.kind, dt, config, registry, |kind| {
                 renderer.center_offset(kind, transform.angle_rad)
             });
+        if config.transition.enabled && tr.active {
+            let u = self.transition.progress(&config.transition);
+            if u < 1.0 {
+                if let Some(motion) = config
+                    .effective_motion_id("switch")
+                    .and_then(|id| registry.get(id))
+                    .filter(|m| {
+                        m.operator.is_none()
+                            && (!m.overlay_paths.is_empty() || !m.emitters.is_empty())
+                    })
+                {
+                    push_motion_effects(
+                        &mut self.overlays,
+                        &mut self.emitters,
+                        motion,
+                        tr.sample,
+                        self.switch_origin - snap.position,
+                        u,
+                        1.0,
+                        1.0,
+                        None,
+                    );
+                }
+            }
+        }
         // Freeze the outgoing local pose for path interpolation. A new pack or theme
         // may reuse a shape index for a completely different component.
         let key = (tr.kind, renderer.pack_revision(), renderer.theme());
@@ -186,19 +248,47 @@ impl SceneAnimator {
                     .step(renderer.anchors(tr.kind), snap.velocity, dt);
         }
         self.last_offsets = transform.rig_offsets;
-        let active = pointer_active
-            || self.last_offsets != Default::default()
-            || tr.active
-            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
-            || raw_finder_scale > 1.01;
 
         if let Some(motion) = finder_motion.filter(|_| finder_uses_decl && raw_finder_scale > 1.01)
         {
             let span = (finder_max_scale - 1.0).max(0.1);
             let u = ((raw_finder_scale - 1.0) / span).clamp(0.0, 1.0);
-            let sample = motion.sample(u, &config.effective_motion_params(motion));
+            let params = config.effective_motion_params(motion);
+            let sample = motion.sample(u, &params);
+            // Restore the magnified cursor if a move threshold dot-morph was active while shaking.
+            transform.motion_sample.dot_morph *= (1.0 - u).clamp(0.0, 1.0);
+            let pb = motion.resolve_playback(&params, 750);
+            let dur_sec = (pb.duration_ms.unwrap_or(750).max(40) as f32) / 1000.0;
+            self.finder_cycle += dt / dur_sec;
+            let (fx_prog, loop_time) = if pb.repeat == cursor_core::PlaybackRepeat::Loop {
+                (self.finder_cycle.fract(), Some(self.finder_cycle))
+            } else {
+                (u, None)
+            };
+            push_motion_effects(
+                &mut self.overlays,
+                &mut self.emitters,
+                motion,
+                sample,
+                Vec2::ZERO,
+                fx_prog,
+                u,
+                1.0,
+                loop_time,
+            );
             transform.apply_sample(sample, motion.pivot);
+        } else {
+            self.finder_cycle = 0.0;
         }
+        let active = pointer_active
+            || !self.overlays.is_empty()
+            || !self.emitters.is_empty()
+            || self.last_offsets != Default::default()
+            || tr.active
+            || matches!(tr.kind, CursorKind::Wait | CursorKind::Progress)
+            || raw_finder_scale > 1.01;
+        transform.overlays = &self.overlays;
+        transform.emitters = &self.emitters;
         transform.scale = finder_scale;
         // Publish a clean frame even when the next tick arrives after the idle timeout.
         let was_active = std::mem::replace(&mut self.was_active, active);

@@ -756,3 +756,48 @@ fn precheck_rejects_future_format_version_before_unknown_channel_variant() {
     assert!(err.contains("9.0.0"), "got: {err}");
     assert!(!err.contains("unknown variant"), "got: {err}");
 }
+
+#[test]
+fn velocity_space_and_overlay_only_context_motion_validate() -> Result<(), String> {
+    let raw = r#"{
+        "format_version": 3,
+        "name": "v3.1 Driver Test",
+        "motions": [
+            {
+                "id": "vel-wake",
+                "name": "Velocity Wake",
+                "applies_to": ["move"],
+                "playback": { "duration_ms": 600, "repeat": "loop" },
+                "overlay_paths": [
+                    {
+                        "shape": "arc",
+                        "space": "velocity",
+                        "radius": 18.0,
+                        "start_deg": -140.0,
+                        "sweep_deg": 100.0
+                    }
+                ]
+            },
+            {
+                "id": "ctx-ring",
+                "name": "Context Ring",
+                "applies_to": ["context"],
+                "overlay_paths": [
+                    {
+                        "shape": "arc",
+                        "space": "cursor",
+                        "radius": 20.0
+                    }
+                ]
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(raw)?;
+    assert_eq!(
+        pack.motions[0].overlay_paths[0].space,
+        OverlaySpace::Velocity
+    );
+    assert!(pack.motions[1].channels.is_empty());
+    assert_eq!(pack.motions[1].overlay_paths.len(), 1);
+    Ok(())
+}

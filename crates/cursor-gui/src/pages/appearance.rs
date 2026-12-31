@@ -5,8 +5,9 @@ use eframe::egui::{self, CornerRadius};
 
 use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens, PackBadgeColors};
 use crate::pack_io::{
-    apply_packs_to_renderer_gui, enable_motion_pack, import_motion_pack_file,
-    load_motion_registry_paths_for_gui, scan_motion_packs_dir, scan_packs_dir,
+    apply_motion_pack_presets, apply_packs_to_renderer_gui, enable_motion_pack,
+    import_motion_pack_file, load_motion_registry_paths_for_gui, scan_motion_packs_dir,
+    scan_packs_dir,
 };
 use crate::seed_color_picker;
 use crate::widgets::{
@@ -513,6 +514,21 @@ impl SettingsApp {
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "动效包", tokens);
+            let mut apply_preset_path: Option<std::path::PathBuf> = None;
+            let top_preset_entry = self
+                .config
+                .active_motion_pack_paths()
+                .last()
+                .and_then(|top| {
+                    self.installed_motion_packs.iter().find(|e| {
+                        e.error.is_none()
+                            && e.preset_count > 0
+                            && e.path
+                                .as_deref()
+                                .is_some_and(|p| p.to_string_lossy() == top.as_str())
+                    })
+                })
+                .and_then(|e| e.path.clone().map(|p| (p, e.preset_count)));
             ui.horizontal(|ui| {
                 field_label(ui, "动效包 (.ffmpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -616,8 +632,13 @@ impl SettingsApp {
                             }
                         });
                     } else {
+                        let preset_hint = if entry.preset_count > 0 {
+                            format!(" · {} 个槽位预设", entry.preset_count)
+                        } else {
+                            String::new()
+                        };
                         let resp = btn.on_hover_text(format!(
-                            "{} 个动效{}\n点击启用/停用（靠后覆盖靠前）· 右键可删除\n{entry_path_str}",
+                            "{} 个动效{preset_hint}{}\n点击启用/停用（靠后覆盖靠前）· 右键可套用预设或删除\n{entry_path_str}",
                             entry.motion_count,
                             crate::marketplace::min_version_warning(
                                 entry.min_ffc_version.as_deref(),
@@ -626,7 +647,12 @@ impl SettingsApp {
                             .map(|w| format!("\n⚠ {w}"))
                             .unwrap_or_default()
                         ));
+                        let preset_count = entry.preset_count;
                         resp.context_menu(|ui| {
+                            if preset_count > 0 && ui.button("套用此包整套预设").clicked() {
+                                apply_preset_path = Some(entry_path.clone());
+                                ui.close_menu();
+                            }
                             if ui.button("删除此动效包").clicked() {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
@@ -672,6 +698,40 @@ impl SettingsApp {
                     }
                 }
             });
+
+            if let Some((path, preset_n)) = top_preset_entry {
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if chip_button(ui, false, "套用整套预设", tokens)
+                        .on_hover_text(format!(
+                            "将当前顶层动效包的 {preset_n} 个槽位预设一键绑定并开启对应开关"
+                        ))
+                        .clicked()
+                    {
+                        apply_preset_path = Some(path);
+                    }
+                });
+            }
+            if let Some(preset_path) = apply_preset_path {
+                match cursor_core::MotionPack::from_file(&preset_path) {
+                    Ok(pack) => {
+                        let path_str = preset_path.to_string_lossy().into_owned();
+                        enable_motion_pack(&mut self.config, path_str);
+                        let applied = apply_motion_pack_presets(&mut self.config, &pack);
+                        let active = self.config.active_motion_pack_paths();
+                        let (reg, _) = load_motion_registry_paths_for_gui(&active);
+                        self.motion_registry = reg;
+                        self.status_text = format!(
+                            "已套用「{}」的 {applied} 个槽位预设并开启对应开关",
+                            pack.name
+                        );
+                        self.dirty = true;
+                    }
+                    Err(err) => {
+                        self.status_text = format!("套用动效包预设失败：{err}");
+                    }
+                }
+            }
 
             ui.add_space(8.0);
             let move_n = self

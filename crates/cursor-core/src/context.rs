@@ -8,6 +8,16 @@ use std::collections::BTreeMap;
 
 pub const CONTEXT_SLOTS: [&str; 5] = ["idle", "dragging", "text-selecting", "hover-link", "busy"];
 
+/// Detailed frame output from [`ContextPlayer::step_detailed`].
+#[derive(Debug, Clone)]
+pub struct ContextStep<'a> {
+    pub sample: MotionSample,
+    pub pivot: MotionPivot,
+    pub progress: f32,
+    pub loop_time: Option<f32>,
+    pub motion: &'a crate::MotionDef,
+}
+
 #[derive(Debug, Default)]
 pub struct ContextPlayer {
     bindings: BTreeMap<&'static str, ResolvedMotion>,
@@ -26,7 +36,9 @@ impl ContextPlayer {
                 let motion = registry.get(config.bound_motion_id(slot)?)?;
                 (motion.applies_to_event(MotionEventKind::Context)
                     && motion.operator.is_none()
-                    && !motion.channels.is_empty())
+                    && (!motion.channels.is_empty()
+                        || !motion.overlay_paths.is_empty()
+                        || !motion.emitters.is_empty()))
                 .then(|| {
                     (
                         slot,
@@ -60,6 +72,16 @@ impl ContextPlayer {
         drag: ButtonMask,
         idle_ms: u64,
     ) -> Option<(MotionSample, MotionPivot)> {
+        self.step_detailed(snap, drag, idle_ms)
+            .map(|step| (step.sample, step.pivot))
+    }
+
+    pub fn step_detailed(
+        &mut self,
+        snap: &CursorSnapshot,
+        drag: ButtonMask,
+        idle_ms: u64,
+    ) -> Option<ContextStep<'_>> {
         self.idle_delay = None;
         let now = snap.timestamp_sec;
         if self.bindings.is_empty() || !now.is_finite() {
@@ -106,6 +128,7 @@ impl ContextPlayer {
         let period = f64::from(pb.duration_ms.unwrap_or(fallback_ms).clamp(40, 10000)) / 1000.0;
         let elapsed = (now - self.entered).max(0.0);
         let loop_mode = binding.motion.playback.is_none() || pb.repeat == PlaybackRepeat::Loop;
+        let raw_cycles = (elapsed / period) as f32;
         let t = if loop_mode {
             (elapsed / period).rem_euclid(1.0) as f32
         } else if elapsed >= period {
@@ -115,16 +138,19 @@ impl ContextPlayer {
                 return None;
             }
         } else {
-            (elapsed / period) as f32
+            raw_cycles
         };
         let u = match pb.direction {
             PlaybackDirection::Normal => t,
             PlaybackDirection::Reverse => 1.0 - t,
             PlaybackDirection::Alternate => 1.0 - (2.0 * t - 1.0).abs(),
         };
-        Some((
-            binding.motion.sample(u, &binding.params),
-            binding.motion.pivot,
-        ))
+        Some(ContextStep {
+            sample: binding.motion.sample(u, &binding.params),
+            pivot: binding.motion.pivot,
+            progress: u,
+            loop_time: loop_mode.then_some(raw_cycles),
+            motion: &binding.motion,
+        })
     }
 }

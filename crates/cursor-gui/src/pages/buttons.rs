@@ -432,108 +432,118 @@ impl SettingsApp {
                             .find(|m| m.id == id)
                     });
                     if let Some(motion) = active_motion {
-                        let mut resolved = if motion.id == "scroll-spinner" {
-                            let mut map = std::collections::BTreeMap::new();
-                            map.insert(
-                                "curve".to_owned(),
-                                cursor_core::ParamValue::Curve(self.config.scroll.curve),
+                        if motion.operator.is_none() && motion.id != "scroll-spinner" {
+                            self.dirty |= render_motion_params(
+                                ui,
+                                "scroll",
+                                motion,
+                                &mut self.config,
+                                tokens,
                             );
-                            map.insert(
-                                "step_deg".to_owned(),
-                                cursor_core::ParamValue::Float(self.config.scroll.step_deg),
-                            );
-                            map.insert(
-                                "max_deg".to_owned(),
-                                cursor_core::ParamValue::Float(self.config.scroll.max_deg),
-                            );
-                            map.insert(
-                                "invert".to_owned(),
-                                cursor_core::ParamValue::Bool(self.config.scroll.invert),
-                            );
-                            map.insert(
-                                "auto_return".to_owned(),
-                                cursor_core::ParamValue::Bool(self.config.scroll.auto_return),
-                            );
-                            map.insert(
-                                "unlimited".to_owned(),
-                                cursor_core::ParamValue::Bool(self.config.scroll.unlimited),
-                            );
-                            map.insert(
-                                "unwind_turns".to_owned(),
-                                cursor_core::ParamValue::Bool(self.config.scroll.unwind_turns),
-                            );
-                            motion.resolve_params(&map)
                         } else {
-                            let overrides = self
-                                .config
-                                .motion_param_overrides
-                                .get(&motion.id)
-                                .cloned()
-                                .unwrap_or_default();
-                            motion.resolve_params(&overrides)
-                        };
+                            let mut resolved = if motion.id == "scroll-spinner" {
+                                let mut map = std::collections::BTreeMap::new();
+                                map.insert(
+                                    "curve".to_owned(),
+                                    cursor_core::ParamValue::Curve(self.config.scroll.curve),
+                                );
+                                map.insert(
+                                    "step_deg".to_owned(),
+                                    cursor_core::ParamValue::Float(self.config.scroll.step_deg),
+                                );
+                                map.insert(
+                                    "max_deg".to_owned(),
+                                    cursor_core::ParamValue::Float(self.config.scroll.max_deg),
+                                );
+                                map.insert(
+                                    "invert".to_owned(),
+                                    cursor_core::ParamValue::Bool(self.config.scroll.invert),
+                                );
+                                map.insert(
+                                    "auto_return".to_owned(),
+                                    cursor_core::ParamValue::Bool(self.config.scroll.auto_return),
+                                );
+                                map.insert(
+                                    "unlimited".to_owned(),
+                                    cursor_core::ParamValue::Bool(self.config.scroll.unlimited),
+                                );
+                                map.insert(
+                                    "unwind_turns".to_owned(),
+                                    cursor_core::ParamValue::Bool(self.config.scroll.unwind_turns),
+                                );
+                                motion.resolve_params(&map)
+                            } else {
+                                let overrides = self
+                                    .config
+                                    .motion_param_overrides
+                                    .get(&motion.id)
+                                    .cloned()
+                                    .unwrap_or_default();
+                                motion.resolve_params(&overrides)
+                            };
 
-                        if !motion.params.is_empty() {
-                            ui.add_space(8.0);
-                            ui.separator();
-                            ui.add_space(6.0);
-                        }
-
-                        let mut any_changed = false;
-                        for (idx, schema) in motion.params.iter().enumerate() {
-                            if idx > 0 {
+                            if !motion.params.is_empty() {
+                                ui.add_space(8.0);
+                                ui.separator();
                                 ui.add_space(6.0);
                             }
-                            let enabled = schema.is_enabled(&resolved);
-                            let Some(val) = resolved.get_mut(&schema.key) else {
-                                continue;
-                            };
-                            if render_param_schema_row(
-                                ui,
-                                &format!("scroll_{}_{}", motion.id, schema.key),
-                                schema,
-                                val,
-                                enabled,
-                                tokens,
-                            ) {
-                                any_changed = true;
-                            }
-                        }
 
-                        if any_changed {
-                            if motion.id == "scroll-spinner" {
-                                for (key, val) in &resolved {
-                                    match (key.as_str(), val) {
-                                        ("curve", cursor_core::ParamValue::Curve(c)) => {
-                                            self.config.scroll.curve = *c;
-                                        }
-                                        ("step_deg", cursor_core::ParamValue::Float(v)) => {
-                                            self.config.scroll.step_deg = *v;
-                                        }
-                                        ("max_deg", cursor_core::ParamValue::Float(v)) => {
-                                            self.config.scroll.max_deg = *v;
-                                        }
-                                        ("invert", cursor_core::ParamValue::Bool(b)) => {
-                                            self.config.scroll.invert = *b;
-                                        }
-                                        ("auto_return", cursor_core::ParamValue::Bool(b)) => {
-                                            self.config.scroll.auto_return = *b;
-                                        }
-                                        ("unlimited", cursor_core::ParamValue::Bool(b)) => {
-                                            self.config.scroll.unlimited = *b;
-                                        }
-                                        ("unwind_turns", cursor_core::ParamValue::Bool(b)) => {
-                                            self.config.scroll.unwind_turns = *b;
-                                        }
-                                        _ => {}
-                                    }
+                            let mut any_changed = false;
+                            for (idx, schema) in motion.params.iter().enumerate() {
+                                if idx > 0 {
+                                    ui.add_space(6.0);
                                 }
-                            } else {
-                                self.config
-                                    .motion_param_overrides
-                                    .insert(motion.id.clone(), resolved);
+                                let enabled = schema.is_enabled(&resolved);
+                                let Some(val) = resolved.get_mut(&schema.key) else {
+                                    continue;
+                                };
+                                if render_param_schema_row(
+                                    ui,
+                                    &format!("scroll_{}_{}", motion.id, schema.key),
+                                    schema,
+                                    val,
+                                    enabled,
+                                    tokens,
+                                ) {
+                                    any_changed = true;
+                                }
                             }
-                            self.dirty = true;
+
+                            if any_changed {
+                                if motion.id == "scroll-spinner" {
+                                    for (key, val) in &resolved {
+                                        match (key.as_str(), val) {
+                                            ("curve", cursor_core::ParamValue::Curve(c)) => {
+                                                self.config.scroll.curve = *c;
+                                            }
+                                            ("step_deg", cursor_core::ParamValue::Float(v)) => {
+                                                self.config.scroll.step_deg = *v;
+                                            }
+                                            ("max_deg", cursor_core::ParamValue::Float(v)) => {
+                                                self.config.scroll.max_deg = *v;
+                                            }
+                                            ("invert", cursor_core::ParamValue::Bool(b)) => {
+                                                self.config.scroll.invert = *b;
+                                            }
+                                            ("auto_return", cursor_core::ParamValue::Bool(b)) => {
+                                                self.config.scroll.auto_return = *b;
+                                            }
+                                            ("unlimited", cursor_core::ParamValue::Bool(b)) => {
+                                                self.config.scroll.unlimited = *b;
+                                            }
+                                            ("unwind_turns", cursor_core::ParamValue::Bool(b)) => {
+                                                self.config.scroll.unwind_turns = *b;
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                } else {
+                                    self.config
+                                        .motion_param_overrides
+                                        .insert(motion.id.clone(), resolved);
+                                }
+                                self.dirty = true;
+                            }
                         }
                     }
                 });
@@ -608,49 +618,59 @@ impl SettingsApp {
                             .find(|m| m.id == id)
                     });
                     if let Some(motion) = active_motion {
-                        let mut resolved = self.config.effective_motion_params(motion);
-                        if !motion.params.is_empty() {
-                            ui.add_space(8.0);
-                            ui.separator();
-                            ui.add_space(6.0);
-                        }
-                        let mut any_changed = false;
-                        for (idx, schema) in motion.params.iter().enumerate() {
-                            if idx > 0 {
+                        if motion.operator.is_none() {
+                            self.dirty |= render_motion_params(
+                                ui,
+                                "finder",
+                                motion,
+                                &mut self.config,
+                                tokens,
+                            );
+                        } else {
+                            let mut resolved = self.config.effective_motion_params(motion);
+                            if !motion.params.is_empty() {
+                                ui.add_space(8.0);
+                                ui.separator();
                                 ui.add_space(6.0);
                             }
-                            let enabled = schema.is_enabled(&resolved);
-                            let Some(val) = resolved.get_mut(&schema.key) else {
-                                continue;
-                            };
-                            if render_param_schema_row(
-                                ui,
-                                &format!("finder_{}_{}", motion.id, schema.key),
-                                schema,
-                                val,
-                                enabled,
-                                tokens,
-                            ) {
-                                any_changed = true;
-                            }
-                        }
-                        if any_changed {
-                            if motion.operator.as_deref() == Some("magnify_focus") {
-                                if let Some(cursor_core::ParamValue::Float(v)) =
-                                    resolved.get("max_scale")
-                                {
-                                    self.config.finder.max_scale = *v;
+                            let mut any_changed = false;
+                            for (idx, schema) in motion.params.iter().enumerate() {
+                                if idx > 0 {
+                                    ui.add_space(6.0);
                                 }
-                                if let Some(cursor_core::ParamValue::Float(v)) =
-                                    resolved.get("sensitivity")
-                                {
-                                    self.config.finder.sensitivity = *v;
+                                let enabled = schema.is_enabled(&resolved);
+                                let Some(val) = resolved.get_mut(&schema.key) else {
+                                    continue;
+                                };
+                                if render_param_schema_row(
+                                    ui,
+                                    &format!("finder_{}_{}", motion.id, schema.key),
+                                    schema,
+                                    val,
+                                    enabled,
+                                    tokens,
+                                ) {
+                                    any_changed = true;
                                 }
                             }
-                            self.config
-                                .motion_param_overrides
-                                .insert(motion.id.clone(), resolved);
-                            self.dirty = true;
+                            if any_changed {
+                                if motion.operator.as_deref() == Some("magnify_focus") {
+                                    if let Some(cursor_core::ParamValue::Float(v)) =
+                                        resolved.get("max_scale")
+                                    {
+                                        self.config.finder.max_scale = *v;
+                                    }
+                                    if let Some(cursor_core::ParamValue::Float(v)) =
+                                        resolved.get("sensitivity")
+                                    {
+                                        self.config.finder.sensitivity = *v;
+                                    }
+                                }
+                                self.config
+                                    .motion_param_overrides
+                                    .insert(motion.id.clone(), resolved);
+                                self.dirty = true;
+                            }
                         }
                     }
                 });

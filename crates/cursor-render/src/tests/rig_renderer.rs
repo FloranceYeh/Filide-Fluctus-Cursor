@@ -799,6 +799,7 @@ fn v3_overlay_arc_with_wave_renders_and_respects_progress() -> Result<(), Render
         progress: 0.5,
         overlay_progress: 0.5,
         opacity: 1.0,
+        sign: 1.0,
         spec: spec.clone(),
     }];
     let full = [ActiveOverlay {
@@ -806,6 +807,7 @@ fn v3_overlay_arc_with_wave_renders_and_respects_progress() -> Result<(), Render
         progress: 1.0,
         overlay_progress: 1.0,
         opacity: 1.0,
+        sign: 1.0,
         spec,
     }];
 
@@ -849,6 +851,8 @@ fn v3_emitter_and_faux_3d_tilt_render_deterministically() -> Result<(), RenderEr
         offset: Vec2::ZERO,
         progress: 0.65,
         opacity: 1.0,
+        sign: 1.0,
+        loop_time: None,
         spec: EmitterSpec {
             count: 10,
             shape: EmitterShape::Star,
@@ -978,6 +982,7 @@ fn layer_window_and_stroke_scale_channel_control_visibility_and_thickness(
         progress: 0.1,
         overlay_progress: 1.0,
         opacity: 1.0,
+        sign: 1.0,
         spec: spec.clone(),
     }];
     renderer.render_frame(
@@ -1002,6 +1007,7 @@ fn layer_window_and_stroke_scale_channel_control_visibility_and_thickness(
         progress: 0.2,
         overlay_progress: 1.0,
         opacity: 1.0,
+        sign: 1.0,
         spec: spec.clone(),
     }];
     renderer.render_frame(
@@ -1022,6 +1028,7 @@ fn layer_window_and_stroke_scale_channel_control_visibility_and_thickness(
         progress: 0.8,
         overlay_progress: 1.0,
         opacity: 1.0,
+        sign: 1.0,
         spec,
     }];
     renderer.render_frame(
@@ -1168,12 +1175,15 @@ fn overlay_and_emitter_hue_geometry_and_dynamics_channels_render() -> Result<(),
                 progress: 0.0,
                 overlay_progress: 1.0,
                 opacity: 1.0,
+                sign: 1.0,
                 spec: ov_spec.clone(),
             }],
             emitters: &[ActiveEmitter {
                 offset: Vec2::ZERO,
                 progress: 0.2,
                 opacity: 1.0,
+                sign: 1.0,
+                loop_time: None,
                 spec: em_spec.clone(),
             }],
             ..Default::default()
@@ -1189,12 +1199,15 @@ fn overlay_and_emitter_hue_geometry_and_dynamics_channels_render() -> Result<(),
                 progress: 1.0,
                 overlay_progress: 1.0,
                 opacity: 1.0,
+                sign: 1.0,
                 spec: ov_spec,
             }],
             emitters: &[ActiveEmitter {
                 offset: Vec2::ZERO,
                 progress: 0.9,
                 opacity: 1.0,
+                sign: 1.0,
+                loop_time: None,
                 spec: em_spec,
             }],
             ..Default::default()
@@ -1254,6 +1267,149 @@ fn pack_capabilities_tracks_effective_winning_seed_support() -> Result<(), Rende
 }
 
 #[test]
+fn v31_velocity_space_sign_mirror_and_loop_time_emitters_render() -> Result<(), RenderError> {
+    use crate::transform::{ActiveEmitter, ActiveOverlay};
+    use cursor_core::{
+        EmitterShape, EmitterSpec, OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape,
+        OverlaySpace,
+    };
+
+    let ov_spec = OverlayPathSpec {
+        shape: OverlayShape::Arc {
+            radius: 22.0,
+            start_deg: -140.0,
+            sweep_deg: 100.0,
+            squash_y: 0.6,
+            tilt_deg: 0.0,
+        },
+        layer: OverlayLayer::Front,
+        space: OverlaySpace::Velocity,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, -4.0],
+        transform: Default::default(),
+        stroke_width: 3.0,
+        track_opacity: 0.0,
+        cap: OverlayCap::Round,
+        trim_start: 0.0,
+        trim_end: 1.0,
+        wave: None,
+        color: Some([14, 165, 233]),
+        blend_mode: Default::default(),
+        window: None,
+        window_outside: Default::default(),
+        tracks: std::collections::BTreeMap::new(),
+    };
+    let em_spec = EmitterSpec {
+        count: 10,
+        shape: EmitterShape::Star,
+        layer: OverlayLayer::Front,
+        space: OverlaySpace::Velocity,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 6.0],
+        transform: Default::default(),
+        angle_deg: 90.0,
+        spread_deg: 60.0,
+        speed_min: 12.0,
+        speed_max: 24.0,
+        size_start: 2.2,
+        size_end: 0.6,
+        gravity_y: 0.0,
+        seed: 77,
+        life_stagger: 0.0,
+        color: Some([250, 204, 21]),
+        blend_mode: Default::default(),
+        window: None,
+        window_outside: Default::default(),
+        tracks: std::collections::BTreeMap::new(),
+    };
+
+    let mut renderer = RigVectorRenderer::new(160, 160, ThemeVariant::Dark)?;
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            velocity_angle: Some(std::f32::consts::FRAC_PI_2),
+            overlays: &[ActiveOverlay {
+                offset: Vec2::ZERO,
+                progress: 1.0,
+                overlay_progress: 1.0,
+                opacity: 1.0,
+                sign: 1.0,
+                spec: ov_spec.clone(),
+            }],
+            emitters: &[ActiveEmitter {
+                offset: Vec2::ZERO,
+                progress: 0.4,
+                opacity: 1.0,
+                sign: 1.0,
+                loop_time: Some(1.35),
+                spec: em_spec.clone(),
+            }],
+            ..Default::default()
+        },
+    )?;
+    let pos_right = renderer.frame_pixels().to_vec();
+
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            velocity_angle: Some(std::f32::consts::FRAC_PI_2),
+            overlays: &[ActiveOverlay {
+                offset: Vec2::ZERO,
+                progress: 1.0,
+                overlay_progress: 1.0,
+                opacity: 1.0,
+                sign: -1.0,
+                spec: ov_spec.clone(),
+            }],
+            emitters: &[ActiveEmitter {
+                offset: Vec2::ZERO,
+                progress: 0.4,
+                opacity: 1.0,
+                sign: 1.0,
+                loop_time: Some(1.35),
+                spec: em_spec.clone(),
+            }],
+            ..Default::default()
+        },
+    )?;
+    let neg_mirrored = renderer.frame_pixels().to_vec();
+    assert_ne!(
+        pos_right, neg_mirrored,
+        "negative sign must mirror arc sweep"
+    );
+
+    renderer.render_frame(
+        CursorKind::Normal,
+        &FrameTransform {
+            velocity_angle: Some(-std::f32::consts::FRAC_PI_2),
+            overlays: &[ActiveOverlay {
+                offset: Vec2::ZERO,
+                progress: 1.0,
+                overlay_progress: 1.0,
+                opacity: 1.0,
+                sign: 1.0,
+                spec: ov_spec,
+            }],
+            emitters: &[ActiveEmitter {
+                offset: Vec2::ZERO,
+                progress: 0.4,
+                opacity: 1.0,
+                sign: 1.0,
+                loop_time: Some(1.85),
+                spec: em_spec,
+            }],
+            ..Default::default()
+        },
+    )?;
+    let pos_left = renderer.frame_pixels().to_vec();
+    assert_ne!(
+        pos_right, pos_left,
+        "velocity_angle must rotate overlay space"
+    );
+    Ok(())
+}
+
+#[test]
 fn pack_coverage_reports_priority_wins_occlusion_and_fallback() -> Result<(), RenderError> {
     let mut renderer = RigVectorRenderer::new(64, 64, ThemeVariant::Light)?;
 
@@ -1307,5 +1463,107 @@ fn pack_coverage_reports_priority_wins_occlusion_and_fallback() -> Result<(), Re
     assert_eq!(occ.layers[1].win_count, 0);
     assert_eq!(occ.layers[2].win_count, 0);
     assert!(occ.winner_layer.iter().all(|w| *w == Some(0)));
+    Ok(())
+}
+
+#[test]
+fn dirty_rect_clear_leaves_no_stale_pixels_after_large_effects() -> Result<(), RenderError> {
+    use crate::transform::{ActiveEmitter, ActiveOverlay};
+    use cursor_core::{
+        EmitterShape, EmitterSpec, OverlayCap, OverlayLayer, OverlayPathSpec, OverlayShape,
+        OverlaySpace,
+    };
+
+    let ov_spec = OverlayPathSpec {
+        shape: OverlayShape::Arc {
+            radius: 56.0,
+            start_deg: 0.0,
+            sweep_deg: 360.0,
+            squash_y: 1.0,
+            tilt_deg: 0.0,
+        },
+        layer: OverlayLayer::Front,
+        space: OverlaySpace::Cursor,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 0.0],
+        transform: Default::default(),
+        stroke_width: 4.0,
+        track_opacity: 0.0,
+        cap: OverlayCap::Round,
+        trim_start: 0.0,
+        trim_end: 1.0,
+        wave: None,
+        color: Some([56, 189, 248]),
+        blend_mode: Default::default(),
+        window: None,
+        window_outside: Default::default(),
+        tracks: std::collections::BTreeMap::new(),
+    };
+    let em_spec = EmitterSpec {
+        count: 16,
+        shape: EmitterShape::Star,
+        layer: OverlayLayer::Front,
+        space: OverlaySpace::Cursor,
+        anchor: MotionPivot::Hotspot,
+        offset: [0.0, 0.0],
+        transform: Default::default(),
+        angle_deg: 0.0,
+        spread_deg: 360.0,
+        speed_min: 50.0,
+        speed_max: 70.0,
+        size_start: 4.0,
+        size_end: 2.0,
+        gravity_y: 0.0,
+        seed: 9,
+        life_stagger: 0.0,
+        color: Some([250, 204, 21]),
+        blend_mode: Default::default(),
+        window: None,
+        window_outside: Default::default(),
+        tracks: std::collections::BTreeMap::new(),
+    };
+
+    for use_ssaa in [false, true] {
+        let mut renderer = RigVectorRenderer::new(256, 256, ThemeVariant::Dark)?;
+        renderer.set_supersample_2x(use_ssaa);
+        renderer.render_frame(
+            CursorKind::Normal,
+            &FrameTransform {
+                overlays: &[ActiveOverlay {
+                    offset: Vec2::ZERO,
+                    progress: 1.0,
+                    overlay_progress: 1.0,
+                    opacity: 1.0,
+                    sign: 1.0,
+                    spec: ov_spec.clone(),
+                }],
+                emitters: &[ActiveEmitter {
+                    offset: Vec2::ZERO,
+                    progress: 0.6,
+                    opacity: 1.0,
+                    sign: 1.0,
+                    loop_time: None,
+                    spec: em_spec.clone(),
+                }],
+                ..Default::default()
+            },
+        )?;
+        let large = renderer.frame_pixels().to_vec();
+
+        // Render plain cursor right after the large overlay/emitter frame.
+        renderer.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+        let after = renderer.frame_pixels().to_vec();
+
+        // Compare pixel-for-pixel against a fresh renderer.
+        let mut fresh = RigVectorRenderer::new(256, 256, ThemeVariant::Dark)?;
+        fresh.set_supersample_2x(use_ssaa);
+        fresh.render_frame(CursorKind::Normal, &FrameTransform::default())?;
+        assert_ne!(large, after);
+        assert_eq!(
+            after,
+            fresh.frame_pixels(),
+            "stale pixels remained after dirty-rect clear (ssaa={use_ssaa})"
+        );
+    }
     Ok(())
 }

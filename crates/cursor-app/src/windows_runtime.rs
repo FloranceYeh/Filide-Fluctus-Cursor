@@ -1054,7 +1054,7 @@ impl AppRuntime {
             true,
         ) {
             // Keep trails and clicks anchored to the position used when sampling them.
-            let late_latch = !scene_frame.transform.has_screen_effects();
+            let late_latch = !scene_frame.transform.needs_sampled_anchor();
             self.renderer
                 .set_invert_mask_enabled(self.config.invert_cursor_paths);
             self.renderer

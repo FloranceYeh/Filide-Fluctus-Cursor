@@ -25,7 +25,7 @@ pub use config::{
     InertiaConfig, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig, ThemeVariant,
     TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
-pub use context::ContextPlayer;
+pub use context::{ContextPlayer, ContextStep};
 pub use coordinates::{CoordinateScale, MotionCoordinates};
 pub use finder::PointerFinder;
 pub use inertia::VisualInertia;
