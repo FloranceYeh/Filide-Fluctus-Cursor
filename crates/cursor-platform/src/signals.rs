@@ -60,7 +60,10 @@ pub fn utc_time_signal_from_system_time(now: SystemTime) -> TimeSignal {
 #[must_use]
 pub fn parse_proc_stat_cpu_totals(contents: &str) -> Option<(u64, u64)> {
     let line = contents.lines().find(|l| l.starts_with("cpu "))?;
-    let mut vals = line.split_whitespace().skip(1).filter_map(|s| s.parse::<u64>().ok());
+    let mut vals = line
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|s| s.parse::<u64>().ok());
     let user = vals.next()?;
     let nice = vals.next()?;
     let system = vals.next()?;
@@ -164,33 +167,33 @@ impl<S: SystemSignalSource> LazySignalPoller<S> {
         let prev = self.snapshot;
 
         if interest.time
-            && self
-                .last_time
-                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.time)
+            && self.last_time.map_or(true, |t| {
+                now.saturating_duration_since(t) >= self.intervals.time
+            })
         {
             self.snapshot.time = self.source.poll_time();
             self.last_time = Some(now);
         }
         if interest.battery
-            && self
-                .last_battery
-                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.battery)
+            && self.last_battery.map_or(true, |t| {
+                now.saturating_duration_since(t) >= self.intervals.battery
+            })
         {
             self.snapshot.battery = self.source.poll_battery();
             self.last_battery = Some(now);
         }
         if interest.perf
-            && self
-                .last_perf
-                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.perf)
+            && self.last_perf.map_or(true, |t| {
+                now.saturating_duration_since(t) >= self.intervals.perf
+            })
         {
             self.snapshot.perf = self.source.poll_perf();
             self.last_perf = Some(now);
         }
         if interest.ime
-            && self
-                .last_ime
-                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.ime)
+            && self.last_ime.map_or(true, |t| {
+                now.saturating_duration_since(t) >= self.intervals.ime
+            })
         {
             self.snapshot.ime = self.source.poll_ime();
             self.last_ime = Some(now);

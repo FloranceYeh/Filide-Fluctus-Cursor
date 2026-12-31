@@ -304,7 +304,8 @@ pub struct AppRuntime {
     extended_hider: SystemCursorHider,
     timer: HighResTimerGuard,
     pacer: FramePacer,
-    signal_poller: cursor_platform::LazySignalPoller<cursor_platform_win::signals::WinSystemSignalSource>,
+    signal_poller:
+        cursor_platform::LazySignalPoller<cursor_platform_win::signals::WinSystemSignalSource>,
     display_refresh: cursor_platform_win::refresh::DisplayRefresh,
     active_period: Duration,
     output_period: Duration,

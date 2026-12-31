@@ -444,8 +444,7 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
         let late_latch = timings.measure("render", || {
             renderer.sync_active_attachments(&config, motion.kind, None);
             let sig_interest = renderer.required_attachment_signals();
-            let (sig_snapshot, _sig_changed) =
-                signal_poller.poll_if_needed(sig_interest, now);
+            let (sig_snapshot, _sig_changed) = signal_poller.poll_if_needed(sig_interest, now);
             let mut frame = scene.step(
                 &motion,
                 elapsed.as_secs_f32(),

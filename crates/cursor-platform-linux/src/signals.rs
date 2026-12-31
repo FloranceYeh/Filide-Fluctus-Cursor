@@ -3,8 +3,7 @@ use std::path::Path;
 
 use cursor_core::{BatterySignal, PerfSignal};
 use cursor_platform::{
-    cpu_usage_from_totals, parse_proc_meminfo_ratio, parse_proc_stat_cpu_totals,
-    SystemSignalSource,
+    cpu_usage_from_totals, parse_proc_meminfo_ratio, parse_proc_stat_cpu_totals, SystemSignalSource,
 };
 
 /// Linux implementation of [`SystemSignalSource`] backed by `/proc` and `/sys/class/power_supply`.

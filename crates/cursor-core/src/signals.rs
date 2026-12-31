@@ -409,18 +409,18 @@ impl SignalCondition {
         match self {
             Self::Eq { signal, value } => matches_eq(snapshot, *signal, value),
             Self::Neq { signal, value } => !matches_eq(snapshot, *signal, value),
-            Self::Gt { signal, value } => snapshot
-                .numeric_value(*signal)
-                .is_some_and(|v| v > *value),
-            Self::Gte { signal, value } => snapshot
-                .numeric_value(*signal)
-                .is_some_and(|v| v >= *value),
-            Self::Lt { signal, value } => snapshot
-                .numeric_value(*signal)
-                .is_some_and(|v| v < *value),
-            Self::Lte { signal, value } => snapshot
-                .numeric_value(*signal)
-                .is_some_and(|v| v <= *value),
+            Self::Gt { signal, value } => {
+                snapshot.numeric_value(*signal).is_some_and(|v| v > *value)
+            }
+            Self::Gte { signal, value } => {
+                snapshot.numeric_value(*signal).is_some_and(|v| v >= *value)
+            }
+            Self::Lt { signal, value } => {
+                snapshot.numeric_value(*signal).is_some_and(|v| v < *value)
+            }
+            Self::Lte { signal, value } => {
+                snapshot.numeric_value(*signal).is_some_and(|v| v <= *value)
+            }
             Self::And { rules } => rules.iter().all(|r| r.evaluate(snapshot)),
             Self::Or { rules } => rules.iter().any(|r| r.evaluate(snapshot)),
         }
@@ -838,7 +838,9 @@ impl SignalOverlaySpec {
                 OverlayChannel::TranslateX => spec.transform.translate[0] += val,
                 OverlayChannel::TranslateY => spec.transform.translate[1] += val,
                 OverlayChannel::RotateDeg => spec.transform.rotate_deg += val,
-                OverlayChannel::Scale => spec.transform.scale = (spec.transform.scale * val).max(0.05),
+                OverlayChannel::Scale => {
+                    spec.transform.scale = (spec.transform.scale * val).max(0.05)
+                }
                 OverlayChannel::HueShiftDeg => {
                     let base = spec.color.unwrap_or([255, 255, 255]);
                     spec.color = Some(shift_rgb_hue(base, val));
@@ -1034,7 +1036,10 @@ impl AttachmentSignalConfig {
     /// Resolves the active text pill overlay: first matching `variant` with `text`,
     /// falling back to the base `self.text`.
     #[must_use]
-    pub fn resolve_text_overlay(&self, snapshot: &SystemSignalSnapshot) -> Option<&SignalTextOverlay> {
+    pub fn resolve_text_overlay(
+        &self,
+        snapshot: &SystemSignalSnapshot,
+    ) -> Option<&SignalTextOverlay> {
         for variant in &self.variants {
             if variant.when.evaluate(snapshot) {
                 if let Some(text) = &variant.text {
@@ -1079,7 +1084,10 @@ impl AttachmentSignalConfig {
 
     /// Evaluates per-part bindings (`part.is_some()`) and `part_rules` into `PartSample` entries.
     #[must_use]
-    pub fn evaluate_part_samples(&self, snapshot: &SystemSignalSnapshot) -> Vec<(String, PartSample)> {
+    pub fn evaluate_part_samples(
+        &self,
+        snapshot: &SystemSignalSnapshot,
+    ) -> Vec<(String, PartSample)> {
         let mut samples: Vec<(String, PartSample)> = Vec::new();
         let get_or_insert = |list: &mut Vec<(String, PartSample)>, name: &str| -> usize {
             if let Some(idx) = list.iter().position(|(n, _)| n == name) {
@@ -1438,10 +1446,28 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert_eq!(ime_cfg.resolve_text_overlay(&snap).unwrap().resolve_text(&snap), "中");
+        assert_eq!(
+            ime_cfg
+                .resolve_text_overlay(&snap)
+                .unwrap()
+                .resolve_text(&snap),
+            "中"
+        );
         snap.ime = ImeSignal::new("en", ImeMode::Ascii, false);
-        assert_eq!(ime_cfg.resolve_text_overlay(&snap).unwrap().resolve_text(&snap), "EN");
+        assert_eq!(
+            ime_cfg
+                .resolve_text_overlay(&snap)
+                .unwrap()
+                .resolve_text(&snap),
+            "EN"
+        );
         snap.ime = ImeSignal::new("zh", ImeMode::Native, true);
-        assert_eq!(ime_cfg.resolve_text_overlay(&snap).unwrap().resolve_text(&snap), "A");
+        assert_eq!(
+            ime_cfg
+                .resolve_text_overlay(&snap)
+                .unwrap()
+                .resolve_text(&snap),
+            "A"
+        );
     }
 }

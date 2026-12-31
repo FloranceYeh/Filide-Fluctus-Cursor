@@ -202,7 +202,13 @@ fn rasterize_pill_text(
                 let mut paint = Paint::default();
                 paint.set_color(Color::from_rgba8(r, g, b, a));
                 paint.anti_alias = true;
-                pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+                pixmap.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
             }
         }
     }

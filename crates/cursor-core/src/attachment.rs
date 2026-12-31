@@ -313,7 +313,10 @@ impl ResolvedAttachment {
     }
 
     #[must_use]
-    pub fn evaluate_mount_delta(&self, snapshot: Option<&SystemSignalSnapshot>) -> MountSignalDelta {
+    pub fn evaluate_mount_delta(
+        &self,
+        snapshot: Option<&SystemSignalSnapshot>,
+    ) -> MountSignalDelta {
         match (&self.signals, snapshot) {
             (Some(signals), Some(snap)) => signals.evaluate_mount_delta(snap),
             _ => MountSignalDelta::default(),

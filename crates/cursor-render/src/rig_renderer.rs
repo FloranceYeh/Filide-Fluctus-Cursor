@@ -5,7 +5,8 @@ use cursor_core::{
     AttachmentLayer, AttachmentPack, ColorRef, Config, CursorKind, CursorPack, CursorPose,
     CursorRig, EmitterChannel, EmitterShape, MotionPivot, MotionStyle, OverlayBlendMode,
     OverlayCap, OverlayChannel, OverlayLayer, OverlayShape, OverlaySpace, PackBitmap, PackCmd,
-    PackCursor, PackPalette, PackShape, ResolvedAttachment, SignalInterest, ThemeVariant, VisualInertia,
+    PackCursor, PackPalette, PackShape, ResolvedAttachment, SignalInterest, ThemeVariant,
+    VisualInertia,
 };
 use glam::Vec2;
 use std::collections::HashMap;
@@ -224,7 +225,9 @@ impl RigVectorRenderer {
     pub fn required_attachment_signals(&self) -> SignalInterest {
         self.active_attachments
             .iter()
-            .fold(SignalInterest::NONE, |acc, att| acc.union(att.required_signals()))
+            .fold(SignalInterest::NONE, |acc, att| {
+                acc.union(att.required_signals())
+            })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -295,7 +298,8 @@ impl RigVectorRenderer {
                         secondary_press: f.secondary_press,
                         rotate_tap_press: f.rotate_tap_press,
                         angle_rad: resolved.rotation_rad + f.angle_rad,
-                        opacity: (transform.opacity * f.opacity * signal_delta.opacity_mul).clamp(0.0, 1.0),
+                        opacity: (transform.opacity * f.opacity * signal_delta.opacity_mul)
+                            .clamp(0.0, 1.0),
                         time_sec: transform.time_sec,
                         motion_sample: f.sample,
                         center_sample: f.center_sample,

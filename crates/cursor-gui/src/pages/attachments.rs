@@ -6,9 +6,10 @@ use eframe::egui;
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, chip_button, cursor_kind_label, dashed_collapsible_chip_box, dashed_collapsible_multi_chip_box, field_label, group_motions_by_source, MultiChipItem,
+    animation_header, chip_button, cursor_kind_label, dashed_collapsible_chip_box,
+    dashed_collapsible_multi_chip_box, field_label, group_motions_by_source,
     outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
-    slider_label, sub_tab_bar, sub_tab_bar_compact,
+    slider_label, sub_tab_bar, sub_tab_bar_compact, MultiChipItem,
 };
 use crate::{
     AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
@@ -718,7 +719,9 @@ impl SettingsApp {
                     .unwrap_or_else(|| key.to_owned())
             };
 
-            let grouped_kinds = self.preview_renderer.grouped_cursor_kinds(self.config.theme);
+            let grouped_kinds = self
+                .preview_renderer
+                .grouped_cursor_kinds(self.config.theme);
             let mut targets: Vec<(String, String)> = Vec::new();
             let mut seen_keys = std::collections::BTreeSet::new();
             let mut cursor_groups: Vec<(String, Vec<(String, String)>)> = Vec::new();
@@ -753,29 +756,30 @@ impl SettingsApp {
 
             let assignments = &self.config.attachment_assignments;
             let profiles = &self.config.attachment_profiles;
-            let build_chip_items = |entries: &[(String, String)]| -> Vec<(String, bool, bool, Option<String>)> {
-                entries
-                    .iter()
-                    .map(|(key, _)| {
-                        let owner_id = assignments
-                            .get(key)
-                            .map(|s| s.trim())
-                            .filter(|s| !s.is_empty());
-                        let is_mine = owner_id == Some(current_pid.as_str());
-                        let other_owner_name = owner_id
-                            .filter(|id| *id != current_pid.as_str())
-                            .and_then(|id| {
-                                profiles
-                                    .iter()
-                                    .find(|p| p.id == id)
-                                    .map(|p| p.name.as_str())
-                            });
-                        let occupied_by_other = other_owner_name.is_some();
-                        let hint = other_owner_name.map(|n| format!("已被「{n}」占用"));
-                        (key.clone(), is_mine, !occupied_by_other, hint)
-                    })
-                    .collect()
-            };
+            let build_chip_items =
+                |entries: &[(String, String)]| -> Vec<(String, bool, bool, Option<String>)> {
+                    entries
+                        .iter()
+                        .map(|(key, _)| {
+                            let owner_id = assignments
+                                .get(key)
+                                .map(|s| s.trim())
+                                .filter(|s| !s.is_empty());
+                            let is_mine = owner_id == Some(current_pid.as_str());
+                            let other_owner_name = owner_id
+                                .filter(|id| *id != current_pid.as_str())
+                                .and_then(|id| {
+                                    profiles
+                                        .iter()
+                                        .find(|p| p.id == id)
+                                        .map(|p| p.name.as_str())
+                                });
+                            let occupied_by_other = other_owner_name.is_some();
+                            let hint = other_owner_name.map(|n| format!("已被「{n}」占用"));
+                            (key.clone(), is_mine, !occupied_by_other, hint)
+                        })
+                        .collect()
+                };
 
             let mut toggle_key: Option<(String, bool)> = None;
             let mut remove_fp: Option<String> = None;
@@ -925,7 +929,6 @@ impl SettingsApp {
                     changed = true;
                 }
             });
-
         });
 
         ui.add_space(12.0);

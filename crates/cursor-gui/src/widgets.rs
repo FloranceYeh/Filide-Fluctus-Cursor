@@ -1146,13 +1146,8 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
             ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 for (idx, item) in items.iter().enumerate().take(visible_count) {
-                    let resp = chip_button_enabled(
-                        ui,
-                        item.selected,
-                        item.enabled,
-                        item.label,
-                        tokens,
-                    );
+                    let resp =
+                        chip_button_enabled(ui, item.selected, item.enabled, item.label, tokens);
                     let resp = if let Some(hint) = &item.disabled_hint {
                         resp.on_disabled_hover_text(hint.clone())
                     } else {
