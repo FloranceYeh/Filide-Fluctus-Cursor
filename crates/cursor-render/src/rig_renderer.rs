@@ -343,9 +343,44 @@ impl RigVectorRenderer {
                 }
                 merged_parts.as_slice()
             };
+            let sig_motion = att.evaluate_motion_sample(transform.signals.as_ref());
+            let merged_motion = att_transform.motion_sample.combine(&sig_motion);
+            let mut signal_overlays: Vec<crate::transform::ActiveOverlay> = Vec::new();
+            if let (Some(sig_cfg), Some(snap)) = (&att.signals, transform.signals.as_ref()) {
+                for ov in &sig_cfg.overlays {
+                    if !ov.is_visible(snap) {
+                        continue;
+                    }
+                    let (spec, progress, opacity) = ov.evaluate_overlay(snap, transform.time_sec);
+                    signal_overlays.push(crate::transform::ActiveOverlay {
+                        offset: Vec2::ZERO,
+                        progress,
+                        overlay_progress: progress,
+                        opacity,
+                        sign: 1.0,
+                        spec,
+                    });
+                }
+            }
+            let merged_overlays: Vec<crate::transform::ActiveOverlay>;
+            let effective_overlays = if signal_overlays.is_empty() {
+                att_transform.overlays
+            } else if att_transform.overlays.is_empty() {
+                signal_overlays.as_slice()
+            } else {
+                merged_overlays = att_transform
+                    .overlays
+                    .iter()
+                    .cloned()
+                    .chain(signal_overlays)
+                    .collect();
+                merged_overlays.as_slice()
+            };
             let att_transform = FrameTransform {
                 part_samples: effective_parts,
                 rig_offsets: att_rig_offsets,
+                motion_sample: merged_motion,
+                overlays: effective_overlays,
                 ..att_transform
             };
             let (att_accent, _) = self.dot_colors(&att.palette);
