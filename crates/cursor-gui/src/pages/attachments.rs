@@ -96,6 +96,22 @@ impl SettingsApp {
                 .attachment_profiles
                 .push(AttachmentProfile::empty_default());
         }
+        // Repair any duplicate profile IDs already present in config.
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for profile in &mut self.config.attachment_profiles {
+            if profile.id.trim().is_empty() || !seen_ids.insert(profile.id.clone()) {
+                let mut n = 1usize;
+                let unique = loop {
+                    let cand = format!("profile_{n}");
+                    if !seen_ids.contains(&cand) {
+                        break cand;
+                    }
+                    n += 1;
+                };
+                seen_ids.insert(unique.clone());
+                profile.id = unique;
+            }
+        }
         if !self
             .config
             .attachment_profiles
@@ -160,8 +176,14 @@ impl SettingsApp {
             if outlined_action_button(ui, "新建配置", egui::vec2(78.0, 28.0), 14, tokens, true)
                 .clicked()
             {
-                let next_num = self.config.attachment_profiles.len() + 1;
-                let id = format!("profile_{next_num}");
+                let mut next_num = 1usize;
+                let id = loop {
+                    let cand = format!("profile_{next_num}");
+                    if !self.config.attachment_profiles.iter().any(|p| p.id == cand) {
+                        break cand;
+                    }
+                    next_num += 1;
+                };
                 let mut new_profile = AttachmentProfile::empty_default();
                 new_profile.id = id.clone();
                 new_profile.name = format!("挂件配置 {next_num}");

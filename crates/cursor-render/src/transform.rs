@@ -13,6 +13,7 @@ pub struct AttachmentMotionFrame {
     pub center_sample: MotionSample,
     pub part_samples: Vec<(String, cursor_core::PartSample)>,
     pub rig_offsets: cursor_core::RigOffsets,
+    pub clicks: Vec<ClickEffect>,
     pub overlays: Vec<ActiveOverlay>,
     pub emitters: Vec<ActiveEmitter>,
     pub drag_offset: Vec2,

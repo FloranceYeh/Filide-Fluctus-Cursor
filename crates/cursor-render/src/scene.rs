@@ -386,6 +386,7 @@ impl SceneAnimator {
                         .step(&att.cursor.rig_anchors, snap.velocity, dt)
                 };
                 let att_active = att_pointer_active
+                    || !att_xf.clicks.is_empty()
                     || !anim.overlays.is_empty()
                     || !anim.emitters.is_empty()
                     || rig_offsets != cursor_core::RigOffsets::default()
@@ -402,6 +403,7 @@ impl SceneAnimator {
                     center_sample: att_xf.center_sample,
                     part_samples: att_xf.part_samples.to_vec(),
                     rig_offsets,
+                    clicks: att_xf.clicks.to_vec(),
                     overlays: anim.overlays.clone(),
                     emitters: anim.emitters.clone(),
                     drag_offset: att_xf.drag_offset,

@@ -250,6 +250,7 @@ impl RigVectorRenderer {
                         time_sec: transform.time_sec,
                         motion_sample: f.sample,
                         center_sample: f.center_sample,
+                        clicks: f.clicks.as_slice(),
                         overlays: f.overlays.as_slice(),
                         emitters: f.emitters.as_slice(),
                         ..Default::default()
@@ -311,6 +312,17 @@ impl RigVectorRenderer {
                 xf,
                 dirty_bounds,
             );
+            if !att_transform.clicks.is_empty() {
+                draw_clicks(
+                    target,
+                    &att_transform,
+                    att_accent,
+                    resolved.position,
+                    att_scale,
+                    fx_output_scale,
+                    dirty_bounds,
+                );
+            }
             if has_att_fx {
                 draw_overlays_and_emitters(
                     target,
