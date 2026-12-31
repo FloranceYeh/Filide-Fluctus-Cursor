@@ -26,7 +26,7 @@ pub(crate) fn field_label(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
     );
 }
 
-pub(crate) fn animation_header(ui: &mut egui::Ui, title: &str, subtitle: &str, tokens: Md3Tokens) {
+pub(crate) fn section_caption(ui: &mut egui::Ui, title: &str, subtitle: &str, tokens: Md3Tokens) {
     ui.horizontal_wrapped(|ui| {
         ui.label(
             egui::RichText::new(title)
@@ -43,16 +43,6 @@ pub(crate) fn animation_header(ui: &mut egui::Ui, title: &str, subtitle: &str, t
         }
     });
     ui.add_space(4.0);
-}
-
-pub(crate) fn section_caption(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
-    ui.label(
-        egui::RichText::new(text)
-            .size(12.0)
-            .family(semibold_family())
-            .color(tokens.primary),
-    );
-    ui.add_space(6.0);
 }
 
 pub(crate) fn sub_tab_bar<T: Copy + PartialEq>(
@@ -175,6 +165,26 @@ pub(crate) fn chip_button_enabled(
     label: &str,
     tokens: Md3Tokens,
 ) -> egui::Response {
+    render_chip_button(ui, selected, enabled, label, tokens, false)
+}
+
+pub(crate) fn single_line_chip_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: &str,
+    tokens: Md3Tokens,
+) -> egui::Response {
+    render_chip_button(ui, selected, true, label, tokens, true)
+}
+
+fn render_chip_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    enabled: bool,
+    label: &str,
+    tokens: Md3Tokens,
+    single_line: bool,
+) -> egui::Response {
     let fill = if selected {
         tokens.primary
     } else {
@@ -190,13 +200,33 @@ pub(crate) fn chip_button_enabled(
     } else {
         Stroke::new(1.0_f32, tokens.outline_variant)
     };
-    ui.add_enabled(
+    let mut text = egui::WidgetText::from(egui::RichText::new(label).size(12.5).color(fg));
+    let mut elided = false;
+    if single_line {
+        // A wrapping layout's available width spans a full row, so a chip can
+        // move to the next row before it needs to shorten its text.
+        let text_width = (ui.available_width() - 2.0 * ui.spacing().button_padding.x).max(0.0);
+        let galley = text.into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            text_width,
+            egui::TextStyle::Button,
+        );
+        elided = galley.elided;
+        text = egui::WidgetText::Galley(galley);
+    }
+    let response = ui.add_enabled(
         enabled,
-        egui::Button::new(egui::RichText::new(label).size(12.5).color(fg))
+        egui::Button::new(text)
             .fill(fill)
             .stroke(stroke)
             .corner_radius(CornerRadius::same(16)),
-    )
+    );
+    if elided {
+        response.on_hover_text(label)
+    } else {
+        response
+    }
 }
 
 pub(crate) fn outlined_action_button(
@@ -602,7 +632,7 @@ pub(crate) fn button_anim_card(
 ) -> bool {
     let mut changed = false;
     md3_card(ui, tokens, |ui| {
-        animation_header(ui, title, subtitle, tokens);
+        section_caption(ui, title, subtitle, tokens);
         let feedback = &mut config.click_feedback;
         let (action, curve, strength, default_action) = match slot_key {
             "click_middle" => (

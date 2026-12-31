@@ -1759,7 +1759,7 @@ impl SettingsApp {
 
         ui.add_space(8.0);
         md3_card(ui, tokens, |ui| {
-            animation_header(ui, "切换动画", "", tokens);
+            section_caption(ui, "切换动画", "", tokens);
             if md3_switch_row(
                 ui,
                 "启用光标切换动画",

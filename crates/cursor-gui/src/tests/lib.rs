@@ -288,6 +288,93 @@ fn about_page_renders_without_panic() {
 
 #[test]
 #[allow(clippy::expect_used)]
+fn attachment_profile_chips_wrap_within_top_card() {
+    let config_path = std::env::temp_dir().join(format!(
+        "ffc_attachment_chip_render_test_{}.json",
+        std::process::id()
+    ));
+    let mut app = SettingsApp::new(config_path).expect("SettingsApp::new");
+    let long_name = "很长的挂件配置名称".repeat(40);
+    app.config.attachment_profiles = (0..24)
+        .map(|index| {
+            let mut profile = cursor_core::AttachmentProfile::empty_default();
+            profile.id = format!("profile_{index}");
+            profile.name = format!("挂件配置 {index}");
+            profile
+        })
+        .collect();
+    let mut long_profile = cursor_core::AttachmentProfile::empty_default();
+    long_profile.id = "long_profile".to_owned();
+    long_profile.name = long_name.clone();
+    app.config.attachment_profiles.push(long_profile);
+
+    let ctx = egui::Context::default();
+    install_filide_font(&ctx);
+    for (theme, width) in [(ThemeVariant::Light, 520.0), (ThemeVariant::Dark, 760.0)] {
+        let tokens = crate::md3_theme::apply_md3_theme(&ctx, theme, app.config.cursor_seed_color);
+        for tab in [AttachmentPageTab::Configure, AttachmentPageTab::Apply] {
+            app.attachment_page_tab = tab;
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 1000.0),
+                )),
+                ..Default::default()
+            };
+            let mut content_right = 0.0;
+            let output = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    content_right = ui.max_rect().right();
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        app.render_attachments(ui, tokens);
+                    });
+                });
+            });
+            let card = output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if rect.fill == tokens.surface_container_low => {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .expect("top profile card");
+            assert!(card.right() <= content_right);
+            let mut profile_rows = Vec::new();
+            let mut add_y = None;
+            for clipped in output.shapes {
+                let egui::Shape::Text(text) = clipped.shape else {
+                    continue;
+                };
+                if !card.contains(text.pos) {
+                    continue;
+                }
+                let label = text.galley.text();
+                if label.starts_with("挂件配置 ") || label == long_name {
+                    assert_eq!(text.galley.rows.len(), 1, "{tab:?} at {width}");
+                    assert!(card.contains_rect(text.visual_bounding_rect()));
+                    assert_eq!(text.galley.elided, label == long_name);
+                    profile_rows.push(text.pos.y);
+                } else if label == "新建配置" {
+                    assert_eq!(text.galley.rows.len(), 1);
+                    assert!(card.contains_rect(text.visual_bounding_rect()));
+                    add_y = Some(text.pos.y);
+                }
+            }
+            assert_eq!(profile_rows.len(), app.config.attachment_profiles.len());
+            let first_y = profile_rows[0];
+            let last_y = profile_rows[profile_rows.len() - 1];
+            assert!(last_y > first_y);
+            if tab == AttachmentPageTab::Configure {
+                assert!(add_y.expect("new profile button") > last_y);
+            }
+        }
+    }
+}
+
+#[test]
+#[allow(clippy::expect_used)]
 fn appearance_warns_when_windows_cursor_base_size_exceeds_default() {
     use crate::test_services::TestServices;
     let warning = "检测到 Windows 鼠标指针大小大于默认";

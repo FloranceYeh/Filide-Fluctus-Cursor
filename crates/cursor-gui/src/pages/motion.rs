@@ -3,8 +3,8 @@ use eframe::egui::{self};
 
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, curve_field, field_label, group_motions_by_source,
-    motion_style_for_motion_id, page_heading, render_grouped_motion_chips, render_motion_params,
+    curve_field, field_label, group_motions_by_source, motion_style_for_motion_id, page_heading,
+    render_grouped_motion_chips, render_motion_params, section_caption,
 };
 use crate::SettingsApp;
 
@@ -13,7 +13,7 @@ impl SettingsApp {
         page_heading(ui, "移动动画", tokens);
 
         md3_card(ui, tokens, |ui| {
-            animation_header(ui, "移动惯性", "", tokens);
+            section_caption(ui, "移动惯性", "", tokens);
             if md3_switch_row(
                 ui,
                 "启用移动惯性动画",
@@ -110,7 +110,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            animation_header(ui, "回正与响应参数", "", tokens);
+            section_caption(ui, "回正与响应参数", "", tokens);
             if md3_switch_row(
                 ui,
                 "调整光标自动回正",

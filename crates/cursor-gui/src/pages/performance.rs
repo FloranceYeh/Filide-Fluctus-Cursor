@@ -113,7 +113,7 @@ impl SettingsApp {
             ui.add_space(10.0);
         }
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "性能", tokens);
+            section_caption(ui, "性能", "", tokens);
             let mut follow = self.config.follows_display_refresh();
             if !macos_runtime
                 && md3_switch_row(
@@ -169,7 +169,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "配置管理", tokens);
+            section_caption(ui, "配置管理", "", tokens);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(
@@ -185,7 +185,7 @@ impl SettingsApp {
                 if outlined_action_button(
                     ui,
                     "恢复全部默认设置",
-                    egui::vec2(144.0, 32.0),
+                    egui::vec2(160.0, 32.0),
                     16,
                     tokens,
                     true,

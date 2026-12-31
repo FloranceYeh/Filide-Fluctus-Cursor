@@ -3,9 +3,9 @@ use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
 use crate::widgets::{
-    animation_header, button_anim_card, field_label, group_motions_by_source,
-    outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
-    render_param_schema_row, slider_label, sub_tab_bar, sub_tab_bar_compact,
+    button_anim_card, field_label, group_motions_by_source, outlined_action_button, page_heading,
+    render_grouped_motion_chips, render_motion_params, render_param_schema_row, section_caption,
+    slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{ButtonAnimTab, ButtonEventSubTab, ContextStateTab, SettingsApp};
 
@@ -60,7 +60,7 @@ impl SettingsApp {
             match self.button_event_tab {
                 ButtonEventSubTab::Click => {
                     md3_card(ui, tokens, |ui| {
-                        animation_header(ui, "全局单击参数", "", tokens);
+                        section_caption(ui, "全局单击参数", "", tokens);
                         field_label(ui, "全局回弹势能", tokens);
                         slider_label(ui, "降低阻尼，作用于左/右/中键", tokens);
                         if ui
@@ -80,7 +80,7 @@ impl SettingsApp {
                 }
                 ButtonEventSubTab::DoubleClick => {
                     md3_card(ui, tokens, |ui| {
-                        animation_header(ui, "全局双击触发参数", "", tokens);
+                        section_caption(ui, "全局双击触发参数", "", tokens);
                         if md3_switch_row(
                             ui,
                             "跟随系统双击时间",
@@ -125,7 +125,7 @@ impl SettingsApp {
                 }
                 ButtonEventSubTab::LongPress => {
                     md3_card(ui, tokens, |ui| {
-                        animation_header(ui, "全局长按触发参数", "", tokens);
+                        section_caption(ui, "全局长按触发参数", "", tokens);
                         field_label(ui, "长按触发阈值", tokens);
                         let mut lp_ms = self.config.gestures.long_press_ms as f32;
                         if ui
@@ -188,7 +188,7 @@ impl SettingsApp {
                 });
 
             md3_card(ui, tokens, |ui| {
-                animation_header(ui, card_title, card_subtitle, tokens);
+                section_caption(ui, card_title, card_subtitle, tokens);
                 if md3_switch_row(ui, enable_label, "", btn_enabled, tokens) {
                     app.dirty = true;
                 }
@@ -376,7 +376,7 @@ impl SettingsApp {
                     });
 
                 md3_card(ui, tokens, |ui| {
-                    animation_header(ui, "滚轮动画", "", tokens);
+                    section_caption(ui, "滚轮动画", "", tokens);
                     if md3_switch_row(
                         ui,
                         "启用滚轮动画",
@@ -556,7 +556,7 @@ impl SettingsApp {
                     });
 
                 md3_card(ui, tokens, |ui| {
-                    animation_header(ui, "寻针动画", "", tokens);
+                    section_caption(ui, "寻针动画", "", tokens);
                     if md3_switch_row(
                         ui,
                         "晃动寻找指针",
@@ -694,7 +694,7 @@ impl SettingsApp {
                 let mut selected_motion_id = bound_id.or_else(|| fallback_motion_id.clone());
 
                 md3_card(ui, tokens, |ui| {
-                    animation_header(
+                    section_caption(
                         ui,
                         self.context_state_tab.label(),
                         "鼠标处于以下状态时持续循环播放",
