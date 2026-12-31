@@ -960,187 +960,18 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
     corner_label: &str,
     tokens: Md3Tokens,
 ) -> Option<T> {
-    let mut clicked_item = None;
-    let expand_id = egui::Id::new(id_salt).with("expanded");
-    let mut expanded = ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(expand_id))
-        .unwrap_or(false);
-
-    let outer_margin = 10.0_f32;
-    let bottom_label_space = if corner_label.is_empty() {
-        0.0_f32
-    } else {
-        16.0_f32
-    };
-    let available_w = (ui.available_width() - outer_margin * 2.0).max(80.0);
-    let item_gap = ui.spacing().item_spacing.x;
-    let chip_font = egui::FontId::proportional(12.5);
-    let btn_pad_x = ui.spacing().button_padding.x * 2.0 + 4.0;
-
-    let measure_chip = |ui: &egui::Ui, label: &str| -> f32 {
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), chip_font.clone(), tokens.on_surface)
-            .size()
-            .x
-            + btn_pad_x
-    };
-
-    // Pass 1: check whether all items fit within 2 rows.
-    let mut overflows = false;
-    let mut row = 0usize;
-    let mut row_x = 0.0_f32;
-    for (_, label) in items {
-        let chip_w = measure_chip(ui, label);
-        let next_x = if row_x == 0.0 {
-            chip_w
-        } else {
-            row_x + item_gap + chip_w
-        };
-        if row_x > 0.0 && next_x > available_w {
-            row += 1;
-            row_x = chip_w;
-        } else {
-            row_x = next_x;
-        }
-        if row >= 2 {
-            overflows = true;
-            break;
-        }
-    }
-
-    // Pass 2: if overflowing and collapsed, pack items into 2 rows leaving exact room on row 2 for the toggle button.
-    let visible_count = if overflows && !expanded {
-        let toggle_sample = format!("+ 展开 ({})", items.len());
-        let toggle_w = measure_chip(ui, &toggle_sample) + 6.0;
-        let mut r = 0usize;
-        let mut rx = 0.0_f32;
-        let mut count = 0usize;
-        for (_, label) in items {
-            let chip_w = measure_chip(ui, label);
-            let next_x = if rx == 0.0 {
-                chip_w
-            } else {
-                rx + item_gap + chip_w
-            };
-            if rx > 0.0 && next_x > available_w {
-                r += 1;
-                rx = chip_w;
-            } else {
-                rx = next_x;
-            }
-            if r >= 2 {
-                break;
-            }
-            if r == 1 && rx + item_gap + toggle_w > available_w {
-                break;
-            }
-            count += 1;
-        }
-        count
-    } else {
-        items.len()
-    };
-
-    let response = egui::Frame::NONE
-        .inner_margin(egui::Margin {
-            left: outer_margin as i8,
-            right: outer_margin as i8,
-            top: outer_margin as i8,
-            bottom: (outer_margin + bottom_label_space) as i8,
+    let chip_items: Vec<MultiChipItem<'_>> = items
+        .iter()
+        .map(|&(value, label)| MultiChipItem {
+            label,
+            selected: selected == Some(value),
+            enabled: true,
+            disabled_hint: None,
         })
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                for &(value, label) in items.iter().take(visible_count) {
-                    if chip_button(ui, selected == Some(value), label, tokens).clicked() {
-                        clicked_item = Some(value);
-                    }
-                }
-                if overflows {
-                    let toggle_text = if expanded {
-                        "− 收起".to_owned()
-                    } else {
-                        format!("+ 展开 ({})", items.len() - visible_count)
-                    };
-                    let toggle_resp = ui.add(
-                        egui::Button::new(
-                            egui::RichText::new(toggle_text)
-                                .size(12.0)
-                                .color(tokens.primary),
-                        )
-                        .fill(tokens.primary.linear_multiply(0.10))
-                        .stroke(egui::Stroke::new(
-                            1.0_f32,
-                            tokens.primary.linear_multiply(0.45),
-                        ))
-                        .corner_radius(CornerRadius::same(16)),
-                    );
-                    if toggle_resp.clicked() {
-                        expanded = !expanded;
-                        ui.ctx().data_mut(|d| d.insert_temp(expand_id, expanded));
-                        ui.ctx().request_repaint();
-                    }
-                }
-            });
-        });
-
-    // Draw a continuous rounded-rectangle dashed outline.
-    let rect = response.response.rect;
-    let r = 10.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
-    let mut pts = Vec::with_capacity(32);
-    let arc_steps = 6usize;
-    let corners = [
-        (
-            egui::pos2(rect.right() - r, rect.top() + r),
-            -std::f32::consts::FRAC_PI_2,
-            0.0_f32,
-        ),
-        (
-            egui::pos2(rect.right() - r, rect.bottom() - r),
-            0.0_f32,
-            std::f32::consts::FRAC_PI_2,
-        ),
-        (
-            egui::pos2(rect.left() + r, rect.bottom() - r),
-            std::f32::consts::FRAC_PI_2,
-            std::f32::consts::PI,
-        ),
-        (
-            egui::pos2(rect.left() + r, rect.top() + r),
-            std::f32::consts::PI,
-            std::f32::consts::PI * 1.5,
-        ),
-    ];
-    for (center, start_a, end_a) in corners {
-        for i in 0..=arc_steps {
-            let t = i as f32 / arc_steps as f32;
-            let a = start_a + (end_a - start_a) * t;
-            pts.push(egui::pos2(center.x + a.cos() * r, center.y + a.sin() * r));
-        }
-    }
-    if let Some(&first) = pts.first() {
-        pts.push(first);
-    }
-    let stroke = egui::Stroke::new(1.0_f32, tokens.outline_variant);
-    let painter = ui.painter();
-    painter.add(egui::Shape::dashed_line(&pts, stroke, 5.0_f32, 4.0_f32));
-
-    // Draw corner label tucked into the bottom-right corner when non-empty.
-    if !corner_label.is_empty() {
-        let galley = painter.layout_no_wrap(
-            corner_label.to_owned(),
-            egui::FontId::proportional(10.5),
-            tokens.on_surface_variant,
-        );
-        let badge_pos = egui::pos2(
-            rect.right() - outer_margin - galley.size().x,
-            rect.bottom() - galley.size().y - 4.0,
-        );
-        painter.galley(badge_pos, galley, tokens.on_surface_variant);
-    }
-
-    clicked_item
+        .collect();
+    let (clicked_idx, _) =
+        dashed_collapsible_multi_chip_box(ui, id_salt, &chip_items, corner_label, tokens);
+    clicked_idx.map(|idx| items[idx].0)
 }
 
 pub(crate) fn pack_chip_button(
@@ -1233,34 +1064,37 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
     let bottom_label_space = if corner_label.is_empty() {
         0.0_f32
     } else {
-        11.0_f32
+        16.0_f32
     };
-    let h_spacing = 6.0_f32;
-    let v_spacing = 6.0_f32;
-    let pad_x = 8.0_f32;
-    let content_max_w = (ui.available_width() - outer_margin * 2.0).max(80.0_f32);
-    let font_id = egui::FontId::proportional(12.5);
-    let measure_w = |text: &str| -> f32 {
-        ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font_id.clone(), egui::Color32::WHITE))
+    let available_w = (ui.available_width() - outer_margin * 2.0).max(80.0);
+    let item_gap = ui.spacing().item_spacing.x;
+    let chip_font = egui::FontId::proportional(12.5);
+    let btn_pad_x = ui.spacing().button_padding.x * 2.0 + 4.0;
+
+    let measure_chip = |ui: &egui::Ui, label: &str| -> f32 {
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), chip_font.clone(), tokens.on_surface)
             .size()
             .x
-            + pad_x * 2.0
-            + 2.0
+            + btn_pad_x
     };
-    let toggle_label = if expanded { "收起" } else { "展开全部" };
-    let toggle_w = measure_w(toggle_label);
 
-    let item_widths: Vec<f32> = items.iter().map(|it| measure_w(it.label)).collect();
-    let mut row = 0usize;
-    let mut x = 0.0_f32;
+    // Pass 1: check whether all items fit within 2 rows.
     let mut overflows = false;
-    for &w in &item_widths {
-        let needed = if x > 0.0 { h_spacing + w } else { w };
-        if x > 0.0 && x + needed > content_max_w {
-            row += 1;
-            x = w;
+    let mut row = 0usize;
+    let mut row_x = 0.0_f32;
+    for item in items {
+        let chip_w = measure_chip(ui, item.label);
+        let next_x = if row_x == 0.0 {
+            chip_w
         } else {
-            x += needed;
+            row_x + item_gap + chip_w
+        };
+        if row_x > 0.0 && next_x > available_w {
+            row += 1;
+            row_x = chip_w;
+        } else {
+            row_x = next_x;
         }
         if row >= 2 {
             overflows = true;
@@ -1268,25 +1102,32 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
         }
     }
 
+    // Pass 2: if overflowing and collapsed, pack items into strictly 2 rows leaving room on row 2 for the toggle button.
     let visible_count = if overflows && !expanded {
+        let toggle_sample = format!("+ 展开 ({})", items.len());
+        let toggle_w = measure_chip(ui, &toggle_sample) + 6.0;
         let mut r = 0usize;
         let mut rx = 0.0_f32;
         let mut count = 0usize;
-        for &w in &item_widths {
-            let needed = if rx > 0.0 { h_spacing + w } else { w };
-            let next_x = if rx > 0.0 && rx + needed > content_max_w {
-                r += 1;
-                w
+        for item in items {
+            let chip_w = measure_chip(ui, item.label);
+            let next_x = if rx == 0.0 {
+                chip_w
             } else {
-                rx + needed
+                rx + item_gap + chip_w
             };
-            if r > 1 {
+            if rx > 0.0 && next_x > available_w {
+                r += 1;
+                rx = chip_w;
+            } else {
+                rx = next_x;
+            }
+            if r >= 2 {
                 break;
             }
-            if r == 1 && next_x + h_spacing + toggle_w > content_max_w {
+            if r == 1 && rx + item_gap + toggle_w > available_w {
                 break;
             }
-            rx = next_x;
             count += 1;
         }
         count
@@ -1294,8 +1135,7 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
         items.len()
     };
 
-    let response = egui::Frame::new()
-        .fill(egui::Color32::TRANSPARENT)
+    let response = egui::Frame::NONE
         .inner_margin(egui::Margin {
             left: outer_margin as i8,
             right: outer_margin as i8,
@@ -1303,7 +1143,7 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
             bottom: (outer_margin + bottom_label_space) as i8,
         })
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(h_spacing, v_spacing);
+            ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 for (idx, item) in items.iter().enumerate().take(visible_count) {
                     let resp = chip_button_enabled(
@@ -1326,68 +1166,87 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
                     }
                 }
                 if overflows {
-                    let label = if expanded {
-                        "收起".to_owned()
+                    let toggle_text = if expanded {
+                        "− 收起".to_owned()
                     } else {
-                        format!("展开全部 (+{})", items.len().saturating_sub(visible_count))
+                        format!("+ 展开 ({})", items.len().saturating_sub(visible_count))
                     };
-                    let btn = egui::Button::new(
-                        egui::RichText::new(label)
-                            .size(11.5)
-                            .color(tokens.primary),
-                    )
-                    .fill(tokens.primary_container.linear_multiply(0.55))
-                    .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
-                    .corner_radius(CornerRadius::same(14));
-                    if ui.add(btn).clicked() {
+                    let toggle_resp = ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(toggle_text)
+                                .size(12.0)
+                                .color(tokens.primary),
+                        )
+                        .fill(tokens.primary.linear_multiply(0.10))
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            tokens.primary.linear_multiply(0.45),
+                        ))
+                        .corner_radius(CornerRadius::same(16)),
+                    );
+                    if toggle_resp.clicked() {
                         expanded = !expanded;
                         ui.ctx().data_mut(|d| d.insert_temp(expand_id, expanded));
+                        ui.ctx().request_repaint();
                     }
                 }
             });
         });
 
+    // Draw a continuous rounded-rectangle dashed outline.
     let rect = response.response.rect;
-    let stroke = Stroke::new(1.0_f32, tokens.outline_variant);
-    let r = 10.0_f32;
+    let r = 10.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let mut pts = Vec::with_capacity(32);
+    let arc_steps = 6usize;
+    let corners = [
+        (
+            egui::pos2(rect.right() - r, rect.top() + r),
+            -std::f32::consts::FRAC_PI_2,
+            0.0_f32,
+        ),
+        (
+            egui::pos2(rect.right() - r, rect.bottom() - r),
+            0.0_f32,
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            egui::pos2(rect.left() + r, rect.bottom() - r),
+            std::f32::consts::FRAC_PI_2,
+            std::f32::consts::PI,
+        ),
+        (
+            egui::pos2(rect.left() + r, rect.top() + r),
+            std::f32::consts::PI,
+            std::f32::consts::PI * 1.5,
+        ),
+    ];
+    for (center, start_a, end_a) in corners {
+        for i in 0..=arc_steps {
+            let t = i as f32 / arc_steps as f32;
+            let a = start_a + (end_a - start_a) * t;
+            pts.push(egui::pos2(center.x + a.cos() * r, center.y + a.sin() * r));
+        }
+    }
+    if let Some(&first) = pts.first() {
+        pts.push(first);
+    }
+    let stroke = egui::Stroke::new(1.0_f32, tokens.outline_variant);
     let painter = ui.painter();
-    let label_galley = if corner_label.is_empty() {
-        None
-    } else {
-        Some(painter.layout_no_wrap(
+    painter.add(egui::Shape::dashed_line(&pts, stroke, 5.0_f32, 4.0_f32));
+
+    // Draw corner label tucked into the bottom-right corner when non-empty.
+    if !corner_label.is_empty() {
+        let galley = painter.layout_no_wrap(
             corner_label.to_owned(),
             egui::FontId::proportional(10.5),
             tokens.on_surface_variant,
-        ))
-    };
-    let mut pts = Vec::new();
-    let push_arc = |out: &mut Vec<egui::Pos2>,
-                    center: egui::Pos2,
-                    start_deg: f32,
-                    end_deg: f32| {
-        let steps = 5;
-        for i in 0..=steps {
-            let a = (start_deg + (end_deg - start_deg) * (i as f32 / steps as f32)).to_radians();
-            out.push(egui::pos2(center.x + a.cos() * r, center.y + a.sin() * r));
-        }
-    };
-    push_arc(&mut pts, egui::pos2(rect.left() + r, rect.top() + r), 180.0, 270.0);
-    push_arc(&mut pts, egui::pos2(rect.right() - r, rect.top() + r), 270.0, 360.0);
-    push_arc(&mut pts, egui::pos2(rect.right() - r, rect.bottom() - r), 0.0, 90.0);
-    push_arc(&mut pts, egui::pos2(rect.left() + r, rect.bottom() - r), 90.0, 180.0);
-    if let Some(first) = pts.first().copied() {
-        pts.push(first);
-    }
-    painter.add(egui::Shape::dashed_line(&pts, stroke, 5.0_f32, 4.0_f32));
-    if let Some(galley) = label_galley {
-        let lx = rect.right() - galley.size().x - 10.0;
-        let ly = rect.bottom() - galley.size().y - 4.0;
-        let bg_rect = egui::Rect::from_min_size(
-            egui::pos2(lx - 3.0, ly - 1.0),
-            galley.size() + egui::vec2(6.0, 2.0),
         );
-        painter.rect_filled(bg_rect, 2.0, tokens.surface_container_low);
-        painter.galley(egui::pos2(lx, ly), galley, tokens.on_surface_variant);
+        let badge_pos = egui::pos2(
+            rect.right() - outer_margin - galley.size().x,
+            rect.bottom() - galley.size().y - 4.0,
+        );
+        painter.galley(badge_pos, galley, tokens.on_surface_variant);
     }
+
     (clicked_idx, right_clicked_idx)
 }

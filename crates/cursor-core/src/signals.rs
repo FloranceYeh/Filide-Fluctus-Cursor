@@ -279,7 +279,7 @@ impl SystemSignalSnapshot {
     }
 
     #[must_use]
-    pub fn text_value<'a>(&'a self, key: SignalKey) -> Option<&'a str> {
+    pub fn text_value(&self, key: SignalKey) -> Option<&str> {
         match key {
             SignalKey::ImeMode => Some(self.ime.mode.as_str()),
             SignalKey::ImeLang => Some(self.ime.lang()),
@@ -802,7 +802,7 @@ impl SignalOverlaySpec {
     pub fn is_visible(&self, snapshot: &SystemSignalSnapshot) -> bool {
         self.when
             .as_ref()
-            .is_none_or(|cond| cond.evaluate(snapshot))
+            .map_or(true, |cond| cond.evaluate(snapshot))
     }
 
     /// Applies signal bindings and optional continuous wave flow to produce `(spec, progress, opacity)`.
@@ -1028,7 +1028,7 @@ impl AttachmentSignalConfig {
     pub fn is_visible(&self, snapshot: &SystemSignalSnapshot) -> bool {
         self.when
             .as_ref()
-            .is_none_or(|cond| cond.evaluate(snapshot))
+            .map_or(true, |cond| cond.evaluate(snapshot))
     }
 
     /// Resolves the active text pill overlay: first matching `variant` with `text`,

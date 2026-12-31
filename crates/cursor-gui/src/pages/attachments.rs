@@ -8,7 +8,7 @@ use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
     animation_header, chip_button, cursor_kind_label, dashed_collapsible_chip_box, dashed_collapsible_multi_chip_box, field_label, group_motions_by_source, MultiChipItem,
     outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
-    section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
+    slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{
     AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
@@ -182,7 +182,7 @@ impl SettingsApp {
                 changed = true;
             }
         });
-        section_caption(ui, "提示：右键配置标签可删除该配置。", tokens);
+        slider_label(ui, "提示：右键配置标签可删除该配置。", tokens);
         ui.add_space(10.0);
 
         if let Some(pid) = delete_profile_id {
@@ -266,7 +266,7 @@ impl SettingsApp {
                 }
             });
             ui.add_space(6.0);
-            section_caption(ui, "点击挂件添加到当前配置（按挂件包分组）", tokens);
+            slider_label(ui, "点击挂件添加到当前配置（按挂件包分组）", tokens);
             ui.add_space(2.0);
             for (pack_idx, pack) in self.attachment_packs.iter().enumerate() {
                 let pack_items: Vec<(usize, &str)> = pack
@@ -647,7 +647,7 @@ impl SettingsApp {
                 }
             }
             if self.attachment_motion_tab == AttachmentMotionTab::Context {
-                self.render_context_test_strip(ui, tokens);
+                self.render_context_test_strip_for(ui, self.attachment_context_tab, tokens);
             }
         });
 
@@ -698,7 +698,7 @@ impl SettingsApp {
             });
         });
 
-        ui.add_space(10.0);
+        ui.add_space(12.0);
 
         md3_card(ui, tokens, |ui| {
             animation_header(
@@ -806,7 +806,7 @@ impl SettingsApp {
             }
 
             if fp_entries.is_empty() {
-                section_caption(
+                slider_label(
                     ui,
                     "自定义指纹：暂无可绑定的指纹映射（请先在「指纹映射」页面添加）",
                     tokens,
@@ -928,7 +928,7 @@ impl SettingsApp {
 
         });
 
-        ui.add_space(10.0);
+        ui.add_space(12.0);
 
         md3_card(ui, tokens, |ui| {
             animation_header(

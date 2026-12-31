@@ -166,7 +166,7 @@ impl<S: SystemSignalSource> LazySignalPoller<S> {
         if interest.time
             && self
                 .last_time
-                .is_none_or(|t| now.saturating_duration_since(t) >= self.intervals.time)
+                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.time)
         {
             self.snapshot.time = self.source.poll_time();
             self.last_time = Some(now);
@@ -174,7 +174,7 @@ impl<S: SystemSignalSource> LazySignalPoller<S> {
         if interest.battery
             && self
                 .last_battery
-                .is_none_or(|t| now.saturating_duration_since(t) >= self.intervals.battery)
+                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.battery)
         {
             self.snapshot.battery = self.source.poll_battery();
             self.last_battery = Some(now);
@@ -182,7 +182,7 @@ impl<S: SystemSignalSource> LazySignalPoller<S> {
         if interest.perf
             && self
                 .last_perf
-                .is_none_or(|t| now.saturating_duration_since(t) >= self.intervals.perf)
+                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.perf)
         {
             self.snapshot.perf = self.source.poll_perf();
             self.last_perf = Some(now);
@@ -190,7 +190,7 @@ impl<S: SystemSignalSource> LazySignalPoller<S> {
         if interest.ime
             && self
                 .last_ime
-                .is_none_or(|t| now.saturating_duration_since(t) >= self.intervals.ime)
+                .map_or(true, |t| now.saturating_duration_since(t) >= self.intervals.ime)
         {
             self.snapshot.ime = self.source.poll_ime();
             self.last_ime = Some(now);

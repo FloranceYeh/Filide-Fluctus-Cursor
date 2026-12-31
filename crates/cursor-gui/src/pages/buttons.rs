@@ -769,7 +769,16 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_context_test_strip(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        if !self.context_state_tab.needs_test_strip() {
+        self.render_context_test_strip_for(ui, self.context_state_tab, tokens);
+    }
+
+    pub(crate) fn render_context_test_strip_for(
+        &mut self,
+        ui: &mut egui::Ui,
+        state_tab: ContextStateTab,
+        tokens: Md3Tokens,
+    ) {
+        if !state_tab.needs_test_strip() {
             return;
         }
         const TEST_STRIP_ROW_HEIGHT: f32 = 28.0;
@@ -803,7 +812,7 @@ impl SettingsApp {
                                     .family(semibold_family())
                                     .color(tokens.on_surface_variant),
                             );
-                            match self.context_state_tab {
+                            match state_tab {
                                 ContextStateTab::Idle => {}
                                 ContextStateTab::Busy => {
                                     hover_cursor_pill(
@@ -893,7 +902,7 @@ impl SettingsApp {
                             .on_hover_text("跳转到光标预览页并切换到对应光标形态")
                             .clicked()
                             {
-                                self.preview_kind = self.context_state_tab.preview_cursor_kind();
+                                self.preview_kind = state_tab.preview_cursor_kind();
                                 self.page = crate::NavPage::Preview;
                             }
                         },
