@@ -322,6 +322,7 @@ impl PointerAnimator {
         frame.motion_style = effective_move_style;
         frame.heading_angle = self.heading_angle;
         frame.velocity_angle = self.movement.velocity_angle().or(self.last_velocity_angle);
+        self.part_samples.clear();
         let scroll_motion = config
             .effective_motion_id("scroll")
             .and_then(|id| registry.get(id));
@@ -352,7 +353,8 @@ impl PointerAnimator {
                     && m.operator.is_none()
                     && (!m.channels.is_empty()
                         || !m.overlay_paths.is_empty()
-                        || !m.emitters.is_empty())
+                        || !m.emitters.is_empty()
+                        || !m.part_tracks.is_empty())
             }) {
                 if snap.wheel_delta != 0 {
                     self.scroll_origin = snap.position;
@@ -414,6 +416,10 @@ impl PointerAnimator {
                 1.0,
                 ctx.loop_time,
             );
+            if !ctx.motion.part_tracks.is_empty() {
+                self.part_samples
+                    .extend(ctx.motion.sample_all_parts(ctx.progress));
+            }
             frame.apply_sample(ctx.sample, ctx.pivot);
         }
         let active = context_active
@@ -450,7 +456,6 @@ impl PointerAnimator {
         emitters: &mut Vec<ActiveEmitter>,
     ) {
         self.clicks.clear();
-        self.part_samples.clear();
         let click = &config.click_feedback;
         let gesture = &config.gestures;
         let energy = click.rebound_energy.clamp(0.0, 4.0) * 0.1;
@@ -587,6 +592,9 @@ impl PointerAnimator {
                     push_motion_effects(
                         overlays, emitters, motion, sample, offset, u, 1.0, 1.0, None,
                     );
+                    if !motion.part_tracks.is_empty() {
+                        self.part_samples.extend(motion.sample_all_parts(u));
+                    }
                     frame.apply_sample(sample, motion.pivot);
                 }
             }
