@@ -11,7 +11,9 @@ use cursor_platform_macos::{
 };
 use cursor_render::{CursorRenderer, RigVectorRenderer, SceneAnimator};
 
-const CURSOR_EDGE: u32 = 256;
+const CURSOR_EDGE: u32 = 128;
+const MACOS_SURFACE_TIERS_LOGICAL: [u32; 4] = [128, 192, 256, 384];
+const MACOS_MAX_PHYSICAL_EDGE: u32 = 768;
 const CMD_HIDE: u8 = b'H';
 const CMD_SHOW: u8 = b'S';
 const CMD_REASSERT: u8 = b'R';
@@ -277,8 +279,10 @@ fn make_renderer(
     config: &Config,
     packs: &[cursor_core::CursorPack],
     scale: f64,
+    logical_edge: u32,
 ) -> Result<RigVectorRenderer> {
-    let edge = (CURSOR_EDGE as f64 * scale).round() as u32;
+    let edge =
+        ((logical_edge as f64 * scale).round() as u32).clamp(2, MACOS_MAX_PHYSICAL_EDGE) & !1;
     let mut renderer = RigVectorRenderer::new(edge, edge, config.theme)?;
     renderer.set_seed_color(config.cursor_seed_color);
     renderer.set_supersample_2x(config.supersample_2x);
@@ -328,7 +332,8 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
     let initial = input.sample_cursor(0.0)?;
     let mut scale =
         presenter.backing_scale_at((initial.position.x as f64, initial.position.y as f64));
-    let mut renderer = make_renderer(&config, &packs, scale)?;
+    let mut sizer = cursor_render::AdaptiveSurfaceSizer::new(MACOS_SURFACE_TIERS_LOGICAL, 1.5);
+    let mut renderer = make_renderer(&config, &packs, scale, sizer.current_logical_edge())?;
     let mut frames = 0u64;
     let mut yielded = 0u64;
     let mut role = None;
@@ -423,7 +428,9 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
         });
         if next_scale != scale {
             scale = next_scale;
-            renderer = timings.measure("rebuild", || make_renderer(&config, &packs, scale))?;
+            renderer = timings.measure("rebuild", || {
+                make_renderer(&config, &packs, scale, sizer.current_logical_edge())
+            })?;
         }
         let late_latch = timings.measure("render", || {
             let frame = scene.step(
@@ -433,6 +440,21 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
                 &motion_registry,
                 &renderer,
             );
+            let logical_edge = sizer.update_for_frame(
+                timestamp,
+                &frame.transform,
+                48.0 * config.cursor_size_scale.max(0.5),
+            );
+            let physical_edge = ((logical_edge as f64 * scale).round() as u32)
+                .clamp(2, MACOS_MAX_PHYSICAL_EDGE)
+                & !1;
+            let effective_logical = (physical_edge as f64 / scale).round().max(2.0) as u32;
+            // Avoid 4x SSAA memory/CPU blow-up on Retina when the canvas expands past 512px.
+            let allow_ssaa = config.supersample_2x && !(scale >= 1.5 && physical_edge > 512);
+            renderer.set_supersample_2x(allow_ssaa);
+            if renderer.resize(physical_edge, physical_edge)? {
+                presenter.resize(effective_logical, effective_logical);
+            }
             renderer
                 .render_frame(frame.kind, &frame.transform)
                 .map(|_| !frame.transform.needs_sampled_anchor())

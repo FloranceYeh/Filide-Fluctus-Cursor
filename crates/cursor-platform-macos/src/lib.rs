@@ -135,6 +135,11 @@ impl MacCursorPresenter {
         self.window.stop_requested()
     }
 
+    /// Resizes the logical cursor layer bounds for dynamic tiered overlay rendering.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.window.set_logical_size(width, height);
+    }
+
     pub fn set_visible(&mut self, visible: bool) {
         self.window.set_visible(visible);
     }

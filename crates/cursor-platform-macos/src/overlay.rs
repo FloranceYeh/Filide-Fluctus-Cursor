@@ -215,6 +215,17 @@ impl MacOverlayWindow {
         }
     }
 
+    /// Updates the logical size in points used when placing `cursorLayer` on the overlay.
+    pub fn set_logical_size(&mut self, width: u32, height: u32) {
+        #[cfg(target_os = "macos")]
+        if width > 0 && height > 0 {
+            self.width_points = width;
+            self.height_points = height;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (width, height);
+    }
+
     pub fn set_visible(&mut self, visible: bool) {
         #[cfg(target_os = "macos")]
         // SAFETY: Live main-thread handle.
