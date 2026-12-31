@@ -3,8 +3,8 @@ use eframe::egui::{self};
 
 use crate::md3_theme::{curve_preview, md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, curve_field, dashed_collapsible_chip_box, field_label,
-    group_motions_by_source, motion_style_for_motion_id, page_heading, render_motion_params,
+    animation_header, curve_field, field_label, group_motions_by_source,
+    motion_style_for_motion_id, page_heading, render_grouped_motion_chips, render_motion_params,
 };
 use crate::SettingsApp;
 
@@ -39,32 +39,19 @@ impl SettingsApp {
                 .map(str::to_owned)
                 .filter(|id| self.motion_registry.get(id).is_some())
                 .or_else(|| self.config.inertia.style.motion_id().map(str::to_owned));
-            for (group_idx, (pack_source, motions)) in move_groups.iter().enumerate() {
-                if group_idx > 0 {
-                    ui.add_space(6.0);
-                }
-                let items: Vec<(usize, &str)> = motions
-                    .iter()
-                    .enumerate()
-                    .map(|(i, m)| (i, m.name.as_str()))
-                    .collect();
-                let selected_idx = move_selected_id
-                    .as_deref()
-                    .and_then(|id| motions.iter().position(|m| m.id == id));
-                if let Some(clicked_idx) = dashed_collapsible_chip_box(
-                    ui,
-                    &format!("move_style_chips_{pack_source}"),
-                    &items,
-                    selected_idx,
-                    pack_source,
-                    tokens,
-                ) {
-                    let chosen = motions[clicked_idx];
-                    move_selected_id = Some(chosen.id.clone());
+            if render_grouped_motion_chips(
+                ui,
+                "move_style_chips",
+                &move_groups,
+                &mut move_selected_id,
+                None,
+                tokens,
+            ) {
+                if let Some(chosen_id) = move_selected_id.as_deref() {
                     self.config
                         .motion_bindings
-                        .insert("move".to_owned(), chosen.id.clone());
-                    if let Some(builtin_style) = motion_style_for_motion_id(&chosen.id) {
+                        .insert("move".to_owned(), chosen_id.to_owned());
+                    if let Some(builtin_style) = motion_style_for_motion_id(chosen_id) {
                         self.config.inertia.style = builtin_style;
                     }
                     self.dirty = true;

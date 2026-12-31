@@ -8,8 +8,8 @@ use eframe::egui;
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
     animation_header, chip_button, cursor_kind_label, field_label, group_motions_by_source,
-    outlined_action_button, page_heading, primary_action_button, section_caption, slider_label,
-    sub_tab_bar, sub_tab_bar_compact,
+    outlined_action_button, page_heading, primary_action_button, render_grouped_motion_chips,
+    render_motion_params, section_caption, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, SettingsApp};
 
@@ -498,43 +498,60 @@ impl SettingsApp {
             let (slot, event_kind) =
                 slot_for_tabs(self.attachment_motion_tab, self.attachment_event_sub_tab);
             let grouped = group_motions_by_source(&self.motion_registry, event_kind);
+            let profile_id = self.selected_attachment_profile_id.clone();
+            let entry_idx = self.selected_attachment_entry_idx;
 
-            let Some(entry) = self
+            let Some(mut selected_id) = self
                 .config
                 .attachment_profiles
-                .iter_mut()
-                .find(|p| p.id == self.selected_attachment_profile_id)
-                .and_then(|p| p.entries.get_mut(self.selected_attachment_entry_idx))
+                .iter()
+                .find(|p| p.id == profile_id)
+                .and_then(|p| p.entries.get(entry_idx))
+                .map(|entry| entry.motion_bindings.get(slot).cloned())
             else {
                 return;
             };
 
-            let current_id = entry.motion_bindings.get(slot).cloned().unwrap_or_default();
-
-            ui.horizontal_wrapped(|ui| {
-                if chip_button(ui, current_id.is_empty(), "无动效", tokens).clicked() {
-                    entry.motion_bindings.remove(slot);
+            if render_grouped_motion_chips(
+                ui,
+                &format!("att_motion_chips_{profile_id}_{entry_idx}_{slot}"),
+                &grouped,
+                &mut selected_id,
+                Some("无动效"),
+                tokens,
+            ) {
+                if let Some(entry) = self
+                    .config
+                    .attachment_profiles
+                    .iter_mut()
+                    .find(|p| p.id == profile_id)
+                    .and_then(|p| p.entries.get_mut(entry_idx))
+                {
+                    if let Some(chosen_id) = selected_id.clone() {
+                        entry.motion_bindings.insert(slot.to_owned(), chosen_id);
+                    } else {
+                        entry.motion_bindings.remove(slot);
+                    }
                     changed = true;
                 }
-            });
-            for (source_label, motions) in grouped {
-                ui.add_space(6.0);
-                field_label(ui, &source_label, tokens);
-                ui.horizontal_wrapped(|ui| {
-                    for motion in motions {
-                        let label = if motion.name.trim().is_empty() {
-                            motion.id.as_str()
-                        } else {
-                            motion.name.as_str()
-                        };
-                        if chip_button(ui, current_id == motion.id, label, tokens).clicked() {
-                            entry
-                                .motion_bindings
-                                .insert(slot.to_owned(), motion.id.clone());
-                            changed = true;
-                        }
-                    }
-                });
+            }
+
+            if let Some(motion) = selected_id
+                .as_deref()
+                .and_then(|id| self.motion_registry.get(id))
+            {
+                if motion.operator.is_none()
+                    || !motion.params.is_empty()
+                    || !motion.presets.is_empty()
+                {
+                    changed |= render_motion_params(
+                        ui,
+                        &format!("att_{profile_id}_{entry_idx}_{slot}"),
+                        motion,
+                        &mut self.config,
+                        tokens,
+                    );
+                }
             }
         });
 
@@ -758,48 +775,37 @@ impl SettingsApp {
             }
             ui.add_enabled_ui(self.config.attachment_switch_enabled, |ui| {
                 ui.add_space(6.0);
-                let switch_motions = self.motion_registry.motions_for(MotionEventKind::Switch);
-                let mut current = self
-                    .config
-                    .attachment_switch_motion
-                    .clone()
-                    .unwrap_or_default();
-                let current_label = if current.is_empty() {
-                    "默认过渡".to_owned()
-                } else {
-                    self.motion_registry
-                        .get(&current)
-                        .map(|m| m.name.clone())
-                        .unwrap_or_else(|| current.clone())
-                };
-                ui.horizontal(|ui| {
-                    slider_label(ui, "切换动效", tokens);
-                    egui::ComboBox::from_id_salt("att_unified_switch_motion")
-                        .selected_text(current_label)
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_value(&mut current, String::new(), "默认过渡")
-                                .changed()
-                            {
-                                self.config.attachment_switch_motion = None;
-                                changed = true;
-                            }
-                            for motion in switch_motions {
-                                let label = if motion.name.trim().is_empty() {
-                                    motion.id.clone()
-                                } else {
-                                    motion.name.clone()
-                                };
-                                if ui
-                                    .selectable_value(&mut current, motion.id.clone(), label)
-                                    .changed()
-                                {
-                                    self.config.attachment_switch_motion = Some(motion.id.clone());
-                                    changed = true;
-                                }
-                            }
-                        });
-                });
+                let switch_groups =
+                    group_motions_by_source(&self.motion_registry, MotionEventKind::Switch);
+                let mut selected_switch = self.config.attachment_switch_motion.clone();
+                if render_grouped_motion_chips(
+                    ui,
+                    "att_switch_motion_chips",
+                    &switch_groups,
+                    &mut selected_switch,
+                    Some("默认过渡"),
+                    tokens,
+                ) {
+                    self.config.attachment_switch_motion = selected_switch.clone();
+                    changed = true;
+                }
+                if let Some(motion) = selected_switch
+                    .as_deref()
+                    .and_then(|id| self.motion_registry.get(id))
+                {
+                    if motion.operator.is_none()
+                        || !motion.params.is_empty()
+                        || !motion.presets.is_empty()
+                    {
+                        changed |= render_motion_params(
+                            ui,
+                            "att_switch",
+                            motion,
+                            &mut self.config,
+                            tokens,
+                        );
+                    }
+                }
             });
         });
 

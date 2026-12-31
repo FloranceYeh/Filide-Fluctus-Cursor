@@ -3,8 +3,8 @@ use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 use crate::md3_theme::{md3_card, md3_switch_row, semibold_family, Md3Tokens};
 use crate::widgets::{
-    animation_header, button_anim_card, dashed_collapsible_chip_box, field_label,
-    group_motions_by_source, outlined_action_button, page_heading, render_motion_params,
+    animation_header, button_anim_card, field_label, group_motions_by_source,
+    outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
     render_param_schema_row, slider_label, sub_tab_bar, sub_tab_bar_compact,
 };
 use crate::{ButtonAnimTab, ButtonEventSubTab, ContextStateTab, SettingsApp};
@@ -197,28 +197,19 @@ impl SettingsApp {
                 }
                 ui.add_space(4.0);
 
-                for (group_idx, (pack_source, motions)) in groups.iter().enumerate() {
-                    if group_idx > 0 {
-                        ui.add_space(6.0);
-                    }
-                    let items: Vec<(usize, &str)> = motions
-                        .iter()
-                        .enumerate()
-                        .map(|(i, m)| (i, m.name.as_str()))
-                        .collect();
-                    let selected_idx = selected_motion_id
-                        .as_deref()
-                        .and_then(|id| motions.iter().position(|m| m.id == id));
-                    if let Some(clicked) = dashed_collapsible_chip_box(
-                        ui,
-                        &format!("{slot}_chips_{pack_source}"),
-                        &items,
-                        selected_idx,
-                        pack_source,
-                        tokens,
-                    ) {
-                        let new_id = motions[clicked].id.clone();
-                        selected_motion_id = Some(new_id.clone());
+                let group_refs: Vec<(String, Vec<&cursor_core::MotionDef>)> = groups
+                    .iter()
+                    .map(|(src, ms)| (src.clone(), ms.iter().collect()))
+                    .collect();
+                if render_grouped_motion_chips(
+                    ui,
+                    &format!("{slot}_chips"),
+                    &group_refs,
+                    &mut selected_motion_id,
+                    None,
+                    tokens,
+                ) {
+                    if let Some(new_id) = selected_motion_id.clone() {
                         app.config.motion_bindings.insert(slot.to_owned(), new_id);
                         app.dirty = true;
                     }
@@ -398,26 +389,20 @@ impl SettingsApp {
                     if !self.config.scroll.enabled {
                         return;
                     }
-                    for (group_idx, (pack_source, motions)) in scroll_groups.iter().enumerate() {
-                        ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
-                        let items: Vec<(usize, &str)> = motions
-                            .iter()
-                            .enumerate()
-                            .map(|(i, m)| (i, m.name.as_str()))
-                            .collect();
-                        let selected_idx = selected_motion_id
-                            .as_deref()
-                            .and_then(|id| motions.iter().position(|m| m.id == id));
-                        if let Some(clicked) = dashed_collapsible_chip_box(
-                            ui,
-                            &format!("scroll_motion_chips_{pack_source}"),
-                            &items,
-                            selected_idx,
-                            pack_source,
-                            tokens,
-                        ) {
-                            let new_id = motions[clicked].id.clone();
-                            selected_motion_id = Some(new_id.clone());
+                    ui.add_space(4.0);
+                    let scroll_refs: Vec<(String, Vec<&cursor_core::MotionDef>)> = scroll_groups
+                        .iter()
+                        .map(|(src, ms)| (src.clone(), ms.iter().collect()))
+                        .collect();
+                    if render_grouped_motion_chips(
+                        ui,
+                        "scroll_motion_chips",
+                        &scroll_refs,
+                        &mut selected_motion_id,
+                        None,
+                        tokens,
+                    ) {
+                        if let Some(new_id) = selected_motion_id.clone() {
                             self.config
                                 .motion_bindings
                                 .insert("scroll".to_owned(), new_id);
@@ -584,26 +569,20 @@ impl SettingsApp {
                     if !self.config.finder.enabled {
                         return;
                     }
-                    for (group_idx, (pack_source, motions)) in finder_groups.iter().enumerate() {
-                        ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
-                        let items: Vec<(usize, &str)> = motions
-                            .iter()
-                            .enumerate()
-                            .map(|(i, m)| (i, m.name.as_str()))
-                            .collect();
-                        let selected_idx = selected_motion_id
-                            .as_deref()
-                            .and_then(|id| motions.iter().position(|m| m.id == id));
-                        if let Some(clicked) = dashed_collapsible_chip_box(
-                            ui,
-                            &format!("finder_motion_chips_{pack_source}"),
-                            &items,
-                            selected_idx,
-                            pack_source,
-                            tokens,
-                        ) {
-                            let new_id = motions[clicked].id.clone();
-                            selected_motion_id = Some(new_id.clone());
+                    ui.add_space(4.0);
+                    let finder_refs: Vec<(String, Vec<&cursor_core::MotionDef>)> = finder_groups
+                        .iter()
+                        .map(|(src, ms)| (src.clone(), ms.iter().collect()))
+                        .collect();
+                    if render_grouped_motion_chips(
+                        ui,
+                        "finder_motion_chips",
+                        &finder_refs,
+                        &mut selected_motion_id,
+                        None,
+                        tokens,
+                    ) {
+                        if let Some(new_id) = selected_motion_id.clone() {
                             self.config
                                 .motion_bindings
                                 .insert("finder".to_owned(), new_id);
@@ -738,27 +717,21 @@ impl SettingsApp {
                         self.dirty = true;
                     }
                     if enabled {
-                        for (group_idx, (pack_source, motions)) in context_groups.iter().enumerate()
-                        {
-                            ui.add_space(if group_idx == 0 { 4.0 } else { 6.0 });
-                            let items: Vec<(usize, &str)> = motions
+                        ui.add_space(4.0);
+                        let context_refs: Vec<(String, Vec<&cursor_core::MotionDef>)> =
+                            context_groups
                                 .iter()
-                                .enumerate()
-                                .map(|(i, m)| (i, m.name.as_str()))
+                                .map(|(src, ms)| (src.clone(), ms.iter().collect()))
                                 .collect();
-                            let selected_idx = selected_motion_id
-                                .as_deref()
-                                .and_then(|id| motions.iter().position(|m| m.id == id));
-                            if let Some(clicked) = dashed_collapsible_chip_box(
-                                ui,
-                                &format!("context_motion_chips_{slot}_{pack_source}"),
-                                &items,
-                                selected_idx,
-                                pack_source,
-                                tokens,
-                            ) {
-                                let new_id = motions[clicked].id.clone();
-                                selected_motion_id = Some(new_id.clone());
+                        if render_grouped_motion_chips(
+                            ui,
+                            &format!("context_motion_chips_{slot}"),
+                            &context_refs,
+                            &mut selected_motion_id,
+                            None,
+                            tokens,
+                        ) {
+                            if let Some(new_id) = selected_motion_id.clone() {
                                 self.config.motion_bindings.insert(slot.to_owned(), new_id);
                                 self.dirty = true;
                             }
