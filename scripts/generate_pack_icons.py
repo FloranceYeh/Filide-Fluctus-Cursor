@@ -1,4 +1,5 @@
 """Generate matching rounded line-art multi-size .ico icons for .ffcpack, .ffmpack, and .ffapack."""
+import json
 import math
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -39,18 +40,54 @@ def rounded_poly(points, radii, steps=24):
     return out
 
 
+def _load_builtin_normal_cursor_pts():
+    pack_path = REPO_ASSETS / "packs" / "filide-cursor.ffcpack"
+    data = json.loads(pack_path.read_text(encoding="utf-8"))
+    cmds = data["cursors"]["light"]["normal"]["shapes"][0]["cmds"]
+    pts = []
+    curr = (0.0, 0.0)
+    steps = 28
+    for cmd in cmds:
+        op = cmd["op"]
+        if op == "M":
+            curr = (float(cmd["p"][0]), float(cmd["p"][1]))
+            pts.append(curr)
+        elif op == "L":
+            nxt = (float(cmd["p"][0]), float(cmd["p"][1]))
+            pts.append(nxt)
+            curr = nxt
+        elif op == "Q":
+            c = (float(cmd["c"][0]), float(cmd["c"][1]))
+            nxt = (float(cmd["p"][0]), float(cmd["p"][1]))
+            for s in range(1, steps + 1):
+                t = s / steps
+                mt = 1.0 - t
+                x = mt * mt * curr[0] + 2 * mt * t * c[0] + t * t * nxt[0]
+                y = mt * mt * curr[1] + 2 * mt * t * c[1] + t * t * nxt[1]
+                pts.append((x, y))
+            curr = nxt
+        elif op == "Z":
+            break
+    xs = [x for x, _ in pts]
+    ys = [y for _, y in pts]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    mid_x = (min_x + max_x) * 0.5
+    mid_y = (min_y + max_y) * 0.5
+    norm_span = max(max_x - min_x, max_y - min_y)
+    return [((x - mid_x) / norm_span, (y - mid_y) / norm_span) for x, y in pts]
+
+
+_NORMAL_CURSOR_UNIT_PTS = _load_builtin_normal_cursor_pts()
+
+
 def filide_cursor_pts(cx, cy, scale, angle_deg=0.0):
-    raw = [
-        (-0.34, -0.45),
-        (0.36, -0.02),
-        (0.20, 0.41),
-        (-0.34, 0.34),
-    ]
-    radii = [0.14, 0.16, 0.16, 0.15]
-    pts = rounded_poly(raw, radii, steps=28)
     rad = math.radians(angle_deg)
     ca, sa = math.cos(rad), math.sin(rad)
-    return [(cx + (x * ca - y * sa) * scale, cy + (x * sa + y * ca) * scale) for x, y in pts]
+    return [
+        (cx + (x * ca - y * sa) * scale, cy + (x * sa + y * ca) * scale)
+        for x, y in _NORMAL_CURSOR_UNIT_PTS
+    ]
 
 
 def smooth_closed_stroke(draw: ImageDraw.ImageDraw, pts, color, width):
