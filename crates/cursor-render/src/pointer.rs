@@ -14,6 +14,7 @@ pub struct PointerAnimator {
     clicks: Vec<ClickEffect>,
     overlays: Vec<ActiveOverlay>,
     emitters: Vec<ActiveEmitter>,
+    part_samples: Vec<(String, cursor_core::PartSample)>,
     inertia: VisualInertia,
     heading_angle: f32,
     heading_vel: f32,
@@ -321,6 +322,7 @@ impl PointerAnimator {
         frame.motion_style = effective_move_style;
         frame.heading_angle = self.heading_angle;
         frame.velocity_angle = self.movement.velocity_angle().or(self.last_velocity_angle);
+        self.part_samples.clear();
         let scroll_motion = config
             .effective_motion_id("scroll")
             .and_then(|id| registry.get(id));
@@ -351,7 +353,8 @@ impl PointerAnimator {
                     && m.operator.is_none()
                     && (!m.channels.is_empty()
                         || !m.overlay_paths.is_empty()
-                        || !m.emitters.is_empty())
+                        || !m.emitters.is_empty()
+                        || !m.part_tracks.is_empty())
             }) {
                 if snap.wheel_delta != 0 {
                     self.scroll_origin = snap.position;
@@ -386,6 +389,9 @@ impl PointerAnimator {
                         sign,
                         None,
                     );
+                    if !motion.part_tracks.is_empty() {
+                        self.part_samples.extend(motion.sample_all_parts(u));
+                    }
                     frame.apply_sample(sample, motion.pivot);
                 }
             } else {
@@ -410,6 +416,10 @@ impl PointerAnimator {
                 1.0,
                 ctx.loop_time,
             );
+            if !ctx.motion.part_tracks.is_empty() {
+                self.part_samples
+                    .extend(ctx.motion.sample_all_parts(ctx.progress));
+            }
             frame.apply_sample(ctx.sample, ctx.pivot);
         }
         let active = context_active
@@ -430,6 +440,7 @@ impl PointerAnimator {
             || self.heading_vel.abs() > 0.02;
         frame.trail = self.movement.trail();
         frame.clicks = &self.clicks;
+        frame.part_samples = &self.part_samples;
         (frame, active)
     }
 
@@ -581,6 +592,9 @@ impl PointerAnimator {
                     push_motion_effects(
                         overlays, emitters, motion, sample, offset, u, 1.0, 1.0, None,
                     );
+                    if !motion.part_tracks.is_empty() {
+                        self.part_samples.extend(motion.sample_all_parts(u));
+                    }
                     frame.apply_sample(sample, motion.pivot);
                 }
             }

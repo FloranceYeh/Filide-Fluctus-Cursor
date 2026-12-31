@@ -1567,3 +1567,110 @@ fn dirty_rect_clear_leaves_no_stale_pixels_after_large_effects() -> Result<(), R
     }
     Ok(())
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn part_sample_moves_only_tagged_shape() {
+    let raw = r#"{
+        "schema_version": 1,
+        "name": "Part Test Pack",
+        "version": "1.0.0",
+        "canvas_size": 32.0,
+        "palette": {
+            "supports_seed": false,
+            "default_seed": [5, 150, 105],
+            "tokens": {
+                "body": { "mode": "fixed", "color": [20, 220, 40] },
+                "badge": { "mode": "fixed", "color": [240, 40, 40] }
+            }
+        },
+        "cursors": {
+            "light": {
+                "normal": {
+                    "hotspot": [16.0, 16.0],
+                    "center": [16.0, 16.0],
+                    "radial": false,
+                    "shapes": [
+                        {
+                            "part": "body",
+                            "fill": "body",
+                            "stroke_width": 0.0,
+                            "recolorable": false,
+                            "cmds": [
+                                { "op": "M", "p": [4.0, 4.0] },
+                                { "op": "L", "p": [10.0, 4.0] },
+                                { "op": "L", "p": [10.0, 10.0] },
+                                { "op": "L", "p": [4.0, 10.0] },
+                                { "op": "Z" }
+                            ]
+                        },
+                        {
+                            "part": "badge",
+                            "fill": "badge",
+                            "stroke_width": 0.0,
+                            "recolorable": false,
+                            "cmds": [
+                                { "op": "M", "p": [18.0, 18.0] },
+                                { "op": "L", "p": [24.0, 18.0] },
+                                { "op": "L", "p": [24.0, 24.0] },
+                                { "op": "L", "p": [18.0, 24.0] },
+                                { "op": "Z" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            "dark": {}
+        }
+    }"#;
+    let pack = cursor_core::CursorPack::from_json_str(raw).expect("valid pack");
+    let mut renderer = RigVectorRenderer::new(128, 128, ThemeVariant::Light).expect("renderer");
+    renderer.set_pack(pack);
+    renderer
+        .render_frame(CursorKind::Normal, &FrameTransform::default())
+        .expect("render base");
+    let base = renderer.frame_pixels().to_vec();
+    let shifted_parts = [(
+        "badge".to_owned(),
+        cursor_core::PartSample {
+            translate_x: 0.0,
+            translate_y: -8.0,
+            ..Default::default()
+        },
+    )];
+    renderer
+        .render_frame(
+            CursorKind::Normal,
+            &FrameTransform {
+                part_samples: &shifted_parts,
+                ..Default::default()
+            },
+        )
+        .expect("render moved");
+    let moved = renderer.frame_pixels().to_vec();
+
+    let count_red = |buf: &[u8]| {
+        buf.chunks_exact(4)
+            .filter(|px| px[3] > 200 && px[0] > 180 && px[1] < 80)
+            .count()
+    };
+    let count_green = |buf: &[u8]| {
+        buf.chunks_exact(4)
+            .filter(|px| px[3] > 200 && px[1] > 180 && px[0] < 80)
+            .count()
+    };
+    assert_eq!(count_green(&base), count_green(&moved));
+    assert!(count_red(&base) > 0 && count_red(&moved) > 0);
+    assert_ne!(base, moved);
+    let body_diff = base
+        .chunks_exact(4)
+        .zip(moved.chunks_exact(4))
+        .enumerate()
+        .filter(|(i, (a, b))| {
+            let x = i % 128;
+            let y = i / 128;
+            x < 64 && y < 64 && a != b
+        })
+        .count();
+    assert_eq!(body_diff, 0);
+}

@@ -45,6 +45,7 @@ pub struct FrameTransform<'a> {
     pub clicks: &'a [ClickEffect],
     pub overlays: &'a [ActiveOverlay],
     pub emitters: &'a [ActiveEmitter],
+    pub part_samples: &'a [(String, cursor_core::PartSample)],
     pub rig_offsets: cursor_core::RigOffsets,
     pub source_offsets: cursor_core::RigOffsets,
     /// Hotspot displacement from the frame center, in logical animation units.
@@ -171,6 +172,19 @@ impl FrameTransform<'_> {
     }
 }
 
+impl FrameTransform<'_> {
+    /// Combines all active [`cursor_core::PartSample`] deltas matching `part`.
+    pub fn part_sample(&self, part: &str) -> cursor_core::PartSample {
+        let mut combined = cursor_core::PartSample::default();
+        for (name, sample) in self.part_samples {
+            if name == part {
+                combined.combine(*sample);
+            }
+        }
+        combined
+    }
+}
+
 impl Default for FrameTransform<'_> {
     fn default() -> Self {
         Self {
@@ -179,6 +193,7 @@ impl Default for FrameTransform<'_> {
             clicks: &[],
             overlays: &[],
             emitters: &[],
+            part_samples: &[],
             rig_offsets: Default::default(),
             source_offsets: Default::default(),
             hotspot: Vec2::ZERO,

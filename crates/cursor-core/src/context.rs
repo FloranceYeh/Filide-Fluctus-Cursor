@@ -38,7 +38,8 @@ impl ContextPlayer {
                     && motion.operator.is_none()
                     && (!motion.channels.is_empty()
                         || !motion.overlay_paths.is_empty()
-                        || !motion.emitters.is_empty()))
+                        || !motion.emitters.is_empty()
+                        || !motion.part_tracks.is_empty()))
                 .then(|| {
                     (
                         slot,

@@ -68,6 +68,8 @@ fn rect_cursor(pts: [[f32; 2]; 4], explicit_axis: Option<[f32; 2]>) -> PackCurso
             recolorable: true,
             dash: None,
             invert: InvertTarget::None,
+            part: None,
+            pivot: None,
         }],
         cached_rig: OnceLock::new(),
     }
