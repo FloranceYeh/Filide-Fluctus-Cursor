@@ -440,13 +440,17 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
         }
         let late_latch = timings.measure("render", || {
             renderer.sync_active_attachments(&config, motion.kind, None);
-            let frame = scene.step(
+            let sig_interest = renderer.required_attachment_signals();
+            let (sig_snapshot, _sig_changed) =
+                signal_poller.poll_if_needed(sig_interest, timestamp);
+            let mut frame = scene.step(
                 &motion,
                 elapsed.as_secs_f32(),
                 &config,
                 &motion_registry,
                 &renderer,
             );
+            frame.transform.signals = (!sig_interest.is_empty()).then_some(sig_snapshot);
             let logical_edge = sizer.update_for_frame(
                 timestamp,
                 &frame.transform,

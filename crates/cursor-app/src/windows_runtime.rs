@@ -304,6 +304,7 @@ pub struct AppRuntime {
     extended_hider: SystemCursorHider,
     timer: HighResTimerGuard,
     pacer: FramePacer,
+    signal_poller: cursor_platform::LazySignalPoller<cursor_platform_win::signals::WinSystemSignalSource>,
     display_refresh: cursor_platform_win::refresh::DisplayRefresh,
     active_period: Duration,
     output_period: Duration,
@@ -444,6 +445,9 @@ impl AppRuntime {
             extended_hider: SystemCursorHider::new(),
             timer: HighResTimerGuard::default(),
             pacer,
+            signal_poller: cursor_platform::LazySignalPoller::new(
+                cursor_platform_win::signals::WinSystemSignalSource::new(),
+            ),
             display_refresh: Default::default(),
             active_period: Duration::from_secs_f64(1.0 / 60.0),
             output_period: Duration::from_secs_f64(1.0 / 60.0),
@@ -1044,14 +1048,19 @@ impl AppRuntime {
 
         self.renderer
             .sync_active_attachments(&self.config, motion.kind, None);
-        let scene_frame = self.scene.step(
+        let sig_interest = self.renderer.required_attachment_signals();
+        let (sig_snapshot, sig_changed) = self
+            .signal_poller
+            .poll_if_needed(sig_interest, Instant::now());
+        let mut scene_frame = self.scene.step(
             &motion,
             dt,
             &self.config,
             &self.motion_registry,
             &self.renderer,
         );
-        let has_activity = mode_changed || scene_frame.active;
+        scene_frame.transform.signals = (!sig_interest.is_empty()).then_some(sig_snapshot);
+        let has_activity = mode_changed || scene_frame.active || sig_changed;
 
         let pace = self
             .pacer
