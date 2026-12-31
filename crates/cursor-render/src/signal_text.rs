@@ -188,12 +188,12 @@ fn rasterize_pill_text(
         return None;
     }
 
-    let pad_x = padding_px.max(0.0);
-    let pad_y = (padding_px * 0.85).max(0.0);
-    let ink_w = (max_x - min_x).max(1.0);
-    let ink_h = (max_y - min_y).max(1.0);
-    let total_w = (ink_w + pad_x * 2.0).ceil().max(1.0) as u32;
-    let total_h = (ink_h + pad_y * 2.0).ceil().max(1.0) as u32;
+    let pad_x = padding_px.max(0.0).round();
+    let pad_y = (padding_px * 0.85).max(0.0).round();
+    let ink_w = (max_x - min_x).ceil().max(1.0);
+    let ink_h = (max_y - min_y).ceil().max(1.0);
+    let total_w = (ink_w + pad_x * 2.0).max(1.0) as u32;
+    let total_h = (ink_h + pad_y * 2.0).max(1.0) as u32;
 
     let mut pixmap = Pixmap::new(total_w, total_h)?;
     if let Some([r, g, b, a]) = bg {
@@ -207,8 +207,8 @@ fn rasterize_pill_text(
         }
     }
 
-    let shift_x = pad_x - min_x;
-    let shift_y = (total_h as f32 - ink_h) * 0.5 - min_y;
+    let shift_x = (pad_x - min_x).round();
+    let shift_y = ((total_h as f32 - ink_h) * 0.5 - min_y).round();
     let fg_rgb = [fg[0], fg[1], fg[2]];
     let fg_opacity = f32::from(fg[3]) / 255.0;
     let width = pixmap.width() as i32;

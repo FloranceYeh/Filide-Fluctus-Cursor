@@ -410,14 +410,16 @@ impl RigVectorRenderer {
                             rad_px,
                             text_spec.bold,
                         ) {
-                            let tx = resolved.position.x + text_spec.offset[0] * att_scale
-                                - pm.width() as f32 * 0.5;
-                            let ty = resolved.position.y + text_spec.offset[1] * att_scale
-                                - pm.height() as f32 * 0.5;
+                            let tx = (resolved.position.x + text_spec.offset[0] * att_scale
+                                - pm.width() as f32 * 0.5)
+                                .round();
+                            let ty = (resolved.position.y + text_spec.offset[1] * att_scale
+                                - pm.height() as f32 * 0.5)
+                                .round();
                             let paint = tiny_skia::PixmapPaint {
                                 opacity: att_transform.opacity.clamp(0.0, 1.0),
                                 blend_mode: tiny_skia::BlendMode::SourceOver,
-                                quality: tiny_skia::FilterQuality::Bilinear,
+                                quality: tiny_skia::FilterQuality::Nearest,
                             };
                             target.draw_pixmap(
                                 0,
