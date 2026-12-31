@@ -26,7 +26,7 @@ pub(crate) fn field_label(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
     );
 }
 
-pub(crate) fn animation_header(ui: &mut egui::Ui, title: &str, subtitle: &str, tokens: Md3Tokens) {
+pub(crate) fn section_caption(ui: &mut egui::Ui, title: &str, subtitle: &str, tokens: Md3Tokens) {
     ui.horizontal_wrapped(|ui| {
         ui.label(
             egui::RichText::new(title)
@@ -43,16 +43,6 @@ pub(crate) fn animation_header(ui: &mut egui::Ui, title: &str, subtitle: &str, t
         }
     });
     ui.add_space(4.0);
-}
-
-pub(crate) fn section_caption(ui: &mut egui::Ui, text: &str, tokens: Md3Tokens) {
-    ui.label(
-        egui::RichText::new(text)
-            .size(12.0)
-            .family(semibold_family())
-            .color(tokens.primary),
-    );
-    ui.add_space(6.0);
 }
 
 pub(crate) fn sub_tab_bar<T: Copy + PartialEq>(
@@ -602,7 +592,7 @@ pub(crate) fn button_anim_card(
 ) -> bool {
     let mut changed = false;
     md3_card(ui, tokens, |ui| {
-        animation_header(ui, title, subtitle, tokens);
+        section_caption(ui, title, subtitle, tokens);
         let feedback = &mut config.click_feedback;
         let (action, curve, strength, default_action) = match slot_key {
             "click_middle" => (

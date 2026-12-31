@@ -23,7 +23,7 @@ impl SettingsApp {
         let capabilities = self.services.capabilities();
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "主题与显示", tokens);
+            section_caption(ui, "主题与显示", "", tokens);
             field_label(ui, "主题模式", tokens);
             ui.horizontal(|ui| {
                 for (variant, label) in [
@@ -156,7 +156,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "光标包", tokens);
+            section_caption(ui, "光标包", "", tokens);
             ui.horizontal(|ui| {
                 field_label(ui, "光标包 (.ffcpack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -514,7 +514,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "动效包", tokens);
+            section_caption(ui, "动效包", "", tokens);
             let mut apply_preset_path: Option<std::path::PathBuf> = None;
             let top_preset_entry = self
                 .config
@@ -804,7 +804,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "挂件包", tokens);
+            section_caption(ui, "挂件包", "", tokens);
             ui.horizontal(|ui| {
                 field_label(ui, "挂件包 (.ffapack)", tokens);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

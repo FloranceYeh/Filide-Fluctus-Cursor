@@ -268,7 +268,7 @@ impl SettingsApp {
 
     fn render_macos_custom_mappings(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "采集与导入导出", tokens);
+            section_caption(ui, "采集与导入导出", "", tokens);
             ui.horizontal_wrapped(|ui| {
                 let countdown_label = match self.mac_capture_mode {
                     Some(MacCaptureMode::Countdown { deadline }) => format!(
@@ -441,7 +441,7 @@ impl SettingsApp {
 
     fn render_macos_builtin_mappings(&self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "内置指纹", tokens);
+            section_caption(ui, "内置指纹", "", tokens);
             ui.add(egui::Label::new(egui::RichText::new("macOS 标准光标通过 AppKit 系统模板识别；这些规则随程序提供，不能在此编辑。第三方特殊光标请在「自定义规则」中采集。").size(11.5).color(tokens.on_surface_variant)).wrap());
         });
         ui.add_space(10.0);

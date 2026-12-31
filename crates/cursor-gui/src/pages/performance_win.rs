@@ -11,7 +11,7 @@ use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 impl SettingsApp {
     pub(crate) fn render_windows_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "避让", tokens);
+            section_caption(ui, "避让", "", tokens);
             if md3_switch_row(
                 ui,
                 "全屏游戏/视频自动避让",
@@ -35,7 +35,7 @@ impl SettingsApp {
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
-                section_caption(ui, "原生回退窗口类名", tokens);
+                section_caption(ui, "原生回退窗口类名", "", tokens);
                 let has_overrides = !self.config.extra_protected_shell_classes.is_empty()
                     || !self.config.disabled_protected_shell_classes.is_empty();
                 if has_overrides {
@@ -173,7 +173,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "系统集成", tokens);
+            section_caption(ui, "系统集成", "", tokens);
             if md3_switch_row(
                 ui,
                 "开机时启动",
@@ -297,7 +297,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "全局快捷键", tokens);
+            section_caption(ui, "全局快捷键", "", tokens);
             hotkey_row(
                 ui,
                 "打开设置界面 (GUI)",
@@ -380,7 +380,7 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "权限", tokens);
+            section_caption(ui, "权限", "", tokens);
             let is_elevated = cursor_platform_win::elevation::is_current_process_elevated();
             let mut elevate_checked = is_elevated;
             let elevate_subtitle = if is_elevated {

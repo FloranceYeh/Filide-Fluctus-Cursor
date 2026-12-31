@@ -6,10 +6,10 @@ use eframe::egui;
 
 use crate::md3_theme::{md3_card, md3_switch_row, Md3Tokens};
 use crate::widgets::{
-    animation_header, chip_button, cursor_kind_label, dashed_collapsible_chip_box,
-    dashed_collapsible_multi_chip_box, field_label, group_motions_by_source,
-    outlined_action_button, page_heading, render_grouped_motion_chips, render_motion_params,
-    slider_label, sub_tab_bar, sub_tab_bar_compact, MultiChipItem,
+    chip_button, cursor_kind_label, dashed_collapsible_chip_box, dashed_collapsible_multi_chip_box,
+    field_label, group_motions_by_source, outlined_action_button, page_heading,
+    render_grouped_motion_chips, render_motion_params, section_caption, slider_label, sub_tab_bar,
+    sub_tab_bar_compact, MultiChipItem,
 };
 use crate::{
     AttachmentMotionTab, AttachmentPageTab, ButtonEventSubTab, ContextStateTab, SettingsApp,
@@ -204,7 +204,7 @@ impl SettingsApp {
 
         // Card 1: Mount & geometry settings (full width, no preview card)
         md3_card(ui, tokens, |ui| {
-            animation_header(
+            section_caption(
                 ui,
                 "挂件位置与属性",
                 "设置锚点、偏移、旋转、定位空间与层级",
@@ -486,7 +486,7 @@ impl SettingsApp {
 
         // Card 2: Event-driven motion bindings mirroring 事件动画 (buttons.rs)
         md3_card(ui, tokens, |ui| {
-            animation_header(
+            section_caption(
                 ui,
                 "挂件动效",
                 "复用主光标动效系统（切换动画统一在「应用」标签页配置）",
@@ -683,7 +683,7 @@ impl SettingsApp {
         let mut changed = false;
 
         md3_card(ui, tokens, |ui| {
-            animation_header(
+            section_caption(
                 ui,
                 "选择要应用的配置",
                 "先选中一套配置，再直接点击下方标签即可启用或取消；已被其他配置占用的标签会置灰",
@@ -702,7 +702,7 @@ impl SettingsApp {
         ui.add_space(12.0);
 
         md3_card(ui, tokens, |ui| {
-            animation_header(
+            section_caption(
                 ui,
                 "应用到光标与指纹",
                 "点击标签直接启用/取消当前配置；已被其他配置选中的标签无法重复选择",
@@ -934,7 +934,7 @@ impl SettingsApp {
         ui.add_space(12.0);
 
         md3_card(ui, tokens, |ui| {
-            animation_header(
+            section_caption(
                 ui,
                 "挂件切换动画",
                 "在不同挂件配置之间切换时统一使用此过渡动画，避免两边配置冲突",
