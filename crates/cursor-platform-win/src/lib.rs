@@ -18,6 +18,8 @@ pub mod remote;
 #[cfg(windows)]
 pub mod services;
 pub mod shell_guard;
+#[cfg(windows)]
+pub mod signals;
 pub mod single_instance;
 pub mod system_cursor;
 pub mod timer;

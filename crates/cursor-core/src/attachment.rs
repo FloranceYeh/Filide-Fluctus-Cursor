@@ -4,7 +4,10 @@ use std::path::Path;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::{CursorKind, CursorRig, PackCursor, PackPalette};
+use crate::{
+    AttachmentSignalConfig, CursorKind, CursorRig, MountSignalDelta, PackCursor, PackPalette,
+    SignalInterest, SystemSignalSnapshot,
+};
 
 pub const ATTACHMENT_PACK_FORMAT_VERSION: u32 = 1;
 
@@ -115,6 +118,9 @@ pub struct AttachmentDef {
     pub mount: AttachmentMount,
     /// Reuses `PackCursor` directly for vector shapes, hotspot, rig anchors, and palette tokens.
     pub cursor: PackCursor,
+    /// Optional declarative system-signal visibility, bindings, and cached text badge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signals: Option<AttachmentSignalConfig>,
 }
 
 impl AttachmentDef {
@@ -131,11 +137,18 @@ impl AttachmentDef {
             return Err("attachment id must not be empty".to_owned());
         }
         self.mount.validate(&self.id)?;
-        if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() {
+        let has_signal_text = self
+            .signals
+            .as_ref()
+            .is_some_and(AttachmentSignalConfig::has_text);
+        if self.cursor.bitmap.is_none() && self.cursor.shapes.is_empty() && !has_signal_text {
             return Err(format!(
-                "attachment '{}' must define at least one shape or a bitmap",
+                "attachment '{}' must define at least one shape, a bitmap, or a signal text overlay",
                 self.id
             ));
+        }
+        if let Some(signals) = &self.signals {
+            signals.validate(&self.id)?;
         }
         Ok(())
     }
@@ -277,6 +290,60 @@ pub struct ResolvedAttachment {
     pub motion_bindings: BTreeMap<String, String>,
     pub cursor: PackCursor,
     pub palette: PackPalette,
+    pub signals: Option<AttachmentSignalConfig>,
+}
+
+impl ResolvedAttachment {
+    #[must_use]
+    pub fn required_signals(&self) -> SignalInterest {
+        self.signals
+            .as_ref()
+            .map_or(SignalInterest::NONE, AttachmentSignalConfig::interest)
+    }
+
+    #[must_use]
+    pub fn is_visible_for(&self, snapshot: Option<&SystemSignalSnapshot>) -> bool {
+        let Some(signals) = &self.signals else {
+            return true;
+        };
+        if signals.when.is_none() {
+            return true;
+        }
+        snapshot.is_some_and(|snap| signals.is_visible(snap))
+    }
+
+    #[must_use]
+    pub fn evaluate_mount_delta(
+        &self,
+        snapshot: Option<&SystemSignalSnapshot>,
+    ) -> MountSignalDelta {
+        match (&self.signals, snapshot) {
+            (Some(signals), Some(snap)) => signals.evaluate_mount_delta(snap),
+            _ => MountSignalDelta::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn evaluate_part_samples(
+        &self,
+        snapshot: Option<&SystemSignalSnapshot>,
+    ) -> Vec<(String, crate::PartSample)> {
+        match (&self.signals, snapshot) {
+            (Some(signals), Some(snap)) => signals.evaluate_part_samples(snap),
+            _ => Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn evaluate_motion_sample(
+        &self,
+        snapshot: Option<&SystemSignalSnapshot>,
+    ) -> crate::MotionSample {
+        match (&self.signals, snapshot) {
+            (Some(signals), Some(snap)) => signals.evaluate_motion_sample(snap),
+            _ => crate::MotionSample::default(),
+        }
+    }
 }
 
 /// Canonical assignment key for a `CursorKind` inside `Config::attachment_assignments`.
@@ -369,6 +436,7 @@ pub fn resolve_attachments_for_cursor(
                     motion_bindings: bindings,
                     cursor: def.cursor.clone(),
                     palette: pack.palette.clone(),
+                    signals: def.signals.clone(),
                 });
                 break;
             }
@@ -437,14 +505,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sample_cat_ears_pack_is_valid() -> Result<(), String> {
+    fn sample_system_hud_pack_is_valid() -> Result<(), String> {
         let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/cat-ears.ffapack");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/system-hud.ffapack");
         let pack = AttachmentPack::from_file(&path)?;
-        assert_eq!(pack.name, "Cat Ears");
-        assert_eq!(pack.attachments.len(), 1);
-        assert_eq!(pack.attachments[0].id, "floating_cat_ears");
-        assert_eq!(pack.attachments[0].cursor.shapes.len(), 4);
+        assert_eq!(pack.name, "System HUD");
+        assert_eq!(pack.attachments.len(), 6);
+        let ids: Vec<&str> = pack.attachments.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "analog_clock",
+                "digital_clock",
+                "ime_badge",
+                "battery_hud",
+                "perf_cpu",
+                "perf_mem"
+            ]
+        );
+        let interest = pack
+            .attachments
+            .iter()
+            .filter_map(|a| a.signals.as_ref())
+            .fold(SignalInterest::NONE, |acc, s| acc.union(s.interest()));
+        assert_eq!(interest, SignalInterest::ALL);
         Ok(())
     }
 

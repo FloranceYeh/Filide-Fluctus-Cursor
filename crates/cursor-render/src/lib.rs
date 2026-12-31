@@ -10,6 +10,7 @@ pub use scene::{SceneAnimator, SceneFrame};
 pub mod fx_layer;
 pub mod overlay_surface;
 pub mod rig_renderer;
+pub mod signal_text;
 pub mod transform;
 
 pub use budget::{
@@ -26,6 +27,7 @@ pub use overlay_surface::{
 };
 pub use pointer::PointerAnimator;
 pub use rig_renderer::{PackCoverageSnapshot, PackLayerCoverage, RigVectorRenderer};
+pub use signal_text::SignalTextCache;
 pub use transform::{AttachmentMotionFrame, FrameTransform};
 
 use cursor_core::CursorKind;

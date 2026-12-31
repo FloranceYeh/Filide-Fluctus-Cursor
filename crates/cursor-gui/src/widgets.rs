@@ -165,6 +165,16 @@ pub(crate) fn chip_button(
     label: &str,
     tokens: Md3Tokens,
 ) -> egui::Response {
+    chip_button_enabled(ui, selected, true, label, tokens)
+}
+
+pub(crate) fn chip_button_enabled(
+    ui: &mut egui::Ui,
+    selected: bool,
+    enabled: bool,
+    label: &str,
+    tokens: Md3Tokens,
+) -> egui::Response {
     let fill = if selected {
         tokens.primary
     } else {
@@ -180,7 +190,8 @@ pub(crate) fn chip_button(
     } else {
         Stroke::new(1.0_f32, tokens.outline_variant)
     };
-    ui.add(
+    ui.add_enabled(
+        enabled,
         egui::Button::new(egui::RichText::new(label).size(12.5).color(fg))
             .fill(fill)
             .stroke(stroke)
@@ -949,7 +960,100 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
     corner_label: &str,
     tokens: Md3Tokens,
 ) -> Option<T> {
-    let mut clicked_item = None;
+    let chip_items: Vec<MultiChipItem<'_>> = items
+        .iter()
+        .map(|&(value, label)| MultiChipItem {
+            label,
+            selected: selected == Some(value),
+            enabled: true,
+            disabled_hint: None,
+        })
+        .collect();
+    let (clicked_idx, _) =
+        dashed_collapsible_multi_chip_box(ui, id_salt, &chip_items, corner_label, tokens);
+    clicked_idx.map(|idx| items[idx].0)
+}
+
+pub(crate) fn pack_chip_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    label: &str,
+    colors: crate::md3_theme::PackBadgeColors,
+) -> egui::Response {
+    let (fill, text_color, stroke) = if selected {
+        (
+            colors.bg_active,
+            colors.fg_active,
+            Stroke::new(1.0_f32, colors.bg_active),
+        )
+    } else {
+        (colors.bg, colors.fg, Stroke::new(1.0_f32, colors.border))
+    };
+    let text = if selected {
+        egui::RichText::new(label)
+            .size(12.0)
+            .family(semibold_family())
+            .color(text_color)
+    } else {
+        egui::RichText::new(label).size(12.0).color(text_color)
+    };
+    let button = egui::Button::new(text)
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(CornerRadius::same(16))
+        .min_size(egui::vec2(0.0, 28.0));
+    ui.add(button)
+}
+
+/// Inline notice box used for compatibility warnings and hints. `severity` picks the
+/// error (warning) or neutral (hint) styling; the red-bordered warning matches the
+/// remote-control compatibility notice so important warnings look the same everywhere.
+/// `Hint` is only constructed inside the Windows-only performance page, so the enum
+/// must stay referenced on every platform to avoid dead-code warnings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeSeverity {
+    Warning,
+    Hint,
+}
+
+pub(crate) fn notice_box(
+    ui: &mut egui::Ui,
+    text: &str,
+    severity: NoticeSeverity,
+    tokens: Md3Tokens,
+) {
+    let (stroke_color, text_color) = match severity {
+        NoticeSeverity::Warning => (tokens.error, tokens.error),
+        NoticeSeverity::Hint => (tokens.outline_variant, tokens.on_surface_variant),
+    };
+    egui::Frame::new()
+        .fill(tokens.surface_container_high)
+        .stroke(Stroke::new(1.0_f32, stroke_color))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(text_color)).wrap());
+        });
+}
+
+pub(crate) struct MultiChipItem<'a> {
+    pub label: &'a str,
+    pub selected: bool,
+    pub enabled: bool,
+    pub disabled_hint: Option<String>,
+}
+
+/// Dashed rounded-rectangle box with 2-row overflow collapse for multi-select toggle chips.
+/// Returns `(clicked_index, right_clicked_index)`.
+pub(crate) fn dashed_collapsible_multi_chip_box(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    items: &[MultiChipItem<'_>],
+    corner_label: &str,
+    tokens: Md3Tokens,
+) -> (Option<usize>, Option<usize>) {
+    let mut clicked_idx = None;
+    let mut right_clicked_idx = None;
     let expand_id = egui::Id::new(id_salt).with("expanded");
     let mut expanded = ui
         .ctx()
@@ -979,8 +1083,8 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
     let mut overflows = false;
     let mut row = 0usize;
     let mut row_x = 0.0_f32;
-    for (_, label) in items {
-        let chip_w = measure_chip(ui, label);
+    for item in items {
+        let chip_w = measure_chip(ui, item.label);
         let next_x = if row_x == 0.0 {
             chip_w
         } else {
@@ -998,15 +1102,15 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
         }
     }
 
-    // Pass 2: if overflowing and collapsed, pack items into 2 rows leaving exact room on row 2 for the toggle button.
+    // Pass 2: if overflowing and collapsed, pack items into strictly 2 rows leaving room on row 2 for the toggle button.
     let visible_count = if overflows && !expanded {
         let toggle_sample = format!("+ 展开 ({})", items.len());
         let toggle_w = measure_chip(ui, &toggle_sample) + 6.0;
         let mut r = 0usize;
         let mut rx = 0.0_f32;
         let mut count = 0usize;
-        for (_, label) in items {
-            let chip_w = measure_chip(ui, label);
+        for item in items {
+            let chip_w = measure_chip(ui, item.label);
             let next_x = if rx == 0.0 {
                 chip_w
             } else {
@@ -1041,16 +1145,26 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                for &(value, label) in items.iter().take(visible_count) {
-                    if chip_button(ui, selected == Some(value), label, tokens).clicked() {
-                        clicked_item = Some(value);
+                for (idx, item) in items.iter().enumerate().take(visible_count) {
+                    let resp =
+                        chip_button_enabled(ui, item.selected, item.enabled, item.label, tokens);
+                    let resp = if let Some(hint) = &item.disabled_hint {
+                        resp.on_disabled_hover_text(hint.clone())
+                    } else {
+                        resp
+                    };
+                    if resp.clicked() {
+                        clicked_idx = Some(idx);
+                    }
+                    if resp.secondary_clicked() {
+                        right_clicked_idx = Some(idx);
                     }
                 }
                 if overflows {
                     let toggle_text = if expanded {
                         "− 收起".to_owned()
                     } else {
-                        format!("+ 展开 ({})", items.len() - visible_count)
+                        format!("+ 展开 ({})", items.len().saturating_sub(visible_count))
                     };
                     let toggle_resp = ui.add(
                         egui::Button::new(
@@ -1129,67 +1243,5 @@ pub(crate) fn dashed_collapsible_chip_box_labeled<T: Copy + PartialEq>(
         painter.galley(badge_pos, galley, tokens.on_surface_variant);
     }
 
-    clicked_item
-}
-
-pub(crate) fn pack_chip_button(
-    ui: &mut egui::Ui,
-    selected: bool,
-    label: &str,
-    colors: crate::md3_theme::PackBadgeColors,
-) -> egui::Response {
-    let (fill, text_color, stroke) = if selected {
-        (
-            colors.bg_active,
-            colors.fg_active,
-            Stroke::new(1.0_f32, colors.bg_active),
-        )
-    } else {
-        (colors.bg, colors.fg, Stroke::new(1.0_f32, colors.border))
-    };
-    let text = if selected {
-        egui::RichText::new(label)
-            .size(12.0)
-            .family(semibold_family())
-            .color(text_color)
-    } else {
-        egui::RichText::new(label).size(12.0).color(text_color)
-    };
-    let button = egui::Button::new(text)
-        .fill(fill)
-        .stroke(stroke)
-        .corner_radius(CornerRadius::same(16))
-        .min_size(egui::vec2(0.0, 28.0));
-    ui.add(button)
-}
-
-/// Inline notice box used for compatibility warnings and hints. `severity` picks the
-/// error (warning) or neutral (hint) styling; the red-bordered warning matches the
-/// remote-control compatibility notice so important warnings look the same everywhere.
-/// `Hint` is only constructed inside the Windows-only performance page, so the enum
-/// must stay referenced on every platform to avoid dead-code warnings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoticeSeverity {
-    Warning,
-    Hint,
-}
-
-pub(crate) fn notice_box(
-    ui: &mut egui::Ui,
-    text: &str,
-    severity: NoticeSeverity,
-    tokens: Md3Tokens,
-) {
-    let (stroke_color, text_color) = match severity {
-        NoticeSeverity::Warning => (tokens.error, tokens.error),
-        NoticeSeverity::Hint => (tokens.outline_variant, tokens.on_surface_variant),
-    };
-    egui::Frame::new()
-        .fill(tokens.surface_container_high)
-        .stroke(Stroke::new(1.0_f32, stroke_color))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(text_color)).wrap());
-        });
+    (clicked_idx, right_clicked_idx)
 }

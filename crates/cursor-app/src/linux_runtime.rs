@@ -145,6 +145,9 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
     let mut scene = SceneAnimator::new(&config, &motion_registry);
     let mut motion_coordinates = MotionCoordinates::default();
     let mut pacer = FramePacer::new(config.idle_sleep_after_ms);
+    let mut signal_poller = cursor_platform::LazySignalPoller::new(
+        cursor_platform_linux::signals::LinuxSystemSignalSource::new(),
+    );
     let mut gate = PresentationGate::default();
     let coord_scale =
         CoordinateScale::new(scale).ok_or_else(|| anyhow::anyhow!("invalid X11 scale {scale}"))?;
@@ -207,8 +210,11 @@ pub fn run_x11(config_path: PathBuf, run_seconds: Option<u64>) -> Result<()> {
 
         let motion = motion_coordinates.normalize(&sample, coord_scale);
         renderer.sync_active_attachments(&config, motion.kind, None);
-        let frame = scene.step(&motion, dt, &config, &motion_registry, &renderer);
-        let pace = pacer.update(now_sec, frame.active, false);
+        let sig_interest = renderer.required_attachment_signals();
+        let (sig_snapshot, sig_changed) = signal_poller.poll_if_needed(sig_interest, now);
+        let mut frame = scene.step(&motion, dt, &config, &motion_registry, &renderer);
+        frame.transform.signals = (!sig_interest.is_empty()).then_some(sig_snapshot);
+        let pace = pacer.update(now_sec, frame.active || sig_changed, false);
         let period = config.active_frame_period(60.0);
         let update_period = config.active_update_period(60.0);
 

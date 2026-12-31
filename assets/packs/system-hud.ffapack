@@ -1,0 +1,895 @@
+{
+  "schema_version": 1,
+  "name": "System HUD",
+  "version": "1.3.0",
+  "author": "FloranceYeh",
+  "canvas_size": 32.0,
+  "palette": {
+    "supports_seed": true,
+    "default_seed": [
+      103,
+      80,
+      164
+    ],
+    "tokens": {
+      "surface": {
+        "mode": "neutral_tone",
+        "tone": 96
+      },
+      "outline": {
+        "mode": "primary_tone",
+        "tone": 24
+      },
+      "accent": {
+        "mode": "primary_tone",
+        "tone": 50
+      },
+      "on_accent": {
+        "mode": "fixed",
+        "color": [
+          255,
+          255,
+          255
+        ]
+      },
+      "en_bg": {
+        "mode": "fixed",
+        "color": [
+          71,
+          85,
+          105
+        ]
+      },
+      "caps_bg": {
+        "mode": "fixed",
+        "color": [
+          217,
+          119,
+          6
+        ]
+      },
+      "charging": {
+        "mode": "fixed",
+        "color": [
+          16,
+          185,
+          129
+        ]
+      },
+      "danger": {
+        "mode": "fixed",
+        "color": [
+          239,
+          68,
+          68
+        ]
+      },
+      "hud_bg": {
+        "mode": "fixed",
+        "color": [
+          24,
+          24,
+          34
+        ]
+      },
+      "perf_cpu_bg": {
+        "mode": "fixed",
+        "color": [
+          37,
+          99,
+          235
+        ]
+      },
+      "perf_mem_bg": {
+        "mode": "fixed",
+        "color": [
+          124,
+          58,
+          237
+        ]
+      }
+    }
+  },
+  "attachments": [
+    {
+      "id": "analog_clock",
+      "label": "迷你时钟",
+      "mount": {
+        "anchor": {
+          "kind": "hotspot"
+        },
+        "offset": [
+          20.0,
+          -4.0
+        ],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 0.95,
+        "layer": "behind"
+      },
+      "cursor": {
+        "hotspot": [
+          16.0,
+          16.0
+        ],
+        "center": [
+          16.0,
+          16.0
+        ],
+        "shapes": [
+          {
+            "part": "dial",
+            "fill": "surface",
+            "stroke": "outline",
+            "stroke_width": 1.4,
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  16.0,
+                  6.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  21.52,
+                  6.0
+                ],
+                "c2": [
+                  26.0,
+                  10.48
+                ],
+                "p": [
+                  26.0,
+                  16.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  26.0,
+                  21.52
+                ],
+                "c2": [
+                  21.52,
+                  26.0
+                ],
+                "p": [
+                  16.0,
+                  26.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  10.48,
+                  26.0
+                ],
+                "c2": [
+                  6.0,
+                  21.52
+                ],
+                "p": [
+                  6.0,
+                  16.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  6.0,
+                  10.48
+                ],
+                "c2": [
+                  10.48,
+                  6.0
+                ],
+                "p": [
+                  16.0,
+                  6.0
+                ]
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          },
+          {
+            "part": "hour_hand",
+            "pivot": [
+              16.0,
+              16.0
+            ],
+            "stroke": "outline",
+            "stroke_width": 1.65,
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  16.0,
+                  16.0
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  16.0,
+                  11.4
+                ]
+              }
+            ]
+          },
+          {
+            "part": "minute_hand",
+            "pivot": [
+              16.0,
+              16.0
+            ],
+            "stroke": "accent",
+            "stroke_width": 1.25,
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  16.0,
+                  16.0
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  16.0,
+                  8.8
+                ]
+              }
+            ]
+          },
+          {
+            "part": "second_hand",
+            "pivot": [
+              16.0,
+              16.0
+            ],
+            "stroke": "danger",
+            "stroke_width": 0.75,
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  16.0,
+                  16.8
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  16.0,
+                  8.0
+                ]
+              }
+            ]
+          },
+          {
+            "part": "center_cap",
+            "fill": "outline",
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  16.0,
+                  14.8
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  16.66,
+                  14.8
+                ],
+                "c2": [
+                  17.2,
+                  15.34
+                ],
+                "p": [
+                  17.2,
+                  16.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  17.2,
+                  16.66
+                ],
+                "c2": [
+                  16.66,
+                  17.2
+                ],
+                "p": [
+                  16.0,
+                  17.2
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  15.34,
+                  17.2
+                ],
+                "c2": [
+                  14.8,
+                  16.66
+                ],
+                "p": [
+                  14.8,
+                  16.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  14.8,
+                  15.34
+                ],
+                "c2": [
+                  15.34,
+                  14.8
+                ],
+                "p": [
+                  16.0,
+                  14.8
+                ]
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          }
+        ]
+      },
+      "signals": {
+        "bindings": [
+          {
+            "signal": "time.hour_12",
+            "part": "hour_hand",
+            "target": "rotation_deg",
+            "in_range": [
+              0.0,
+              1.0
+            ],
+            "out_range": [
+              0.0,
+              360.0
+            ],
+            "clamp": true
+          },
+          {
+            "signal": "time.minute",
+            "part": "minute_hand",
+            "target": "rotation_deg",
+            "in_range": [
+              0.0,
+              1.0
+            ],
+            "out_range": [
+              0.0,
+              360.0
+            ],
+            "clamp": true
+          },
+          {
+            "signal": "time.second",
+            "part": "second_hand",
+            "target": "rotation_deg",
+            "in_range": [
+              0.0,
+              1.0
+            ],
+            "out_range": [
+              0.0,
+              360.0
+            ],
+            "clamp": true
+          }
+        ],
+        "overlays": [
+          {
+            "shape": "arc",
+            "radius": 12.2,
+            "start_deg": -90.0,
+            "sweep_deg": 360.0,
+            "layer": "front",
+            "stroke_width": 1.15,
+            "track_opacity": 0.14,
+            "cap": "round",
+            "trim_start": 0.0,
+            "trim_end": 1.0,
+            "color": [
+              139,
+              92,
+              246
+            ],
+            "bindings": [
+              {
+                "channel": "trim_end",
+                "signal": "time.second_smooth",
+                "in_range": [
+                  0.0,
+                  1.0
+                ],
+                "out_range": [
+                  0.0,
+                  1.0
+                ],
+                "clamp": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "digital_clock",
+      "label": "数字时钟",
+      "mount": {
+        "anchor": {
+          "kind": "hotspot"
+        },
+        "offset": [
+          24.0,
+          -10.0
+        ],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 1.0,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [
+          16.0,
+          16.0
+        ],
+        "center": [
+          16.0,
+          16.0
+        ],
+        "shapes": []
+      },
+      "signals": {
+        "text": {
+          "template": "{time.HH:MM}",
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "size": 6.5,
+          "color": "on_accent",
+          "bg_color": "hud_bg",
+          "padding": 2.2,
+          "radius": 3.0,
+          "bold": false
+        }
+      }
+    },
+    {
+      "id": "ime_badge",
+      "label": "输入法状态",
+      "mount": {
+        "anchor": {
+          "kind": "hotspot"
+        },
+        "offset": [
+          16.0,
+          16.0
+        ],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 1.0,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [
+          16.0,
+          16.0
+        ],
+        "center": [
+          16.0,
+          16.0
+        ],
+        "shapes": []
+      },
+      "signals": {
+        "variants": [
+          {
+            "when": {
+              "op": "eq",
+              "signal": "ime.caps_lock",
+              "value": true
+            },
+            "text": {
+              "template": "A",
+              "offset": [
+                0.0,
+                0.0
+              ],
+              "size": 7.0,
+              "color": "on_accent",
+              "bg_color": "caps_bg",
+              "padding": 2.4,
+              "radius": 3.5,
+              "bold": true
+            }
+          },
+          {
+            "when": {
+              "op": "eq",
+              "signal": "ime.mode",
+              "value": "ascii"
+            },
+            "text": {
+              "template": "EN",
+              "offset": [
+                0.0,
+                0.0
+              ],
+              "size": 6.5,
+              "color": "on_accent",
+              "bg_color": "en_bg",
+              "padding": 2.2,
+              "radius": 3.2,
+              "bold": true
+            }
+          }
+        ],
+        "text": {
+          "template": "{ime.badge}",
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "size": 7.5,
+          "color": "on_accent",
+          "bg_color": "accent",
+          "padding": 2.4,
+          "radius": 3.5,
+          "bold": true
+        }
+      }
+    },
+    {
+      "id": "battery_hud",
+      "label": "电量状态",
+      "mount": {
+        "anchor": {
+          "kind": "hotspot"
+        },
+        "offset": [
+          24.0,
+          26.0
+        ],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 1.0,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [
+          16.0,
+          16.0
+        ],
+        "center": [
+          16.0,
+          16.0
+        ],
+        "shapes": [
+          {
+            "part": "charging_bolt",
+            "fill": "charging",
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  29.0,
+                  10.5
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  25.0,
+                  16.2
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  27.8,
+                  16.2
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  26.8,
+                  21.0
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  31.2,
+                  14.8
+                ]
+              },
+              {
+                "op": "L",
+                "p": [
+                  28.4,
+                  14.8
+                ]
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          },
+          {
+            "part": "low_dot",
+            "fill": "danger",
+            "cmds": [
+              {
+                "op": "M",
+                "p": [
+                  3.5,
+                  13.5
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  4.88,
+                  13.5
+                ],
+                "c2": [
+                  6.0,
+                  14.62
+                ],
+                "p": [
+                  6.0,
+                  16.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  6.0,
+                  17.38
+                ],
+                "c2": [
+                  4.88,
+                  18.5
+                ],
+                "p": [
+                  3.5,
+                  18.5
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  2.12,
+                  18.5
+                ],
+                "c2": [
+                  1.0,
+                  17.38
+                ],
+                "p": [
+                  1.0,
+                  16.0
+                ]
+              },
+              {
+                "op": "C",
+                "c1": [
+                  1.0,
+                  14.62
+                ],
+                "c2": [
+                  2.12,
+                  13.5
+                ],
+                "p": [
+                  3.5,
+                  13.5
+                ]
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          }
+        ]
+      },
+      "signals": {
+        "when": {
+          "op": "eq",
+          "signal": "battery.present",
+          "value": true
+        },
+        "part_rules": [
+          {
+            "part": "charging_bolt",
+            "when": {
+              "op": "eq",
+              "signal": "battery.charging",
+              "value": true
+            }
+          },
+          {
+            "part": "low_dot",
+            "when": {
+              "op": "lt",
+              "signal": "battery.percent",
+              "value": 0.2
+            }
+          }
+        ],
+        "text": {
+          "template": "{battery.percent}%",
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "size": 6.5,
+          "color": "on_accent",
+          "bg_color": "hud_bg",
+          "padding": 2.2,
+          "radius": 3.0,
+          "bold": false
+        },
+        "overlays": [
+          {
+            "shape": "arc",
+            "radius": 13.5,
+            "start_deg": -90.0,
+            "sweep_deg": 360.0,
+            "layer": "behind",
+            "stroke_width": 1.8,
+            "track_opacity": 0.22,
+            "cap": "round",
+            "trim_start": 0.0,
+            "trim_end": 1.0,
+            "color": [
+              239,
+              68,
+              68
+            ],
+            "wave": {
+              "kind": "sine",
+              "amplitude": 1.35,
+              "frequency": 8.0,
+              "phase": 0.0
+            },
+            "wave_phase_speed": 2.2,
+            "bindings": [
+              {
+                "channel": "trim_end",
+                "signal": "battery.percent",
+                "in_range": [
+                  0.0,
+                  1.0
+                ],
+                "out_range": [
+                  0.0,
+                  1.0
+                ],
+                "clamp": true
+              },
+              {
+                "channel": "hue_shift_deg",
+                "signal": "battery.percent",
+                "in_range": [
+                  0.0,
+                  1.0
+                ],
+                "out_range": [
+                  0.0,
+                  145.0
+                ],
+                "clamp": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "perf_cpu",
+      "label": "CPU 占用",
+      "mount": {
+        "anchor": {
+          "kind": "hotspot"
+        },
+        "offset": [
+          24.0,
+          38.0
+        ],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 1.0,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [
+          16.0,
+          16.0
+        ],
+        "center": [
+          16.0,
+          16.0
+        ],
+        "shapes": []
+      },
+      "signals": {
+        "text": {
+          "template": "C{perf.cpu}%",
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "size": 6.2,
+          "color": "on_accent",
+          "bg_color": "perf_cpu_bg",
+          "padding": 2.2,
+          "radius": 3.0,
+          "bold": false
+        }
+      }
+    },
+    {
+      "id": "perf_mem",
+      "label": "内存占用",
+      "mount": {
+        "anchor": {
+          "kind": "hotspot"
+        },
+        "offset": [
+          24.0,
+          50.0
+        ],
+        "offset_space": "screen",
+        "follow_rotation": false,
+        "scale": 1.0,
+        "layer": "front"
+      },
+      "cursor": {
+        "hotspot": [
+          16.0,
+          16.0
+        ],
+        "center": [
+          16.0,
+          16.0
+        ],
+        "shapes": []
+      },
+      "signals": {
+        "text": {
+          "template": "M{perf.mem}%",
+          "offset": [
+            0.0,
+            0.0
+          ],
+          "size": 6.2,
+          "color": "on_accent",
+          "bg_color": "perf_mem_bg",
+          "padding": 2.2,
+          "radius": 3.0,
+          "bold": false
+        }
+      }
+    }
+  ]
+}

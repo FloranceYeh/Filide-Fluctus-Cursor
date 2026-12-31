@@ -5,6 +5,7 @@
 mod backend;
 pub mod config_store;
 mod paths;
+pub mod signals;
 pub use backend::{BackendDescriptor, BackendId, BackendStage};
 pub use config_store::{
     config_file_signature, load_config, load_config_with_signature,
@@ -13,6 +14,10 @@ pub use config_store::{
     ConfigStoreError,
 };
 pub use paths::{AppPaths, HostOs};
+pub use signals::{
+    cpu_usage_from_totals, parse_proc_meminfo_ratio, parse_proc_stat_cpu_totals,
+    utc_time_signal_from_system_time, LazySignalPoller, SignalPollIntervals, SystemSignalSource,
+};
 
 use cursor_core::{CursorKind, CursorSnapshot};
 use serde::{Deserialize, Serialize};

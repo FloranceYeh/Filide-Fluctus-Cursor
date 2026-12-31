@@ -16,6 +16,7 @@ pub mod policy;
 pub mod presentation;
 pub mod rig;
 pub mod scroll;
+pub mod signals;
 pub mod snapshot;
 pub mod spring;
 pub mod state;
@@ -62,6 +63,12 @@ pub use rig::{
     SecondaryRig,
 };
 pub use scroll::ScrollSpinner;
+pub use signals::{
+    AttachmentSignalConfig, BatterySignal, ImeMode, ImeSignal, MountSignalDelta, PartSignalRule,
+    PerfSignal, SignalBinding, SignalCondition, SignalInterest, SignalKey, SignalOverlayBinding,
+    SignalOverlaySpec, SignalStateVariant, SignalTarget, SignalTextOverlay, SignalValue,
+    SystemSignalSnapshot, TimeSignal,
+};
 pub use snapshot::{ButtonMask, CursorSnapshot};
 pub use spring::Spring1D;
 pub use state::CursorKind;

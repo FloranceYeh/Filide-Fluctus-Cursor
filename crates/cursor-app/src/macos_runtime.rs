@@ -346,6 +346,9 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
 
     let mut scene = SceneAnimator::new(&config, &motion_registry);
     let mut motion_coordinates = cursor_core::MotionCoordinates::default();
+    let mut signal_poller = cursor_platform::LazySignalPoller::new(
+        cursor_platform_macos::signals::MacosSystemSignalSource::new(),
+    );
     // Account for first-time AppKit event dispatch separately from animation.
     timings.measure("startup_pump", || presenter.pump_events());
     let start = Instant::now();
@@ -440,13 +443,16 @@ pub fn run(config_path: std::path::PathBuf, run_seconds: Option<u64>) -> Result<
         }
         let late_latch = timings.measure("render", || {
             renderer.sync_active_attachments(&config, motion.kind, None);
-            let frame = scene.step(
+            let sig_interest = renderer.required_attachment_signals();
+            let (sig_snapshot, _sig_changed) = signal_poller.poll_if_needed(sig_interest, now);
+            let mut frame = scene.step(
                 &motion,
                 elapsed.as_secs_f32(),
                 &config,
                 &motion_registry,
                 &renderer,
             );
+            frame.transform.signals = (!sig_interest.is_empty()).then_some(sig_snapshot);
             let logical_edge = sizer.update_for_frame(
                 timestamp,
                 &frame.transform,

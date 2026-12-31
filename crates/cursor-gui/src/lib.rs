@@ -580,7 +580,7 @@ impl SettingsApp {
             attachment_motion_tab: AttachmentMotionTab::Move,
             attachment_event_sub_tab: ButtonEventSubTab::Click,
             attachment_context_tab: ContextStateTab::Idle,
-            selected_attachment_profile_id: "cat_ears_default".to_owned(),
+            selected_attachment_profile_id: String::new(),
             selected_attachment_entry_idx: 0,
             attachment_packs_dirty: true,
             show_hotspot: false,

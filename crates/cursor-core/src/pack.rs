@@ -109,7 +109,7 @@ pub enum MaterialRole {
 }
 
 /// Either a named semantic token from `palette.tokens` or a raw `[r, g, b]` color literal.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ColorRef {
     Token(String),
