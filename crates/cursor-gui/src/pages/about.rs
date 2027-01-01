@@ -924,7 +924,11 @@ impl SettingsApp {
             ui.add_space(6.0);
             if md3_switch_row(
                 ui,
-                "打开设置时自动检查更新",
+                crate::i18n::tr(
+                    self.config.language,
+                    "打开设置时自动检查更新",
+                    "Auto-check for updates on launch",
+                ),
                 "仅向 GitHub Releases 查询最新稳定版本，不上传任何本地信息",
                 &mut self.config.auto_check_updates,
                 tokens,

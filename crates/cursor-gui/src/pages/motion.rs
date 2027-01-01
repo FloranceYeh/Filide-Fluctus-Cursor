@@ -17,10 +17,19 @@ impl SettingsApp {
         );
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "移动惯性", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "移动惯性", "Move Inertia"),
+                "",
+                tokens,
+            );
             if md3_switch_row(
                 ui,
-                "启用移动惯性动画",
+                crate::i18n::tr(
+                    self.config.language,
+                    "启用移动惯性动画",
+                    "Enable Move Inertia",
+                ),
                 "热点锚定不变，尾部按选定动效和曲线跟随",
                 &mut self.config.inertia.enabled,
                 tokens,
@@ -35,7 +44,11 @@ impl SettingsApp {
             }
 
             ui.add_space(10.0);
-            field_label(ui, "移动动画种类", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(self.config.language, "移动动画种类", "Motion Style"),
+                tokens,
+            );
             let move_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Move);
             let mut move_selected_id = self
                 .config
@@ -78,14 +91,26 @@ impl SettingsApp {
                             ui.add_enabled_ui(enabled, |ui| {
                                 self.dirty |= md3_switch_row(
                                     ui,
-                                    "自定义拖尾颜色",
+                                    crate::i18n::tr(
+                                        self.config.language,
+                                        "自定义拖尾颜色",
+                                        "Custom Trail Color",
+                                    ),
                                     "关闭时跟随主题色。仅影响尾迹，原点仍遵循光标反色设置。",
                                     &mut self.config.custom_comet_trail,
                                     tokens,
                                 );
                                 if self.config.custom_comet_trail {
                                     ui.horizontal(|ui| {
-                                        field_label(ui, "拖尾颜色", tokens);
+                                        field_label(
+                                            ui,
+                                            crate::i18n::tr(
+                                                self.config.language,
+                                                "拖尾颜色",
+                                                "Trail Color",
+                                            ),
+                                            tokens,
+                                        );
                                         let rgb = &mut self.config.comet_trail_color;
                                         self.dirty |= crate::seed_color_picker::show(ui, rgb);
                                         let [r, g, b] = *rgb;
@@ -102,7 +127,11 @@ impl SettingsApp {
                 ui.add_space(8.0);
                 if md3_switch_row(
                     ui,
-                    "转向跟随不自动回正",
+                    crate::i18n::tr(
+                        self.config.language,
+                        "转向跟随不自动回正",
+                        "Keep Heading Without Auto-Return",
+                    ),
                     "开启后停止移动时保持当前朝向，不再回转到正位",
                     &mut self.config.inertia.heading_hold,
                     tokens,
@@ -114,10 +143,19 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "回正与响应参数", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "回正与响应参数", "Return & Response"),
+                "",
+                tokens,
+            );
             if md3_switch_row(
                 ui,
-                "调整光标自动回正",
+                crate::i18n::tr(
+                    self.config.language,
+                    "调整光标自动回正",
+                    "Auto-Straighten Resize Cursors",
+                ),
                 "切换到横向/纵向/斜向四个调整光标时，自动平滑回正到标准角度",
                 &mut self.config.resize_auto_upright,
                 tokens,
@@ -127,7 +165,11 @@ impl SettingsApp {
             ui.add_space(6.0);
             if md3_switch_row(
                 ui,
-                "文本光标自动回正",
+                crate::i18n::tr(
+                    self.config.language,
+                    "文本光标自动回正",
+                    "Auto-Straighten Text Cursor",
+                ),
                 "切换到文本输入光标（I 型）时，自动平滑回正到竖直角度",
                 &mut self.config.text_auto_upright,
                 tokens,
@@ -157,14 +199,26 @@ impl SettingsApp {
                 curve_preview,
             );
             ui.add_space(10.0);
-            field_label(ui, "甩动强度 (0× ~ 5×)", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(
+                    self.config.language,
+                    "甩动强度 (0× ~ 5×)",
+                    "Swing Intensity (0× – 5×)",
+                ),
+                tokens,
+            );
             if ui
                 .add(egui::Slider::new(&mut self.config.inertia.strength, 0.0..=5.0).suffix("×"))
                 .changed()
             {
                 self.dirty = true;
             }
-            field_label(ui, "响应速度", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(self.config.language, "响应速度", "Responsiveness"),
+                tokens,
+            );
             if ui
                 .add(egui::Slider::new(
                     &mut self.config.inertia.response_speed,
@@ -174,7 +228,11 @@ impl SettingsApp {
             {
                 self.dirty = true;
             }
-            field_label(ui, "最大拖拽位移", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(self.config.language, "最大拖拽位移", "Max Drag Offset"),
+                tokens,
+            );
             if ui
                 .add(
                     egui::Slider::new(&mut self.config.inertia.max_drag_px, 2.0..=24.0)

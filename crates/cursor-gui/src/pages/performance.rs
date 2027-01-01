@@ -117,12 +117,21 @@ impl SettingsApp {
             ui.add_space(10.0);
         }
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "性能", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "性能", "Performance"),
+                "",
+                tokens,
+            );
             let mut follow = self.config.follows_display_refresh();
             if !macos_runtime
                 && md3_switch_row(
                     ui,
-                    "跟随显示器刷新率",
+                    crate::i18n::tr(
+                        self.config.language,
+                        "跟随显示器刷新率",
+                        "Follow Monitor Refresh Rate",
+                    ),
                     "跟随鼠标所在屏幕；静止时仍会休眠",
                     &mut follow,
                     tokens,
@@ -131,7 +140,11 @@ impl SettingsApp {
                 self.config.follow_display_refresh = Some(follow);
                 self.dirty = true;
             }
-            field_label(ui, "刷新率上限 (FPS)", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(self.config.language, "刷新率上限 (FPS)", "FPS Cap"),
+                tokens,
+            );
             if ui
                 .add_enabled(
                     macos_runtime || !follow,
@@ -144,7 +157,11 @@ impl SettingsApp {
                 self.dirty = true;
             }
             if !macos_runtime {
-                field_label(ui, "静止休眠延迟", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::tr(self.config.language, "静止休眠延迟", "Idle Sleep Delay"),
+                    tokens,
+                );
                 if ui
                     .add(
                         egui::Slider::new(&mut self.config.idle_sleep_after_ms, 50..=500)
@@ -157,7 +174,7 @@ impl SettingsApp {
             }
             if md3_switch_row(
                 ui,
-                "局部 2× 超采样抗锯齿",
+                crate::i18n::tr(self.config.language, "局部 2× 超采样抗锯齿", "Local 2× Supersampling AA"),
                 "仅对光标包围盒做 2× 渲染并盒滤波下采样，平滑白底与非整数 DPI 边缘（略增内存与 CPU）",
                 &mut self.config.supersample_2x,
                 tokens,
@@ -173,7 +190,12 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "配置管理", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "配置管理", "Config Management"),
+                "",
+                tokens,
+            );
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(

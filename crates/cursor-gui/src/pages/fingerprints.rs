@@ -120,7 +120,16 @@ impl SettingsApp {
         match self.fp_tab {
             FingerprintTab::Custom => {
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "采集与导入导出", "", tokens);
+                    section_caption(
+                        ui,
+                        crate::i18n::tr(
+                            self.config.language,
+                            "采集与导入导出",
+                            "Capture & Import/Export",
+                        ),
+                        "",
+                        tokens,
+                    );
                     ui.horizontal_wrapped(|ui| {
                         let countdown_label = match self.fp_capture {
                             Some(CaptureMode::Countdown { deadline }) => {
@@ -345,7 +354,16 @@ impl SettingsApp {
             }
             FingerprintTab::Builtin => {
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "内置指纹覆盖", "", tokens);
+                    section_caption(
+                        ui,
+                        crate::i18n::tr(
+                            self.config.language,
+                            "内置指纹覆盖",
+                            "Built-in Fingerprint Overrides",
+                        ),
+                        "",
+                        tokens,
+                    );
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(

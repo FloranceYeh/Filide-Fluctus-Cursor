@@ -11,10 +11,19 @@ use crate::{elevate_request_signal_path, HotkeySlot, SettingsApp};
 impl SettingsApp {
     pub(crate) fn render_windows_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "避让", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "避让", "Yield & Exclusion"),
+                "",
+                tokens,
+            );
             if md3_switch_row(
                 ui,
-                "全屏游戏/视频自动避让",
+                crate::i18n::tr(
+                    self.config.language,
+                    "全屏游戏/视频自动避让",
+                    "Auto-yield on Fullscreen Games/Video",
+                ),
                 "检测到全屏窗口时自动恢复原生光标",
                 &mut self.config.yield_on_fullscreen,
                 tokens,
@@ -23,7 +32,11 @@ impl SettingsApp {
             }
             if md3_switch_row(
                 ui,
-                "管理员窗口避让 (UIPI)",
+                crate::i18n::tr(
+                    self.config.language,
+                    "管理员窗口避让 (UIPI)",
+                    "Yield on Elevated Windows (UIPI)",
+                ),
                 "在高权限窗口上方自动切回静态备用光标",
                 &mut self.config.yield_on_elevated,
                 tokens,
@@ -173,10 +186,15 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "系统集成", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "系统集成", "System Integration"),
+                "",
+                tokens,
+            );
             if md3_switch_row(
                 ui,
-                "开机时启动",
+                crate::i18n::tr(self.config.language, "开机时启动", "Launch on Startup"),
                 "登录 Windows 后自动启动 Filide Fluctus Cursor",
                 &mut self.config.launch_on_startup,
                 tokens,
@@ -186,7 +204,11 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "关联 .ffcpack 文件（用 Filide Fluctus Cursor 打开）",
+                crate::i18n::tr(
+                    self.config.language,
+                    "关联 .ffcpack 文件（用 Filide Fluctus Cursor 打开）",
+                    "Associate .ffcpack files with Filide Fluctus Cursor",
+                ),
                 "双击 .ffcpack 光标包时自动唤起本应用并弹出导入确认",
                 &mut self.config.associate_ffcpack,
                 tokens,
@@ -196,7 +218,11 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "关联 .ffmpack 文件（用 Filide Fluctus Cursor 打开）",
+                crate::i18n::tr(
+                    self.config.language,
+                    "关联 .ffmpack 文件（用 Filide Fluctus Cursor 打开）",
+                    "Associate .ffmpack files with Filide Fluctus Cursor",
+                ),
                 "双击 .ffmpack 动效包时自动唤起本应用并弹出导入确认",
                 &mut self.config.associate_ffmpack,
                 tokens,
@@ -206,7 +232,11 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "关联 .ffapack 文件（用 Filide Fluctus Cursor 打开）",
+                crate::i18n::tr(
+                    self.config.language,
+                    "关联 .ffapack 文件（用 Filide Fluctus Cursor 打开）",
+                    "Associate .ffapack files with Filide Fluctus Cursor",
+                ),
                 "双击 .ffapack 挂件包时自动唤起本应用并弹出导入确认",
                 &mut self.config.associate_ffapack,
                 tokens,
@@ -216,7 +246,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "截图 / 录屏时隐藏光标",
+                crate::i18n::tr(self.config.language, "截图 / 录屏时隐藏光标", "Hide Cursor in Screenshots / Recordings"),
                 "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标；会同时作用于所有基于系统捕获的画面（含 Sunshine、UU远程、ToDesk、会议共享等）",
                 &mut self.config.exclude_from_capture,
                 tokens,
@@ -224,7 +254,15 @@ impl SettingsApp {
                 self.dirty = true;
             }
             ui.add_space(6.0);
-            field_label(ui, "远程控制自动兼容", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(
+                    self.config.language,
+                    "远程控制自动兼容",
+                    "Remote Control Compatibility",
+                ),
+                tokens,
+            );
             let current_compat = self.config.resolved_remote_control_compat();
             ui.horizontal_wrapped(|ui| {
                 for (mode, label) in [
@@ -281,7 +319,11 @@ impl SettingsApp {
             let mut hide_tray = self.config.hide_tray_icon;
             if md3_switch_row(
                 ui,
-                "隐藏系统托盘图标",
+                crate::i18n::tr(
+                    self.config.language,
+                    "隐藏系统托盘图标",
+                    "Hide System Tray Icon",
+                ),
                 "隐藏右下角托盘图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
                 &mut hide_tray,
                 tokens,
@@ -380,7 +422,12 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "权限", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "权限", "Permissions"),
+                "",
+                tokens,
+            );
             let is_elevated = cursor_platform_win::elevation::is_current_process_elevated();
             let mut elevate_checked = is_elevated;
             let elevate_subtitle = if is_elevated {
@@ -390,7 +437,11 @@ impl SettingsApp {
             };
             if md3_switch_row(
                 ui,
-                "以管理员权限运行",
+                crate::i18n::tr(
+                    self.config.language,
+                    "以管理员权限运行",
+                    "Run as Administrator",
+                ),
                 elevate_subtitle,
                 &mut elevate_checked,
                 tokens,

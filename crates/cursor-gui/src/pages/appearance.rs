@@ -255,9 +255,22 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "光标包", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "光标包", "Cursor Packs"),
+                "",
+                tokens,
+            );
             ui.horizontal(|ui| {
-                field_label(ui, "光标包 (.ffcpack)", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::tr(
+                        self.config.language,
+                        "光标包 (.ffcpack)",
+                        "Cursor Packs (.ffcpack)",
+                    ),
+                    tokens,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if chip_button(ui, false, "打开目录", tokens).clicked() {
                         self.open_packs_folder();
@@ -328,7 +341,7 @@ impl SettingsApp {
                     if let Some(err) = entry.error {
                         let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
                         resp.context_menu(|ui| {
-                            if ui.button("删除此光标包").clicked() {
+                            if ui.button(crate::i18n::tr(self.config.language, "删除此光标包", "Delete Cursor Pack")).clicked() {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -363,11 +376,11 @@ impl SettingsApp {
                             .unwrap_or_default()
                         ));
                         resp.context_menu(|ui| {
-                            if can_promote && ui.button("移至顶层").clicked() {
+                            if can_promote && ui.button(crate::i18n::tr(self.config.language, "移至顶层", "Move to Top")).clicked() {
                                 move_to_top = Some(entry_path_str.clone());
                                 ui.close_menu();
                             }
-                            if ui.button("删除此光标包").clicked() {
+                            if ui.button(crate::i18n::tr(self.config.language, "删除此光标包", "Delete Cursor Pack")).clicked() {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -513,7 +526,11 @@ impl SettingsApp {
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
-            field_label(ui, "光标包能力", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(self.config.language, "光标包能力", "Pack Capabilities"),
+                tokens,
+            );
             ui.add_space(4.0);
             let seed_desc = if pack_caps.supports_seed {
                 "按种子色生成深浅色阶，红色警示色保持不变"
@@ -580,7 +597,11 @@ impl SettingsApp {
                 ui.add_enabled_ui(pack_caps.supports_path_invert, |ui| {
                     if md3_switch_row(
                         ui,
-                        "路径级光标反色",
+                        crate::i18n::tr(
+                            self.config.language,
+                            "路径级光标反色",
+                            "Per-Path Cursor Inversion",
+                        ),
                         invert_desc,
                         &mut self.config.invert_cursor_paths,
                         tokens,
@@ -613,7 +634,12 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "动效包", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "动效包", "Motion Packs"),
+                "",
+                tokens,
+            );
             let mut apply_preset_path: Option<std::path::PathBuf> = None;
             let top_preset_entry = self
                 .config
@@ -630,7 +656,15 @@ impl SettingsApp {
                 })
                 .and_then(|e| e.path.clone().map(|p| (p, e.preset_count)));
             ui.horizontal(|ui| {
-                field_label(ui, "动效包 (.ffmpack)", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::tr(
+                        self.config.language,
+                        "动效包 (.ffmpack)",
+                        "Motion Packs (.ffmpack)",
+                    ),
+                    tokens,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if chip_button(ui, false, "打开目录", tokens).clicked() {
                         self.open_packs_folder();
@@ -726,7 +760,7 @@ impl SettingsApp {
                     if let Some(err) = entry.error {
                         let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
                         resp.context_menu(|ui| {
-                            if ui.button("删除此动效包").clicked() {
+                            if ui.button(crate::i18n::tr(self.config.language, "删除此动效包", "Delete Motion Pack")).clicked() {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -749,11 +783,11 @@ impl SettingsApp {
                         ));
                         let preset_count = entry.preset_count;
                         resp.context_menu(|ui| {
-                            if preset_count > 0 && ui.button("套用此包整套预设").clicked() {
+                            if preset_count > 0 && ui.button(crate::i18n::tr(self.config.language, "套用此包整套预设", "Apply Pack Presets")).clicked() {
                                 apply_preset_path = Some(entry_path.clone());
                                 ui.close_menu();
                             }
-                            if ui.button("删除此动效包").clicked() {
+                            if ui.button(crate::i18n::tr(self.config.language, "删除此动效包", "Delete Motion Pack")).clicked() {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -903,9 +937,22 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "挂件包", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "挂件包", "Attachment Packs"),
+                "",
+                tokens,
+            );
             ui.horizontal(|ui| {
-                field_label(ui, "挂件包 (.ffapack)", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::tr(
+                        self.config.language,
+                        "挂件包 (.ffapack)",
+                        "Attachment Packs (.ffapack)",
+                    ),
+                    tokens,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if chip_button(ui, false, "打开目录", tokens).clicked() {
                         self.open_packs_folder();
@@ -999,7 +1046,14 @@ impl SettingsApp {
                         if let Some(err) = entry.error {
                             let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
                             resp.context_menu(|ui| {
-                                if ui.button("删除此挂件包").clicked() {
+                                if ui
+                                    .button(crate::i18n::tr(
+                                        self.config.language,
+                                        "删除此挂件包",
+                                        "Delete Attachment Pack",
+                                    ))
+                                    .clicked()
+                                {
                                     delete_att = Some((entry_path.clone(), entry.name.clone()));
                                     ui.close_menu();
                                 }
@@ -1016,7 +1070,14 @@ impl SettingsApp {
                                 .unwrap_or_default()
                             ));
                             resp.context_menu(|ui| {
-                                if ui.button("删除此挂件包").clicked() {
+                                if ui
+                                    .button(crate::i18n::tr(
+                                        self.config.language,
+                                        "删除此挂件包",
+                                        "Delete Attachment Pack",
+                                    ))
+                                    .clicked()
+                                {
                                     delete_att = Some((entry_path.clone(), entry.name.clone()));
                                     ui.close_menu();
                                 }

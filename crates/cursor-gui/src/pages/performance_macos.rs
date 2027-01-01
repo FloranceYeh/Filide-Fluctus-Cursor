@@ -7,11 +7,16 @@ use crate::{HotkeySlot, SettingsApp};
 impl SettingsApp {
     pub(crate) fn render_macos_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "菜单栏图标", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "菜单栏图标", "Menu Bar Icon"),
+                "",
+                tokens,
+            );
             let mut hide_tray = self.config.hide_tray_icon;
             if md3_switch_row(
                 ui,
-                "隐藏菜单栏图标",
+                crate::i18n::tr(self.config.language, "隐藏菜单栏图标", "Hide Menu Bar Icon"),
                 "隐藏右上角菜单栏图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
                 &mut hide_tray,
                 tokens,
