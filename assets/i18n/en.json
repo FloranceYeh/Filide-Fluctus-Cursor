@@ -1021,5 +1021,243 @@
     "save_failed": "Failed to save captured fingerprint: {err}",
     "captured_added": "Captured new cursor fingerprint (0x{hash}) and added to pending list",
     "blank_or_unextractable": "Current cursor is blank or no valid silhouette could be extracted"
+  },
+  "packs": {
+    "motion_params": {
+      "curve": "Easing curve",
+      "attack_ms": "Attack duration",
+      "release_ms": "Release duration",
+      "smoothing_ms": "Speed smoothing",
+      "period_ms": "Period",
+      "strength": "Strength",
+      "response_speed": "Response speed",
+      "max_drag_px": "Max drag",
+      "amplitude": "Amplitude"
+    },
+    "motions": {
+      "extra-speed-fold": {
+        "name": "Speed Fold",
+        "description": "Follows pointer speed smoothly, folding toward the hotspot above the start speed and unfolding when slowing down.",
+        "params": {
+          "speed_min": "Start speed",
+          "speed_max": "Max speed",
+          "attack_ms": "Fold duration"
+        }
+      },
+      "extra-comet": {
+        "name": "Comet Trail",
+        "description": "Morphs the cursor into a hotspot dot at high speed with a tapering path trail, restoring when slowing down.",
+        "params": {
+          "speed_threshold": "Trigger speed",
+          "release_ratio": "Release speed ratio",
+          "dot_radius": "Dot radius",
+          "trail": "Path trail",
+          "trail_ms": "Trail duration",
+          "trail_width": "Trail width",
+          "intensity": "Trail opacity"
+        }
+      },
+      "extra-fan-open": {
+        "name": "Fan Open",
+        "description": "Swings in from the side on switch, fanning open before gently settling back."
+      },
+      "extra-snap": {
+        "name": "Finger Snap",
+        "description": "Winds up to one side on click, snaps back the other way, and settles lightly."
+      },
+      "extra-flip": {
+        "name": "Coin Flip",
+        "description": "Narrows edge-on twice on double-click to mimic a full coin flip.",
+        "params": {
+          "depth": "Flip depth"
+        }
+      },
+      "extra-pin": {
+        "name": "Needle Lock",
+        "description": "Stretches outward and narrows on long press, holding a slender silhouette after a brief bounce.",
+        "params": {
+          "strength": "Stretch strength"
+        }
+      },
+      "extra-pendulum": {
+        "name": "Pendulum Swing",
+        "description": "Swings along the scroll direction and oscillates back with decaying amplitude.",
+        "params": {
+          "angle": "Swing angle"
+        }
+      },
+      "extra-beacon": {
+        "name": "Beacon Pulse",
+        "description": "Scales up, dips briefly, peaks, and shrinks back cleanly when shaking to find the cursor.",
+        "params": {
+          "gain": "Scale boost"
+        }
+      },
+      "kinetic-ink": {
+        "name": "Kinetic Ink",
+        "description": "Stretches with speed, thickens stroke on acceleration, and shifts tilt and hue when turning.",
+        "params": {
+          "amount": "Response strength"
+        }
+      },
+      "click-sparks": {
+        "name": "Shimmer Ripple",
+        "params": {
+          "ripple": "Expanding ripple",
+          "sparks": "Spark particles"
+        }
+      },
+      "context-breathe": {
+        "name": "Soft Breathe",
+        "params": {
+          "period_ms": "Breathe period"
+        }
+      },
+      "context-pulse": {
+        "name": "Stroke Pulse",
+        "params": {
+          "period_ms": "Pulse period"
+        }
+      },
+      "anchored-drag": {
+        "name": "Anchored Drag",
+        "description": "Locks the hotspot while the tail trails smoothly with damped velocity.",
+        "params": {
+          "strength": "Deform strength"
+        }
+      },
+      "elastic-bend": {
+        "name": "Elastic Bend",
+        "description": "Pronounced bend with slight velocity-driven stretch.",
+        "params": {
+          "strength": "Deform strength"
+        }
+      },
+      "glide-tilt": {
+        "name": "Glide Tilt",
+        "description": "Subtle rigid tilt around the hotspot with light lag.",
+        "params": {
+          "strength": "Tilt strength"
+        }
+      },
+      "follow-heading": {
+        "name": "Follow Heading",
+        "description": "Rotates around the hotspot to point along the movement direction.",
+        "params": {
+          "response_speed": "Turn speed",
+          "heading_hold": "Hold angle after stop"
+        }
+      },
+      "path-morph": {
+        "name": "Path Morph",
+        "description": "Uniform arc-length resampling with continuous vertex and color interpolation.",
+        "params": {
+          "morph_by_center": "Morph at center before sliding to hotspot"
+        }
+      },
+      "axial-squash": {
+        "name": "Axial Squash",
+        "description": "Compresses along the primary axis and widens perpendicularly on switch.",
+        "params": {
+          "strength": "Squash strength"
+        }
+      },
+      "perp-squash": {
+        "name": "Perpendicular Squash",
+        "description": "Compresses perpendicular to the primary axis and elongates along it on switch.",
+        "params": {
+          "strength": "Squash strength"
+        }
+      },
+      "scale-pop": {
+        "name": "Scale Pop",
+        "description": "Quickly shrinks around the visual center and pops into the new cursor.",
+        "params": {
+          "strength": "Scale strength"
+        }
+      },
+      "primary-press": {
+        "name": "Axial Press",
+        "description": "Flattens along the primary axis with slight perpendicular width compensation.",
+        "params": {
+          "strength": "Press strength"
+        }
+      },
+      "squeeze": {
+        "name": "Center Squeeze",
+        "description": "Uniformly contracts toward the hotspot.",
+        "params": {
+          "strength": "Squeeze strength"
+        }
+      },
+      "secondary-wing": {
+        "name": "Wing Tuck",
+        "description": "Subtly tucks the side wing inward for non-radial cursors.",
+        "params": {
+          "strength": "Tuck strength"
+        }
+      },
+      "rotate-tap": {
+        "name": "Rotate Tap",
+        "description": "Gently rotates clockwise around the hotspot with slight scaling.",
+        "params": {
+          "strength": "Tap strength"
+        }
+      },
+      "scroll-spinner": {
+        "name": "Scroll Spinner",
+        "description": "Accumulates rotation with scroll notches, supporting unwind return and unlimited turns.",
+        "params": {
+          "step_deg": "Degrees per notch",
+          "unlimited": "Unlimited turns",
+          "max_deg": "Max angle",
+          "invert": "Invert direction",
+          "auto_return": "Auto return",
+          "unwind_turns": "Unwind turns in reverse"
+        }
+      },
+      "magnify-focus": {
+        "name": "Magnify Focus",
+        "description": "Temporarily enlarges the cursor when shaken rapidly back and forth.",
+        "params": {
+          "max_scale": "Max scale",
+          "sensitivity": "Trigger sensitivity"
+        }
+      },
+      "double-tap-pulse": {
+        "name": "Double-Tap Pulse",
+        "description": "Triggers a snappy double elastic pulse on double-click.",
+        "params": {
+          "amplitude": "Pulse amplitude"
+        }
+      },
+      "long-press-charge": {
+        "name": "Long-Press Charge",
+        "description": "Gently compresses to charge after the hold threshold, supporting hold or single-shot.",
+        "params": {
+          "amplitude": "Charge amplitude"
+        }
+      }
+    },
+    "attachments": {
+      "analog_clock": {
+        "label": "Mini Clock"
+      },
+      "digital_clock": {
+        "label": "Digital Clock"
+      },
+      "ime_badge": {
+        "label": "IME Indicator"
+      },
+      "battery_hud": {
+        "label": "Battery Status"
+      },
+      "perf_cpu": {
+        "label": "CPU Usage"
+      },
+      "perf_mem": {
+        "label": "Memory Usage"
+      }
+    }
   }
 }

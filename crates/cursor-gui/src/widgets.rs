@@ -772,11 +772,7 @@ pub(crate) fn render_grouped_motion_chips(
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let label = if m.name.trim().is_empty() {
-                    m.id.as_str()
-                } else {
-                    m.name.as_str()
-                };
+                let label = localized_motion_name(m);
                 (i, label)
             })
             .collect();
@@ -876,6 +872,7 @@ pub(crate) fn render_motion_params(
         changed |= render_param_schema_row(
             ui,
             &format!("{slot}_{}_{}", motion.id, param.key),
+            &motion.id,
             param,
             entry,
             enabled,
@@ -927,14 +924,44 @@ pub(crate) fn render_motion_params(
     changed
 }
 
+pub(crate) fn localized_motion_name(motion: &cursor_core::MotionDef) -> &str {
+    if let Some(name) = cursor_core::i18n::t_cur_opt(&format!("packs.motions.{}.name", motion.id)) {
+        return name;
+    }
+    if motion.name.trim().is_empty() {
+        motion.id.as_str()
+    } else {
+        motion.name.as_str()
+    }
+}
+
+pub(crate) fn localized_motion_param_label<'a>(
+    motion_id: &str,
+    schema: &'a cursor_core::ParamSchema,
+) -> &'a str {
+    if let Some(label) =
+        cursor_core::i18n::t_cur_opt(&format!("packs.motions.{motion_id}.params.{}", schema.key))
+    {
+        return label;
+    }
+    if let Some(label) =
+        cursor_core::i18n::t_cur_opt(&format!("packs.motion_params.{}", schema.key))
+    {
+        return label;
+    }
+    &schema.label
+}
+
 pub(crate) fn render_param_schema_row(
     ui: &mut egui::Ui,
     id_salt: &str,
+    motion_id: &str,
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
     tokens: Md3Tokens,
 ) -> bool {
+    let label = localized_motion_param_label(motion_id, schema);
     let mut changed = false;
     ui.add_enabled_ui(enabled, |ui| match (&schema.kind, value) {
         (
@@ -947,7 +974,7 @@ pub(crate) fn render_param_schema_row(
             },
             cursor_core::ParamValue::Float(v),
         ) => {
-            field_label(ui, &schema.label, tokens);
+            field_label(ui, label, tokens);
             let mut slider = egui::Slider::new(v, *min..=*max);
             if let Some(s) = step {
                 slider = slider.step_by(*s as f64);
@@ -960,12 +987,12 @@ pub(crate) fn render_param_schema_row(
             }
         }
         (cursor_core::ParamKind::Bool { .. }, cursor_core::ParamValue::Bool(b)) => {
-            if md3_switch_row(ui, &schema.label, "", b, tokens) {
+            if md3_switch_row(ui, label, "", b, tokens) {
                 changed = true;
             }
         }
         (cursor_core::ParamKind::Enum { options, .. }, cursor_core::ParamValue::Enum(selected)) => {
-            field_label(ui, &schema.label, tokens);
+            field_label(ui, label, tokens);
             let current_label = options
                 .iter()
                 .find(|o| o.value == *selected)
@@ -985,7 +1012,7 @@ pub(crate) fn render_param_schema_row(
                 });
         }
         (cursor_core::ParamKind::Curve { .. }, cursor_core::ParamValue::Curve(curve)) => {
-            changed |= curve_field(ui, &schema.label, id_salt, curve, tokens, curve_preview);
+            changed |= curve_field(ui, label, id_salt, curve, tokens, curve_preview);
         }
         _ => {}
     });

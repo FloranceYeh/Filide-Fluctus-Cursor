@@ -253,7 +253,13 @@ impl SettingsApp {
             .iter()
             .flat_map(|p| p.attachments.iter())
             .filter(|a| a.cursor.bitmap.is_none())
-            .map(|a| (a.id.clone(), a.display_name().to_owned(), a.mount))
+            .map(|a| {
+                (
+                    a.id.clone(),
+                    localized_attachment_name(a).to_owned(),
+                    a.mount,
+                )
+            })
             .collect();
 
         // Card 1: Mount & geometry settings (full width, no preview card)
@@ -347,7 +353,7 @@ impl SettingsApp {
                     .iter()
                     .enumerate()
                     .filter(|(_, a)| a.cursor.bitmap.is_none())
-                    .map(|(idx, a)| (idx, a.display_name()))
+                    .map(|(idx, a)| (idx, localized_attachment_name(a)))
                     .collect();
                 if pack_items.is_empty() {
                     continue;
@@ -1180,4 +1186,9 @@ impl SettingsApp {
 
         changed
     }
+}
+
+fn localized_attachment_name(att: &cursor_core::AttachmentDef) -> &str {
+    cursor_core::i18n::t_cur_opt(&format!("packs.attachments.{}.label", att.id))
+        .unwrap_or_else(|| att.display_name())
 }

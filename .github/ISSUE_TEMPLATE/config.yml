@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: 社区拓展包投稿（Fluctus-Community-Packs）
+  - name: 社区拓展包投稿 / Community Pack Submission (Fluctus-Community-Packs)
     url: https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml
-    about: 投稿 .ffcpack 光标包或 .ffmpack 动效包到社区市场
+    about: 投稿 .ffcpack 光标包、.ffmpack 动效包或 .ffapack 挂件包到社区市场 / Submit .ffcpack cursor packs, .ffmpack motion packs, or .ffapack attachment packs to the marketplace

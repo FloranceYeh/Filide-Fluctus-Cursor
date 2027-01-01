@@ -1021,5 +1021,243 @@
     "save_failed": "保存抓拍指纹失败：{err}",
     "captured_added": "已抓拍新光标指纹 (0x{hash})，已加入待处理列表",
     "blank_or_unextractable": "当前光标为空白或无法提取有效轮廓"
+  },
+  "packs": {
+    "motion_params": {
+      "curve": "响应曲线",
+      "attack_ms": "变形时长",
+      "release_ms": "恢复时长",
+      "smoothing_ms": "速度平滑",
+      "period_ms": "周期",
+      "strength": "强度",
+      "response_speed": "响应速度",
+      "max_drag_px": "最大拖拽",
+      "amplitude": "幅度"
+    },
+    "motions": {
+      "extra-speed-fold": {
+        "name": "高速收拢",
+        "description": "平滑跟随移动速度，超过起始速度后向热点收拢，减速时展开。",
+        "params": {
+          "speed_min": "起始速度",
+          "speed_max": "上限速度",
+          "attack_ms": "收拢时长"
+        }
+      },
+      "extra-comet": {
+        "name": "彗星拖尾",
+        "description": "快速移动时将轮廓变为热点上的圆点，沿实际路径留下渐细的拖尾，减速后恢复。",
+        "params": {
+          "speed_threshold": "触发速度",
+          "release_ratio": "恢复速度比例",
+          "dot_radius": "圆点半径",
+          "trail": "路径拖尾",
+          "trail_ms": "拖尾时长",
+          "trail_width": "拖尾宽度",
+          "intensity": "拖尾不透明度"
+        }
+      },
+      "extra-fan-open": {
+        "name": "折扇展开",
+        "description": "切换时从侧面旋入，扇形展开后轻轻回摆。"
+      },
+      "extra-snap": {
+        "name": "弹指轻拨",
+        "description": "点击时先向一侧蓄力，再反向拨出，末尾轻摆归位。"
+      },
+      "extra-flip": {
+        "name": "硬币翻面",
+        "description": "双击时连续两次收窄到侧边，模拟硬币翻转一圈。",
+        "params": {
+          "depth": "翻转深度"
+        }
+      },
+      "extra-pin": {
+        "name": "针尖锁定",
+        "description": "长按时向外拉长并收窄，短暂回弹后保持细长轮廓。",
+        "params": {
+          "strength": "拉伸强度"
+        }
+      },
+      "extra-pendulum": {
+        "name": "钟摆回荡",
+        "description": "顺着滚轮方向摆出，再以逐渐减小的幅度来回摆动。",
+        "params": {
+          "angle": "摆动角度"
+        }
+      },
+      "extra-beacon": {
+        "name": "信标脉动",
+        "description": "晃动寻针时先放大、短暂回缩，再放大到峰值，结束时反向收回。",
+        "params": {
+          "gain": "放大增量"
+        }
+      },
+      "kinetic-ink": {
+        "name": "动感墨迹",
+        "description": "随速度拉伸，加速时描边变粗，转向时改变倾斜和色相。",
+        "params": {
+          "amount": "响应强度"
+        }
+      },
+      "click-sparks": {
+        "name": "微光涟漪",
+        "params": {
+          "ripple": "扩散涟漪",
+          "sparks": "微光粒子"
+        }
+      },
+      "context-breathe": {
+        "name": "轻柔呼吸",
+        "params": {
+          "period_ms": "呼吸周期"
+        }
+      },
+      "context-pulse": {
+        "name": "描边脉冲",
+        "params": {
+          "period_ms": "脉冲周期"
+        }
+      },
+      "anchored-drag": {
+        "name": "锚定拖拽",
+        "description": "热点锁定，尾部随速度阻尼滞后。",
+        "params": {
+          "strength": "形变强度"
+        }
+      },
+      "elastic-bend": {
+        "name": "弹性弯折",
+        "description": "增强弯折并随速度轻度拉伸。",
+        "params": {
+          "strength": "形变强度"
+        }
+      },
+      "glide-tilt": {
+        "name": "轻盈倾侧",
+        "description": "绕热点做刚性轻倾与轻微滞后。",
+        "params": {
+          "strength": "倾斜强度"
+        }
+      },
+      "follow-heading": {
+        "name": "转向跟随",
+        "description": "围绕热点旋转指向移动方向。",
+        "params": {
+          "response_speed": "转向速度",
+          "heading_hold": "停止后保持角度"
+        }
+      },
+      "path-morph": {
+        "name": "轮廓变形",
+        "description": "均匀弧长重采样与顶点/颜色连续插值。",
+        "params": {
+          "morph_by_center": "先中心变形再滑向热点"
+        }
+      },
+      "axial-squash": {
+        "name": "轴向展缩",
+        "description": "沿主轴压缩并沿垂直方向拉宽切换。",
+        "params": {
+          "strength": "展缩强度"
+        }
+      },
+      "perp-squash": {
+        "name": "垂直展缩",
+        "description": "沿垂直主轴压缩并沿主轴拉长切换。",
+        "params": {
+          "strength": "展缩强度"
+        }
+      },
+      "scale-pop": {
+        "name": "缩放弹跳",
+        "description": "围绕视觉中心快速缩小并弹入新光标。",
+        "params": {
+          "strength": "缩放强度"
+        }
+      },
+      "primary-press": {
+        "name": "轴向按压",
+        "description": "沿主轴压扁并轻微补偿垂直宽度。",
+        "params": {
+          "strength": "按压强度"
+        }
+      },
+      "squeeze": {
+        "name": "中心收缩",
+        "description": "向热点方向等比收缩。",
+        "params": {
+          "strength": "收缩强度"
+        }
+      },
+      "secondary-wing": {
+        "name": "侧翼内收",
+        "description": "非径向光标正侧翼向内微收。",
+        "params": {
+          "strength": "内收强度"
+        }
+      },
+      "rotate-tap": {
+        "name": "轻旋点按",
+        "description": "绕热点顺时针轻旋并轻微缩放。",
+        "params": {
+          "strength": "点按强度"
+        }
+      },
+      "scroll-spinner": {
+        "name": "滚轮旋转",
+        "description": "随滚轮格数叠加旋转，支持回卷卸圈与无限多圈。",
+        "params": {
+          "step_deg": "每格角度",
+          "unlimited": "无限多圈",
+          "max_deg": "最大倾角",
+          "invert": "反转方向",
+          "auto_return": "自动回正",
+          "unwind_turns": "原路倒转卸圈"
+        }
+      },
+      "magnify-focus": {
+        "name": "放大聚焦",
+        "description": "快速往返晃动鼠标时临时放大光标，便于定位。",
+        "params": {
+          "max_scale": "最大放大倍率",
+          "sensitivity": "触发灵敏度"
+        }
+      },
+      "double-tap-pulse": {
+        "name": "双击轻弹",
+        "description": "双击时触发轻快的双次弹性脉冲反馈。",
+        "params": {
+          "amplitude": "脉冲幅度"
+        }
+      },
+      "long-press-charge": {
+        "name": "长按蓄力",
+        "description": "长按达到阈值后轻微压紧蓄力，支持按住保持或触发一次。",
+        "params": {
+          "amplitude": "蓄力幅度"
+        }
+      }
+    },
+    "attachments": {
+      "analog_clock": {
+        "label": "迷你时钟"
+      },
+      "digital_clock": {
+        "label": "数字时钟"
+      },
+      "ime_badge": {
+        "label": "输入法状态"
+      },
+      "battery_hud": {
+        "label": "电量状态"
+      },
+      "perf_cpu": {
+        "label": "CPU 占用"
+      },
+      "perf_mem": {
+        "label": "内存占用"
+      }
+    }
   }
 }

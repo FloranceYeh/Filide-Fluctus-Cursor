@@ -44,6 +44,19 @@ pub fn t_cur(key: &str) -> &str {
     t(current_lang(), key)
 }
 
+/// Looks up a localized string for the active UI language, returning `None` if absent.
+#[inline]
+pub fn t_cur_opt(key: &str) -> Option<&'static str> {
+    let primary = match current_lang() {
+        Language::ZhCn => catalog_zh_cn(),
+        Language::En => catalog_en(),
+    };
+    primary
+        .get(key)
+        .or_else(|| catalog_zh_cn().get(key))
+        .map(String::as_str)
+}
+
 /// Formats a localized template string for the currently active UI language.
 #[inline]
 pub fn t_cur_fmt(key: &str, args: &[(&str, &str)]) -> String {
