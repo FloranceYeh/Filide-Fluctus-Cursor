@@ -323,7 +323,6 @@
     "theme_count": "{count} themes",
     "unit": {
       "attachment": "attachments",
-      "cursor": "cursors",
       "motion": "motions"
     },
     "default_profile": "Default Profile",
@@ -845,6 +844,54 @@
       "arch_stop_tray_failed": "Failed to stop previous tray process: {err}",
       "arch_tray_exit_timeout": "Previous tray process (PID {pid}) did not exit within 5 seconds; skipped auto-restart. Please restart the tray manually.",
       "arch_restart_tray_failed": "Failed to restart tray process: {err}"
+    },
+    "validation": {
+      "attachment": {
+        "pack_name_empty": "attachment pack name must not be empty",
+        "id_empty": "attachment id must not be empty",
+        "mount_anchor_t_not_finite": "attachment '{id}' mount.anchor.t must be finite",
+        "mount_offset_not_finite": "attachment '{id}' mount.offset must be finite"
+      },
+      "motion_pack": {
+        "param_key_empty": "parameter key cannot be empty",
+        "param_invalid_step": "parameter '{key}' has invalid step {step}",
+        "layer_transform_not_finite": "layer transform values must be finite",
+        "layer_transform_scale_range": "layer transform scale must be in 0.05..=8.0",
+        "overlay_path_offset_not_finite": "overlay_path offset must be finite",
+        "overlay_path_stroke_width_range": "overlay_path stroke_width must be in 0.1..=24.0",
+        "overlay_path_track_opacity_range": "overlay_path track_opacity must be in 0.0..=1.0",
+        "overlay_path_arc_radius_range": "overlay_path arc radius must be in 1.0..=160.0",
+        "overlay_path_arc_angles_not_finite": "overlay_path arc angles must be finite",
+        "overlay_path_arc_squash_y_range": "overlay_path arc squash_y must be in 0.05..=2.0",
+        "overlay_path_line_endpoints_not_finite": "overlay_path line endpoints must be finite",
+        "emitter_count_range": "emitter count must be in 1..=64",
+        "emitter_offset_not_finite": "emitter offset must be finite",
+        "emitter_numeric_not_finite": "emitter numeric fields must be finite",
+        "emitter_speed_order": "emitter speed_max must be >= speed_min",
+        "emitter_spread_deg_range": "emitter spread_deg must be in 0.0..=360.0",
+        "emitter_size_range": "emitter size_start/size_end out of range",
+        "emitter_life_stagger_range": "emitter life_stagger must be in 0.0..=0.95",
+        "motion_id_empty": "motion id cannot be empty",
+        "motion_name_empty": "motion '{id}' name cannot be empty",
+        "motion_applies_to_missing": "motion '{id}' must declare applies_to",
+        "motion_move_event_missing": "motion '{id}' requires a move event",
+        "motion_preset_name_empty": "motion '{id}' has empty preset name",
+        "motion_part_tracks_key_empty": "motion '{id}' has an empty part_tracks key",
+        "pack_name_empty": "motion pack name cannot be empty",
+        "duplicate_motion_id": "duplicate motion id '{id}'"
+      },
+      "pack": {
+        "invalid_canvas_size": "invalid canvas_size: must be positive and finite",
+        "invalid_rig_anchors": "invalid rig_anchors for {theme}.{kind}"
+      },
+      "platform": {
+        "invalid_cursor_sample": "invalid or oversized cursor image sample",
+        "invalid_rgba_sample": "invalid RGBA dimensions, byte length or desktop position"
+      },
+      "base64": {
+        "invalid_length": "length is not a multiple of four",
+        "invalid_padding": "invalid padding"
+      }
     }
   },
   "preview": {

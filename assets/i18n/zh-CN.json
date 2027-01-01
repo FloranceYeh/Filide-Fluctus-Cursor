@@ -323,7 +323,6 @@
     "theme_count": "{count} 套主题",
     "unit": {
       "attachment": "挂件",
-      "cursor": "光标",
       "motion": "动效"
     },
     "default_profile": "默认配置",
@@ -845,6 +844,54 @@
       "arch_stop_tray_failed": "停止旧托盘进程失败：{err}",
       "arch_tray_exit_timeout": "旧托盘进程（PID {pid}）在 5 秒内未退出，已跳过自动重启托盘，请手动重启托盘",
       "arch_restart_tray_failed": "重启托盘进程失败：{err}"
+    },
+    "validation": {
+      "attachment": {
+        "pack_name_empty": "挂件包名称不能为空",
+        "id_empty": "挂件 ID 不能为空",
+        "mount_anchor_t_not_finite": "挂件 '{id}' 的 mount.anchor.t 必须是有限数值",
+        "mount_offset_not_finite": "挂件 '{id}' 的 mount.offset 必须是有限数值"
+      },
+      "motion_pack": {
+        "param_key_empty": "参数键不能为空",
+        "param_invalid_step": "参数 '{key}' 的步长无效：{step}",
+        "layer_transform_not_finite": "图层变换数值必须是有限数值",
+        "layer_transform_scale_range": "图层变换缩放必须在 0.05..=8.0 范围内",
+        "overlay_path_offset_not_finite": "overlay_path 偏移量必须是有限数值",
+        "overlay_path_stroke_width_range": "overlay_path 描边宽度必须在 0.1..=24.0 范围内",
+        "overlay_path_track_opacity_range": "overlay_path 轨道透明度必须在 0.0..=1.0 范围内",
+        "overlay_path_arc_radius_range": "overlay_path 圆弧半径必须在 1.0..=160.0 范围内",
+        "overlay_path_arc_angles_not_finite": "overlay_path 圆弧角度必须是有限数值",
+        "overlay_path_arc_squash_y_range": "overlay_path 圆弧 squash_y 必须在 0.05..=2.0 范围内",
+        "overlay_path_line_endpoints_not_finite": "overlay_path 线段端点必须是有限数值",
+        "emitter_count_range": "发射器数量必须在 1..=64 范围内",
+        "emitter_offset_not_finite": "发射器偏移量必须是有限数值",
+        "emitter_numeric_not_finite": "发射器数值字段必须是有限数值",
+        "emitter_speed_order": "发射器 speed_max 必须大于或等于 speed_min",
+        "emitter_spread_deg_range": "发射器 spread_deg 必须在 0.0..=360.0 范围内",
+        "emitter_size_range": "发射器 size_start/size_end 超出范围",
+        "emitter_life_stagger_range": "发射器 life_stagger 必须在 0.0..=0.95 范围内",
+        "motion_id_empty": "动效 ID 不能为空",
+        "motion_name_empty": "动效 '{id}' 的名称不能为空",
+        "motion_applies_to_missing": "动效 '{id}' 必须声明 applies_to",
+        "motion_move_event_missing": "动效 '{id}' 需要声明 move 事件",
+        "motion_preset_name_empty": "动效 '{id}' 存在空的预设名称",
+        "motion_part_tracks_key_empty": "动效 '{id}' 存在空的 part_tracks 键",
+        "pack_name_empty": "动效包名称不能为空",
+        "duplicate_motion_id": "动效 ID 重复：'{id}'"
+      },
+      "pack": {
+        "invalid_canvas_size": "canvas_size 无效：必须为正的有限数值",
+        "invalid_rig_anchors": "{theme}.{kind} 的 rig_anchors 无效"
+      },
+      "platform": {
+        "invalid_cursor_sample": "光标图像采样无效或过大",
+        "invalid_rgba_sample": "RGBA 尺寸、字节长度或桌面位置无效"
+      },
+      "base64": {
+        "invalid_length": "长度不是 4 的倍数",
+        "invalid_padding": "填充字节无效"
+      }
     }
   },
   "preview": {

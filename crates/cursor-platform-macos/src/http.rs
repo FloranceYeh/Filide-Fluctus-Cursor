@@ -172,7 +172,9 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
         .filter(|byte| !byte.is_ascii_whitespace())
         .collect();
     if compact.len() % 4 != 0 {
-        return Err("length is not a multiple of four");
+        return Err(cursor_core::i18n::t_cur(
+            "errors.validation.base64.invalid_length",
+        ));
     }
     let mut output = Vec::with_capacity(compact.len() / 4 * 3);
     for (index, chunk) in compact.chunks_exact(4).enumerate() {
@@ -180,7 +182,9 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
         let pad2 = chunk[2] == b'=';
         let pad3 = chunk[3] == b'=';
         if chunk[0] == b'=' || chunk[1] == b'=' || (pad2 && !pad3) || (!last && (pad2 || pad3)) {
-            return Err("invalid padding");
+            return Err(cursor_core::i18n::t_cur(
+                "errors.validation.base64.invalid_padding",
+            ));
         }
         let a = base64_value(chunk[0]).ok_or("invalid character")?;
         let b = base64_value(chunk[1]).ok_or("invalid character")?;

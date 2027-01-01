@@ -101,7 +101,10 @@ impl CursorShapeSample {
         {
             return Err(ServiceError::Failed {
                 operation: "capture cursor shape",
-                message: "invalid or oversized cursor image sample".into(),
+                message: cursor_core::i18n::t_cur(
+                    "errors.validation.platform.invalid_cursor_sample",
+                )
+                .into(),
             });
         }
         Ok(())
@@ -185,7 +188,8 @@ impl CursorFrame<'_> {
         {
             return Err(ServiceError::Failed {
                 operation: "present frame",
-                message: "invalid RGBA dimensions, byte length or desktop position".into(),
+                message: cursor_core::i18n::t_cur("errors.validation.platform.invalid_rgba_sample")
+                    .into(),
             });
         }
         Ok(())

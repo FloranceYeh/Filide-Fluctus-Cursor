@@ -585,7 +585,9 @@ pub enum PackCmd {
 impl CursorPack {
     pub fn validate(&self) -> Result<(), String> {
         if !self.canvas_size.is_finite() || self.canvas_size <= 0.0 {
-            return Err("invalid canvas_size: must be positive and finite".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.pack.invalid_canvas_size").to_owned(),
+            );
         }
         for (theme_name, map) in [("light", &self.cursors.light), ("dark", &self.cursors.dark)] {
             for (kind, cursor) in map {
@@ -596,7 +598,10 @@ impl CursorPack {
                         .enumerate()
                         .any(|(i, a)| !a.valid(i, cursor.shapes.len()) || cursor.bitmap.is_some())
                 {
-                    return Err(format!("invalid rig_anchors for {theme_name}.{kind:?}"));
+                    return Err(crate::i18n::t_cur_fmt(
+                        "errors.validation.pack.invalid_rig_anchors",
+                        &[("theme", theme_name), ("kind", &format!("{kind:?}"))],
+                    ));
                 }
                 if !cursor.hotspot[0].is_finite() || !cursor.hotspot[1].is_finite() {
                     return Err(format!(

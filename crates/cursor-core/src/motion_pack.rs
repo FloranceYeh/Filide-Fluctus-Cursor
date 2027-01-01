@@ -111,7 +111,9 @@ impl ParamSchema {
 
     pub fn validate(&self) -> Result<(), String> {
         if self.key.trim().is_empty() {
-            return Err("parameter key cannot be empty".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.motion_pack.param_key_empty").to_owned(),
+            );
         }
         match &self.kind {
             ParamKind::Float { min, max, step, .. } => {
@@ -123,7 +125,10 @@ impl ParamSchema {
                 }
                 if let Some(s) = step {
                     if !s.is_finite() || *s <= 0.0 {
-                        return Err(format!("parameter '{}' has invalid step {s}", self.key));
+                        return Err(crate::i18n::t_cur_fmt(
+                            "errors.validation.motion_pack.param_invalid_step",
+                            &[("key", &self.key), ("step", &s.to_string())],
+                        ));
                     }
                 }
             }
@@ -487,10 +492,16 @@ impl LayerTransform {
             || !self.rotate_deg.is_finite()
             || !self.scale.is_finite()
         {
-            return Err("layer transform values must be finite".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.layer_transform_not_finite",
+            )
+            .to_owned());
         }
         if !(0.05..=8.0).contains(&self.scale) {
-            return Err("layer transform scale must be in 0.05..=8.0".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.layer_transform_scale_range",
+            )
+            .to_owned());
         }
         Ok(())
     }
@@ -735,14 +746,23 @@ pub struct OverlayPathSpec {
 impl OverlayPathSpec {
     pub fn validate(&self) -> Result<(), String> {
         if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
-            return Err("overlay_path offset must be finite".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.overlay_path_offset_not_finite",
+            )
+            .to_owned());
         }
         self.transform.validate()?;
         if !self.stroke_width.is_finite() || !(0.1..=24.0).contains(&self.stroke_width) {
-            return Err("overlay_path stroke_width must be in 0.1..=24.0".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.overlay_path_stroke_width_range",
+            )
+            .to_owned());
         }
         if !self.track_opacity.is_finite() || !(0.0..=1.0).contains(&self.track_opacity) {
-            return Err("overlay_path track_opacity must be in 0.0..=1.0".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.overlay_path_track_opacity_range",
+            )
+            .to_owned());
         }
         if !self.trim_start.is_finite()
             || !self.trim_end.is_finite()
@@ -763,13 +783,22 @@ impl OverlayPathSpec {
                 tilt_deg,
             } => {
                 if !radius.is_finite() || !(1.0..=160.0).contains(&radius) {
-                    return Err("overlay_path arc radius must be in 1.0..=160.0".to_owned());
+                    return Err(crate::i18n::t_cur(
+                        "errors.validation.motion_pack.overlay_path_arc_radius_range",
+                    )
+                    .to_owned());
                 }
                 if !start_deg.is_finite() || !sweep_deg.is_finite() || !tilt_deg.is_finite() {
-                    return Err("overlay_path arc angles must be finite".to_owned());
+                    return Err(crate::i18n::t_cur(
+                        "errors.validation.motion_pack.overlay_path_arc_angles_not_finite",
+                    )
+                    .to_owned());
                 }
                 if !squash_y.is_finite() || !(0.05..=2.0).contains(&squash_y) {
-                    return Err("overlay_path arc squash_y must be in 0.05..=2.0".to_owned());
+                    return Err(crate::i18n::t_cur(
+                        "errors.validation.motion_pack.overlay_path_arc_squash_y_range",
+                    )
+                    .to_owned());
                 }
             }
             OverlayShape::Line { from, to } => {
@@ -778,7 +807,10 @@ impl OverlayPathSpec {
                     || !to[0].is_finite()
                     || !to[1].is_finite()
                 {
-                    return Err("overlay_path line endpoints must be finite".to_owned());
+                    return Err(crate::i18n::t_cur(
+                        "errors.validation.motion_pack.overlay_path_line_endpoints_not_finite",
+                    )
+                    .to_owned());
                 }
             }
         }
@@ -885,10 +917,15 @@ pub struct EmitterSpec {
 impl EmitterSpec {
     pub fn validate(&self) -> Result<(), String> {
         if self.count == 0 || self.count as usize > MAX_EMITTER_PARTICLES_PER_MOTION {
-            return Err("emitter count must be in 1..=64".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.motion_pack.emitter_count_range").to_owned(),
+            );
         }
         if !self.offset[0].is_finite() || !self.offset[1].is_finite() {
-            return Err("emitter offset must be finite".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.emitter_offset_not_finite",
+            )
+            .to_owned());
         }
         self.transform.validate()?;
         for v in [
@@ -901,20 +938,33 @@ impl EmitterSpec {
             self.gravity_y,
         ] {
             if !v.is_finite() {
-                return Err("emitter numeric fields must be finite".to_owned());
+                return Err(crate::i18n::t_cur(
+                    "errors.validation.motion_pack.emitter_numeric_not_finite",
+                )
+                .to_owned());
             }
         }
         if self.speed_max < self.speed_min {
-            return Err("emitter speed_max must be >= speed_min".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.motion_pack.emitter_speed_order").to_owned(),
+            );
         }
         if !(0.0..=360.0).contains(&self.spread_deg) {
-            return Err("emitter spread_deg must be in 0.0..=360.0".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.emitter_spread_deg_range",
+            )
+            .to_owned());
         }
         if !(0.1..=16.0).contains(&self.size_start) || !(0.0..=16.0).contains(&self.size_end) {
-            return Err("emitter size_start/size_end out of range".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.motion_pack.emitter_size_range").to_owned(),
+            );
         }
         if !self.life_stagger.is_finite() || !(0.0..=0.95).contains(&self.life_stagger) {
-            return Err("emitter life_stagger must be in 0.0..=0.95".to_owned());
+            return Err(crate::i18n::t_cur(
+                "errors.validation.motion_pack.emitter_life_stagger_range",
+            )
+            .to_owned());
         }
         validate_window(self.window, "emitter")?;
         for (channel, track) in &self.tracks {
@@ -1447,19 +1497,30 @@ impl MotionDef {
 
     pub fn validate(&self) -> Result<(), String> {
         if self.id.trim().is_empty() {
-            return Err("motion id cannot be empty".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.motion_pack.motion_id_empty").to_owned(),
+            );
         }
         if self.name.trim().is_empty() {
-            return Err(format!("motion '{}' name cannot be empty", self.id));
+            return Err(crate::i18n::t_cur_fmt(
+                "errors.validation.motion_pack.motion_name_empty",
+                &[("id", &self.id)],
+            ));
         }
         if self.applies_to.is_empty() {
-            return Err(format!("motion '{}' must declare applies_to", self.id));
+            return Err(crate::i18n::t_cur_fmt(
+                "errors.validation.motion_pack.motion_applies_to_missing",
+                &[("id", &self.id)],
+            ));
         }
         if (self.move_driver == MoveDriver::Threshold
             || self.channels.contains_key(&MotionChannel::TrailOpacity))
             && !self.applies_to_event(MotionEventKind::Move)
         {
-            return Err(format!("motion '{}' requires a move event", self.id));
+            return Err(crate::i18n::t_cur_fmt(
+                "errors.validation.motion_pack.motion_move_event_missing",
+                &[("id", &self.id)],
+            ));
         }
         let mut seen_keys = HashSet::new();
         let mut param_kinds = BTreeMap::new();
@@ -1498,7 +1559,10 @@ impl MotionDef {
         }
         for preset in &self.presets {
             if preset.name.trim().is_empty() {
-                return Err(format!("motion '{}' has empty preset name", self.id));
+                return Err(crate::i18n::t_cur_fmt(
+                    "errors.validation.motion_pack.motion_preset_name_empty",
+                    &[("id", &self.id)],
+                ));
             }
             for key in preset.values.keys() {
                 if !param_kinds.contains_key(key.as_str()) {
@@ -1604,7 +1668,10 @@ impl MotionDef {
         }
         for (part, tracks) in &self.part_tracks {
             if part.trim().is_empty() {
-                return Err(format!("motion '{}' has an empty part_tracks key", self.id));
+                return Err(crate::i18n::t_cur_fmt(
+                    "errors.validation.motion_pack.motion_part_tracks_key_empty",
+                    &[("id", &self.id)],
+                ));
             }
             for (channel, track) in tracks {
                 track.validate(*channel)?;
@@ -1764,13 +1831,18 @@ impl MotionPack {
             ));
         }
         if self.name.trim().is_empty() {
-            return Err("motion pack name cannot be empty".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.motion_pack.pack_name_empty").to_owned(),
+            );
         }
         let mut seen_ids = HashSet::new();
         for motion in &self.motions {
             motion.validate()?;
             if !seen_ids.insert(&motion.id) {
-                return Err(format!("duplicate motion id '{}'", motion.id));
+                return Err(crate::i18n::t_cur_fmt(
+                    "errors.validation.motion_pack.duplicate_motion_id",
+                    &[("id", &motion.id)],
+                ));
             }
         }
         Ok(())

@@ -79,7 +79,9 @@ impl AttachmentPack {
             ));
         }
         if self.name.trim().is_empty() {
-            return Err("attachment pack name must not be empty".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.attachment.pack_name_empty").to_owned(),
+            );
         }
         if !self.canvas_size.is_finite() || self.canvas_size <= 0.0 {
             return Err(format!(
@@ -134,7 +136,7 @@ impl AttachmentDef {
 
     pub fn validate(&self) -> Result<(), String> {
         if self.id.trim().is_empty() {
-            return Err("attachment id must not be empty".to_owned());
+            return Err(crate::i18n::t_cur("errors.validation.attachment.id_empty").to_owned());
         }
         self.mount.validate(&self.id)?;
         let has_signal_text = self
@@ -223,11 +225,17 @@ impl AttachmentMount {
     pub fn validate(&self, id: &str) -> Result<(), String> {
         if let AttachmentAnchor::Axis { t } = self.anchor {
             if !t.is_finite() {
-                return Err(format!("attachment '{}' mount.anchor.t must be finite", id));
+                return Err(crate::i18n::t_cur_fmt(
+                    "errors.validation.attachment.mount_anchor_t_not_finite",
+                    &[("id", id)],
+                ));
             }
         }
         if !self.offset.iter().all(|v| v.is_finite()) {
-            return Err(format!("attachment '{}' mount.offset must be finite", id));
+            return Err(crate::i18n::t_cur_fmt(
+                "errors.validation.attachment.mount_offset_not_finite",
+                &[("id", id)],
+            ));
         }
         if !self.rotation_deg.is_finite() {
             return Err(format!(
