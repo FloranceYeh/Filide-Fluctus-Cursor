@@ -12,9 +12,9 @@ use cursor_platform::{AppPaths, PlatformServices};
 use crate::zip_extract;
 
 pub(crate) const FONT_RELEASE_URL_PREFIX: &str =
-    "https://github.com/FloranceYeh/Filide-Font/releases/";
+    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/";
 pub(crate) const DEFAULT_FONT_ARCHIVE_URL: &str =
-    "https://github.com/FloranceYeh/Filide-Font/releases/latest/download/FilideFont-SC.zip";
+    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/latest/download/FilideFont-SC.zip";
 
 pub(crate) const MAX_FONT_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const MAX_FONT_FILE_BYTES: usize = 24 * 1024 * 1024;
@@ -193,7 +193,7 @@ mod tests {
         assert!(validate_font_download_url(DEFAULT_FONT_ARCHIVE_URL).is_ok());
         assert!(validate_font_download_url("https://example.com/font.zip").is_err());
         assert!(validate_font_download_url(
-            "https://github.com/FloranceYeh/Filide-Font/releases/../evil.zip"
+            "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/../evil.zip"
         )
         .is_err());
     }

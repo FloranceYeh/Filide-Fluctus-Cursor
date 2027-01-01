@@ -267,6 +267,30 @@ jobs:
             Write-Warning "No section found for [$version] in CHANGELOG.zh-CN.md or CHANGELOG.md; falling back to auto-generated release notes."
           }
 
+      - name: Package minimal FilideFont-SC.zip (Regular & SemiBold only)
+        shell: pwsh
+        run: |
+          $tmpDir = Join-Path $env:RUNNER_TEMP "filide-font-stage"
+          New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+          $srcZip = Join-Path $tmpDir "upstream.zip"
+          Invoke-WebRequest -Uri "https://github.com/FloranceYeh/Filide-Font/releases/latest/download/FilideFont-SC.zip" -OutFile $srcZip
+          $extractDir = Join-Path $tmpDir "extracted"
+          Expand-Archive -Path $srcZip -DestinationPath $extractDir -Force
+          $outDir = Join-Path $tmpDir "pack"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          foreach ($name in @("FilideFontSC-Regular.ttf", "FilideFontSC-SemiBold.ttf")) {
+            $found = Get-ChildItem -Path $extractDir -Recurse -File -Filter $name | Select-Object -First 1
+            if ($null -eq $found) {
+              throw "Missing required font file in upstream archive: $name"
+            }
+            Copy-Item $found.FullName (Join-Path $outDir $name)
+          }
+          $fontZip = "dist/FilideFont-SC.zip"
+          Compress-Archive -Path "$outDir/*" -DestinationPath $fontZip -Force
+          $hash = (Get-FileHash $fontZip -Algorithm SHA256).Hash.ToLower()
+          "$hash  FilideFont-SC.zip" | Set-Content "$fontZip.sha256" -Encoding ascii
+          Write-Host "Packaged minimal $fontZip ($((Get-Item $fontZip).Length) bytes)"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -282,3 +306,5 @@ jobs:
             dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-macos-universal.zip.sha256
             dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-archlinux-x86_64.pkg.tar.zst
             dist/Filide-Fluctus-Cursor-${{ needs.version.outputs.tag }}-archlinux-x86_64.pkg.tar.zst.sha256
+            dist/FilideFont-SC.zip
+            dist/FilideFont-SC.zip.sha256
