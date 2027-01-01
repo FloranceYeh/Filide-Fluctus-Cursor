@@ -21,11 +21,26 @@ impl SettingsApp {
             ui,
             &mut self.button_tab,
             &[
-                (ButtonAnimTab::Left, "左键"),
-                (ButtonAnimTab::Right, "右键"),
-                (ButtonAnimTab::Middle, "中键"),
-                (ButtonAnimTab::Finder, "寻针动画"),
-                (ButtonAnimTab::Context, "状态动画"),
+                (
+                    ButtonAnimTab::Left,
+                    crate::i18n::t(self.config.language, "common.tab_left"),
+                ),
+                (
+                    ButtonAnimTab::Right,
+                    crate::i18n::t(self.config.language, "common.tab_right"),
+                ),
+                (
+                    ButtonAnimTab::Middle,
+                    crate::i18n::t(self.config.language, "common.tab_middle"),
+                ),
+                (
+                    ButtonAnimTab::Finder,
+                    crate::i18n::t(self.config.language, "buttons.tab_finder"),
+                ),
+                (
+                    ButtonAnimTab::Context,
+                    crate::i18n::t(self.config.language, "common.tab_context"),
+                ),
             ],
             tokens,
         );
@@ -45,16 +60,37 @@ impl SettingsApp {
             let sub_items: &[(ButtonEventSubTab, &str)] =
                 if self.button_tab == ButtonAnimTab::Middle {
                     &[
-                        (ButtonEventSubTab::Click, "单击"),
-                        (ButtonEventSubTab::DoubleClick, "双击"),
-                        (ButtonEventSubTab::LongPress, "长按"),
-                        (ButtonEventSubTab::Scroll, "滚轮"),
+                        (
+                            ButtonEventSubTab::Click,
+                            crate::i18n::t(self.config.language, "common.subtab_click"),
+                        ),
+                        (
+                            ButtonEventSubTab::DoubleClick,
+                            crate::i18n::t(self.config.language, "common.subtab_double_click"),
+                        ),
+                        (
+                            ButtonEventSubTab::LongPress,
+                            crate::i18n::t(self.config.language, "common.subtab_long_press"),
+                        ),
+                        (
+                            ButtonEventSubTab::Scroll,
+                            crate::i18n::t(self.config.language, "common.subtab_scroll"),
+                        ),
                     ]
                 } else {
                     &[
-                        (ButtonEventSubTab::Click, "单击"),
-                        (ButtonEventSubTab::DoubleClick, "双击"),
-                        (ButtonEventSubTab::LongPress, "长按"),
+                        (
+                            ButtonEventSubTab::Click,
+                            crate::i18n::t(self.config.language, "common.subtab_click"),
+                        ),
+                        (
+                            ButtonEventSubTab::DoubleClick,
+                            crate::i18n::t(self.config.language, "common.subtab_double_click"),
+                        ),
+                        (
+                            ButtonEventSubTab::LongPress,
+                            crate::i18n::t(self.config.language, "common.subtab_long_press"),
+                        ),
                     ]
                 };
             sub_tab_bar_compact(ui, &mut self.button_event_tab, sub_items, tokens);
@@ -75,7 +111,11 @@ impl SettingsApp {
                             crate::i18n::t(self.config.language, "buttons.global_bounce_energy"),
                             tokens,
                         );
-                        slider_label(ui, "降低阻尼，作用于左/右/中键", tokens);
+                        slider_label(
+                            ui,
+                            crate::i18n::t(self.config.language, "buttons.lower_damping_desc"),
+                            tokens,
+                        );
                         if ui
                             .add(
                                 egui::Slider::new(
@@ -108,7 +148,10 @@ impl SettingsApp {
                                 self.config.language,
                                 "buttons.follow_system_double_click_time",
                             ),
-                            "使用系统双击间隔（不可用时回退至下方自定义值）",
+                            crate::i18n::t(
+                                self.config.language,
+                                "buttons.use_system_double_click_desc",
+                            ),
                             &mut self.config.gestures.double_click_follow_system,
                             tokens,
                         ) {
@@ -285,8 +328,8 @@ impl SettingsApp {
                 self.dirty |= button_anim_card(
                     ui,
                     "click_left",
-                    "左键单击",
-                    "主要点按与拖拽触发",
+                    crate::i18n::t(self.config.language, "buttons.left_click"),
+                    crate::i18n::t(self.config.language, "buttons.left_click_desc"),
                     &click_groups,
                     &mut self.config,
                     tokens,
@@ -296,8 +339,8 @@ impl SettingsApp {
                 self.dirty |= button_anim_card(
                     ui,
                     "click_right",
-                    "右键单击",
-                    "菜单呼出与次要操作",
+                    crate::i18n::t(self.config.language, "buttons.right_click"),
+                    crate::i18n::t(self.config.language, "buttons.right_click_desc"),
                     &click_groups,
                     &mut self.config,
                     tokens,
@@ -307,8 +350,8 @@ impl SettingsApp {
                 self.dirty |= button_anim_card(
                     ui,
                     "click_middle",
-                    "中键单击",
-                    "滚轮按下与中键操作",
+                    crate::i18n::t(self.config.language, "buttons.middle_click"),
+                    crate::i18n::t(self.config.language, "buttons.middle_click_desc"),
                     &click_groups,
                     &mut self.config,
                     tokens,
@@ -321,9 +364,9 @@ impl SettingsApp {
                     self,
                     MotionEventKind::DoubleClick,
                     "double_click_left",
-                    "左键双击",
-                    "连续两次左键按下触发",
-                    "启用双击动画",
+                    crate::i18n::t(self.config.language, "buttons.left_double_click"),
+                    crate::i18n::t(self.config.language, "buttons.left_double_click_desc"),
+                    crate::i18n::t(self.config.language, "common.enable_double_click_anim"),
                     &mut enabled,
                     tokens,
                 );
@@ -336,9 +379,9 @@ impl SettingsApp {
                     self,
                     MotionEventKind::DoubleClick,
                     "double_click_right",
-                    "右键双击",
-                    "连续两次右键按下触发",
-                    "启用双击动画",
+                    crate::i18n::t(self.config.language, "buttons.right_double_click"),
+                    crate::i18n::t(self.config.language, "buttons.right_double_click_desc"),
+                    crate::i18n::t(self.config.language, "common.enable_double_click_anim"),
                     &mut enabled,
                     tokens,
                 );
@@ -351,9 +394,9 @@ impl SettingsApp {
                     self,
                     MotionEventKind::DoubleClick,
                     "double_click_middle",
-                    "中键双击",
-                    "连续两次中键按下触发",
-                    "启用双击动画",
+                    crate::i18n::t(self.config.language, "buttons.middle_double_click"),
+                    crate::i18n::t(self.config.language, "buttons.middle_double_click_desc"),
+                    crate::i18n::t(self.config.language, "common.enable_double_click_anim"),
                     &mut enabled,
                     tokens,
                 );
@@ -366,9 +409,9 @@ impl SettingsApp {
                     self,
                     MotionEventKind::LongPress,
                     "long_press_left",
-                    "左键长按",
-                    "按住左键超过阈值触发",
-                    "启用长按动画",
+                    crate::i18n::t(self.config.language, "buttons.left_long_press"),
+                    crate::i18n::t(self.config.language, "buttons.left_long_press_desc"),
+                    crate::i18n::t(self.config.language, "common.enable_long_press_anim"),
                     &mut enabled,
                     tokens,
                 );
@@ -381,9 +424,9 @@ impl SettingsApp {
                     self,
                     MotionEventKind::LongPress,
                     "long_press_right",
-                    "右键长按",
-                    "按住右键超过阈值触发",
-                    "启用长按动画",
+                    crate::i18n::t(self.config.language, "buttons.right_long_press"),
+                    crate::i18n::t(self.config.language, "buttons.right_long_press_desc"),
+                    crate::i18n::t(self.config.language, "common.enable_long_press_anim"),
                     &mut enabled,
                     tokens,
                 );
@@ -396,9 +439,9 @@ impl SettingsApp {
                     self,
                     MotionEventKind::LongPress,
                     "long_press_middle",
-                    "中键长按",
-                    "按住中键超过阈值触发",
-                    "启用长按动画",
+                    crate::i18n::t(self.config.language, "buttons.middle_long_press"),
+                    crate::i18n::t(self.config.language, "buttons.middle_long_press_desc"),
+                    crate::i18n::t(self.config.language, "common.enable_long_press_anim"),
                     &mut enabled,
                     tokens,
                 );
@@ -436,7 +479,7 @@ impl SettingsApp {
                     if md3_switch_row(
                         ui,
                         crate::i18n::t(self.config.language, "buttons.enable_scroll_animation"),
-                        "滚轮滚动时保持当前动画状态，移动鼠标或切换光标后自动回正",
+                        crate::i18n::t(self.config.language, "buttons.scroll_hold_desc"),
                         &mut self.config.scroll.enabled,
                         tokens,
                     ) {
@@ -621,7 +664,7 @@ impl SettingsApp {
                     if md3_switch_row(
                         ui,
                         crate::i18n::t(self.config.language, "buttons.shake_to_find_pointer"),
-                        "快速往返晃动鼠标时临时放大光标",
+                        crate::i18n::t(self.config.language, "buttons.finder_desc"),
                         &mut self.config.finder.enabled,
                         tokens,
                     ) {
@@ -758,7 +801,7 @@ impl SettingsApp {
                     section_caption(
                         ui,
                         self.context_state_tab.label(),
-                        "鼠标处于以下状态时持续循环播放",
+                        crate::i18n::t(self.config.language, "buttons.context_loop_desc"),
                         tokens,
                     );
                     if md3_switch_row(
@@ -817,7 +860,14 @@ impl SettingsApp {
                             }
                             if shared_elsewhere && !motion.params.is_empty() {
                                 ui.add_space(4.0);
-                                slider_label(ui, "同一动效在多个状态间共用参数", tokens);
+                                slider_label(
+                                    ui,
+                                    crate::i18n::t(
+                                        self.config.language,
+                                        "buttons.context_shared_params",
+                                    ),
+                                    tokens,
+                                );
                             }
                         }
                         self.render_context_test_strip(ui, tokens);
@@ -868,18 +918,24 @@ impl SettingsApp {
                             ui.set_min_height(TEST_STRIP_ROW_HEIGHT);
                             ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
                             ui.label(
-                                egui::RichText::new("快速测试")
-                                    .size(11.5)
-                                    .family(semibold_family())
-                                    .color(tokens.on_surface_variant),
+                                egui::RichText::new(crate::i18n::t(
+                                    self.config.language,
+                                    "buttons.quick_test",
+                                ))
+                                .size(11.5)
+                                .family(semibold_family())
+                                .color(tokens.on_surface_variant),
                             );
                             match state_tab {
                                 ContextStateTab::Idle => {}
                                 ContextStateTab::Busy => {
                                     hover_cursor_pill(
                                         ui,
-                                        "等待 (Wait)",
-                                        "悬停即可触发系统等待光标（Wait）",
+                                        crate::i18n::t(self.config.language, "buttons.test_wait"),
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "buttons.test_wait_hover",
+                                        ),
                                         egui::CursorIcon::Wait,
                                         false,
                                         TEST_STRIP_ROW_HEIGHT,
@@ -887,8 +943,14 @@ impl SettingsApp {
                                     );
                                     hover_cursor_pill(
                                         ui,
-                                        "后台处理 (Progress)",
-                                        "悬停即可触发后台处理光标（Progress）",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "buttons.test_progress",
+                                        ),
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "buttons.test_progress_hover",
+                                        ),
                                         egui::CursorIcon::Progress,
                                         false,
                                         TEST_STRIP_ROW_HEIGHT,
@@ -898,8 +960,11 @@ impl SettingsApp {
                                 ContextStateTab::HoverLink => {
                                     hover_cursor_pill(
                                         ui,
-                                        "悬停测试链接 ↗",
-                                        "悬停即可触发手形链接光标（Pointer）",
+                                        crate::i18n::t(self.config.language, "buttons.test_link"),
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "buttons.test_link_hover",
+                                        ),
                                         egui::CursorIcon::PointingHand,
                                         true,
                                         TEST_STRIP_ROW_HEIGHT,
@@ -907,7 +972,10 @@ impl SettingsApp {
                                     );
                                 }
                                 ContextStateTab::TextSelecting => {
-                                    let mut sample: &str = "按住左键划选这段示例文字";
+                                    let mut sample: &str = crate::i18n::t(
+                                        self.config.language,
+                                        "buttons.test_text_sample",
+                                    );
                                     let text_w = 200.0_f32.min((left_w - 64.0).max(100.0));
                                     let frame_resp = egui::Frame::new()
                                         .fill(tokens.surface_container_high)
@@ -932,10 +1000,14 @@ impl SettingsApp {
                                     frame_resp
                                         .response
                                         .on_hover_cursor(egui::CursorIcon::Text)
-                                        .on_hover_text("在文字上按住左键拖动即可触发选择文本动效");
+                                        .on_hover_text(crate::i18n::t(
+                                            self.config.language,
+                                            "buttons.test_text_hover",
+                                        ));
                                 }
                                 ContextStateTab::Dragging => {
                                     drag_test_track(
+                                        self.config.language,
                                         ui,
                                         &mut self.context_drag_test_pos,
                                         TEST_STRIP_ROW_HEIGHT,
@@ -954,13 +1026,16 @@ impl SettingsApp {
                         |ui| {
                             if outlined_action_button(
                                 ui,
-                                "放大预览 ↗",
+                                crate::i18n::t(self.config.language, "buttons.open_preview"),
                                 egui::vec2(jump_btn_w, TEST_STRIP_ROW_HEIGHT),
                                 14,
                                 tokens,
                                 true,
                             )
-                            .on_hover_text("跳转到光标预览页并切换到对应光标形态")
+                            .on_hover_text(crate::i18n::t(
+                                self.config.language,
+                                "buttons.open_preview_hover",
+                            ))
                             .clicked()
                             {
                                 self.preview_kind = state_tab.preview_cursor_kind();
@@ -1024,7 +1099,13 @@ fn hover_cursor_pill(
     resp.on_hover_cursor(icon).on_hover_text(tooltip);
 }
 
-fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, height: f32, tokens: Md3Tokens) {
+fn drag_test_track(
+    lang: cursor_core::Language,
+    ui: &mut egui::Ui,
+    pos: &mut f32,
+    height: f32,
+    tokens: Md3Tokens,
+) {
     let track_size = egui::vec2(200.0, height);
     let (track_rect, resp) = ui.allocate_exact_size(track_size, egui::Sense::click_and_drag());
     let thumb_w = 54.0_f32;
@@ -1057,20 +1138,25 @@ fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, height: f32, tokens: Md3Tok
         egui::vec2(thumb_w, thumb_h),
     );
     let (thumb_fill, thumb_stroke, thumb_text, label) = if dragging {
-        (tokens.primary, tokens.primary, tokens.on_primary, "拖动中")
+        (
+            tokens.primary,
+            tokens.primary,
+            tokens.on_primary,
+            crate::i18n::t(lang, "buttons.dragging_badge"),
+        )
     } else if resp.hovered() {
         (
             tokens.primary_container,
             tokens.primary,
             tokens.on_primary_container,
-            "按住拖",
+            crate::i18n::t(lang, "buttons.hold_and_drag"),
         )
     } else {
         (
             tokens.surface,
             tokens.outline_variant,
             tokens.on_surface,
-            "按住拖",
+            crate::i18n::t(lang, "buttons.hold_and_drag"),
         )
     };
 
@@ -1099,5 +1185,5 @@ fn drag_test_track(ui: &mut egui::Ui, pos: &mut f32, height: f32, tokens: Md3Tok
         thumb_rect.center().y - galley.size().y * 0.5,
     );
     painter.galley(text_pos, galley, thumb_text);
-    resp.on_hover_text("按住滑块左右拖动即可触发拖动状态动效，松手自动回中");
+    resp.on_hover_text(crate::i18n::t(lang, "buttons.drag_slider_hover"));
 }

@@ -423,58 +423,75 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         && app.services.capabilities().static_cursor_install
     {
         egui::Area::new(egui::Id::new("static_sync_toast"))
-                .order(egui::Order::Foreground)
-                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
-                .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(tokens.surface_container_low)
-                        .stroke(Stroke::new(1.0_f32, tokens.primary))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(12))
-                        .show(ui, |ui| {
-                            ui.set_max_width(290.0);
-                            ui.label(
-                                egui::RichText::new("同步到静态回退光标？")
-                                    .family(semibold_family())
-                                    .size(13.0)
-                                    .color(tokens.on_surface),
-                            );
-                            ui.add_space(2.0);
-                            ui.label(
-                                egui::RichText::new(
-                                    "已修改主题、光标包、种子色或光标大小，点击立即同步到静态回退光标。",
-                                )
-                                .size(11.5)
-                                .color(tokens.on_surface_variant),
-                            );
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new("立即同步")
-                                                .size(12.0)
-                                                .color(tokens.on_primary),
-                                        )
-                                        .fill(tokens.primary)
-                                        .corner_radius(CornerRadius::same(14)),
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(tokens.surface_container_low)
+                    .stroke(Stroke::new(1.0_f32, tokens.primary))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_max_width(290.0);
+                        ui.label(
+                            egui::RichText::new(crate::i18n::t(
+                                app.config.language,
+                                "shell.sync_static_prompt_title",
+                            ))
+                            .family(semibold_family())
+                            .size(13.0)
+                            .color(tokens.on_surface),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new(crate::i18n::t(
+                                app.config.language,
+                                "shell.sync_static_prompt_desc",
+                            ))
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
+                        );
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(crate::i18n::t(
+                                            app.config.language,
+                                            "shell.sync_now",
+                                        ))
+                                        .size(12.0)
+                                        .color(tokens.on_primary),
                                     )
-                                    .clicked()
-                                {
-                                    app.config.static_sync_revision =
-                                        app.config.static_sync_revision.wrapping_add(1);
-                                    app.last_synced_static = Some(app.current_static_key());
-                                    app.static_sync_prompt_visible = false;
-                                    app.dirty = true;
-                                    app.save();
-                                    app.set_status("已同步静态回退光标");
-                                }
-                                if chip_button(ui, false, "暂不", tokens).clicked() {
-                                    app.static_sync_prompt_visible = false;
-                                }
-                            });
+                                    .fill(tokens.primary)
+                                    .corner_radius(CornerRadius::same(14)),
+                                )
+                                .clicked()
+                            {
+                                app.config.static_sync_revision =
+                                    app.config.static_sync_revision.wrapping_add(1);
+                                app.last_synced_static = Some(app.current_static_key());
+                                app.static_sync_prompt_visible = false;
+                                app.dirty = true;
+                                app.save();
+                                app.set_status(crate::i18n::t(
+                                    app.config.language,
+                                    "appearance.static_synced_status",
+                                ));
+                            }
+                            if chip_button(
+                                ui,
+                                false,
+                                crate::i18n::t(app.config.language, "shell.not_now"),
+                                tokens,
+                            )
+                            .clicked()
+                            {
+                                app.static_sync_prompt_visible = false;
+                            }
                         });
-                });
+                    });
+            });
     }
 
     // Subtle outer border on the frameless window.

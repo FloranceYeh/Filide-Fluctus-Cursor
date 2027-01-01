@@ -77,9 +77,10 @@ fn cursor_samples_match(
 impl SettingsApp {
     fn add_macos_sample(&mut self, sample: cursor_platform::CursorShapeSample) {
         if let Ok(Some(kind)) = self.services.classify_cursor_shape(&sample) {
-            self.status_text = format!(
-                "当前光标已由 macOS 内置模板识别为「{}」，无需采集自定义规则",
-                cursor_kind_label(kind)
+            self.status_text = crate::i18n::t_fmt(
+                self.config.language,
+                "fingerprints.mac_already_builtin",
+                &[("label", cursor_kind_label(kind))],
             );
             return;
         }
@@ -89,24 +90,31 @@ impl SettingsApp {
             .iter()
             .any(|mapping| cursor_samples_match(&mapping.sample, &sample))
         {
-            self.status_text = "该光标指纹已存在，没有重复添加".to_owned();
+            self.status_text =
+                crate::i18n::t(self.config.language, "fingerprints.mac_already_exists").to_owned();
             return;
         }
         if self.mac_mappings.mappings.len() >= 64 {
-            self.status_text = "映射数量已到上限（64 条）".to_owned();
+            self.status_text =
+                crate::i18n::t(self.config.language, "fingerprints.mac_limit_reached").to_owned();
             return;
         }
         let ordinal = self.mac_mappings.mappings.len() + 1;
         self.mac_mappings
             .mappings
             .push(cursor_platform_macos::cursor_shape::MacCursorMapping {
-                label: format!("待处理 #{ordinal}"),
+                label: crate::i18n::t_fmt(
+                    self.config.language,
+                    "common.pending_indexed",
+                    &[("idx", &ordinal.to_string())],
+                ),
                 target_kind: CursorKind::Normal.id().to_owned(),
                 enabled: false,
                 sample,
             });
         self.mac_mappings_dirty = true;
-        self.status_text = "已采集新光标指纹，请在下方选择映射目标".to_owned();
+        self.status_text =
+            crate::i18n::t(self.config.language, "fingerprints.mac_captured_new").to_owned();
     }
 
     pub(crate) fn poll_macos_cursor_capture(&mut self, ctx: &egui::Context) {
@@ -119,7 +127,13 @@ impl SettingsApp {
                 self.mac_capture_mode = None;
                 match self.services.capture_cursor_shape() {
                     Ok(sample) => self.add_macos_sample(sample),
-                    Err(err) => self.status_text = format!("采集系统光标失败：{err}"),
+                    Err(err) => {
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "fingerprints.mac_capture_failed",
+                            &[("err", &err)],
+                        )
+                    }
                 }
             }
             MacCaptureMode::Countdown { deadline } => {
@@ -129,7 +143,11 @@ impl SettingsApp {
                 deadline, captured, ..
             } if now >= deadline => {
                 self.mac_capture_mode = None;
-                self.status_text = format!("录制结束，共新增 {captured} 个光标指纹");
+                self.status_text = crate::i18n::t_fmt(
+                    self.config.language,
+                    "fingerprints.record_finished",
+                    &[("count", &captured.to_string())],
+                );
             }
             MacCaptureMode::Recording {
                 deadline,
@@ -158,7 +176,13 @@ impl SettingsApp {
                                 captured += 1;
                             }
                         }
-                        Err(err) => self.status_text = format!("录制采集失败：{err}"),
+                        Err(err) => {
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "fingerprints.mac_record_failed",
+                                &[("err", &err)],
+                            )
+                        }
                     }
                 }
                 self.mac_capture_mode = Some(MacCaptureMode::Recording {
@@ -197,7 +221,9 @@ impl SettingsApp {
                 file
             }
             _ => {
-                self.status_text = "导入失败：JSON 格式无效或超出限制".to_owned();
+                self.status_text =
+                    crate::i18n::t(self.config.language, "fingerprints.mac_import_invalid")
+                        .to_owned();
                 return;
             }
         };
@@ -233,8 +259,15 @@ impl SettingsApp {
         if added > 0 {
             self.mac_mappings_dirty = true;
         }
-        self.status_text =
-            format!("已导入 {added} 条，跳过 {builtins} 条内置规则和 {duplicates} 条重复规则");
+        self.status_text = crate::i18n::t_fmt(
+            self.config.language,
+            "fingerprints.mac_imported_summary",
+            &[
+                ("added", &added.to_string()),
+                ("builtins", &builtins.to_string()),
+                ("duplicates", &duplicates.to_string()),
+            ],
+        );
     }
 
     fn export_macos_mappings(&mut self) {
@@ -243,19 +276,41 @@ impl SettingsApp {
             return;
         };
         match self.mac_mappings.save(&dst) {
-            Ok(()) => self.status_text = format!("已导出指纹规则到 {}", dst.display()),
-            Err(err) => self.status_text = format!("导出失败：{err}"),
+            Ok(()) => {
+                self.status_text = crate::i18n::t_fmt(
+                    self.config.language,
+                    "fingerprints.exported_to",
+                    &[("path", &dst.display().to_string())],
+                )
+            }
+            Err(err) => {
+                self.status_text = crate::i18n::t_fmt(
+                    self.config.language,
+                    "fingerprints.export_failed",
+                    &[("err", &err)],
+                )
+            }
         }
     }
 
     pub(crate) fn render_macos_mappings(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "指纹映射", tokens);
+        page_heading(
+            ui,
+            crate::i18n::t(self.config.language, "nav.fingerprints"),
+            tokens,
+        );
         sub_tab_bar(
             ui,
             &mut self.mac_fp_tab,
             &[
-                (MacFingerprintTab::Custom, "自定义规则"),
-                (MacFingerprintTab::Builtin, "内置指纹"),
+                (
+                    MacFingerprintTab::Custom,
+                    crate::i18n::t(self.config.language, "fingerprints.tab_custom"),
+                ),
+                (
+                    MacFingerprintTab::Builtin,
+                    crate::i18n::t(self.config.language, "fingerprints.tab_builtin"),
+                ),
             ],
             tokens,
         );
@@ -268,18 +323,29 @@ impl SettingsApp {
 
     fn render_macos_custom_mappings(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "采集与导入导出", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "fingerprints.mac_capture_section"),
+                "",
+                tokens,
+            );
             ui.horizontal_wrapped(|ui| {
                 let countdown_label = match self.mac_capture_mode {
-                    Some(MacCaptureMode::Countdown { deadline }) => format!(
-                        "抓取倒计时 {}s…",
-                        deadline
-                            .saturating_duration_since(Instant::now())
-                            .as_secs_f32()
-                            .ceil()
-                            .max(1.0) as u32
+                    Some(MacCaptureMode::Countdown { deadline }) => crate::i18n::t_fmt(
+                        self.config.language,
+                        "fingerprints.capture_countdown",
+                        &[(
+                            "secs",
+                            &(deadline
+                                .saturating_duration_since(Instant::now())
+                                .as_secs_f32()
+                                .ceil()
+                                .max(1.0) as u32)
+                                .to_string(),
+                        )],
                     ),
-                    _ => "3 秒后抓取".to_owned(),
+                    _ => crate::i18n::t(self.config.language, "fingerprints.capture_after_3s")
+                        .to_owned(),
                 };
                 let counting = matches!(
                     self.mac_capture_mode,
@@ -288,12 +354,16 @@ impl SettingsApp {
                 if chip_button(ui, counting, &countdown_label, tokens).clicked() {
                     if counting {
                         self.mac_capture_mode = None;
-                        self.status_text = "已取消倒计时抓取".to_owned();
+                        self.status_text =
+                            crate::i18n::t(self.config.language, "fingerprints.capture_cancelled")
+                                .to_owned();
                     } else {
                         self.mac_capture_mode = Some(MacCaptureMode::Countdown {
                             deadline: Instant::now() + Duration::from_secs(3),
                         });
-                        self.status_text = "请把鼠标移到目标光标上，3 秒后自动抓取…".to_owned();
+                        self.status_text =
+                            crate::i18n::t(self.config.language, "fingerprints.capture_prompt")
+                                .to_owned();
                     }
                 }
 
@@ -302,16 +372,27 @@ impl SettingsApp {
                         deadline, captured, ..
                     }) => (
                         true,
-                        format!(
-                            "停止录制 ({}s · 已抓 {captured})",
-                            deadline
-                                .saturating_duration_since(Instant::now())
-                                .as_secs_f32()
-                                .ceil()
-                                .max(1.0) as u32
+                        crate::i18n::t_fmt(
+                            self.config.language,
+                            "fingerprints.stop_recording",
+                            &[
+                                (
+                                    "secs",
+                                    &(deadline
+                                        .saturating_duration_since(Instant::now())
+                                        .as_secs_f32()
+                                        .ceil()
+                                        .max(1.0) as u32)
+                                        .to_string(),
+                                ),
+                                ("count", &captured.to_string()),
+                            ],
                         ),
                     ),
-                    _ => (false, "录制 15s（自动去重）".to_owned()),
+                    _ => (
+                        false,
+                        crate::i18n::t(self.config.language, "fingerprints.record_15s").to_owned(),
+                    ),
                 };
                 if chip_button(ui, recording, &record_label, tokens).clicked() {
                     if recording {
@@ -320,7 +401,11 @@ impl SettingsApp {
                             _ => 0,
                         };
                         self.mac_capture_mode = None;
-                        self.status_text = format!("已手动停止录制，共新增 {captured} 个光标指纹");
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "fingerprints.record_stopped_count",
+                            &[("count", &captured.to_string())],
+                        );
                     } else {
                         self.mac_capture_mode = Some(MacCaptureMode::Recording {
                             deadline: Instant::now() + Duration::from_secs(15),
@@ -329,23 +414,42 @@ impl SettingsApp {
                             fallback_sample_at: Instant::now(),
                         });
                         self.status_text =
-                            "正在录制新光标轮廓，请在 15 秒内悬停目标光标…".to_owned();
+                            crate::i18n::t(self.config.language, "fingerprints.recording_prompt")
+                                .to_owned();
                     }
                 }
-                if chip_button(ui, false, "导入 JSON", tokens).clicked() {
+                if chip_button(
+                    ui,
+                    false,
+                    crate::i18n::t(self.config.language, "fingerprints.import_json"),
+                    tokens,
+                )
+                .clicked()
+                {
                     self.import_macos_mappings();
                 }
-                if chip_button(ui, false, "导出 JSON", tokens).clicked() {
+                if chip_button(
+                    ui,
+                    false,
+                    crate::i18n::t(self.config.language, "fingerprints.export_json"),
+                    tokens,
+                )
+                .clicked()
+                {
                     self.export_macos_mappings();
                 }
             });
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new("自定义规则优先匹配；保存后运行时自动热重载（仅采集光标图像和热点，不截屏）。")
-                        .size(11.5)
-                        .color(tokens.on_surface_variant),
-                ).wrap(),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "fingerprints.mac_custom_desc",
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
             );
         });
 
@@ -353,12 +457,22 @@ impl SettingsApp {
         if self.mac_mappings.mappings.is_empty() {
             md3_card(ui, tokens, |ui| {
                 ui.label(
-                    egui::RichText::new("还没有自定义指纹规则")
-                        .size(13.5)
-                        .family(semibold_family())
-                        .color(tokens.on_surface),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "fingerprints.empty_custom",
+                    ))
+                    .size(13.5)
+                    .family(semibold_family())
+                    .color(tokens.on_surface),
                 );
-                ui.label(egui::RichText::new("点击上方「3 秒后抓取」或「录制 15s（自动去重）」捕获第三方软件的特殊光标。").size(11.5).color(tokens.on_surface_variant));
+                ui.label(
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "fingerprints.empty_custom_hint",
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                );
             });
             return;
         }
@@ -381,10 +495,13 @@ impl SettingsApp {
                                 }
                                 if !mapping.enabled {
                                     ui.label(
-                                        egui::RichText::new("待处理")
-                                            .size(11.0)
-                                            .family(semibold_family())
-                                            .color(tokens.primary),
+                                        egui::RichText::new(crate::i18n::t(
+                                            self.config.language,
+                                            "common.pending",
+                                        ))
+                                        .size(11.0)
+                                        .family(semibold_family())
+                                        .color(tokens.primary),
                                     );
                                 }
                                 ui.label(
@@ -420,7 +537,14 @@ impl SettingsApp {
                             });
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if chip_button(ui, false, "删除", tokens).clicked() {
+                            if chip_button(
+                                ui,
+                                false,
+                                crate::i18n::t(self.config.language, "common.delete"),
+                                tokens,
+                            )
+                            .clicked()
+                            {
                                 remove_idx = Some(idx);
                             }
                             if md3_theme::md3_switch(ui, &mut mapping.enabled, tokens).changed() {
@@ -435,14 +559,30 @@ impl SettingsApp {
         if let Some(idx) = remove_idx {
             self.mac_mappings.mappings.remove(idx);
             self.mac_mappings_dirty = true;
-            self.status_text = "已删除自定义指纹规则".to_owned();
+            self.status_text =
+                crate::i18n::t(self.config.language, "fingerprints.deleted_custom").to_owned();
         }
     }
 
     fn render_macos_builtin_mappings(&self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "内置指纹", "", tokens);
-            ui.add(egui::Label::new(egui::RichText::new("macOS 标准光标通过 AppKit 系统模板识别；这些规则随程序提供，不能在此编辑。第三方特殊光标请在「自定义规则」中采集。").size(11.5).color(tokens.on_surface_variant)).wrap());
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "fingerprints.tab_builtin"),
+                "",
+                tokens,
+            );
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "fingerprints.mac_builtin_desc",
+                    ))
+                    .size(11.5)
+                    .color(tokens.on_surface_variant),
+                )
+                .wrap(),
+            );
         });
         ui.add_space(10.0);
         for (kind, selector) in BUILTIN_CURSOR_TEMPLATES {
