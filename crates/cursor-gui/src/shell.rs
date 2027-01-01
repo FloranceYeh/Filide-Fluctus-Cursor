@@ -67,6 +67,7 @@ fn detect_resize_direction(
 }
 
 pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens) {
+    crate::i18n::set_current_lang(app.config.language);
     let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let corner_radius = if is_maximized {
         0

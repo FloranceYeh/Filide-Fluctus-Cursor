@@ -5,7 +5,38 @@
 //! so switching languages works instantaneously offline with zero extra runtime crates.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
+
+static CURRENT_LANG: AtomicU8 = AtomicU8::new(0);
+
+/// Stores the active UI language so shared stateless widgets can localize cleanly.
+#[inline]
+pub(crate) fn set_current_lang(lang: Language) {
+    let code = match lang {
+        Language::ZhCn => 0,
+        Language::En => 1,
+    };
+    CURRENT_LANG.store(code, Ordering::Relaxed);
+}
+
+#[inline]
+pub(crate) fn current_lang() -> Language {
+    match CURRENT_LANG.load(Ordering::Relaxed) {
+        1 => Language::En,
+        _ => Language::ZhCn,
+    }
+}
+
+#[inline]
+pub(crate) fn t_cur(key: &str) -> &str {
+    t(current_lang(), key)
+}
+
+#[inline]
+pub(crate) fn t_cur_fmt(key: &str, args: &[(&str, &str)]) -> String {
+    t_fmt(current_lang(), key, args)
+}
 
 use cursor_core::Language;
 

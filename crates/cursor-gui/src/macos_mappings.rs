@@ -505,12 +505,15 @@ impl SettingsApp {
                                     );
                                 }
                                 ui.label(
-                                    egui::RichText::new(format!(
-                                        "{}×{} · 热点 {},{}",
-                                        mapping.sample.width,
-                                        mapping.sample.height,
-                                        mapping.sample.hot_x,
-                                        mapping.sample.hot_y
+                                    egui::RichText::new(crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "fingerprints.mac_meta",
+                                        &[
+                                            ("w", &mapping.sample.width.to_string()),
+                                            ("h", &mapping.sample.height.to_string()),
+                                            ("hx", &mapping.sample.hot_x.to_string()),
+                                            ("hy", &mapping.sample.hot_y.to_string()),
+                                        ],
                                     ))
                                     .size(11.0)
                                     .color(tokens.on_surface_variant),

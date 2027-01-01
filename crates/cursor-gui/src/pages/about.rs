@@ -1145,7 +1145,10 @@ impl SettingsApp {
                                             ui.set_max_width(notes_w);
                                             crate::markdown::render_markdown(
                                                 ui,
-                                                &release.notes,
+                                                crate::updater::localized_release_notes(
+                                                    &release.notes,
+                                                    self.config.language,
+                                                ),
                                                 notes_w,
                                                 tokens,
                                             );
