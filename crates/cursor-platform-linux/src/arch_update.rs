@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use cursor_core::i18n::{t_cur, t_cur_fmt};
+use cursor_core::i18n::t_cur;
+#[cfg(target_os = "linux")]
+use cursor_core::i18n::t_cur_fmt;
 
 pub const ARCH_PACKAGE_NAME: &str = "filide-fluctus-cursor";
 pub const KWIN_PLUGIN_INSTALLED_PATH: &str =
