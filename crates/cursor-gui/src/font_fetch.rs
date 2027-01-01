@@ -53,10 +53,7 @@ impl FontVariant {
     }
 
     pub(crate) fn download_url(self) -> String {
-        format!(
-            "{FONT_RELEASE_URL_PREFIX}latest/download/{}",
-            self.archive_name()
-        )
+        format!("{FONT_RELEASE_URL_PREFIX}{}", self.archive_name())
     }
 
     pub(crate) const fn regular_candidates(self) -> &'static [&'static str] {
@@ -328,6 +325,18 @@ mod tests {
 
     #[test]
     fn validates_official_font_release_urls() {
+        assert_eq!(
+            FontVariant::Basic.download_url(),
+            "https://github.com/FloranceYeh/Filide-Font/releases/download/fluctus-fonts/FilideFont-Basic.zip"
+        );
+        assert_eq!(
+            FontVariant::Sc.download_url(),
+            "https://github.com/FloranceYeh/Filide-Font/releases/download/fluctus-fonts/FilideFont-SC.zip"
+        );
+        assert_eq!(
+            FontVariant::CjkSc.download_url(),
+            "https://github.com/FloranceYeh/Filide-Font/releases/download/fluctus-fonts/FilideFont-CJK-SC.zip"
+        );
         for v in FontVariant::ALL {
             assert!(validate_font_download_url(&v.download_url()).is_ok());
         }
