@@ -608,3 +608,148 @@ fn v31_universal_driver_emits_effects_for_move_switch_scroll_finder_and_context(
     assert!(ctx_frame.transform.emitters[0].loop_time.is_some());
     Ok(())
 }
+
+#[test]
+fn long_press_launch_latches_world_overlay_origin_at_release_position() -> Result<(), String> {
+    let raw = r#"{
+        "format_version": 3,
+        "name": "Bow Launch Test",
+        "motions": [
+            {
+                "id": "test-bow-launch",
+                "name": "Test Bow Launch",
+                "applies_to": ["long_press"],
+                "playback": {
+                    "duration_ms": 200,
+                    "hold": "end",
+                    "hold_at": 0.5,
+                    "release": {
+                        "mode": "launch",
+                        "duration_ms": 200
+                    }
+                },
+                "overlay_paths": [
+                    {
+                        "shape": "line",
+                        "space": "world",
+                        "from": [0.0, 0.0],
+                        "to": [40.0, 0.0],
+                        "window": [0.5, 1.0]
+                    }
+                ]
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(raw)?;
+    let mut registry = MotionRegistry::with_builtin();
+    registry.register_pack(pack);
+    let mut cfg = Config::default();
+    cfg.gestures.long_press_enabled_left = true;
+    cfg.gestures.long_press_ms = 100;
+    cfg.gestures.drag_cancel_px = 500.0;
+    cfg.motion_bindings
+        .insert("long_press_left".into(), "test-bow-launch".into());
+    let renderer = RigVectorRenderer::new(64, 64, ThemeVariant::Dark).map_err(|e| e.to_string())?;
+    let mut scene = SceneAnimator::new(&cfg, &registry);
+
+    let press_pos = Vec2::new(100.0, 100.0);
+    let release_pos = Vec2::new(160.0, 120.0);
+    let after_pos = Vec2::new(260.0, 150.0);
+
+    // Press down at press_pos.
+    let _ = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Normal,
+            position: press_pos,
+            buttons: cursor_core::ButtonMask {
+                left: true,
+                ..Default::default()
+            },
+            timestamp_sec: 0.0,
+            ..Default::default()
+        },
+        0.01,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    // Hold past long_press_ms so long press triggers at press_pos.
+    let _ = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Normal,
+            position: press_pos,
+            buttons: cursor_core::ButtonMask {
+                left: true,
+                ..Default::default()
+            },
+            timestamp_sec: 0.12,
+            ..Default::default()
+        },
+        0.02,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    // Advance until pinned at hold_at = 0.5 while moving cursor to release_pos.
+    let _ = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Normal,
+            position: release_pos,
+            buttons: cursor_core::ButtonMask {
+                left: true,
+                ..Default::default()
+            },
+            timestamp_sec: 0.25,
+            ..Default::default()
+        },
+        0.13,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    // Release at release_pos — must latch long_origin = release_pos and enter post-hold phase.
+    let rel_frame = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Normal,
+            position: release_pos,
+            buttons: cursor_core::ButtonMask::default(),
+            timestamp_sec: 0.30,
+            ..Default::default()
+        },
+        0.05,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    assert!(
+        !rel_frame.transform.overlays.is_empty(),
+        "world projectile should spawn on launch release"
+    );
+    assert!(
+        rel_frame.transform.overlays[0].offset.length() < 1e-3,
+        "offset at release frame must be relative to release_pos, got {:?}",
+        rel_frame.transform.overlays[0].offset
+    );
+    // Move cursor away during arrow flight; world offset must anchor to release_pos (NOT press_pos).
+    let flight_frame = scene.step(
+        &CursorSnapshot {
+            kind: CursorKind::Normal,
+            position: after_pos,
+            buttons: cursor_core::ButtonMask::default(),
+            timestamp_sec: 0.35,
+            ..Default::default()
+        },
+        0.05,
+        &cfg,
+        &registry,
+        &renderer,
+    );
+    assert!(!flight_frame.transform.overlays.is_empty());
+    let expected_offset = release_pos - after_pos;
+    assert!(
+        (flight_frame.transform.overlays[0].offset - expected_offset).length() < 1e-3,
+        "world offset must stay anchored at release_pos ({expected_offset:?}), got {:?}",
+        flight_frame.transform.overlays[0].offset
+    );
+    Ok(())
+}

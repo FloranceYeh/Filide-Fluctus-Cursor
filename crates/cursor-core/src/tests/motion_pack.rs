@@ -672,6 +672,7 @@ fn slot_player_unified_playback_supports_alternate_loop_finish_and_rewind_modes(
         direction: PlaybackDirection::Alternate,
         repeat: PlaybackRepeat::Once,
         hold: PlaybackHold::End,
+        hold_at: None,
         release: ReleaseSpec {
             mode: ReleaseMode::Rewind,
             duration_ms: Some(80),
@@ -715,6 +716,7 @@ fn slot_player_unified_playback_supports_alternate_loop_finish_and_rewind_modes(
             direction: PlaybackDirection::Normal,
             repeat: PlaybackRepeat::Loop,
             hold: PlaybackHold::None,
+            hold_at: None,
             release: ReleaseSpec {
                 mode: ReleaseMode::Finish,
                 duration_ms: None,
@@ -857,4 +859,208 @@ fn part_tracks_validate_and_sample() {
 
     let bad = raw.replace(r#""badge""#, r#""  ""#);
     assert!(MotionPack::from_json_str(&bad).is_err());
+}
+
+#[test]
+fn hold_at_and_launch_mode_parse_validate_and_resolve_overrides() -> Result<(), String> {
+    let raw = r#"{
+        "format_version": 3,
+        "name": "Bow Test",
+        "motions": [
+            {
+                "id": "bow-launch",
+                "name": "Bow Launch",
+                "applies_to": ["long_press"],
+                "playback": {
+                    "duration_ms": 500,
+                    "hold": "end",
+                    "hold_at": 0.55,
+                    "release": {
+                        "mode": "launch",
+                        "duration_ms": 380
+                    }
+                },
+                "channels": {
+                    "scale_uniform": { "keys": [[0.0, 1.0], [0.55, 0.9], [1.0, 1.1]] }
+                }
+            }
+        ]
+    }"#;
+    let pack = MotionPack::from_json_str(raw)?;
+    let pb = pack.motions[0].effective_playback();
+    assert_eq!(pb.hold, PlaybackHold::End);
+    assert_eq!(pb.hold_at, Some(0.55));
+    assert_eq!(pb.release.mode, ReleaseMode::Launch);
+    assert_eq!(pb.release.duration_ms, Some(380));
+
+    let mut overrides = BTreeMap::new();
+    overrides.insert("hold_at".to_owned(), ParamValue::Float(0.7));
+    overrides.insert(
+        "release_mode".to_owned(),
+        ParamValue::Enum("launch".to_owned()),
+    );
+    let resolved = pack.motions[0].resolve_playback(&overrides, 240);
+    assert_eq!(resolved.hold_at, Some(0.7));
+    assert_eq!(resolved.release.mode, ReleaseMode::Launch);
+
+    for bad_hold in ["0.0", "1.0", "-0.2", "1.5"] {
+        let bad = raw.replace("0.55", bad_hold);
+        assert!(
+            MotionPack::from_json_str(&bad).is_err(),
+            "hold_at={bad_hold} should be rejected"
+        );
+    }
+    let bad_nan = PlaybackSpec {
+        hold_at: Some(f32::NAN),
+        ..PlaybackSpec::default()
+    };
+    assert!(bad_nan.validate("bow-launch").is_err());
+    Ok(())
+}
+
+#[test]
+fn slot_player_launch_holds_at_mid_timeline_then_fires_forward_or_rewinds_early(
+) -> Result<(), String> {
+    // 1. Full charge with explicit release.duration_ms
+    let mut p = SlotPlayer::default();
+    p.trigger_with_playback(
+        500,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(500),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::End,
+            hold_at: Some(0.55),
+            release: ReleaseSpec {
+                mode: ReleaseMode::Launch,
+                duration_ms: Some(400),
+            },
+        },
+    );
+    let charging = p.step(0.20).ok_or("should charge")?;
+    assert!((charging.0 - 0.40).abs() < 0.01);
+    assert!(!p.is_holding());
+    let paused = p.step(0.15).ok_or("should pause at hold_at")?;
+    assert!((paused.0 - 0.55).abs() < 0.01);
+    assert!(p.is_holding());
+    assert!(!p.is_post_hold_release());
+    // Stays pinned while held.
+    let still = p.step(0.50).ok_or("should remain held")?;
+    assert!((still.0 - 0.55).abs() < 0.01);
+    // Release launches [0.55 -> 1.0] over 400ms.
+    p.release_hold();
+    assert!(!p.is_holding());
+    assert!(p.is_post_hold_release());
+    let mid_flight = p.step(0.20).ok_or("mid-flight")?;
+    assert!((mid_flight.0 - 0.775).abs() < 0.02);
+    assert!(p.step(0.21).is_none());
+    assert!(!p.is_active());
+    assert!(!p.is_post_hold_release());
+
+    // 2. Full charge without release.duration_ms continues at duration_ms pace.
+    let mut p2 = SlotPlayer::default();
+    p2.trigger_with_playback(
+        500,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(500),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::End,
+            hold_at: Some(0.55),
+            release: ReleaseSpec {
+                mode: ReleaseMode::Launch,
+                duration_ms: None,
+            },
+        },
+    );
+    let _ = p2.step(0.30);
+    assert!(p2.is_holding());
+    p2.release_hold();
+    assert!(p2.is_post_hold_release());
+    let flight = p2.step(0.10).ok_or("flight without release_ms")?;
+    assert!((flight.0 - 0.75).abs() < 0.02);
+    assert!(p2.step(0.15).is_none());
+
+    // 3. Early release before hold_at rewinds back to 0.0 without launching.
+    let mut p3 = SlotPlayer::default();
+    p3.trigger_with_playback(
+        500,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(500),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::End,
+            hold_at: Some(0.55),
+            release: ReleaseSpec {
+                mode: ReleaseMode::Launch,
+                duration_ms: Some(300),
+            },
+        },
+    );
+    let early = p3.step(0.15).ok_or("early charge")?;
+    assert!((early.0 - 0.30).abs() < 0.02);
+    p3.release_hold();
+    assert!(p3.is_reversing());
+    assert!(!p3.is_post_hold_release());
+    let back = p3.step(0.045).ok_or("rewinding")?;
+    assert!(back.0 < early.0 && back.0 > 0.0);
+    assert!(p3.step(0.10).is_none());
+    Ok(())
+}
+
+#[test]
+fn slot_player_finish_with_hold_at_handles_full_hold_and_early_release() -> Result<(), String> {
+    // 1. Released from hold plays [hold_at, 1.0] forward using release.duration_ms.
+    let mut p = SlotPlayer::default();
+    p.trigger_with_playback(
+        400,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(400),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::End,
+            hold_at: Some(0.5),
+            release: ReleaseSpec {
+                mode: ReleaseMode::Finish,
+                duration_ms: Some(200),
+            },
+        },
+    );
+    let _ = p.step(0.25);
+    assert!(p.is_holding());
+    p.release_hold();
+    assert!(p.is_post_hold_release());
+    let mid = p.step(0.10).ok_or("finish post-hold mid")?;
+    assert!((mid.0 - 0.75).abs() < 0.02);
+    assert!(p.step(0.12).is_none());
+
+    // 2. Released early continues smoothly past hold_at at duration_ms pace.
+    let mut p2 = SlotPlayer::default();
+    p2.trigger_with_playback(
+        400,
+        1.0,
+        PlaybackSpec {
+            duration_ms: Some(400),
+            direction: PlaybackDirection::Normal,
+            repeat: PlaybackRepeat::Once,
+            hold: PlaybackHold::End,
+            hold_at: Some(0.5),
+            release: ReleaseSpec {
+                mode: ReleaseMode::Finish,
+                duration_ms: Some(200),
+            },
+        },
+    );
+    let _ = p2.step(0.10); // t = 0.25
+    assert!(!p2.is_holding());
+    p2.release_hold();
+    assert!(!p2.is_post_hold_release());
+    let cont = p2.step(0.20).ok_or("finish early continuation")?;
+    assert!((cont.0 - 0.75).abs() < 0.02);
+    assert!(p2.step(0.12).is_none());
+    Ok(())
 }
