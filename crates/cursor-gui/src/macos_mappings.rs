@@ -131,7 +131,7 @@ impl SettingsApp {
                         self.status_text = crate::i18n::t_fmt(
                             self.config.language,
                             "fingerprints.mac_capture_failed",
-                            &[("err", &err)],
+                            &[("err", &err.to_string())],
                         )
                     }
                 }
@@ -180,7 +180,7 @@ impl SettingsApp {
                             self.status_text = crate::i18n::t_fmt(
                                 self.config.language,
                                 "fingerprints.mac_record_failed",
-                                &[("err", &err)],
+                                &[("err", &err.to_string())],
                             )
                         }
                     }
@@ -287,7 +287,7 @@ impl SettingsApp {
                 self.status_text = crate::i18n::t_fmt(
                     self.config.language,
                     "fingerprints.export_failed",
-                    &[("err", &err)],
+                    &[("err", &err.to_string())],
                 )
             }
         }

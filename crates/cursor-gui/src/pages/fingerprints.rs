@@ -289,7 +289,7 @@ impl SettingsApp {
                                         self.status_text = crate::i18n::t_fmt(
                                             self.config.language,
                                             "fingerprints.export_failed",
-                                            &[("err", &err)],
+                                            &[("err", &err.to_string())],
                                         );
                                     }
                                 }
