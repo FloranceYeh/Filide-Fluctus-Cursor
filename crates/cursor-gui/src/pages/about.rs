@@ -363,15 +363,18 @@ impl SettingsApp {
                     });
                     ui.add_space(3.0);
                     ui.label(
-                        egui::RichText::new("多平台动态矢量光标引擎")
+                        egui::RichText::new(crate::i18n::t(self.config.language, "about.tagline"))
                             .size(12.0)
                             .color(tokens.on_surface_variant),
                     );
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
-                            egui::RichText::new("开源协议：")
-                                .size(12.5)
-                                .color(tokens.on_surface_variant),
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "about.license_label",
+                            ))
+                            .size(12.5)
+                            .color(tokens.on_surface_variant),
                         );
                         ui.label(
                             egui::RichText::new("GPL-3.0-only")
@@ -380,9 +383,12 @@ impl SettingsApp {
                                 .color(tokens.on_surface),
                         );
                         ui.label(
-                            egui::RichText::new("· 作者：FloranceYeh")
-                                .size(12.0)
-                                .color(tokens.on_surface_variant),
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "about.author_label",
+                            ))
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
                         );
                         if let Some(app_stats) = self
                             .marketplace
@@ -391,11 +397,15 @@ impl SettingsApp {
                             .filter(|a| a.total_downloads > 0)
                         {
                             let resp = ui.label(
-                                egui::RichText::new(format!(
-                                    "· 累计下载 {} 次",
-                                    crate::marketplace::format_download_count(
-                                        app_stats.total_downloads
-                                    )
+                                egui::RichText::new(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "about.total_downloads",
+                                    &[(
+                                        "count",
+                                        &crate::marketplace::format_download_count(
+                                            app_stats.total_downloads,
+                                        ),
+                                    )],
                                 ))
                                 .size(12.0)
                                 .color(tokens.on_surface_variant),
@@ -407,11 +417,18 @@ impl SettingsApp {
                                 .filter(|s| !s.is_empty())
                             {
                                 if app_stats.latest_downloads > 0 {
-                                    resp.on_hover_text(format!(
-                                        "GitHub Releases 累计下载（最新正式版 {tag}：{} 次，数据定期同步）",
-                                        crate::marketplace::format_download_count(
-                                            app_stats.latest_downloads
-                                        )
+                                    resp.on_hover_text(crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "about.releases_downloads_hover",
+                                        &[
+                                            ("tag", tag),
+                                            (
+                                                "count",
+                                                &crate::marketplace::format_download_count(
+                                                    app_stats.latest_downloads,
+                                                ),
+                                            ),
+                                        ],
                                     ));
                                 }
                             }
@@ -425,14 +442,17 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 if primary_action_button(
                     ui,
-                    "★ 给仓库点个 Star",
+                    crate::i18n::t(self.config.language, "about.star_repo"),
                     egui::vec2(0.0, 32.0),
                     16,
                     tokens,
                     true,
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("喜欢这个项目的话，欢迎在 GitHub 点个 Star 支持")
+                .on_hover_text(crate::i18n::t(
+                    self.config.language,
+                    "about.star_repo_hover",
+                ))
                 .clicked()
                 {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(REPO_URL));
@@ -442,7 +462,7 @@ impl SettingsApp {
 
                 if outlined_action_button(ui, "Releases ↗", egui::vec2(0.0, 32.0), 16, tokens, true)
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("查看历史版本与更新日志")
+                    .on_hover_text(crate::i18n::t(self.config.language, "about.releases_hover"))
                     .clicked()
                 {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES_URL));
@@ -462,17 +482,32 @@ impl SettingsApp {
         let render_left_cards = |app: &mut Self, ui: &mut egui::Ui| {
             md3_card(ui, tokens, |ui| {
                 ui.label(
-                    egui::RichText::new("相关项目")
-                        .size(14.0)
-                        .family(semibold_family())
-                        .color(tokens.on_surface),
+                    egui::RichText::new(crate::i18n::t(
+                        app.config.language,
+                        "about.related_projects",
+                    ))
+                    .size(14.0)
+                    .family(semibold_family())
+                    .color(tokens.on_surface),
                 );
                 ui.add_space(8.0);
 
                 for (label, url, hint) in [
-                    ("Filide Fluctus Cursor ↗", REPO_URL, "动态矢量光标引擎仓库"),
-                    ("Filide Cursor ↗", FILIDE_CURSOR_URL, "静态矢量光标包仓库"),
-                    ("Filide Font ↗", FILIDE_FONT_URL, "开源圆体字体仓库"),
+                    (
+                        "Filide Fluctus Cursor ↗",
+                        REPO_URL,
+                        crate::i18n::t(app.config.language, "about.project_ffc_desc"),
+                    ),
+                    (
+                        "Filide Cursor ↗",
+                        FILIDE_CURSOR_URL,
+                        crate::i18n::t(app.config.language, "about.project_fc_desc"),
+                    ),
+                    (
+                        "Filide Font ↗",
+                        FILIDE_FONT_URL,
+                        crate::i18n::t(app.config.language, "about.project_ff_desc"),
+                    ),
                 ] {
                     if outlined_action_button(
                         ui,
@@ -496,7 +531,7 @@ impl SettingsApp {
 
             md3_card(ui, tokens, |ui| {
                 ui.label(
-                    egui::RichText::new("快捷操作")
+                    egui::RichText::new(crate::i18n::t(app.config.language, "about.quick_actions"))
                         .size(14.0)
                         .family(semibold_family())
                         .color(tokens.on_surface),
@@ -505,14 +540,17 @@ impl SettingsApp {
 
                 if outlined_action_button(
                     ui,
-                    "打开配置目录",
+                    crate::i18n::t(app.config.language, "about.open_config_dir"),
                     egui::vec2(ui.available_width(), 32.0),
                     10,
                     tokens,
                     true,
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("在文件管理器中打开配置文件所在目录")
+                .on_hover_text(crate::i18n::t(
+                    app.config.language,
+                    "about.open_config_dir_hover",
+                ))
                 .clicked()
                 {
                     let dir = app
@@ -522,10 +560,17 @@ impl SettingsApp {
                         .unwrap_or_else(|| Path::new("."));
                     match app.services.open_folder(dir) {
                         Ok(()) => {
-                            app.issue_feedback = Some("已打开配置目录".to_owned());
+                            app.issue_feedback = Some(
+                                crate::i18n::t(app.config.language, "about.opened_config_dir")
+                                    .to_owned(),
+                            );
                         }
                         Err(err) => {
-                            app.issue_feedback = Some(format!("无法打开配置目录: {err}"));
+                            app.issue_feedback = Some(crate::i18n::t_fmt(
+                                app.config.language,
+                                "about.open_config_dir_failed",
+                                &[("err", &err.to_string())],
+                            ));
                         }
                     }
                 }
@@ -533,26 +578,40 @@ impl SettingsApp {
                 ui.add_space(6.0);
                 if outlined_action_button(
                     ui,
-                    "打开拓展包目录",
+                    crate::i18n::t(app.config.language, "about.open_packs_dir"),
                     egui::vec2(ui.available_width(), 32.0),
                     10,
                     tokens,
                     true,
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("在文件管理器中打开本地光标包与动效包目录")
+                .on_hover_text(crate::i18n::t(
+                    app.config.language,
+                    "about.open_packs_dir_hover",
+                ))
                 .clicked()
                 {
                     let dir = app.packs_dir.clone();
                     if let Err(err) = std::fs::create_dir_all(&dir) {
-                        app.issue_feedback = Some(format!("无法创建拓展包目录: {err}"));
+                        app.issue_feedback = Some(crate::i18n::t_fmt(
+                            app.config.language,
+                            "about.create_packs_dir_failed",
+                            &[("err", &err.to_string())],
+                        ));
                     } else {
                         match app.services.open_folder(&dir) {
                             Ok(()) => {
-                                app.issue_feedback = Some("已打开拓展包目录".to_owned());
+                                app.issue_feedback = Some(
+                                    crate::i18n::t(app.config.language, "about.opened_packs_dir")
+                                        .to_owned(),
+                                );
                             }
                             Err(err) => {
-                                app.issue_feedback = Some(format!("无法打开拓展包目录: {err}"));
+                                app.issue_feedback = Some(crate::i18n::t_fmt(
+                                    app.config.language,
+                                    "about.open_packs_dir_failed",
+                                    &[("err", &err.to_string())],
+                                ));
                             }
                         }
                     }
@@ -561,20 +620,25 @@ impl SettingsApp {
                 ui.add_space(6.0);
                 if outlined_action_button(
                     ui,
-                    "清理市场缓存",
+                    crate::i18n::t(app.config.language, "about.clear_market_cache"),
                     egui::vec2(ui.available_width(), 32.0),
                     10,
                     tokens,
                     true,
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("删除社区索引、下载统计和预览图缓存（不影响已安装的拓展包）")
+                .on_hover_text(crate::i18n::t(
+                    app.config.language,
+                    "about.clear_market_cache_hover",
+                ))
                 .clicked()
                 {
                     match app.marketplace.clear_cache() {
                         Ok(0) => {
-                            app.issue_feedback =
-                                Some("已清理市场缓存（当前无缓存文件）".to_owned());
+                            app.issue_feedback = Some(
+                                crate::i18n::t(app.config.language, "about.cleared_cache_empty")
+                                    .to_owned(),
+                            );
                         }
                         Ok(freed) => {
                             let size_label = if freed >= 1024 * 1024 {
@@ -582,11 +646,18 @@ impl SettingsApp {
                             } else {
                                 format!("{:.1} KB", freed as f64 / 1024.0)
                             };
-                            app.issue_feedback =
-                                Some(format!("已清理市场缓存（释放 {size_label}）"));
+                            app.issue_feedback = Some(crate::i18n::t_fmt(
+                                app.config.language,
+                                "about.cleared_cache_size",
+                                &[("size", &size_label)],
+                            ));
                         }
                         Err(err) => {
-                            app.issue_feedback = Some(format!("清理市场缓存失败: {err}"));
+                            app.issue_feedback = Some(crate::i18n::t_fmt(
+                                app.config.language,
+                                "about.clear_cache_failed",
+                                &[("err", &err.to_string())],
+                            ));
                         }
                     }
                 }
@@ -614,9 +685,18 @@ impl SettingsApp {
                         ui,
                         &mut app.issue_template,
                         &[
-                            (IssueTemplate::BugReport, "漏洞报告"),
-                            (IssueTemplate::FeatureRequest, "功能请求"),
-                            (IssueTemplate::Question, "使用咨询"),
+                            (
+                                IssueTemplate::BugReport,
+                                crate::i18n::t(app.config.language, "about.issue_bug"),
+                            ),
+                            (
+                                IssueTemplate::FeatureRequest,
+                                crate::i18n::t(app.config.language, "about.issue_feature"),
+                            ),
+                            (
+                                IssueTemplate::Question,
+                                crate::i18n::t(app.config.language, "about.issue_question"),
+                            ),
                         ],
                         tokens,
                     );
@@ -630,7 +710,10 @@ impl SettingsApp {
                             diagnostics.elevated,
                             diagnostics.system_dpi,
                         );
-                        app.issue_feedback = Some("已切换 Issue 模板".to_owned());
+                        app.issue_feedback = Some(
+                            crate::i18n::t(app.config.language, "about.issue_template_switched")
+                                .to_owned(),
+                        );
                     }
 
                     ui.add_space(8.0);
@@ -646,7 +729,10 @@ impl SettingsApp {
                                 top: 6,
                                 bottom: 6,
                             })
-                            .hint_text("Issue 标题（必填）"),
+                            .hint_text(crate::i18n::t(
+                                app.config.language,
+                                "about.issue_title_hint",
+                            )),
                     );
                     let title_is_valid = has_issue_title(app.issue_template, &app.issue_title);
 
@@ -654,9 +740,12 @@ impl SettingsApp {
                     // user supplies real title text beyond the template prefix.
                     if !title_is_valid {
                         ui.label(
-                            egui::RichText::new("必填：请补充标题内容（不能只保留模板前缀）")
-                                .size(11.0)
-                                .color(tokens.error),
+                            egui::RichText::new(crate::i18n::t(
+                                app.config.language,
+                                "about.issue_title_required",
+                            ))
+                            .size(11.0)
+                            .color(tokens.error),
                         );
                     }
 
@@ -687,7 +776,10 @@ impl SettingsApp {
                                         top: 10,
                                         bottom: 10,
                                     })
-                                    .hint_text("在此填写问题内容、复现步骤与环境信息…"),
+                                    .hint_text(crate::i18n::t(
+                                        app.config.language,
+                                        "about.issue_body_hint",
+                                    )),
                             );
                         },
                     );
@@ -699,7 +791,7 @@ impl SettingsApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if primary_action_button(
                             ui,
-                            "提交 Issue ↗",
+                            crate::i18n::t(app.config.language, "about.submit_issue"),
                             egui::vec2(104.0, 32.0),
                             16,
                             tokens,
@@ -707,9 +799,9 @@ impl SettingsApp {
                         )
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(if title_is_valid {
-                            "将上方内容编码后打开 GitHub 新建 Issue 页面"
+                            crate::i18n::t(app.config.language, "about.submit_issue_hover")
                         } else {
-                            "请先填写 Issue 标题（不能只保留模板前缀）"
+                            crate::i18n::t(app.config.language, "about.submit_issue_title_missing")
                         })
                         .clicked()
                         {
@@ -725,21 +817,30 @@ impl SettingsApp {
                                     build_issue_title_only_url(&resolved_title, &labels),
                                 ));
                                 app.issue_feedback = Some(
-                                    "内容较长，已复制到剪贴板并打开新建 Issue 页面".to_owned(),
+                                    crate::i18n::t(
+                                        app.config.language,
+                                        "about.issue_copied_and_opened",
+                                    )
+                                    .to_owned(),
                                 );
                             } else {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                                app.issue_feedback =
-                                    Some("已在浏览器打开 GitHub Issue 页面".to_owned());
+                                app.issue_feedback = Some(
+                                    crate::i18n::t(app.config.language, "about.issue_opened")
+                                        .to_owned(),
+                                );
                             }
                         }
 
                         ui.add_space(6.0);
 
                         let reset_btn = egui::Button::new(
-                            egui::RichText::new("重填模板")
-                                .size(12.0)
-                                .color(tokens.on_surface_variant),
+                            egui::RichText::new(crate::i18n::t(
+                                app.config.language,
+                                "about.refill_template",
+                            ))
+                            .size(12.0)
+                            .color(tokens.on_surface_variant),
                         )
                         .fill(egui::Color32::TRANSPARENT)
                         .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
@@ -748,7 +849,10 @@ impl SettingsApp {
                         if ui
                             .add(reset_btn)
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("用当前模板与最新环境信息重置文本框")
+                            .on_hover_text(crate::i18n::t(
+                                app.config.language,
+                                "about.refill_template_hover",
+                            ))
                             .clicked()
                         {
                             let diagnostics = app.services.diagnostics();
@@ -760,7 +864,10 @@ impl SettingsApp {
                                 diagnostics.elevated,
                                 diagnostics.system_dpi,
                             );
-                            app.issue_feedback = Some("已用最新环境信息重填模板".to_owned());
+                            app.issue_feedback = Some(
+                                crate::i18n::t(app.config.language, "about.refilled_template")
+                                    .to_owned(),
+                            );
                         }
 
                         if let Some(msg) = app.issue_feedback.clone() {
@@ -830,7 +937,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("应用更新")
+                    egui::RichText::new(crate::i18n::t(self.config.language, "about.app_updates"))
                         .size(14.0)
                         .family(semibold_family())
                         .color(tokens.on_surface),
@@ -839,47 +946,64 @@ impl SettingsApp {
 
                 let (badge_text, badge_bg, badge_fg) = match &status_snapshot {
                     UpdateStatus::Idle => (
-                        format!("当前 v{}", env!("CARGO_PKG_VERSION")),
+                        crate::i18n::t_fmt(
+                            self.config.language,
+                            "about.current_version",
+                            &[("ver", env!("CARGO_PKG_VERSION"))],
+                        ),
                         tokens.surface_container_high,
                         tokens.on_surface_variant,
                     ),
                     UpdateStatus::Checking { .. } => (
-                        "检查中…".to_owned(),
+                        crate::i18n::t(self.config.language, "common.checking").to_owned(),
                         tokens.surface_container_high,
                         tokens.on_surface,
                     ),
                     UpdateStatus::UpToDate { .. } => (
-                        "已是最新版本".to_owned(),
+                        crate::i18n::t(self.config.language, "about.up_to_date").to_owned(),
                         tokens.primary_container,
                         tokens.on_primary_container,
                     ),
                     UpdateStatus::Available { release, manual } => {
                         if !manual && ignored_version.as_deref() == Some(release.tag.as_str()) {
                             (
-                                format!("已忽略 {}", release.tag),
+                                crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "about.ignored_release_badge",
+                                    &[("tag", &release.tag)],
+                                ),
                                 tokens.surface_container_high,
                                 tokens.on_surface_variant,
                             )
                         } else {
                             (
-                                format!("发现新版本 {}", release.tag),
+                                crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "about.new_version_badge",
+                                    &[("tag", &release.tag)],
+                                ),
                                 tokens.primary_container,
                                 tokens.on_primary_container,
                             )
                         }
                     }
                     UpdateStatus::Installing { .. } => (
-                        "准备更新中…".to_owned(),
+                        crate::i18n::t(self.config.language, "about.preparing_update").to_owned(),
                         tokens.primary_container,
                         tokens.on_primary_container,
                     ),
                     UpdateStatus::ReadyManual { tag, .. } => (
-                        format!("{tag} 待手动替换"),
+                        crate::i18n::t_fmt(
+                            self.config.language,
+                            "about.manual_replace_badge",
+                            &[("tag", tag)],
+                        ),
                         tokens.surface_container_high,
                         tokens.on_surface,
                     ),
                     UpdateStatus::Error { .. } => (
-                        "检查或更新失败".to_owned(),
+                        crate::i18n::t(self.config.language, "about.update_failed_badge")
+                            .to_owned(),
                         tokens.surface_container_high,
                         tokens.error,
                     ),
@@ -900,9 +1024,9 @@ impl SettingsApp {
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let check_label = if matches!(status_snapshot, UpdateStatus::Checking { .. }) {
-                        "正在检查…"
+                        crate::i18n::t(self.config.language, "about.checking_btn")
                     } else {
-                        "检查更新"
+                        crate::i18n::t(self.config.language, "about.check_updates_btn")
                     };
                     if outlined_action_button(
                         ui,
@@ -913,7 +1037,10 @@ impl SettingsApp {
                         caps.https && !busy,
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("从 GitHub Releases 检查最新稳定版本")
+                    .on_hover_text(crate::i18n::t(
+                        self.config.language,
+                        "about.check_updates_hover",
+                    ))
                     .clicked()
                     {
                         self.updater.start_check(true, ui.ctx());
@@ -928,7 +1055,7 @@ impl SettingsApp {
                     self.config.language,
                     "about.auto_check_for_updates_on_launch",
                 ),
-                "仅向 GitHub Releases 查询最新稳定版本，不上传任何本地信息",
+                crate::i18n::t(self.config.language, "about.check_updates_privacy"),
                 &mut self.config.auto_check_updates,
                 tokens,
             ) {
@@ -938,9 +1065,10 @@ impl SettingsApp {
             if !caps.https {
                 ui.add_space(4.0);
                 ui.label(
-                    egui::RichText::new(
-                        "当前平台未启用 HTTPS 网络能力，请前往 Releases 手动检查。",
-                    )
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "about.https_disabled",
+                    ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),
                 );
@@ -954,9 +1082,10 @@ impl SettingsApp {
                     if is_ignored {
                         ui.add_space(4.0);
                         ui.label(
-                            egui::RichText::new(format!(
-                                "已忽略新版本 {}（点击「检查更新」可重新查看）",
-                                release.tag
+                            egui::RichText::new(crate::i18n::t_fmt(
+                                self.config.language,
+                                "about.ignored_release_notice",
+                                &[("tag", &release.tag)],
                             ))
                             .size(11.5)
                             .color(tokens.on_surface_variant),
@@ -1020,7 +1149,8 @@ impl SettingsApp {
                                                 notes_w,
                                                 tokens,
                                             );
-                                        });
+                                        },
+                                    );
                                 }
 
                                 ui.add_space(8.0);
@@ -1028,7 +1158,10 @@ impl SettingsApp {
                                     if caps.in_app_update && release.asset.is_some() {
                                         if primary_action_button(
                                             ui,
-                                            "下载并更新",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "about.download_and_update",
+                                            ),
                                             egui::vec2(104.0, 32.0),
                                             16,
                                             tokens,
@@ -1036,9 +1169,15 @@ impl SettingsApp {
                                         )
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                                         .on_hover_text(if cfg!(target_os = "linux") {
-                                            "下载官方 Arch Linux 发布包，校验 SHA-256 与 KWin 兼容性并通过 pacman 安装"
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "about.download_update_arch_hover",
+                                            )
                                         } else {
-                                            "下载官方 GitHub 发布包并执行 SHA-256 校验与自动替换重启"
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "about.download_update_hover",
+                                            )
                                         })
                                         .clicked()
                                         {
@@ -1052,7 +1191,10 @@ impl SettingsApp {
                                         }
                                     } else if primary_action_button(
                                         ui,
-                                        "前往 Releases 下载 ↗",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "about.go_to_releases",
+                                        ),
                                         egui::vec2(0.0, 32.0),
                                         16,
                                         tokens,
@@ -1067,7 +1209,10 @@ impl SettingsApp {
 
                                     if outlined_action_button(
                                         ui,
-                                        "查看更新日志 ↗",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "about.view_changelog",
+                                        ),
                                         egui::vec2(0.0, 32.0),
                                         16,
                                         tokens,
@@ -1082,7 +1227,10 @@ impl SettingsApp {
 
                                     if outlined_action_button(
                                         ui,
-                                        "忽略此版本",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "about.ignore_version",
+                                        ),
                                         egui::vec2(0.0, 32.0),
                                         16,
                                         tokens,
@@ -1098,7 +1246,11 @@ impl SettingsApp {
                                             manual: false,
                                         };
                                         self.dirty = true;
-                                        self.set_status(format!("已忽略版本 {}", release.tag));
+                                        self.set_status(crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "about.ignored_version_status",
+                                            &[("tag", &release.tag)],
+                                        ));
                                     }
                                 });
                             });
@@ -1131,7 +1283,7 @@ impl SettingsApp {
                     ui.horizontal_wrapped(|ui| {
                         if primary_action_button(
                             ui,
-                            "打开更新目录",
+                            crate::i18n::t(self.config.language, "about.open_update_dir"),
                             egui::vec2(0.0, 32.0),
                             16,
                             tokens,
@@ -1141,12 +1293,16 @@ impl SettingsApp {
                         .clicked()
                         {
                             if let Err(err) = self.services.open_folder(&folder) {
-                                self.set_status(format!("打开更新目录失败：{err}"));
+                                self.set_status(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "about.open_update_dir_failed",
+                                    &[("err", &err.to_string())],
+                                ));
                             }
                         }
                         if outlined_action_button(
                             ui,
-                            "前往 Releases ↗",
+                            crate::i18n::t(self.config.language, "about.go_to_releases_short"),
                             egui::vec2(0.0, 32.0),
                             16,
                             tokens,
@@ -1167,7 +1323,7 @@ impl SettingsApp {
                         if retryable
                             && outlined_action_button(
                                 ui,
-                                "重试",
+                                crate::i18n::t(self.config.language, "common.retry"),
                                 egui::vec2(72.0, 30.0),
                                 15,
                                 tokens,
@@ -1180,7 +1336,7 @@ impl SettingsApp {
                         }
                         if outlined_action_button(
                             ui,
-                            "前往 Releases ↗",
+                            crate::i18n::t(self.config.language, "about.go_to_releases_short"),
                             egui::vec2(0.0, 30.0),
                             15,
                             tokens,

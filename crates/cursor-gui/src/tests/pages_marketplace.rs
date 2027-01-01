@@ -19,7 +19,11 @@ fn cursor_entry(min_version: Option<&str>) -> CommunityPackEntry {
 
 #[test]
 fn compatible_version_hides_requirement_and_shows_capabilities() {
-    let parts = cursor_card_meta_parts(&cursor_entry(Some("1.0.0")), None);
+    let parts = cursor_card_meta_parts(
+        cursor_core::Language::ZhCn,
+        &cursor_entry(Some("1.0.0")),
+        None,
+    );
     assert!(parts.contains(&"亮色 30 + 暗色 30".to_owned()));
     assert!(parts.contains(&"支持种子色".to_owned()));
     assert!(parts.contains(&"支持反色".to_owned()));
@@ -28,7 +32,11 @@ fn compatible_version_hides_requirement_and_shows_capabilities() {
 
 #[test]
 fn incompatible_version_shows_requirement() {
-    let parts = cursor_card_meta_parts(&cursor_entry(Some("99.0.0")), None);
+    let parts = cursor_card_meta_parts(
+        cursor_core::Language::ZhCn,
+        &cursor_entry(Some("99.0.0")),
+        None,
+    );
     assert!(parts.contains(&"要求 ≥ v99.0.0".to_owned()));
 }
 
@@ -37,7 +45,7 @@ fn fixed_palette_without_invert_shows_fixed_colors() {
     let mut entry = cursor_entry(None);
     entry.supports_seed = Some(false);
     entry.supports_path_invert = Some(false);
-    let parts = cursor_card_meta_parts(&entry, None);
+    let parts = cursor_card_meta_parts(cursor_core::Language::ZhCn, &entry, None);
     assert!(parts.contains(&"固定配色".to_owned()));
     assert!(!parts.contains(&"支持种子色".to_owned()));
     assert!(!parts.contains(&"支持反色".to_owned()));
@@ -54,7 +62,7 @@ fn falls_back_to_installed_stats_when_index_fields_missing() {
         supports_seed: true,
         supports_path_invert: true,
     };
-    let parts = cursor_card_meta_parts(&entry, Some((30, 30, caps)));
+    let parts = cursor_card_meta_parts(cursor_core::Language::ZhCn, &entry, Some((30, 30, caps)));
     assert!(parts.contains(&"亮色 30 + 暗色 30".to_owned()));
     assert!(parts.contains(&"支持种子色".to_owned()));
     assert!(parts.contains(&"支持反色".to_owned()));
@@ -71,7 +79,7 @@ fn motion_entries_do_not_get_cursor_metadata() {
     });
     let entry: CommunityPackEntry = serde_json::from_value(raw).expect("parse motion entry");
     assert_eq!(entry.kind, CommunityPackKind::Motion);
-    assert!(cursor_card_meta_parts(&entry, None).is_empty());
+    assert!(cursor_card_meta_parts(cursor_core::Language::ZhCn, &entry, None).is_empty());
 }
 
 #[test]
@@ -89,7 +97,7 @@ fn motion_capabilities_and_events_render_compact_labels() {
         "min_ffc_version": "99.0.0",
     });
     let entry: CommunityPackEntry = serde_json::from_value(raw).expect("parse motion entry");
-    let parts = motion_card_meta_parts(&entry);
+    let parts = motion_card_meta_parts(cursor_core::Language::ZhCn, &entry);
     assert!(parts.contains(&"覆盖：移动/点击/状态".to_owned()));
     assert!(parts.contains(&"声明式波形".to_owned()));
     assert!(parts.contains(&"物理输入".to_owned()));

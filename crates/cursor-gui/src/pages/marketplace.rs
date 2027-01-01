@@ -16,6 +16,7 @@ use crate::SettingsApp;
 /// seed-color / path-invert capabilities, and a version requirement only when the
 /// running client is incompatible with `min_ffc_version`.
 fn cursor_card_meta_parts(
+    lang: cursor_core::Language,
     entry: &marketplace::CommunityPackEntry,
     installed_stats: Option<(usize, usize, cursor_core::PackCapabilities)>,
 ) -> Vec<String> {
@@ -30,12 +31,28 @@ fn cursor_card_meta_parts(
         .dark_count
         .or_else(|| installed_stats.map(|(_, d, _)| d));
     match (light, dark) {
-        (Some(l), Some(d)) => parts.push(format!("亮色 {l} + 暗色 {d}")),
-        (Some(l), None) => parts.push(format!("亮色 {l}")),
-        (None, Some(d)) => parts.push(format!("暗色 {d}")),
+        (Some(l), Some(d)) => parts.push(crate::i18n::t_fmt(
+            lang,
+            "marketplace.light_and_dark_count",
+            &[("light", &l.to_string()), ("dark", &d.to_string())],
+        )),
+        (Some(l), None) => parts.push(crate::i18n::t_fmt(
+            lang,
+            "marketplace.light_count",
+            &[("count", &l.to_string())],
+        )),
+        (None, Some(d)) => parts.push(crate::i18n::t_fmt(
+            lang,
+            "marketplace.dark_count",
+            &[("count", &d.to_string())],
+        )),
         (None, None) => {
             if let Some(ic) = entry.item_count {
-                parts.push(format!("{ic} 套主题"));
+                parts.push(crate::i18n::t_fmt(
+                    lang,
+                    "common.theme_count",
+                    &[("count", &ic.to_string())],
+                ));
             }
         }
     }
@@ -46,12 +63,12 @@ fn cursor_card_meta_parts(
         .supports_path_invert
         .or_else(|| installed_stats.map(|(_, _, c)| c.supports_path_invert));
     if supports_seed == Some(true) {
-        parts.push("支持种子色".to_owned());
+        parts.push(crate::i18n::t(lang, "common.supports_seed").to_owned());
     } else if supports_seed == Some(false) {
-        parts.push("固定配色".to_owned());
+        parts.push(crate::i18n::t(lang, "common.fixed_palette").to_owned());
     }
     if supports_invert == Some(true) {
-        parts.push("支持反色".to_owned());
+        parts.push(crate::i18n::t(lang, "common.supports_invert").to_owned());
     }
     if let Some(min_v) = entry
         .min_ffc_version
@@ -60,29 +77,37 @@ fn cursor_card_meta_parts(
         .filter(|s| !s.is_empty())
     {
         if !marketplace::is_version_compatible(env!("CARGO_PKG_VERSION"), min_v) {
-            parts.push(format!("要求 ≥ v{min_v}"));
+            parts.push(crate::i18n::t_fmt(
+                lang,
+                "common.requires_min_version",
+                &[("ver", min_v)],
+            ));
         }
     }
     parts
 }
 
-fn motion_event_label(ev: &str) -> Option<&'static str> {
-    match ev {
-        "move" => Some("移动"),
-        "switch" => Some("切换"),
-        "click" => Some("点击"),
-        "double_click" => Some("双击"),
-        "long_press" => Some("长按"),
-        "scroll" => Some("滚轮"),
-        "finder" => Some("寻找"),
-        "context" => Some("状态"),
-        _ => None,
-    }
+fn motion_event_label(lang: cursor_core::Language, ev: &str) -> Option<&'static str> {
+    let key = match ev {
+        "move" => "marketplace.event.move",
+        "switch" => "marketplace.event.switch",
+        "click" => "marketplace.event.click",
+        "double_click" => "marketplace.event.double_click",
+        "long_press" => "marketplace.event.long_press",
+        "scroll" => "marketplace.event.scroll",
+        "finder" => "marketplace.event.finder",
+        "context" => "marketplace.event.context",
+        _ => return None,
+    };
+    Some(crate::i18n::t(lang, key))
 }
 
 /// Build the marketplace card metadata for a motion pack: event coverage,
 /// capability tags, and a version requirement only when incompatible.
-fn motion_card_meta_parts(entry: &marketplace::CommunityPackEntry) -> Vec<String> {
+fn motion_card_meta_parts(
+    lang: cursor_core::Language,
+    entry: &marketplace::CommunityPackEntry,
+) -> Vec<String> {
     let mut parts = Vec::new();
     if entry.kind != marketplace::CommunityPackKind::Motion {
         return parts;
@@ -90,22 +115,26 @@ fn motion_card_meta_parts(entry: &marketplace::CommunityPackEntry) -> Vec<String
     let event_labels: Vec<&'static str> = entry
         .events
         .iter()
-        .filter_map(|e| motion_event_label(e.as_str()))
+        .filter_map(|e| motion_event_label(lang, e.as_str()))
         .collect();
     if !event_labels.is_empty() {
-        parts.push(format!("覆盖：{}", event_labels.join("/")));
+        parts.push(crate::i18n::t_fmt(
+            lang,
+            "marketplace.events_covered",
+            &[("events", &event_labels.join("/"))],
+        ));
     }
     if entry.uses_declarative_waves == Some(true) {
-        parts.push("声明式波形".to_owned());
+        parts.push(crate::i18n::t(lang, "marketplace.cap.declarative_wave").to_owned());
     }
     if entry.uses_physical_inputs == Some(true) {
-        parts.push("物理输入".to_owned());
+        parts.push(crate::i18n::t(lang, "marketplace.cap.physical_input").to_owned());
     }
     if entry.uses_effects == Some(true) {
-        parts.push("特效通道".to_owned());
+        parts.push(crate::i18n::t(lang, "marketplace.cap.fx_channel").to_owned());
     }
     if entry.uses_operators == Some(true) {
-        parts.push("内置算子".to_owned());
+        parts.push(crate::i18n::t(lang, "marketplace.cap.builtin_operator").to_owned());
     }
     if let Some(min_v) = entry
         .min_ffc_version
@@ -114,7 +143,11 @@ fn motion_card_meta_parts(entry: &marketplace::CommunityPackEntry) -> Vec<String
         .filter(|s| !s.is_empty())
     {
         if !marketplace::is_version_compatible(env!("CARGO_PKG_VERSION"), min_v) {
-            parts.push(format!("要求 ≥ v{min_v}"));
+            parts.push(crate::i18n::t_fmt(
+                lang,
+                "common.requires_min_version",
+                &[("ver", min_v)],
+            ));
         }
     }
     parts
@@ -126,7 +159,10 @@ impl SettingsApp {
         outcome: marketplace::InstalledPackOutcome,
     ) {
         if !self.is_config_ready() {
-            self.set_status("配置文件尚未加载完成，暂无法启用已安装资源包");
+            self.set_status(crate::i18n::t(
+                self.config.language,
+                "marketplace.config_not_loaded_enable",
+            ));
             return;
         }
         let dest_str = outcome.path.to_string_lossy().into_owned();
@@ -141,9 +177,17 @@ impl SettingsApp {
                 let active = self.config.active_cursor_pack_paths();
                 let _ = apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                 self.static_sync_prompt_visible = true;
-                self.status_text = format!(
-                    "已从社区市场安装并启用光标包：{} v{}",
-                    outcome.entry.name, outcome.entry.version
+                self.status_text = crate::i18n::t_fmt(
+                    self.config.language,
+                    "marketplace.installed_and_enabled",
+                    &[
+                        (
+                            "kind",
+                            crate::i18n::t(self.config.language, "common.pack_kind.cursor"),
+                        ),
+                        ("name", &outcome.entry.name),
+                        ("ver", &outcome.entry.version),
+                    ],
                 );
                 self.dirty = true;
             }
@@ -153,9 +197,17 @@ impl SettingsApp {
                 let (reg, _) =
                     load_motion_registry_paths_for_gui(&self.config.active_motion_pack_paths());
                 self.motion_registry = reg;
-                self.status_text = format!(
-                    "已从社区市场安装并启用动效包：{} v{}",
-                    outcome.entry.name, outcome.entry.version
+                self.status_text = crate::i18n::t_fmt(
+                    self.config.language,
+                    "marketplace.installed_and_enabled",
+                    &[
+                        (
+                            "kind",
+                            crate::i18n::t(self.config.language, "common.pack_kind.motion"),
+                        ),
+                        ("name", &outcome.entry.name),
+                        ("ver", &outcome.entry.version),
+                    ],
                 );
                 self.dirty = true;
             }
@@ -165,9 +217,17 @@ impl SettingsApp {
                 self.attachment_packs =
                     cursor_core::load_raw_attachment_packs(&self.config.enabled_attachment_packs);
                 self.attachment_packs_dirty = true;
-                self.status_text = format!(
-                    "已从社区市场安装并启用挂件包：{} v{}",
-                    outcome.entry.name, outcome.entry.version
+                self.status_text = crate::i18n::t_fmt(
+                    self.config.language,
+                    "marketplace.installed_and_enabled",
+                    &[
+                        (
+                            "kind",
+                            crate::i18n::t(self.config.language, "common.pack_kind.attachment"),
+                        ),
+                        ("name", &outcome.entry.name),
+                        ("ver", &outcome.entry.version),
+                    ],
                 );
                 self.dirty = true;
             }
@@ -182,7 +242,10 @@ impl SettingsApp {
         enable: bool,
     ) {
         if !self.is_config_ready() {
-            self.set_status("配置文件尚未加载完成，暂无法修改资源包启用状态");
+            self.set_status(crate::i18n::t(
+                self.config.language,
+                "marketplace.config_not_loaded_toggle",
+            ));
             return;
         }
         match kind {
@@ -198,9 +261,29 @@ impl SettingsApp {
                 let _ = apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                 self.static_sync_prompt_visible = true;
                 self.status_text = if enable {
-                    format!("已启用光标包：{name}")
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.enabled_pack",
+                        &[
+                            (
+                                "kind",
+                                crate::i18n::t(self.config.language, "common.pack_kind.cursor"),
+                            ),
+                            ("name", name),
+                        ],
+                    )
                 } else {
-                    format!("已停用光标包：{name}")
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.disabled_pack",
+                        &[
+                            (
+                                "kind",
+                                crate::i18n::t(self.config.language, "common.pack_kind.cursor"),
+                            ),
+                            ("name", name),
+                        ],
+                    )
                 };
                 self.dirty = true;
             }
@@ -216,9 +299,29 @@ impl SettingsApp {
                     load_motion_registry_paths_for_gui(&self.config.active_motion_pack_paths());
                 self.motion_registry = reg;
                 self.status_text = if enable {
-                    format!("已启用动效包：{name}")
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.enabled_pack",
+                        &[
+                            (
+                                "kind",
+                                crate::i18n::t(self.config.language, "common.pack_kind.motion"),
+                            ),
+                            ("name", name),
+                        ],
+                    )
                 } else {
-                    format!("已停用动效包：{name}")
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.disabled_pack",
+                        &[
+                            (
+                                "kind",
+                                crate::i18n::t(self.config.language, "common.pack_kind.motion"),
+                            ),
+                            ("name", name),
+                        ],
+                    )
                 };
                 self.dirty = true;
             }
@@ -233,9 +336,29 @@ impl SettingsApp {
                     cursor_core::load_raw_attachment_packs(&self.config.enabled_attachment_packs);
                 self.attachment_packs_dirty = true;
                 self.status_text = if enable {
-                    format!("已启用挂件包：{name}")
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.enabled_pack",
+                        &[
+                            (
+                                "kind",
+                                crate::i18n::t(self.config.language, "common.pack_kind.attachment"),
+                            ),
+                            ("name", name),
+                        ],
+                    )
                 } else {
-                    format!("已停用挂件包：{name}")
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.disabled_pack",
+                        &[
+                            (
+                                "kind",
+                                crate::i18n::t(self.config.language, "common.pack_kind.attachment"),
+                            ),
+                            ("name", name),
+                        ],
+                    )
                 };
                 self.dirty = true;
             }
@@ -265,10 +388,22 @@ impl SettingsApp {
                 ui,
                 &mut self.marketplace.filter,
                 &[
-                    (marketplace::MarketFilter::All, "全部"),
-                    (marketplace::MarketFilter::Cursor, "光标包"),
-                    (marketplace::MarketFilter::Motion, "动效包"),
-                    (marketplace::MarketFilter::Attachment, "挂件包"),
+                    (
+                        marketplace::MarketFilter::All,
+                        crate::i18n::t(self.config.language, "common.all"),
+                    ),
+                    (
+                        marketplace::MarketFilter::Cursor,
+                        crate::i18n::t(self.config.language, "appearance.cursor_packs"),
+                    ),
+                    (
+                        marketplace::MarketFilter::Motion,
+                        crate::i18n::t(self.config.language, "appearance.motion_packs"),
+                    ),
+                    (
+                        marketplace::MarketFilter::Attachment,
+                        crate::i18n::t(self.config.language, "appearance.attachment_packs"),
+                    ),
                 ],
                 tokens,
             );
@@ -285,9 +420,9 @@ impl SettingsApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let refresh_label = if self.marketplace.is_loading_index() {
-                    "刷新中..."
+                    crate::i18n::t(self.config.language, "common.refreshing")
                 } else {
-                    "刷新列表"
+                    crate::i18n::t(self.config.language, "common.refresh_list")
                 };
                 let refresh_w = 88.0_f32;
                 let sort_w = 118.0_f32;
@@ -302,7 +437,10 @@ impl SettingsApp {
                             .add(
                                 egui::TextEdit::singleline(&mut self.marketplace.search)
                                     .frame(false)
-                                    .hint_text("搜索名称、作者或简介...")
+                                    .hint_text(crate::i18n::t(
+                                        self.config.language,
+                                        "marketplace.search_hint",
+                                    ))
                                     .desired_width((search_w - 24.0).max(120.0)),
                             )
                             .changed()
@@ -321,9 +459,9 @@ impl SettingsApp {
                         !self.marketplace.is_loading_index(),
                     )
                     .on_hover_text(if self.marketplace.is_loading_index() {
-                        "正在拉取索引..."
+                        crate::i18n::t(self.config.language, "marketplace.fetching_index")
                     } else {
-                        "刷新社区索引、下载统计与预览图"
+                        crate::i18n::t(self.config.language, "marketplace.refresh_index_hover")
                     })
                     .clicked()
                         && !self.marketplace.is_loading_index()
@@ -343,20 +481,35 @@ impl SettingsApp {
                                 |ui| {
                                     ui.spacing_mut().item_spacing.x = 2.0;
                                     let sort_hint = if self.marketplace.is_loading_stats() {
-                                        "按社区累计下载量排行（正在拉取统计…）"
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "marketplace.sort_popular_loading_hover",
+                                        )
                                     } else {
-                                        "按社区累计下载量排行（数据定期同步）"
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "marketplace.sort_popular_hover",
+                                        )
                                     };
                                     for (mode, label, width, hint) in [
                                         (
                                             marketplace::MarketSort::Default,
-                                            "默认",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "marketplace.sort_default",
+                                            ),
                                             44.0_f32,
-                                            "恢复默认列表顺序",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "marketplace.sort_default_hover",
+                                            ),
                                         ),
                                         (
                                             marketplace::MarketSort::Downloads,
-                                            "热门",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "marketplace.sort_popular",
+                                            ),
                                             52.0_f32,
                                             sort_hint,
                                         ),
@@ -401,9 +554,18 @@ impl SettingsApp {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
                 for (mode, label) in [
-                    (marketplace::MarketInstallFilter::NotInstalled, "未安装"),
-                    (marketplace::MarketInstallFilter::Installed, "已安装"),
-                    (marketplace::MarketInstallFilter::HasUpdate, "有更新"),
+                    (
+                        marketplace::MarketInstallFilter::NotInstalled,
+                        crate::i18n::t(self.config.language, "marketplace.filter_not_installed"),
+                    ),
+                    (
+                        marketplace::MarketInstallFilter::Installed,
+                        crate::i18n::t(self.config.language, "marketplace.filter_installed"),
+                    ),
+                    (
+                        marketplace::MarketInstallFilter::HasUpdate,
+                        crate::i18n::t(self.config.language, "marketplace.filter_has_update"),
+                    ),
                 ] {
                     let selected = self.marketplace.install_filter == mode;
                     if chip_button(ui, selected, label, tokens).clicked() {
@@ -418,9 +580,17 @@ impl SettingsApp {
                     self.marketplace.filter,
                     marketplace::MarketFilter::All | marketplace::MarketFilter::Cursor
                 ) {
-                    if chip_button(ui, self.marketplace.filter_supports_seed, "可变色", tokens)
-                        .on_hover_text("仅显示支持主题种子色着色的光标包")
-                        .clicked()
+                    if chip_button(
+                        ui,
+                        self.marketplace.filter_supports_seed,
+                        crate::i18n::t(self.config.language, "marketplace.filter_seed"),
+                        tokens,
+                    )
+                    .on_hover_text(crate::i18n::t(
+                        self.config.language,
+                        "marketplace.filter_seed_hover",
+                    ))
+                    .clicked()
                     {
                         self.marketplace.filter_supports_seed =
                             !self.marketplace.filter_supports_seed;
@@ -428,10 +598,13 @@ impl SettingsApp {
                     if chip_button(
                         ui,
                         self.marketplace.filter_supports_invert,
-                        "支持反色",
+                        crate::i18n::t(self.config.language, "common.supports_invert"),
                         tokens,
                     )
-                    .on_hover_text("仅显示支持路径级背景反色的光标包")
+                    .on_hover_text(crate::i18n::t(
+                        self.config.language,
+                        "marketplace.filter_invert_hover",
+                    ))
                     .clicked()
                     {
                         self.marketplace.filter_supports_invert =
@@ -439,7 +612,13 @@ impl SettingsApp {
                     }
                 }
                 if self.marketplace.has_extra_filters()
-                    && chip_button(ui, false, "清除筛选", tokens).clicked()
+                    && chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "marketplace.clear_filters"),
+                        tokens,
+                    )
+                    .clicked()
                 {
                     self.marketplace.clear_extra_filters();
                 }
@@ -453,9 +632,13 @@ impl SettingsApp {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let source_hint = if let Some(index) = self.marketplace.index() {
-                    format!("Fluctus-Community-Packs · 共 {} 个", index.packs.len())
+                    crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.index_count_label",
+                        &[("count", &index.packs.len().to_string())],
+                    )
                 } else {
-                    "Fluctus-Community-Packs · 自动拉取".to_owned()
+                    crate::i18n::t(self.config.language, "marketplace.index_auto_label").to_owned()
                 };
                 ui.label(
                     egui::RichText::new(source_hint)
@@ -463,11 +646,25 @@ impl SettingsApp {
                         .color(tokens.on_surface_variant),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if chip_button(ui, false, "打开仓库 ↗", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "marketplace.open_repo"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         ui.ctx()
                             .open_url(egui::OpenUrl::new_tab(marketplace::REPO_URL));
                     }
-                    if chip_button(ui, false, "投稿拓展包 ↗", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "marketplace.submit_pack"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         ui.ctx()
                             .open_url(egui::OpenUrl::new_tab(marketplace::SUBMIT_ISSUE_URL));
                     }
@@ -480,12 +677,23 @@ impl SettingsApp {
         if let Some(err) = self.marketplace.last_error().map(str::to_owned) {
             md3_card(ui, tokens, |ui| {
                 ui.label(
-                    egui::RichText::new(format!("加载社区索引失败：{err}"))
-                        .size(12.5)
-                        .color(tokens.error),
+                    egui::RichText::new(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.load_index_failed",
+                        &[("err", &err)],
+                    ))
+                    .size(12.5)
+                    .color(tokens.error),
                 );
                 ui.add_space(6.0);
-                if chip_button(ui, false, "重试", tokens).clicked() {
+                if chip_button(
+                    ui,
+                    false,
+                    crate::i18n::t(self.config.language, "common.retry"),
+                    tokens,
+                )
+                .clicked()
+                {
                     self.marketplace.request_refresh(ui.ctx());
                 }
             });
@@ -500,9 +708,12 @@ impl SettingsApp {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(
-                        egui::RichText::new("正在获取社区拓展包索引...")
-                            .size(12.5)
-                            .color(tokens.on_surface_variant),
+                        egui::RichText::new(crate::i18n::t(
+                            self.config.language,
+                            "marketplace.loading_index",
+                        ))
+                        .size(12.5)
+                        .color(tokens.on_surface_variant),
                     );
                 });
             });
@@ -595,9 +806,12 @@ impl SettingsApp {
         if filtered.is_empty() {
             md3_card(ui, tokens, |ui| {
                 ui.label(
-                    egui::RichText::new("没有匹配的社区拓展包")
-                        .size(12.5)
-                        .color(tokens.on_surface_variant),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "marketplace.no_matching_packs",
+                    ))
+                    .size(12.5)
+                    .color(tokens.on_surface_variant),
                 );
             });
             return;
@@ -751,10 +965,13 @@ impl SettingsApp {
                             .inner_margin(Margin::symmetric(6, 2))
                             .show(ui, |ui| {
                                 ui.label(
-                                    egui::RichText::new("有更新")
-                                        .size(10.0)
-                                        .family(semibold_family())
-                                        .color(tokens.on_primary_container),
+                                    egui::RichText::new(crate::i18n::t(
+                                        self.config.language,
+                                        "marketplace.filter_has_update",
+                                    ))
+                                    .size(10.0)
+                                    .family(semibold_family())
+                                    .color(tokens.on_primary_container),
                                 );
                             });
                     }
@@ -763,16 +980,28 @@ impl SettingsApp {
                         if is_installing {
                             ui.add_enabled(
                                 false,
-                                egui::Button::new("下载中...")
-                                    .corner_radius(CornerRadius::same(16))
-                                    .min_size(egui::vec2(84.0, 28.0)),
+                                egui::Button::new(crate::i18n::t(
+                                    self.config.language,
+                                    "appearance.downloading",
+                                ))
+                                .corner_radius(CornerRadius::same(16))
+                                .min_size(egui::vec2(84.0, 28.0)),
                             );
                         } else if installed_version.as_deref() == Some(entry.version.as_str()) {
                             if let Some(ps) = local_path_str.clone() {
                                 let (btn_text, enable) = if is_active {
-                                    ("停用", false)
+                                    (
+                                        crate::i18n::t(self.config.language, "marketplace.disable"),
+                                        false,
+                                    )
                                 } else {
-                                    ("立即启用", true)
+                                    (
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "marketplace.enable_now",
+                                        ),
+                                        true,
+                                    )
                                 };
                                 if chip_button(ui, is_active, btn_text, tokens).clicked() {
                                     self.toggle_local_marketplace_pack(
@@ -785,9 +1014,15 @@ impl SettingsApp {
                             }
                         } else {
                             let label = if installed_version.is_some() {
-                                "更新并启用"
+                                crate::i18n::t(
+                                    self.config.language,
+                                    "marketplace.update_and_enable",
+                                )
                             } else {
-                                "下载并启用"
+                                crate::i18n::t(
+                                    self.config.language,
+                                    "marketplace.download_and_enable",
+                                )
                             };
                             if primary_action_button(
                                 ui,
@@ -811,35 +1046,64 @@ impl SettingsApp {
 
                 let mut meta_parts: Vec<String> = Vec::new();
                 if !entry.author.trim().is_empty() {
-                    meta_parts.push(format!("作者：{}", entry.author.trim()));
+                    meta_parts.push(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.author_meta",
+                        &[("author", entry.author.trim())],
+                    ));
                 }
                 if let Some(lic) = entry.license.as_deref().filter(|s| !s.trim().is_empty()) {
-                    meta_parts.push(format!("协议：{lic}"));
+                    meta_parts.push(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.license_meta",
+                        &[("lic", lic)],
+                    ));
                 }
                 if entry.size_bytes > 0 {
                     meta_parts.push(format!("{:.1} KB", entry.size_bytes as f64 / 1024.0));
                 }
                 if let Some(downloads) = pack_downloads {
-                    meta_parts.push(format!(
-                        "下载 {} 次",
-                        marketplace::format_download_count(downloads)
+                    meta_parts.push(crate::i18n::t_fmt(
+                        self.config.language,
+                        "common.downloads_count",
+                        &[("count", &marketplace::format_download_count(downloads))],
                     ));
                 }
-                meta_parts.extend(cursor_card_meta_parts(&entry, installed_cursor_stats));
-                meta_parts.extend(motion_card_meta_parts(&entry));
+                meta_parts.extend(cursor_card_meta_parts(
+                    self.config.language,
+                    &entry,
+                    installed_cursor_stats,
+                ));
+                meta_parts.extend(motion_card_meta_parts(self.config.language, &entry));
                 if entry.kind != marketplace::CommunityPackKind::Cursor {
                     if let Some(ic) = entry.item_count {
-                        meta_parts.push(format!("{ic} 套主题"));
+                        meta_parts.push(crate::i18n::t_fmt(
+                            self.config.language,
+                            "common.theme_count",
+                            &[("count", &ic.to_string())],
+                        ));
                     }
                 }
                 if let Some(mc) = entry.motion_count {
-                    meta_parts.push(format!("{mc} 个动效"));
+                    meta_parts.push(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.motion_count_meta",
+                        &[("count", &mc.to_string())],
+                    ));
                 }
                 if let Some(ac) = entry.attachment_count {
-                    meta_parts.push(format!("{ac} 个挂件"));
+                    meta_parts.push(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.attachment_count_meta",
+                        &[("count", &ac.to_string())],
+                    ));
                 }
                 if let Some(pc) = entry.preset_count.filter(|&n| n > 0) {
-                    meta_parts.push(format!("{pc} 个预设"));
+                    meta_parts.push(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.preset_count_meta",
+                        &[("count", &pc.to_string())],
+                    ));
                 }
                 let homepage_url = entry
                     .homepage
@@ -856,7 +1120,16 @@ impl SettingsApp {
                             );
                         }
                         if let Some(url) = homepage_url {
-                            if ui.link(egui::RichText::new("主页 ↗").size(11.0)).clicked() {
+                            if ui
+                                .link(
+                                    egui::RichText::new(crate::i18n::t(
+                                        self.config.language,
+                                        "marketplace.homepage",
+                                    ))
+                                    .size(11.0),
+                                )
+                                .clicked()
+                            {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                             }
                         }
@@ -927,14 +1200,25 @@ impl SettingsApp {
                                                 .fit_to_exact_size(display),
                                         )
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text("点击放大预览");
+                                        .on_hover_text(crate::i18n::t(
+                                            self.config.language,
+                                            "marketplace.click_zoom_preview",
+                                        ));
                                     if resp.clicked() {
                                         self.marketplace.lightbox_preview =
                                             Some((entry.name.clone(), cache_key.clone()));
                                     }
                                 } else if self.marketplace.preview_failed(cache_key) {
-                                    if chip_button(ui, false, "预览图加载失败，点击重试", tokens)
-                                        .clicked()
+                                    if chip_button(
+                                        ui,
+                                        false,
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "marketplace.preview_failed_retry",
+                                        ),
+                                        tokens,
+                                    )
+                                    .clicked()
                                     {
                                         self.marketplace.retry_preview_with_key(
                                             url,
@@ -946,9 +1230,12 @@ impl SettingsApp {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
                                         ui.label(
-                                            egui::RichText::new("预览图加载中...")
-                                                .size(11.0)
-                                                .color(tokens.on_surface_variant),
+                                            egui::RichText::new(crate::i18n::t(
+                                                self.config.language,
+                                                "marketplace.preview_loading",
+                                            ))
+                                            .size(11.0)
+                                            .color(tokens.on_surface_variant),
                                         );
                                     });
                                 }
@@ -971,7 +1258,11 @@ impl SettingsApp {
                 if ui
                     .add_enabled(
                         prev_enabled,
-                        egui::Button::new("上一页").corner_radius(CornerRadius::same(12)),
+                        egui::Button::new(crate::i18n::t(
+                            self.config.language,
+                            "marketplace.prev_page",
+                        ))
+                        .corner_radius(CornerRadius::same(12)),
                     )
                     .clicked()
                 {
@@ -979,11 +1270,14 @@ impl SettingsApp {
                 }
                 ui.add_space(8.0);
                 ui.label(
-                    egui::RichText::new(format!(
-                        "第 {} / {} 页 · 共 {} 个",
-                        current_page + 1,
-                        total_pages,
-                        total_filtered
+                    egui::RichText::new(crate::i18n::t_fmt(
+                        self.config.language,
+                        "marketplace.page_indicator",
+                        &[
+                            ("page", &(current_page + 1).to_string()),
+                            ("total_pages", &total_pages.to_string()),
+                            ("total", &total_filtered.to_string()),
+                        ],
                     ))
                     .size(12.0)
                     .color(tokens.on_surface_variant),
@@ -993,7 +1287,11 @@ impl SettingsApp {
                 if ui
                     .add_enabled(
                         next_enabled,
-                        egui::Button::new("下一页").corner_radius(CornerRadius::same(12)),
+                        egui::Button::new(crate::i18n::t(
+                            self.config.language,
+                            "marketplace.next_page",
+                        ))
+                        .corner_radius(CornerRadius::same(12)),
                     )
                     .clicked()
                 {
@@ -1067,7 +1365,17 @@ impl SettingsApp {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if chip_button(ui, false, "关闭", tokens).clicked() {
+                                            if chip_button(
+                                                ui,
+                                                false,
+                                                crate::i18n::t(
+                                                    self.config.language,
+                                                    "common.close",
+                                                ),
+                                                tokens,
+                                            )
+                                            .clicked()
+                                            {
                                                 close = true;
                                             }
                                         },
@@ -1085,9 +1393,12 @@ impl SettingsApp {
                                 );
                             } else {
                                 ui.label(
-                                    egui::RichText::new("预览图暂不可用")
-                                        .size(12.0)
-                                        .color(tokens.on_surface_variant),
+                                    egui::RichText::new(crate::i18n::t(
+                                        self.config.language,
+                                        "marketplace.preview_unavailable",
+                                    ))
+                                    .size(12.0)
+                                    .color(tokens.on_surface_variant),
                                 );
                             }
                         });
