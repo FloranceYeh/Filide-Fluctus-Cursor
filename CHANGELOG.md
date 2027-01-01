@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2027-01-01
+
+### Added
+- **English and Simplified Chinese**: Switch languages from the top bar. Localization covers settings, the marketplace, the About page, shared controls and dialogs, built-in pack metadata, and validation errors.
+- **Motion v3.2 playback**: Added two-phase `hold_at` behavior and `ReleaseMode::Launch`.
+- **Font variants**: Choose Basic, SC, or CJK SC from variant chips. Additional fonts download on demand and load without restarting; use the right-click menu to remove downloaded variants.
+- **Bilingual project resources**: Added English and Simplified Chinese issue templates and release notes, with contributor filtering in the release notes.
+
+### Changed
+- **Font packaging**: The app embeds a non-removable FilideFont Basic baseline instead of bundling the Simplified Chinese TTFs. Slim font variants are available as downloads, with system fonts as a CJK fallback.
+- **Pack translations**: Extension packs can now carry their own translations in optional `i18n` fields. The app’s translation catalogs are embedded and loaded by `cursor-core`.
+
+### Fixed
+- **Preview and runtime localization**: Translated transition-style chips in the preview and fixed error formatting for fingerprints on Windows and macOS.
+- **Font downloads**: Corrected the release URL by removing a duplicate `latest/download` segment.
+- **Cross-platform builds**: Restricted the Arch updater’s Linux-only translation import to Linux builds.
+
 ## [2.6.0] - 2026-12-31
 
 ### Added
