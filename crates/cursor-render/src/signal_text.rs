@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
@@ -15,7 +15,7 @@ const SEMIBOLD_CANDIDATES: &[&str] = &["FilideFontCJKSC-SemiBold.ttf", "FilideFo
 /// Stored as `Arc<[u8]>` so `cursor-gui` (`egui`) and `cursor-render` (`ab_glyph`)
 /// share a single copy of each font file in memory instead of embedding fonts via
 /// `include_bytes!`.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct DiscoveredFontBytes {
     pub regular: Option<Arc<[u8]>>,
     pub semibold: Option<Arc<[u8]>>,
@@ -157,8 +157,8 @@ fn find_in_dirs(dirs: &[PathBuf], names: &[&str]) -> Vec<PathBuf> {
     out
 }
 
-fn loaded_fonts() -> &'static LoadedFonts {
-    static FONTS: OnceLock<LoadedFonts> = OnceLock::new();
+fn font_store() -> &'static RwLock<LoadedFonts> {
+    static FONTS: OnceLock<RwLock<LoadedFonts>> = OnceLock::new();
     FONTS.get_or_init(|| {
         let dirs = filide_font_search_dirs();
         let regular = read_first_valid_font(find_in_dirs(&dirs, REGULAR_CANDIDATES));
@@ -178,7 +178,7 @@ fn loaded_fonts() -> &'static LoadedFonts {
             None => (None, None),
         };
 
-        LoadedFonts {
+        RwLock::new(LoadedFonts {
             bytes: DiscoveredFontBytes {
                 regular: regular_bytes,
                 semibold: semibold_bytes,
@@ -187,13 +187,51 @@ fn loaded_fonts() -> &'static LoadedFonts {
             regular: regular_font,
             semibold: semibold_font,
             cjk_fallback: fallback_font,
-        }
+        })
     })
 }
 
-/// Returns the lazily discovered external Filide font bytes and system CJK fallback.
-pub fn discovered_font_bytes() -> &'static DiscoveredFontBytes {
-    &loaded_fonts().bytes
+/// Returns a cloned snapshot (`Arc` handles only) of the currently loaded external
+/// Filide font bytes and system CJK fallback.
+pub fn discovered_font_bytes() -> DiscoveredFontBytes {
+    font_store()
+        .read()
+        .map(|g| g.bytes.clone())
+        .unwrap_or_default()
+}
+
+/// Returns `true` if both external Regular and SemiBold Filide font weights are loaded.
+pub fn has_external_filide_font() -> bool {
+    font_store()
+        .read()
+        .map(|g| g.regular.is_some() && g.semibold.is_some())
+        .unwrap_or(false)
+}
+
+/// Replaces the active external Filide font weights at runtime (for example,
+/// right after a first-launch background download completes) while preserving
+/// the system CJK fallback font.
+pub fn set_external_fonts(regular: Option<Vec<u8>>, semibold: Option<Vec<u8>>) {
+    let regular_loaded = regular.and_then(|bytes| {
+        FontArc::try_from_vec(bytes.clone())
+            .ok()
+            .map(|font| (Arc::from(bytes), font))
+    });
+    let semibold_loaded = semibold.and_then(|bytes| {
+        FontArc::try_from_vec(bytes.clone())
+            .ok()
+            .map(|font| (Arc::from(bytes), font))
+    });
+    if let Ok(mut guard) = font_store().write() {
+        if let Some((b, f)) = regular_loaded {
+            guard.bytes.regular = Some(b);
+            guard.regular = Some(f);
+        }
+        if let Some((b, f)) = semibold_loaded {
+            guard.bytes.semibold = Some(b);
+            guard.semibold = Some(f);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -337,7 +375,7 @@ fn rasterize_pill_text(
     radius_px: f32,
     bold: bool,
 ) -> Option<Pixmap> {
-    let loaded = loaded_fonts();
+    let loaded = font_store().read().ok()?;
     let mut candidates: Vec<&FontArc> = Vec::with_capacity(3);
     if bold {
         if let Some(f) = loaded.semibold.as_ref() {

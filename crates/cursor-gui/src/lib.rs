@@ -4,6 +4,7 @@ use cursor_platform_macos::cursor_shape::{macos_cursor_mappings_path, MacCursorM
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+mod font_fetch;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_mappings;
@@ -21,7 +22,6 @@ mod updater;
 mod widgets;
 #[cfg(windows)]
 mod win_polling;
-#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos", test))]
 mod zip_extract;
 
 pub use launch::{
@@ -407,6 +407,7 @@ struct SettingsApp {
     min_window_size_scale_factor: Option<f32>,
     last_known_window_size: [f32; 2],
     pending_window_size: Option<([f32; 2], Instant)>,
+    font_fetch_rx: Option<std::sync::mpsc::Receiver<Result<font_fetch::DownloadedFonts, String>>>,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -425,6 +426,52 @@ impl SettingsApp {
     fn open_packs_folder(&mut self) {
         if let Err(err) = self.services.open_folder(&self.packs_dir) {
             self.status_text = format!("打开目录失败：{err}");
+        }
+    }
+
+    fn start_font_download_if_missing(&mut self, ctx: egui::Context) {
+        if cursor_render::signal_text::has_external_filide_font() {
+            return;
+        }
+        let services = Arc::clone(&self.services);
+        let target_dir = font_fetch::app_fonts_dir();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = font_fetch::download_and_install_fonts(
+                services.as_ref(),
+                font_fetch::DEFAULT_FONT_ARCHIVE_URL,
+                &target_dir,
+            );
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+        self.font_fetch_rx = Some(rx);
+    }
+
+    fn poll_font_download(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.font_fetch_rx.as_ref() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(fonts)) => {
+                cursor_render::signal_text::set_external_fonts(
+                    Some(fonts.regular),
+                    Some(fonts.semibold),
+                );
+                md3_theme::install_filide_font(ctx);
+                self.status_text =
+                    format!("已下载并启用 FilideFont（{}）", fonts.install_dir.display());
+                self.font_fetch_rx = None;
+                ctx.request_repaint();
+            }
+            Ok(Err(err)) => {
+                eprintln!("[font_fetch] background download skipped/failed: {err}");
+                self.font_fetch_rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.font_fetch_rx = None;
+            }
         }
     }
 
@@ -614,6 +661,7 @@ impl SettingsApp {
             min_window_size_scale_factor: None,
             last_known_window_size: resolved_win_size,
             pending_window_size: None,
+            font_fetch_rx: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
@@ -1902,6 +1950,7 @@ impl eframe::App for SettingsApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.status_updated_this_frame = false;
+        self.poll_font_download(ctx);
         if let Some(poll) = &mut self.commands {
             match poll() {
                 Some(SettingsCommand::Focus) => {
