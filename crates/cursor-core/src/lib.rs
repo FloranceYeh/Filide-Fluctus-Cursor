@@ -7,6 +7,7 @@ pub mod config;
 pub mod context;
 pub mod coordinates;
 pub mod finder;
+pub mod i18n;
 pub mod inertia;
 pub mod motion_pack;
 pub mod move_player;

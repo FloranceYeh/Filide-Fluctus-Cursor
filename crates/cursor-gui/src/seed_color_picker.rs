@@ -8,7 +8,7 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
             ui.spacing().interact_size.y,
             ui.spacing().interact_size.y,
         )))
-        .on_hover_text(crate::i18n::t_cur("seed_picker.edit_hover"));
+        .on_hover_text(crate::i18n::t_cur("widgets.seed_picker.edit_hover"));
 
     if button_response.clicked() {
         ui.memory_mut(|memory| memory.toggle_popup(popup_id));
@@ -32,8 +32,8 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
                         }
 
                         if ui
-                            .button(crate::i18n::t_cur("seed_picker.copy"))
-                            .on_hover_text(crate::i18n::t_cur("seed_picker.copy_hover"))
+                            .button(crate::i18n::t_cur("widgets.seed_picker.copy"))
+                            .on_hover_text(crate::i18n::t_cur("widgets.seed_picker.copy_hover"))
                             .clicked()
                         {
                             let color = egui::Color32::from_rgb(
@@ -99,7 +99,7 @@ pub(super) fn show(ui: &mut egui::Ui, seed_color: &mut [u8; 3]) -> bool {
                         color,
                         egui::vec2(ui.spacing().slider_width, ui.spacing().interact_size.y),
                     )
-                    .on_hover_text(crate::i18n::t_cur("seed_picker.selected_hover"));
+                    .on_hover_text(crate::i18n::t_cur("widgets.seed_picker.selected_hover"));
 
                     let mut hsva = egui::ecolor::HsvaGamma::from(egui::ecolor::Hsva::from(color));
                     changed |= color_square(ui, &mut hsva);

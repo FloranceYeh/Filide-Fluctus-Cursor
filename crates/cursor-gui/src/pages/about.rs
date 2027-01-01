@@ -18,9 +18,9 @@ pub(crate) const ISSUES_NEW_URL: &str =
 pub(crate) const FILIDE_CURSOR_URL: &str = "https://github.com/FloranceYeh/Filide-Cursor";
 pub(crate) const FILIDE_FONT_URL: &str = "https://github.com/FloranceYeh/Filide-Font";
 pub(crate) const MAX_ISSUE_URL_LEN: usize = 6000;
-const BUG_DESC_PLACEHOLDER: &str = "（请简要描述你遇到的漏洞或异常现象）";
-const FEATURE_DESC_PLACEHOLDER: &str = "（请简要描述你希望新增或改进的功能）";
-const QUESTION_DESC_PLACEHOLDER: &str = "（请简要描述你的疑问或配置问题）";
+const BUG_DESC_PLACEHOLDER_KEY: &str = "about.issue_template.bug_placeholder";
+const FEATURE_DESC_PLACEHOLDER_KEY: &str = "about.issue_template.feature_placeholder";
+const QUESTION_DESC_PLACEHOLDER_KEY: &str = "about.issue_template.question_placeholder";
 
 /// Vector geometry for the rounded trapezoid cursor silhouette (matches `scripts/generate_pack_icons.py`).
 pub(crate) fn rounded_polygon_points(
@@ -99,9 +99,16 @@ pub(crate) fn pack_file_names(paths: &[String]) -> Vec<String> {
 pub(crate) fn format_pack_list(paths: &[String], builtin_name: &str) -> String {
     let names = pack_file_names(paths);
     if names.is_empty() {
-        format!("{builtin_name}（内置底包）")
+        crate::i18n::t_cur_fmt(
+            "about.issue_template.builtin_base",
+            &[("name", builtin_name)],
+        )
     } else {
-        format!("{builtin_name}（内置底包） + {}", names.join(", "))
+        let joined = names.join(", ");
+        crate::i18n::t_cur_fmt(
+            "about.issue_template.builtin_base_plus",
+            &[("name", builtin_name), ("names", &joined)],
+        )
     }
 }
 
@@ -113,56 +120,63 @@ pub(crate) fn build_diagnostics_text(
 ) -> String {
     let dpi_text = dpi
         .map(|dpi| format!("{dpi} ({}%)", ((dpi as f32 / 96.0) * 100.0).round() as u32))
-        .unwrap_or_else(|| "不适用".into());
+        .unwrap_or_else(|| crate::i18n::t_cur("about.issue_template.na").into());
     let cursor_packs = config.active_cursor_pack_paths();
     let motion_packs = config.active_motion_pack_paths();
     let attachment_packs = config.enabled_attachment_packs.clone();
-    format!(
-        "- 版本: {version_prefix}{version}
-- 系统版本: {os_version} ({arch})
-- 管理员权限: {elevated}
-- 系统 DPI: {dpi_text}
-- 帧率上限 (max_fps): {max_fps}
-- 全屏让位 (yield_on_fullscreen): {yield_fs}
-- 提权窗口让位 (yield_on_elevated): {yield_el}
-- 截图/录屏隐藏光标 (exclude_from_capture): {exclude_cap}
-- 远程控制自动兼容 (remote_control_compat): {remote_compat}
-- 局部 2x 超采样 (supersample_2x): {ss2x}
-- 光标包 (.ffcpack): {cursor_packs}
-- 动效包 (.ffmpack): {motion_packs}
-- 挂件包 (.ffapack): {attachment_packs}",
-        version = crate::raw_version_for_diag(),
-        version_prefix = if crate::is_debug_mode() { "" } else { "v" },
-        os_version = os_version,
-        arch = std::env::consts::ARCH,
-        elevated = match elevated {
-            Some(true) => "是",
-            Some(false) => "否",
-            None => "不适用",
-        },
-        dpi_text = dpi_text,
-        max_fps = config.max_fps,
-        yield_fs = config.yield_on_fullscreen,
-        yield_el = config.yield_on_elevated,
-        exclude_cap = config.exclude_from_capture,
-        remote_compat = config.resolved_remote_control_compat().as_str(),
-        ss2x = config.supersample_2x,
-        cursor_packs = format_pack_list(&cursor_packs, "Filide Cursor"),
-        motion_packs = format_pack_list(&motion_packs, "Fluctus Motion"),
-        attachment_packs = if attachment_packs.is_empty() {
-            "无".to_owned()
-        } else {
-            attachment_packs
-                .iter()
-                .map(|p| {
-                    std::path::Path::new(p)
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or(p.as_str())
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        },
+    let max_fps_s = config.max_fps.to_string();
+    let yield_fs_s = config.yield_on_fullscreen.to_string();
+    let yield_el_s = config.yield_on_elevated.to_string();
+    let exclude_cap_s = config.exclude_from_capture.to_string();
+    let ss2x_s = config.supersample_2x.to_string();
+    let cursor_packs_s = format_pack_list(&cursor_packs, "Filide Cursor");
+    let motion_packs_s = format_pack_list(&motion_packs, "Fluctus Motion");
+    let attachment_packs_s = if attachment_packs.is_empty() {
+        crate::i18n::t_cur("about.issue_template.none").to_owned()
+    } else {
+        attachment_packs
+            .iter()
+            .map(|p| {
+                std::path::Path::new(p)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(p.as_str())
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    crate::i18n::t_cur_fmt(
+        "about.issue_template.diag_block",
+        &[
+            (
+                "version_prefix",
+                if crate::is_debug_mode() { "" } else { "v" },
+            ),
+            ("version", crate::raw_version_for_diag()),
+            ("os_version", os_version),
+            ("arch", std::env::consts::ARCH),
+            (
+                "elevated",
+                match elevated {
+                    Some(true) => crate::i18n::t_cur("about.issue_template.yes"),
+                    Some(false) => crate::i18n::t_cur("about.issue_template.no"),
+                    None => crate::i18n::t_cur("about.issue_template.na"),
+                },
+            ),
+            ("dpi_text", &dpi_text),
+            ("max_fps", &max_fps_s),
+            ("yield_fs", &yield_fs_s),
+            ("yield_el", &yield_el_s),
+            ("exclude_cap", &exclude_cap_s),
+            (
+                "remote_compat",
+                config.resolved_remote_control_compat().as_str(),
+            ),
+            ("ss2x", &ss2x_s),
+            ("cursor_packs", &cursor_packs_s),
+            ("motion_packs", &motion_packs_s),
+            ("attachment_packs", &attachment_packs_s),
+        ],
     )
 }
 
@@ -269,45 +283,26 @@ pub(crate) fn build_issue_template(
 ) -> String {
     let diag = build_diagnostics_text(config, os_version, elevated, dpi);
     match template {
-        IssueTemplate::BugReport => format!(
-            "## 问题描述
-{BUG_DESC_PLACEHOLDER}
-
-## 复现步骤
-1.
-2.
-
-## 预期行为
-（你期望发生什么）
-
-## 运行环境（自动填写）
-{diag}
-"
+        IssueTemplate::BugReport => crate::i18n::t_cur_fmt(
+            "about.issue_template.bug_body",
+            &[
+                ("desc", crate::i18n::t_cur(BUG_DESC_PLACEHOLDER_KEY)),
+                ("diag", &diag),
+            ],
         ),
-        IssueTemplate::FeatureRequest => format!(
-            "## 功能描述
-{FEATURE_DESC_PLACEHOLDER}
-
-## 使用场景
-（什么情况下会用到这个功能，当前有什么不便）
-
-## 可选方案（可选）
-（如果你有偏好的交互或实现方式，可以在这里补充）
-
-## 运行环境（自动填写）
-{diag}
-"
+        IssueTemplate::FeatureRequest => crate::i18n::t_cur_fmt(
+            "about.issue_template.feature_body",
+            &[
+                ("desc", crate::i18n::t_cur(FEATURE_DESC_PLACEHOLDER_KEY)),
+                ("diag", &diag),
+            ],
         ),
-        IssueTemplate::Question => format!(
-            "## 想咨询的问题
-{QUESTION_DESC_PLACEHOLDER}
-
-## 已尝试的做法
-（如果已经试过某些设置或排查步骤，可以在这里说明）
-
-## 运行环境（自动填写）
-{diag}
-"
+        IssueTemplate::Question => crate::i18n::t_cur_fmt(
+            "about.issue_template.question_body",
+            &[
+                ("desc", crate::i18n::t_cur(QUESTION_DESC_PLACEHOLDER_KEY)),
+                ("diag", &diag),
+            ],
         ),
     }
 }

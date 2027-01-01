@@ -33,7 +33,7 @@ pub(crate) fn poll_capture_status(app: &mut SettingsApp) {
                 if !got_status_signal && latest.custom.len() > app.fp_config.custom.len() {
                     app.set_status(crate::i18n::t_fmt(
                         app.config.language,
-                        "win_polling.loaded_new_fingerprints",
+                        "performance.win_polling.loaded_new_fingerprints",
                         &[(
                             "count",
                             &(latest.custom.len() - app.fp_config.custom.len()).to_string(),

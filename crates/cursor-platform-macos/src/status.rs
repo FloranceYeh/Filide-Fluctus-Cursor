@@ -83,7 +83,9 @@ impl StatusMenu {
         if ok == 1 {
             Ok(())
         } else {
-            Err(PlatformError::MacOs("快捷键无效或已被其他应用占用".into()))
+            Err(PlatformError::MacOs(
+                cursor_core::i18n::t_cur("errors.platform.macos_hotkey_invalid_or_busy").into(),
+            ))
         }
     }
 

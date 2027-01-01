@@ -9,15 +9,15 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::t(self.config.language, "performance_macos.menu_bar_icon"),
+                crate::i18n::t(self.config.language, "performance.macos.menu_bar_icon"),
                 "",
                 tokens,
             );
             let mut hide_tray = self.config.hide_tray_icon;
             if md3_switch_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_macos.hide_menu_bar_icon"),
-                crate::i18n::t(self.config.language, "performance_macos.hide_menubar_desc"),
+                crate::i18n::t(self.config.language, "performance.macos.hide_menu_bar_icon"),
+                crate::i18n::t(self.config.language, "performance.macos.hide_menubar_desc"),
                 &mut hide_tray,
                 tokens,
             ) {
@@ -39,10 +39,10 @@ impl SettingsApp {
             );
             hotkey_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_macos.hotkey_open_gui"),
+                crate::i18n::t(self.config.language, "performance.macos.hotkey_open_gui"),
                 crate::i18n::t(
                     self.config.language,
-                    "performance_macos.hotkey_open_gui_desc",
+                    "performance.macos.hotkey_open_gui_desc",
                 ),
                 HotkeySlot::OpenGui,
                 &mut self.config.hotkeys.open_gui,
@@ -54,10 +54,10 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_macos.hotkey_toggle_anim"),
+                crate::i18n::t(self.config.language, "performance.macos.hotkey_toggle_anim"),
                 crate::i18n::t(
                     self.config.language,
-                    "performance_macos.hotkey_toggle_anim_desc",
+                    "performance.macos.hotkey_toggle_anim_desc",
                 ),
                 HotkeySlot::TogglePause,
                 &mut self.config.hotkeys.toggle_pause,
@@ -69,10 +69,10 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_macos.hotkey_capture"),
+                crate::i18n::t(self.config.language, "performance.macos.hotkey_capture"),
                 crate::i18n::t(
                     self.config.language,
-                    "performance_macos.hotkey_capture_desc",
+                    "performance.macos.hotkey_capture_desc",
                 ),
                 HotkeySlot::CaptureCursor,
                 &mut self.config.hotkeys.capture_cursor,
@@ -107,7 +107,7 @@ impl SettingsApp {
                     egui::Label::new(
                         egui::RichText::new(crate::i18n::t(
                             self.config.language,
-                            "performance_macos.hotkey_hint",
+                            "performance.macos.hotkey_hint",
                         ))
                         .size(11.5)
                         .color(tokens.on_surface_variant),

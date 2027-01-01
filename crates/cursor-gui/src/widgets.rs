@@ -279,7 +279,7 @@ pub(crate) fn primary_action_button(
 }
 
 pub(crate) fn cursor_kind_label(kind: CursorKind) -> &'static str {
-    kind.display_name_zh()
+    kind.display_name_cur()
 }
 
 pub(crate) fn curve_label(curve: MotionCurve) -> &'static str {

@@ -68,9 +68,9 @@ impl CommunityPackKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Cursor => "光标包",
-            Self::Motion => "动效包",
-            Self::Attachment => "挂件包",
+            Self::Cursor => crate::i18n::t_cur("common.pack_kind.cursor"),
+            Self::Motion => crate::i18n::t_cur("common.pack_kind.motion"),
+            Self::Attachment => crate::i18n::t_cur("common.pack_kind.attachment"),
         }
     }
 }
@@ -306,7 +306,7 @@ impl CommunityPackEntry {
         if let Some(custom) = self.download_url.as_deref().map(str::trim) {
             if !custom.is_empty() {
                 if !custom.starts_with("https://") {
-                    return Err("仅支持 https:// 外链下载".to_owned());
+                    return Err(crate::i18n::t_cur("errors.marketplace.https_only").to_owned());
                 }
                 return Ok(custom.to_owned());
             }
@@ -383,13 +383,15 @@ impl CommunityPackEntry {
         } else if let Some(url) = self.download_url.as_deref().map(str::trim) {
             url.split('?').next().unwrap_or(url)
         } else {
-            return Err("缺少包文件路径".to_owned());
+            return Err(crate::i18n::t_cur("errors.marketplace.missing_pack_path").to_owned());
         };
         let basename = candidate
             .rsplit(['/', '\\'])
             .next()
             .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-            .ok_or_else(|| "无效的包文件名".to_owned())?;
+            .ok_or_else(|| {
+                crate::i18n::t_cur("errors.marketplace.invalid_pack_filename").to_owned()
+            })?;
         if basename.contains("..")
             || basename.starts_with('.')
             || basename.ends_with(['.', ' '])
@@ -397,7 +399,7 @@ impl CommunityPackEntry {
                 .chars()
                 .any(|c| c.is_control() || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
         {
-            return Err("包文件名包含非法字符或路径片段".to_owned());
+            return Err(crate::i18n::t_cur("errors.marketplace.illegal_pack_chars").to_owned());
         }
         let stem = basename.split('.').next().unwrap_or("");
         let upper_stem = stem.to_ascii_uppercase();
@@ -426,7 +428,7 @@ impl CommunityPackEntry {
                 | "LPT8"
                 | "LPT9"
         ) {
-            return Err("包文件名不能使用系统保留设备名".to_owned());
+            return Err(crate::i18n::t_cur("errors.marketplace.reserved_device_name").to_owned());
         }
         let expected_ext = self.kind.expected_extension();
         let actual_ext = Path::new(basename)
@@ -434,8 +436,9 @@ impl CommunityPackEntry {
             .and_then(|e| e.to_str())
             .unwrap_or("");
         if !actual_ext.eq_ignore_ascii_case(expected_ext) {
-            return Err(format!(
-                "文件扩展名不匹配（期望 .{expected_ext}，实际 {basename}）"
+            return Err(crate::i18n::t_cur_fmt(
+                "errors.marketplace.ext_mismatch",
+                &[("expected", expected_ext), ("actual", basename)],
             ));
         }
         Ok(basename.to_owned())

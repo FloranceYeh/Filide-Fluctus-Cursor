@@ -13,7 +13,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.yield_exclusion"),
+                crate::i18n::t(self.config.language, "performance.win.yield_exclusion"),
                 "",
                 tokens,
             );
@@ -21,11 +21,11 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.auto_yield_on_fullscreen_games_video",
+                    "performance.win.auto_yield_on_fullscreen_games_video",
                 ),
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.yield_fullscreen_desc",
+                    "performance.win.yield_fullscreen_desc",
                 ),
                 &mut self.config.yield_on_fullscreen,
                 tokens,
@@ -36,9 +36,9 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.yield_on_elevated_windows_uipi",
+                    "performance.win.yield_on_elevated_windows_uipi",
                 ),
-                crate::i18n::t(self.config.language, "performance_win.yield_elevated_desc"),
+                crate::i18n::t(self.config.language, "performance.win.yield_elevated_desc"),
                 &mut self.config.yield_on_elevated,
                 tokens,
             ) {
@@ -53,7 +53,7 @@ impl SettingsApp {
                     ui,
                     crate::i18n::t(
                         self.config.language,
-                        "performance_win.native_fallback_classes",
+                        "performance.win.native_fallback_classes",
                     ),
                     "",
                     tokens,
@@ -81,7 +81,7 @@ impl SettingsApp {
                 egui::Label::new(
                     egui::RichText::new(crate::i18n::t(
                         self.config.language,
-                        "performance_win.native_fallback_classes_desc",
+                        "performance.win.native_fallback_classes_desc",
                     ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),
@@ -106,7 +106,7 @@ impl SettingsApp {
                         let edit = egui::TextEdit::singleline(&mut self.shell_class_input)
                             .hint_text(crate::i18n::t(
                                 self.config.language,
-                                "performance_win.window_class_hint",
+                                "performance.win.window_class_hint",
                             ))
                             .margin(egui::vec2(10.0, 7.0))
                             .desired_width(input_w);
@@ -152,7 +152,7 @@ impl SettingsApp {
                             .selectable_label(true, label)
                             .on_hover_text(crate::i18n::t(
                                 self.config.language,
-                                "performance_win.remove_custom_class_hover",
+                                "performance.win.remove_custom_class_hover",
                             ))
                             .clicked()
                         {
@@ -169,7 +169,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             egui::CollapsingHeader::new(crate::i18n::t_fmt(
                 self.config.language,
-                "performance_win.builtin_default_classes",
+                "performance.win.builtin_default_classes",
                 &[("count", &BUILTIN_PROTECTED_SHELL_CLASSES.len().to_string())],
             ))
             .default_open(false)
@@ -177,7 +177,7 @@ impl SettingsApp {
                 ui.label(
                     egui::RichText::new(crate::i18n::t(
                         self.config.language,
-                        "performance_win.builtin_classes_legend",
+                        "performance.win.builtin_classes_legend",
                     ))
                     .size(11.0)
                     .color(tokens.on_surface_variant),
@@ -216,14 +216,14 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.system_integration"),
+                crate::i18n::t(self.config.language, "performance.win.system_integration"),
                 "",
                 tokens,
             );
             if md3_switch_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.launch_on_startup"),
-                crate::i18n::t(self.config.language, "performance_win.autostart_desc"),
+                crate::i18n::t(self.config.language, "performance.win.launch_on_startup"),
+                crate::i18n::t(self.config.language, "performance.win.autostart_desc"),
                 &mut self.config.launch_on_startup,
                 tokens,
             ) {
@@ -234,9 +234,9 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.associate_ffcpack_files_with_filide_fluctus_curs",
+                    "performance.win.associate_ffcpack_files_with_filide_fluctus_curs",
                 ),
-                crate::i18n::t(self.config.language, "performance_win.assoc_ffcpack_desc"),
+                crate::i18n::t(self.config.language, "performance.win.assoc_ffcpack_desc"),
                 &mut self.config.associate_ffcpack,
                 tokens,
             ) {
@@ -247,9 +247,9 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.associate_ffmpack_files_with_filide_fluctus_curs",
+                    "performance.win.associate_ffmpack_files_with_filide_fluctus_curs",
                 ),
-                crate::i18n::t(self.config.language, "performance_win.assoc_ffmpack_desc"),
+                crate::i18n::t(self.config.language, "performance.win.assoc_ffmpack_desc"),
                 &mut self.config.associate_ffmpack,
                 tokens,
             ) {
@@ -260,9 +260,9 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.associate_ffapack_files_with_filide_fluctus_curs",
+                    "performance.win.associate_ffapack_files_with_filide_fluctus_curs",
                 ),
-                crate::i18n::t(self.config.language, "performance_win.assoc_ffapack_desc"),
+                crate::i18n::t(self.config.language, "performance.win.assoc_ffapack_desc"),
                 &mut self.config.associate_ffapack,
                 tokens,
             ) {
@@ -273,9 +273,9 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.hide_cursor_in_screenshots_recordings",
+                    "performance.win.hide_cursor_in_screenshots_recordings",
                 ),
-                crate::i18n::t(self.config.language, "performance_win.exclude_capture_desc"),
+                crate::i18n::t(self.config.language, "performance.win.exclude_capture_desc"),
                 &mut self.config.exclude_from_capture,
                 tokens,
             ) {
@@ -286,7 +286,7 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.remote_control_compatibility",
+                    "performance.win.remote_control_compatibility",
                 ),
                 tokens,
             );
@@ -295,13 +295,13 @@ impl SettingsApp {
                 for (mode, label) in [
                     (
                         RemoteControlCompat::AllowCapture,
-                        crate::i18n::t(self.config.language, "performance_win.remote_compat_allow"),
+                        crate::i18n::t(self.config.language, "performance.win.remote_compat_allow"),
                     ),
                     (
                         RemoteControlCompat::StaticCursor,
                         crate::i18n::t(
                             self.config.language,
-                            "performance_win.remote_compat_static",
+                            "performance.win.remote_compat_static",
                         ),
                     ),
                     (
@@ -322,15 +322,15 @@ impl SettingsApp {
             let compat_hint = match current_compat {
                 RemoteControlCompat::AllowCapture => crate::i18n::t(
                     self.config.language,
-                    "performance_win.remote_compat_allow_desc",
+                    "performance.win.remote_compat_allow_desc",
                 ),
                 RemoteControlCompat::StaticCursor => crate::i18n::t(
                     self.config.language,
-                    "performance_win.remote_compat_static_desc",
+                    "performance.win.remote_compat_static_desc",
                 ),
                 RemoteControlCompat::Off => crate::i18n::t(
                     self.config.language,
-                    "performance_win.remote_compat_off_desc",
+                    "performance.win.remote_compat_off_desc",
                 ),
             };
             ui.add(
@@ -349,13 +349,13 @@ impl SettingsApp {
                         NoticeSeverity::Warning,
                         crate::i18n::t(
                             self.config.language,
-                            "performance_win.remote_compat_warning",
+                            "performance.win.remote_compat_warning",
                         ),
                     )
                 } else {
                     (
                         NoticeSeverity::Hint,
-                        crate::i18n::t(self.config.language, "performance_win.remote_compat_tip"),
+                        crate::i18n::t(self.config.language, "performance.win.remote_compat_tip"),
                     )
                 };
                 notice_box(ui, notice, severity, tokens);
@@ -366,9 +366,9 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.hide_system_tray_icon",
+                    "performance.win.hide_system_tray_icon",
                 ),
-                crate::i18n::t(self.config.language, "performance_win.hide_tray_desc"),
+                crate::i18n::t(self.config.language, "performance.win.hide_tray_desc"),
                 &mut hide_tray,
                 tokens,
             ) {
@@ -391,8 +391,8 @@ impl SettingsApp {
             );
             hotkey_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_macos.hotkey_open_gui"),
-                crate::i18n::t(self.config.language, "performance_win.hotkey_open_gui_desc"),
+                crate::i18n::t(self.config.language, "performance.macos.hotkey_open_gui"),
+                crate::i18n::t(self.config.language, "performance.win.hotkey_open_gui_desc"),
                 HotkeySlot::OpenGui,
                 &mut self.config.hotkeys.open_gui,
                 "",
@@ -403,10 +403,10 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.hotkey_toggle_anim"),
+                crate::i18n::t(self.config.language, "performance.win.hotkey_toggle_anim"),
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.hotkey_toggle_anim_desc",
+                    "performance.win.hotkey_toggle_anim_desc",
                 ),
                 HotkeySlot::TogglePause,
                 &mut self.config.hotkeys.toggle_pause,
@@ -418,8 +418,8 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.hotkey_capture"),
-                crate::i18n::t(self.config.language, "performance_win.hotkey_capture_desc"),
+                crate::i18n::t(self.config.language, "performance.win.hotkey_capture"),
+                crate::i18n::t(self.config.language, "performance.win.hotkey_capture_desc"),
                 HotkeySlot::CaptureFingerprint,
                 &mut self.config.hotkeys.capture_fingerprint,
                 "",
@@ -432,11 +432,11 @@ impl SettingsApp {
                 ui,
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.hotkey_toggle_capture",
+                    "performance.win.hotkey_toggle_capture",
                 ),
                 crate::i18n::t(
                     self.config.language,
-                    "performance_win.hotkey_toggle_capture_desc",
+                    "performance.win.hotkey_toggle_capture_desc",
                 ),
                 HotkeySlot::ToggleExcludeFromCapture,
                 &mut self.config.hotkeys.toggle_exclude_from_capture,
@@ -472,7 +472,7 @@ impl SettingsApp {
                     egui::Label::new(
                         egui::RichText::new(crate::i18n::t(
                             self.config.language,
-                            "performance_win.hotkey_hint",
+                            "performance.win.hotkey_hint",
                         ))
                         .size(11.5)
                         .color(tokens.on_surface_variant),
@@ -486,20 +486,20 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.permissions"),
+                crate::i18n::t(self.config.language, "performance.win.permissions"),
                 "",
                 tokens,
             );
             let is_elevated = cursor_platform_win::elevation::is_current_process_elevated();
             let mut elevate_checked = is_elevated;
             let elevate_subtitle = if is_elevated {
-                crate::i18n::t(self.config.language, "performance_win.elevated_desc_on")
+                crate::i18n::t(self.config.language, "performance.win.elevated_desc_on")
             } else {
-                crate::i18n::t(self.config.language, "performance_win.elevated_desc_off")
+                crate::i18n::t(self.config.language, "performance.win.elevated_desc_off")
             };
             if md3_switch_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.run_as_administrator"),
+                crate::i18n::t(self.config.language, "performance.win.run_as_administrator"),
                 elevate_subtitle,
                 &mut elevate_checked,
                 tokens,
@@ -510,14 +510,14 @@ impl SettingsApp {
                         Ok(()) => {
                             self.status_text = crate::i18n::t(
                                 self.config.language,
-                                "performance_win.elevation_requesting",
+                                "performance.win.elevation_requesting",
                             )
                             .to_owned();
                         }
                         Err(err) => {
                             self.status_text = crate::i18n::t_fmt(
                                 self.config.language,
-                                "performance_win.elevation_failed",
+                                "performance.win.elevation_failed",
                                 &[("err", &err.to_string())],
                             );
                         }
@@ -525,7 +525,7 @@ impl SettingsApp {
                 } else if is_elevated {
                     self.status_text = crate::i18n::t(
                         self.config.language,
-                        "performance_win.elevated_already_status",
+                        "performance.win.elevated_already_status",
                     )
                     .to_owned();
                 }

@@ -60,9 +60,9 @@ fn tray_retry_delay(attempt: u32) -> std::time::Duration {
 
 fn pause_menu_label(paused: bool, hotkey: &str) -> String {
     let base = if paused {
-        "恢复动画"
+        cursor_core::i18n::t_cur("tray.resume_animation")
     } else {
-        "暂停动画"
+        cursor_core::i18n::t_cur("tray.pause_animation")
     };
     let trimmed = hotkey.trim();
     if trimmed.is_empty() {
@@ -73,7 +73,7 @@ fn pause_menu_label(paused: bool, hotkey: &str) -> String {
 }
 
 fn exclude_capture_menu_label(hotkey: &str) -> String {
-    let base = "截图/录屏时隐藏光标";
+    let base = cursor_core::i18n::t_cur("tray.exclude_capture");
     let trimmed = hotkey.trim();
     if trimmed.is_empty() {
         base.to_owned()
@@ -102,7 +102,7 @@ impl TrayController {
                 use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
                 let menu = Menu::new();
-                let open_settings = MenuItem::new("打开设置", true, None);
+                let open_settings = MenuItem::new(cursor_core::i18n::t_cur("tray.open_settings"), true, None);
                 let toggle_pause = MenuItem::new(
                     pause_menu_label(false, &initial_hotkeys.toggle_pause),
                     true,
@@ -115,19 +115,19 @@ impl TrayController {
                     None,
                 );
                 let toggle_autostart = tray_icon::menu::CheckMenuItem::new(
-                    "开机时启动",
+                    cursor_core::i18n::t_cur("tray.autostart"),
                     true,
                     autostart_enabled,
                     None,
                 );
                 let toggle_elevation = tray_icon::menu::CheckMenuItem::new(
-                    "以管理员权限运行",
+                    cursor_core::i18n::t_cur("tray.run_as_admin"),
                     true,
                     cursor_platform_win::elevation::is_current_process_elevated(),
                     None,
                 );
-                let toggle_theme = MenuItem::new("切换明暗主题", true, None);
-                let quit = MenuItem::new("退出并还原光标", true, None);
+                let toggle_theme = MenuItem::new(cursor_core::i18n::t_cur("tray.toggle_theme"), true, None);
+                let quit = MenuItem::new(cursor_core::i18n::t_cur("tray.quit_and_restore"), true, None);
 
                 let open_settings_id = open_settings.id().clone();
                 let toggle_pause_id = toggle_pause.id().clone();

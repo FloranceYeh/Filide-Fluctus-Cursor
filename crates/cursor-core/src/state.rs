@@ -177,41 +177,46 @@ impl CursorKind {
         }
     }
 
-    /// Shared Chinese display name for UI labels and pack tooling.
-    pub const fn display_name_zh(self) -> &'static str {
+    /// i18n catalog key for this cursor kind's localized display name.
+    pub const fn display_name_key(self) -> &'static str {
         match self {
-            Self::Normal => "常规",
-            Self::Pointer => "链接",
-            Self::Text => "文本",
-            Self::Progress => "后台",
-            Self::Wait => "等待",
-            Self::Help => "帮助",
-            Self::NotAllowed => "禁止",
-            Self::Crosshair => "十字",
-            Self::Move => "移动",
-            Self::EwResize => "横向调整",
-            Self::NsResize => "纵向调整",
-            Self::NwseResize => "左上右下",
-            Self::NeswResize => "右上左下",
-            Self::Alternate => "备用选择",
-            Self::Pen => "笔",
-            Self::Location => "位置选择",
-            Self::Person => "个人选择",
-            Self::Grab => "张开抓手",
-            Self::Grabbing => "紧握抓手",
-            Self::Copy => "复制",
-            Self::Alias => "快捷方式",
-            Self::ContextMenu => "右键菜单",
-            Self::VerticalText => "竖排文本",
-            Self::Cell => "单元格",
-            Self::ZoomIn => "放大",
-            Self::ZoomOut => "缩小",
-            Self::ColResize => "列宽调整",
-            Self::RowResize => "行高调整",
-            Self::AllScroll => "全向滚动",
-            Self::RightPtr => "右向指针",
-            Self::UnknownCustom => "自定义",
+            Self::Normal => "cursor_state.normal",
+            Self::Pointer => "cursor_state.pointer",
+            Self::Text => "cursor_state.text",
+            Self::Progress => "cursor_state.progress",
+            Self::Wait => "cursor_state.wait",
+            Self::Help => "cursor_state.help",
+            Self::NotAllowed => "cursor_state.not_allowed",
+            Self::Crosshair => "cursor_state.crosshair",
+            Self::Move => "cursor_state.move",
+            Self::EwResize => "cursor_state.ew_resize",
+            Self::NsResize => "cursor_state.ns_resize",
+            Self::NwseResize => "cursor_state.nwse_resize",
+            Self::NeswResize => "cursor_state.nesw_resize",
+            Self::Alternate => "cursor_state.alternate",
+            Self::Pen => "cursor_state.pen",
+            Self::Location => "cursor_state.location",
+            Self::Person => "cursor_state.person",
+            Self::Grab => "cursor_state.grab",
+            Self::Grabbing => "cursor_state.grabbing",
+            Self::Copy => "cursor_state.copy",
+            Self::Alias => "cursor_state.alias",
+            Self::ContextMenu => "cursor_state.context_menu",
+            Self::VerticalText => "cursor_state.vertical_text",
+            Self::Cell => "cursor_state.cell",
+            Self::ZoomIn => "cursor_state.zoom_in",
+            Self::ZoomOut => "cursor_state.zoom_out",
+            Self::ColResize => "cursor_state.col_resize",
+            Self::RowResize => "cursor_state.row_resize",
+            Self::AllScroll => "cursor_state.all_scroll",
+            Self::RightPtr => "cursor_state.right_ptr",
+            Self::UnknownCustom => "cursor_state.unknown_custom",
         }
+    }
+
+    /// Localized display name using the active UI language.
+    pub fn display_name_cur(self) -> &'static str {
+        crate::i18n::t(crate::i18n::current_lang(), self.display_name_key())
     }
 
     /// Parses a canonical `.ffcpack` ID, Windows Control Panel slot name, or common alias.

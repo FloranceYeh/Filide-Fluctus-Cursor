@@ -274,7 +274,7 @@ impl AttachmentProfile {
     pub fn empty_default() -> Self {
         Self {
             id: "default".to_owned(),
-            name: "默认配置".to_owned(),
+            name: crate::i18n::t_cur("common.default_profile").to_owned(),
             enabled: true,
             entries: Vec::new(),
         }

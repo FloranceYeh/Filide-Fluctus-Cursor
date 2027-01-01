@@ -159,7 +159,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
             // Header row: title + compact legend counts + expand/collapse toggle.
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new(crate::i18n::t_cur("raster.title"))
+                    egui::RichText::new(crate::i18n::t_cur("widgets.raster.title"))
                         .size(12.0)
                         .family(semibold_family())
                         .color(tokens.on_surface),
@@ -183,16 +183,18 @@ pub(crate) fn show_pack_coverage_raster_inner(
                 }
                 if has_occluded_external {
                     ui.label(
-                        egui::RichText::new(crate::i18n::t_cur("raster.some_fully_overridden"))
-                            .size(11.0)
-                            .color(warn_fg),
+                        egui::RichText::new(crate::i18n::t_cur(
+                            "widgets.raster.some_fully_overridden",
+                        ))
+                        .size(11.0)
+                        .color(warn_fg),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if *expanded {
-                        crate::i18n::t_cur("raster.collapse")
+                        crate::i18n::t_cur("widgets.raster.collapse")
                     } else {
-                        crate::i18n::t_cur("raster.expand")
+                        crate::i18n::t_cur("widgets.raster.expand")
                     };
                     let btn = egui::Button::new(
                         egui::RichText::new(label)
@@ -255,14 +257,14 @@ pub(crate) fn show_pack_coverage_raster_inner(
             painter.text(
                 Pos2::new(g1_x, top + 6.0),
                 Align2::CENTER_CENTER,
-                crate::i18n::t_cur("raster.native_17"),
+                crate::i18n::t_cur("widgets.raster.native_17"),
                 small_font.clone(),
                 tokens.on_surface_variant,
             );
             painter.text(
                 Pos2::new(g2_x, top + 6.0),
                 Align2::CENTER_CENTER,
-                crate::i18n::t_cur("raster.extended_13"),
+                crate::i18n::t_cur("widgets.raster.extended_13"),
                 small_font,
                 tokens.on_surface_variant,
             );
@@ -272,7 +274,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
             painter.text(
                 Pos2::new(rect.left() + 2.0, dot_y),
                 Align2::LEFT_CENTER,
-                crate::i18n::t_cur("raster.active_30"),
+                crate::i18n::t_cur("widgets.raster.active_30"),
                 label_font,
                 tokens.on_surface,
             );
@@ -344,7 +346,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                     .enumerate()
                     .map(|(r, layer)| {
                         let prefix = if layer.is_builtin {
-                            crate::i18n::t_cur("raster.base_pack").to_owned()
+                            crate::i18n::t_cur("widgets.raster.base_pack").to_owned()
                         } else {
                             format!("#{}", r + 1)
                         };
@@ -469,7 +471,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                             ui.label(
                                 egui::RichText::new(format!(
                                     "{} ({})",
-                                    kind.display_name_zh(),
+                                    kind.display_name_cur(),
                                     kind.id()
                                 ))
                                 .size(11.0)
@@ -477,9 +479,9 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                 .color(tokens.on_surface),
                             );
                             let group_text = if kind.is_extended() {
-                                crate::i18n::t_cur("raster.group_extended")
+                                crate::i18n::t_cur("widgets.raster.group_extended")
                             } else {
-                                crate::i18n::t_cur("raster.group_native")
+                                crate::i18n::t_cur("widgets.raster.group_native")
                             };
                             ui.label(
                                 egui::RichText::new(format!("[{group_text}]"))
@@ -514,11 +516,11 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                     );
                                 }
                                 let status = if !layer.defines[c] {
-                                    crate::i18n::t_cur("raster.state_missing")
+                                    crate::i18n::t_cur("widgets.raster.state_missing")
                                 } else if layer.wins[c] {
-                                    crate::i18n::t_cur("raster.state_active")
+                                    crate::i18n::t_cur("widgets.raster.state_active")
                                 } else {
-                                    crate::i18n::t_cur("raster.state_overridden")
+                                    crate::i18n::t_cur("widgets.raster.state_overridden")
                                 };
                                 ui.label(
                                     egui::RichText::new(format!("{}（{status}）", layer.name))
@@ -532,9 +534,9 @@ pub(crate) fn show_pack_coverage_raster_inner(
                             }
                         } else {
                             let hint = if *expanded {
-                                crate::i18n::t_cur("raster.hint_expanded")
+                                crate::i18n::t_cur("widgets.raster.hint_expanded")
                             } else {
-                                crate::i18n::t_cur("raster.hint_collapsed")
+                                crate::i18n::t_cur("widgets.raster.hint_collapsed")
                             };
                             ui.label(
                                 egui::RichText::new(hint)
@@ -568,12 +570,15 @@ pub(crate) fn show_pack_coverage_raster_inner(
                 for (r, layer) in snapshot.layers.iter().enumerate() {
                     let occluded = !layer.is_builtin && layer.win_count == 0;
                     let title = if layer.is_builtin {
-                        crate::i18n::t_cur_fmt("raster.base_pack_named", &[("name", &layer.name)])
+                        crate::i18n::t_cur_fmt(
+                            "widgets.raster.base_pack_named",
+                            &[("name", &layer.name)],
+                        )
                     } else {
                         format!("#{} {}", r + 1, layer.name)
                     };
                     let stat = if occluded {
-                        crate::i18n::t_cur("raster.fully_overridden_badge").to_owned()
+                        crate::i18n::t_cur("widgets.raster.fully_overridden_badge").to_owned()
                     } else {
                         format!("{}/30", layer.win_count)
                     };
@@ -646,7 +651,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                         ui.painter().circle_filled(dot_rect.center(), 3.6, color);
                                         let title = if layer.is_builtin {
                                             crate::i18n::t_cur_fmt(
-                                                "raster.base_pack_named",
+                                                "widgets.raster.base_pack_named",
                                                 &[("name", &layer.name)],
                                             )
                                         } else {
@@ -659,8 +664,10 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                                 .color(tokens.on_surface),
                                         );
                                         let stat = if occluded {
-                                            crate::i18n::t_cur("raster.fully_overridden_badge")
-                                                .to_owned()
+                                            crate::i18n::t_cur(
+                                                "widgets.raster.fully_overridden_badge",
+                                            )
+                                            .to_owned()
                                         } else {
                                             format!("{}/30", layer.win_count)
                                         };
@@ -690,7 +697,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                                 };
                                             if mini(ui, "↑", r > 0)
                                                 .on_hover_text(crate::i18n::t_cur(
-                                                    "raster.move_up_hover",
+                                                    "widgets.raster.move_up_hover",
                                                 ))
                                                 .clicked()
                                             {
@@ -698,7 +705,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                             }
                                             if mini(ui, "↓", r + 1 < external_count)
                                                 .on_hover_text(crate::i18n::t_cur(
-                                                    "raster.move_down_hover",
+                                                    "widgets.raster.move_down_hover",
                                                 ))
                                                 .clicked()
                                             {
@@ -711,7 +718,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                                 true,
                                             )
                                             .on_hover_text(crate::i18n::t_cur(
-                                                "raster.disable_pack_hover",
+                                                "widgets.raster.disable_pack_hover",
                                             ))
                                             .clicked()
                                             {

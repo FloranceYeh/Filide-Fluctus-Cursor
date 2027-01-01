@@ -11,6 +11,7 @@ use cursor_platform::PlatformServices;
 use eframe::egui;
 use serde::Deserialize;
 
+use crate::i18n::{t_cur, t_cur_fmt};
 use crate::marketplace::sha256_hex;
 #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
 use crate::zip_extract;
@@ -243,7 +244,7 @@ pub(crate) fn is_newer_release(latest_tag: &str, current_version: &str) -> bool 
 pub(crate) fn validate_release_download_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
     if trimmed.is_empty() || !trimmed.starts_with(RELEASE_DOWNLOAD_PREFIX) {
-        return Err("发布包下载地址不在官方仓库白名单内".to_owned());
+        return Err(t_cur("errors.updater.url_not_whitelisted").to_owned());
     }
     let rest = &trimmed[RELEASE_DOWNLOAD_PREFIX.len()..];
     let lower = rest.to_ascii_lowercase();
@@ -261,7 +262,7 @@ pub(crate) fn validate_release_download_url(url: &str) -> Result<(), String> {
             .any(|c| c.is_ascii_control() || c.is_whitespace())
         || rest.split('/').any(str::is_empty)
     {
-        return Err("发布包下载地址包含非法字符".to_owned());
+        return Err(t_cur("errors.updater.url_illegal_chars").to_owned());
     }
     Ok(())
 }
@@ -284,13 +285,13 @@ pub(crate) fn parse_sha256_sidecar(raw: &str, expected_filename: &str) -> Result
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
-        .ok_or_else(|| "SHA-256 校验文件为空".to_owned())?;
+        .ok_or_else(|| t_cur("errors.updater.sha256_empty").to_owned())?;
     let mut parts = line.split_whitespace();
     let hash_token = parts
         .next()
-        .ok_or_else(|| "SHA-256 校验文件格式无效".to_owned())?;
-    let hash =
-        parse_sha256_digest(hash_token).ok_or_else(|| "SHA-256 校验值格式无效".to_owned())?;
+        .ok_or_else(|| t_cur("errors.updater.sha256_format_invalid").to_owned())?;
+    let hash = parse_sha256_digest(hash_token)
+        .ok_or_else(|| t_cur("errors.updater.sha256_digest_invalid").to_owned())?;
     if let Some(raw_name) = parts.next() {
         let cleaned = raw_name.trim_start_matches('*');
         let base = cleaned
@@ -298,8 +299,9 @@ pub(crate) fn parse_sha256_sidecar(raw: &str, expected_filename: &str) -> Result
             .find(|s| !s.is_empty())
             .unwrap_or(cleaned);
         if !base.eq_ignore_ascii_case(expected_filename) {
-            return Err(format!(
-                "SHA-256 校验文件目标不匹配（期望 {expected_filename}，实际 {base}）"
+            return Err(t_cur_fmt(
+                "errors.updater.sha256_target_mismatch",
+                &[("expected", expected_filename), ("actual", base)],
             ));
         }
     }
@@ -332,14 +334,19 @@ pub(crate) fn parse_github_release_json(
     bytes: &[u8],
     platform: UpdatePlatform,
 ) -> Result<ReleaseInfo, String> {
-    let payload: GitHubReleasePayload =
-        serde_json::from_slice(bytes).map_err(|err| format!("解析发布信息失败：{err}"))?;
+    let payload: GitHubReleasePayload = serde_json::from_slice(bytes).map_err(|err| {
+        let err_s = err.to_string();
+        t_cur_fmt("errors.updater.parse_release_failed", &[("err", &err_s)])
+    })?;
     if payload.draft || payload.prerelease {
-        return Err("最新返回的是草稿或预发布版本，已跳过".to_owned());
+        return Err(t_cur("errors.updater.draft_or_prerelease_skipped").to_owned());
     }
     let tag = payload.tag_name.trim().to_owned();
     if parse_stable_semver(&tag).is_none() {
-        return Err(format!("无法解析稳定版版本号：{tag}"));
+        return Err(t_cur_fmt(
+            "errors.updater.parse_version_failed",
+            &[("tag", &tag)],
+        ));
     }
 
     let asset = if let Some(expected_name) = platform.expected_asset_name(&tag) {
@@ -476,7 +483,8 @@ pub(crate) fn parse_releases_atom(
     bytes: &[u8],
     platform: UpdatePlatform,
 ) -> Result<ReleaseInfo, String> {
-    let xml = std::str::from_utf8(bytes).map_err(|_| "Atom 更新源不是有效的 UTF-8".to_owned())?;
+    let xml = std::str::from_utf8(bytes)
+        .map_err(|_| t_cur("errors.updater.atom_invalid_utf8").to_owned())?;
     let mut best: Option<((u64, u64, u64), ReleaseInfo)> = None;
     let mut rest = xml;
     while let Some(entry_start) = rest.find("<entry>") {
@@ -538,7 +546,7 @@ pub(crate) fn parse_releases_atom(
     }
 
     best.map(|(_, info)| info)
-        .ok_or_else(|| "Atom 更新源中未找到稳定版本".to_owned())
+        .ok_or_else(|| t_cur("errors.updater.atom_no_stable").to_owned())
 }
 
 pub(crate) fn fetch_latest_release(
@@ -555,7 +563,13 @@ pub(crate) fn fetch_latest_release(
 
     match services.http_get_bytes(RELEASES_ATOM_URL, MAX_RELEASE_META_BYTES) {
         Ok(bytes) => parse_releases_atom(&bytes, platform),
-        Err(atom_err) => Err(format!("检查更新失败：{api_err}（备用源：{atom_err}）")),
+        Err(atom_err) => {
+            let atom_s = atom_err.to_string();
+            Err(t_cur_fmt(
+                "errors.updater.check_failed",
+                &[("api_err", &api_err), ("atom_err", &atom_s)],
+            ))
+        }
     }
 }
 
@@ -566,7 +580,7 @@ pub(crate) fn download_and_verify_release(
     let asset = release
         .asset
         .clone()
-        .ok_or_else(|| "当前平台没有对应的发布包资源".to_owned())?;
+        .ok_or_else(|| t_cur("errors.updater.no_platform_asset").to_owned())?;
     validate_release_download_url(&asset.download_url)?;
 
     let expected_sha = if let Some(hash) = asset.sha256.as_deref().and_then(parse_sha256_digest) {
@@ -575,30 +589,37 @@ pub(crate) fn download_and_verify_release(
         validate_release_download_url(sha_url)?;
         let sha_bytes = services
             .http_get_bytes(sha_url, MAX_SHA256_FILE_BYTES)
-            .map_err(|err| format!("下载 SHA-256 校验文件失败：{err}"))?;
+            .map_err(|err| {
+                let err_s = err.to_string();
+                t_cur_fmt("errors.updater.download_sha256_failed", &[("err", &err_s)])
+            })?;
         let raw = std::str::from_utf8(&sha_bytes)
-            .map_err(|_| "SHA-256 校验文件不是有效文本".to_owned())?;
+            .map_err(|_| t_cur("errors.updater.sha256_not_text").to_owned())?;
         parse_sha256_sidecar(raw, &asset.name)?
     } else {
-        return Err("发布资源缺少 SHA-256 校验信息，已取消自动更新".to_owned());
+        return Err(t_cur("errors.updater.missing_sha256").to_owned());
     };
 
     let zip_bytes = services
         .http_get_bytes(&asset.download_url, MAX_UPDATE_ARCHIVE_BYTES)
-        .map_err(|err| format!("下载更新包失败：{err}"))?;
+        .map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.download_pkg_failed", &[("err", &err_s)])
+        })?;
     if zip_bytes.is_empty() {
-        return Err("下载的更新包为空".to_owned());
+        return Err(t_cur("errors.updater.empty_pkg").to_owned());
     }
     if asset.size_bytes > 0 && zip_bytes.len() as u64 != asset.size_bytes {
-        return Err(format!(
-            "更新包大小不匹配（期望 {} 字节，实际 {} 字节），已取消更新",
-            asset.size_bytes,
-            zip_bytes.len()
+        let expected = asset.size_bytes.to_string();
+        let actual = zip_bytes.len().to_string();
+        return Err(t_cur_fmt(
+            "errors.updater.pkg_size_mismatch",
+            &[("expected", &expected), ("actual", &actual)],
         ));
     }
     let actual_sha = sha256_hex(&zip_bytes);
     if !actual_sha.eq_ignore_ascii_case(&expected_sha) {
-        return Err("更新包 SHA-256 校验失败，已取消更新".to_owned());
+        return Err(t_cur("errors.updater.pkg_sha256_mismatch").to_owned());
     }
     Ok((asset, zip_bytes))
 }
@@ -622,7 +643,10 @@ fn create_stage_dir(cache_dir: &Path, tag: &str) -> Result<PathBuf, String> {
     let dir = cache_dir
         .join("updates")
         .join(format!("stage-{safe_tag}-{}-{seq}", std::process::id()));
-    fs::create_dir_all(&dir).map_err(|err| format!("无法创建更新临时目录：{err}"))?;
+    fs::create_dir_all(&dir).map_err(|err| {
+        let err_s = err.to_string();
+        t_cur_fmt("errors.updater.create_tmp_dir_failed", &[("err", &err_s)])
+    })?;
     Ok(dir)
 }
 
@@ -668,13 +692,13 @@ fn install_release_update(
 ) -> Result<InstallOutcome, String> {
     let _ = stage_tx.send(WorkerResult::InstallStage {
         tag: release.tag.clone(),
-        stage: "正在下载发布包并校验 SHA-256…".to_owned(),
+        stage: t_cur("errors.updater.stage_downloading").to_owned(),
     });
     let (asset, zip_bytes) = download_and_verify_release(services, release)?;
 
     let _ = stage_tx.send(WorkerResult::InstallStage {
         tag: release.tag.clone(),
-        stage: "正在解压并准备替换程序…".to_owned(),
+        stage: t_cur("errors.updater.stage_extracting").to_owned(),
     });
     let stage_dir = create_stage_dir(&services.paths().cache_dir, &release.tag)?;
 
@@ -684,16 +708,24 @@ fn install_release_update(
         let exe_bytes =
             zip_extract::extract_windows_release_exe(&zip_bytes, MAX_EXTRACTED_EXE_BYTES)?;
         let staged_exe = stage_dir.join("Filide-Fluctus-Cursor.exe");
-        fs::write(&staged_exe, &exe_bytes).map_err(|err| format!("写入更新程序失败：{err}"))?;
+        fs::write(&staged_exe, &exe_bytes).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.write_exe_failed", &[("err", &err_s)])
+        })?;
 
-        let current_exe =
-            std::env::current_exe().map_err(|err| format!("无法获取当前程序路径：{err}"))?;
+        let current_exe = std::env::current_exe().map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.get_current_exe_failed", &[("err", &err_s)])
+        })?;
         let target_dir = current_exe
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
-            .ok_or_else(|| "无法确定当前程序所在目录".to_owned())?;
+            .ok_or_else(|| t_cur("errors.updater.get_current_dir_failed").to_owned())?;
         let helper_exe = stage_dir.join("ffc-updater-helper.exe");
-        fs::copy(&current_exe, &helper_exe).map_err(|err| format!("准备更新助手失败：{err}"))?;
+        fs::copy(&current_exe, &helper_exe).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.prepare_helper_failed", &[("err", &err_s)])
+        })?;
 
         let current_pid = std::process::id();
         let mut args = vec![
@@ -720,13 +752,16 @@ fn install_release_update(
             std::process::Command::new(&helper_exe)
                 .args(&args)
                 .spawn()
-                .map_err(|err| format!("启动更新助手失败：{err}"))?;
+                .map_err(|err| {
+                    let err_s = err.to_string();
+                    t_cur_fmt("errors.updater.launch_helper_failed", &[("err", &err_s)])
+                })?;
             Ok(InstallOutcome::Restarting)
         } else {
             match cursor_platform_win::elevation::relaunch_exe_elevated(&helper_exe, &args) {
                 Ok(()) => Ok(InstallOutcome::Restarting),
                 Err(_) => Ok(InstallOutcome::ManualRequired {
-                    message: "当前安装目录需要管理员权限才能替换，已取消自动更新。新版本已校验并保存到更新目录，可打开目录手动替换或前往 Releases 下载。".to_owned(),
+                    message: t_cur("errors.updater.win_admin_required").to_owned(),
                     folder: stage_dir,
                 }),
             }
@@ -737,17 +772,29 @@ fn install_release_update(
     {
         let _ = zip_extract::parse_zip_central_directory(&zip_bytes)?;
         let zip_path = stage_dir.join(&asset.name);
-        fs::write(&zip_path, &zip_bytes).map_err(|err| format!("保存更新压缩包失败：{err}"))?;
+        fs::write(&zip_path, &zip_bytes).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.save_zip_failed", &[("err", &err_s)])
+        })?;
         let unpacked = stage_dir.join("unpacked");
-        fs::create_dir_all(&unpacked).map_err(|err| format!("无法创建解压目录：{err}"))?;
+        fs::create_dir_all(&unpacked).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt(
+                "errors.updater.create_unpack_dir_failed",
+                &[("err", &err_s)],
+            )
+        })?;
         let status = std::process::Command::new("/usr/bin/ditto")
             .args(["-x", "-k"])
             .arg(&zip_path)
             .arg(&unpacked)
             .status()
-            .map_err(|err| format!("调用 ditto 解压失败：{err}"))?;
+            .map_err(|err| {
+                let err_s = err.to_string();
+                t_cur_fmt("errors.updater.ditto_failed", &[("err", &err_s)])
+            })?;
         if !status.success() {
-            return Err("解压 macOS 更新包失败".to_owned());
+            return Err(t_cur("errors.updater.macos_extract_failed").to_owned());
         }
         let staged_app = unpacked.join("Filide Fluctus Cursor.app");
         let staged_bin = staged_app
@@ -755,46 +802,50 @@ fn install_release_update(
             .join("MacOS")
             .join("Filide-Fluctus-Cursor");
         if !staged_bin.is_file() {
-            return Err("更新包中未找到有效的应用可执行文件".to_owned());
+            return Err(t_cur("errors.updater.macos_missing_app_exe").to_owned());
         }
         let verify = std::process::Command::new("/usr/bin/codesign")
             .args(["--verify", "--strict"])
             .arg(&staged_app)
             .status()
-            .map_err(|err| format!("校验应用签名失败：{err}"))?;
+            .map_err(|err| {
+                let err_s = err.to_string();
+                t_cur_fmt("errors.updater.macos_verify_sig_failed", &[("err", &err_s)])
+            })?;
         if !verify.success() {
-            return Err("新版本应用签名校验失败，已取消更新".to_owned());
+            return Err(t_cur("errors.updater.macos_bad_sig").to_owned());
         }
         let _ = fs::remove_file(&zip_path);
 
         let Ok(current_exe) = std::env::current_exe() else {
             return Ok(InstallOutcome::ManualRequired {
-                message: "新版本已通过校验并解压，请打开目录手动替换 .app。".to_owned(),
+                message: t_cur("errors.updater.macos_manual_replace").to_owned(),
                 folder: unpacked,
             });
         };
         let Some(target_app) = detect_macos_app_bundle(&current_exe) else {
             return Ok(InstallOutcome::ManualRequired {
-                message: "当前未运行在 .app 应用包中，已为你下载并校验新版本，请打开目录手动安装。"
-                    .to_owned(),
+                message: t_cur("errors.updater.macos_not_in_bundle").to_owned(),
                 folder: unpacked,
             });
         };
         let Some(parent) = target_app.parent() else {
             return Ok(InstallOutcome::ManualRequired {
-                message: "无法确定 .app 所在目录，请打开更新目录手动替换。".to_owned(),
+                message: t_cur("errors.updater.macos_unknown_app_dir").to_owned(),
                 folder: unpacked,
             });
         };
         if !is_dir_writable(parent) {
             return Ok(InstallOutcome::ManualRequired {
-                message: "当前应用目录没有写入权限，新版本已校验并解压，请打开目录手动替换。"
-                    .to_owned(),
+                message: t_cur("errors.updater.macos_dir_readonly").to_owned(),
                 folder: unpacked,
             });
         }
         let helper_bin = stage_dir.join("ffc-updater-helper");
-        fs::copy(&current_exe, &helper_bin).map_err(|err| format!("准备更新助手失败：{err}"))?;
+        fs::copy(&current_exe, &helper_bin).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.prepare_helper_failed", &[("err", &err_s)])
+        })?;
         let current_pid = std::process::id();
         let mut cmd = std::process::Command::new(&helper_bin);
         cmd.arg("--apply-update")
@@ -811,8 +862,10 @@ fn install_release_update(
         } else {
             cmd.arg("--relaunch-gui");
         }
-        cmd.spawn()
-            .map_err(|err| format!("启动更新助手失败：{err}"))?;
+        cmd.spawn().map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.launch_helper_failed", &[("err", &err_s)])
+        })?;
         Ok(InstallOutcome::Restarting)
     }
 
@@ -827,16 +880,23 @@ fn install_release_update(
         };
 
         let _ = daemon_pid;
-        fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o700))
-            .map_err(|err| format!("无法设置更新目录权限：{err}"))?;
+        fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o700)).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.chmod_update_dir_failed", &[("err", &err_s)])
+        })?;
         let staged_pkg = stage_dir.join(&asset.name);
-        fs::write(&staged_pkg, &zip_bytes).map_err(|err| format!("保存 Arch 安装包失败：{err}"))?;
-        fs::set_permissions(&staged_pkg, fs::Permissions::from_mode(0o600))
-            .map_err(|err| format!("无法设置安装包权限：{err}"))?;
+        fs::write(&staged_pkg, &zip_bytes).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.save_arch_pkg_failed", &[("err", &err_s)])
+        })?;
+        fs::set_permissions(&staged_pkg, fs::Permissions::from_mode(0o600)).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.chmod_pkg_failed", &[("err", &err_s)])
+        })?;
 
         let _ = stage_tx.send(WorkerResult::InstallStage {
             tag: release.tag.clone(),
-            stage: "正在校验 Arch 安装包与 KWin 兼容性…".to_owned(),
+            stage: t_cur("errors.updater.stage_arch_verify").to_owned(),
         });
         match inspect_arch_package(&staged_pkg, &release.tag)? {
             ArchPackageCheck::Compatible => {}
@@ -845,28 +905,35 @@ fn install_release_update(
                 host_kwin,
             } => {
                 return Ok(InstallOutcome::ManualRequired {
-                    message: format!(
-                        "更新包针对 KWin {pkg_kwin} 编译，而本机当前为 KWin {host_kwin}。为避免插件 ABI 不兼容，已暂停自动安装；安装包已校验并保存在更新目录，请先同步系统版本或通过源码重新构建。"
+                    message: t_cur_fmt(
+                        "errors.updater.arch_kwin_mismatch",
+                        &[("pkg_kwin", &pkg_kwin), ("host_kwin", &host_kwin)],
                     ),
                     folder: stage_dir,
                 });
             }
         }
 
-        let current_exe =
-            std::env::current_exe().map_err(|err| format!("无法获取当前程序路径：{err}"))?;
+        let current_exe = std::env::current_exe().map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.get_current_exe_failed", &[("err", &err_s)])
+        })?;
         if !is_owned_by_arch_package(&current_exe) {
             return Ok(InstallOutcome::ManualRequired {
-                message: "当前程序不是通过 pacman 系统包安装的，新版本安装包已通过校验并保存到更新目录，可手动执行 sudo pacman -U 安装。"
-                    .to_owned(),
+                message: t_cur("errors.updater.arch_not_pacman").to_owned(),
                 folder: stage_dir,
             });
         }
 
         let helper_bin = stage_dir.join("ffc-updater-helper");
-        fs::copy(&current_exe, &helper_bin).map_err(|err| format!("准备更新助手失败：{err}"))?;
-        fs::set_permissions(&helper_bin, fs::Permissions::from_mode(0o700))
-            .map_err(|err| format!("无法设置更新助手权限：{err}"))?;
+        fs::copy(&current_exe, &helper_bin).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.prepare_helper_failed", &[("err", &err_s)])
+        })?;
+        fs::set_permissions(&helper_bin, fs::Permissions::from_mode(0o700)).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt("errors.updater.chmod_helper_failed", &[("err", &err_s)])
+        })?;
 
         let old_plugin_sha = fs::read(KWIN_PLUGIN_INSTALLED_PATH)
             .ok()
@@ -876,26 +943,24 @@ fn install_release_update(
 
         let _ = stage_tx.send(WorkerResult::InstallStage {
             tag: release.tag.clone(),
-            stage: "等待系统授权并通过 pacman 安装更新…".to_owned(),
+            stage: t_cur("errors.updater.stage_pacman_auth").to_owned(),
         });
         match install_package_via_pkexec(&staged_pkg) {
             PkexecOutcome::Installed => {}
             PkexecOutcome::Cancelled => {
                 return Ok(InstallOutcome::ManualRequired {
-                    message: "已取消系统授权，更新未执行。新版本安装包已通过校验并保存在更新目录，可稍后重试或手动执行 sudo pacman -U 安装。"
-                        .to_owned(),
+                    message: t_cur("errors.updater.polkit_cancelled").to_owned(),
                     folder: stage_dir,
                 });
             }
             PkexecOutcome::AuthUnavailable => {
                 return Ok(InstallOutcome::ManualRequired {
-                    message: "无法调起 PolicyKit 授权（请确认 polkit 认证代理已运行）。新版本安装包已保存在更新目录，请手动执行 sudo pacman -U 安装。"
-                        .to_owned(),
+                    message: t_cur("errors.updater.polkit_unavailable").to_owned(),
                     folder: stage_dir,
                 });
             }
             PkexecOutcome::Failed(err) => {
-                return Err(format!("通过 pacman 安装更新失败：{err}"));
+                return Err(t_cur_fmt("errors.updater.pacman_failed", &[("err", &err)]));
             }
         }
 
@@ -904,12 +969,12 @@ fn install_release_update(
             .map(|bytes| sha256_hex(&bytes));
         let plugin_changed = old_plugin_sha != new_plugin_sha;
         let notice = if effect_was_loaded && plugin_changed {
-            format!(
-                "已更新至 {}；KWin 效果插件已变更，重新登录或重启 KWin 后插件部分将完全生效",
-                release.tag
+            t_cur_fmt(
+                "errors.updater.updated_kwin_restart",
+                &[("tag", &release.tag)],
             )
         } else {
-            format!("已更新至 {}", release.tag)
+            t_cur_fmt("errors.updater.updated_to", &[("tag", &release.tag)])
         };
         let notice_path = post_update_notice_path(&services.paths().cache_dir);
         if let Some(parent) = notice_path.parent() {
@@ -936,8 +1001,13 @@ fn install_release_update(
             args.push("--restart-tray-pid".to_owned());
             args.push(pid.to_string());
         }
-        spawn_detached_in_scope(&helper_bin, &args)
-            .map_err(|err| format!("安装完成但启动重启助手失败，请手动重启应用：{err}"))?;
+        spawn_detached_in_scope(&helper_bin, &args).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt(
+                "errors.updater.launch_restart_helper_failed",
+                &[("err", &err_s)],
+            )
+        })?;
         Ok(InstallOutcome::Restarting)
     }
 
@@ -948,7 +1018,7 @@ fn install_release_update(
     )))]
     {
         let _ = (asset, zip_bytes, stage_dir, config_path, daemon_pid);
-        Err("当前平台暂不支持应用内自动替换，请前往 Releases 页面下载".to_owned())
+        Err(t_cur("errors.updater.platform_auto_replace_unsupported").to_owned())
     }
 }
 
@@ -1040,8 +1110,12 @@ impl UpdaterState {
             });
         if let Err(err) = spawned {
             self.worker_rx = None;
+            let err_s = err.to_string();
             self.status = UpdateStatus::Error {
-                message: format!("无法启动更新检查线程：{err}"),
+                message: t_cur_fmt(
+                    "errors.updater.spawn_check_thread_failed",
+                    &[("err", &err_s)],
+                ),
                 retryable: true,
             };
         }
@@ -1055,7 +1129,7 @@ impl UpdaterState {
         self.worker_rx = Some(rx);
         self.status = UpdateStatus::Installing {
             tag: release.tag.clone(),
-            stage: "正在准备下载…".to_owned(),
+            stage: t_cur("errors.updater.stage_preparing_download").to_owned(),
         };
         let services = Arc::clone(&self.services);
         let config_path = self.config_path.clone();
@@ -1082,8 +1156,12 @@ impl UpdaterState {
             });
         if let Err(err) = spawned {
             self.worker_rx = None;
+            let err_s = err.to_string();
             self.status = UpdateStatus::Error {
-                message: format!("无法启动更新下载线程：{err}"),
+                message: t_cur_fmt(
+                    "errors.updater.spawn_download_thread_failed",
+                    &[("err", &err_s)],
+                ),
                 retryable: true,
             };
         }
@@ -1101,7 +1179,10 @@ impl UpdaterState {
                         match outcome {
                             Ok(release) => {
                                 if is_newer_release(&release.tag, self.current_version) {
-                                    let msg = format!("发现新版本 {}", release.tag);
+                                    let msg = t_cur_fmt(
+                                        "errors.updater.found_new_version",
+                                        &[("tag", &release.tag)],
+                                    );
                                     self.status = UpdateStatus::Available { release, manual };
                                     if manual {
                                         events.push(UpdateEvent::StatusMessage(msg));
@@ -1112,7 +1193,7 @@ impl UpdaterState {
                                     };
                                     if manual {
                                         events.push(UpdateEvent::StatusMessage(
-                                            "当前已是最新版本".to_owned(),
+                                            t_cur("errors.updater.up_to_date").to_owned(),
                                         ));
                                     }
                                 }
@@ -1144,16 +1225,17 @@ impl UpdaterState {
                             Ok(InstallOutcome::Restarting) => {
                                 self.status = UpdateStatus::Installing {
                                     tag: tag.clone(),
-                                    stage: "正在重启以完成更新…".to_owned(),
+                                    stage: t_cur("errors.updater.stage_restarting").to_owned(),
                                 };
-                                events.push(UpdateEvent::StatusMessage(format!(
-                                    "正在重启并应用 {tag}…"
+                                events.push(UpdateEvent::StatusMessage(t_cur_fmt(
+                                    "errors.updater.stage_restarting_tag",
+                                    &[("tag", &tag)],
                                 )));
                                 events.push(UpdateEvent::RestartForUpdate);
                             }
                             Ok(InstallOutcome::ManualRequired { message, folder }) => {
                                 events.push(UpdateEvent::StatusMessage(
-                                    "新版本已下载校验，请手动完成替换".to_owned(),
+                                    t_cur("errors.updater.manual_replace_ready").to_owned(),
                                 ));
                                 self.status = UpdateStatus::ReadyManual {
                                     tag,
@@ -1183,7 +1265,7 @@ impl UpdaterState {
             self.worker_rx = None;
             if disconnected && !finished && self.is_busy() {
                 self.status = UpdateStatus::Error {
-                    message: "更新任务意外中断".to_owned(),
+                    message: t_cur("errors.updater.unexpected_abort").to_owned(),
                     retryable: true,
                 };
             }

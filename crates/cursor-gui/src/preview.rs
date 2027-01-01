@@ -137,7 +137,7 @@ impl SettingsApp {
         {
             self.status_text = crate::i18n::t_fmt(
                 self.config.language,
-                "preview.render_failed",
+                "widgets.preview.render_failed",
                 &[("err", &err.to_string())],
             );
             return;
