@@ -26,7 +26,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 crate::i18n::t(self.config.language, "motion.enable_move_inertia"),
-                "热点锚定不变，尾部按选定动效和曲线跟随",
+                crate::i18n::t(self.config.language, "motion.hotspot_anchored_desc"),
                 &mut self.config.inertia.enabled,
                 tokens,
             ) {
@@ -91,7 +91,10 @@ impl SettingsApp {
                                         self.config.language,
                                         "motion.custom_trail_color",
                                     ),
-                                    "关闭时跟随主题色。仅影响尾迹，原点仍遵循光标反色设置。",
+                                    crate::i18n::t(
+                                        self.config.language,
+                                        "motion.trail_color_follows_theme_desc",
+                                    ),
                                     &mut self.config.custom_comet_trail,
                                     tokens,
                                 );
@@ -125,7 +128,7 @@ impl SettingsApp {
                         self.config.language,
                         "motion.keep_heading_without_auto_return",
                     ),
-                    "开启后停止移动时保持当前朝向，不再回转到正位",
+                    crate::i18n::t(self.config.language, "motion.keep_heading_on_stop_desc"),
                     &mut self.config.inertia.heading_hold,
                     tokens,
                 ) {
@@ -148,7 +151,7 @@ impl SettingsApp {
                     self.config.language,
                     "motion.auto_straighten_resize_cursors",
                 ),
-                "切换到横向/纵向/斜向四个调整光标时，自动平滑回正到标准角度",
+                crate::i18n::t(self.config.language, "motion.auto_upright_resize_desc"),
                 &mut self.config.resize_auto_upright,
                 tokens,
             ) {
@@ -158,7 +161,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 crate::i18n::t(self.config.language, "motion.auto_straighten_text_cursor"),
-                "切换到文本输入光标（I 型）时，自动平滑回正到竖直角度",
+                crate::i18n::t(self.config.language, "motion.auto_upright_ibeam_desc"),
                 &mut self.config.text_auto_upright,
                 tokens,
             ) {
@@ -180,7 +183,7 @@ impl SettingsApp {
             ui.add_space(10.0);
             self.dirty |= curve_field(
                 ui,
-                "移动响应曲线",
+                crate::i18n::t(self.config.language, "motion.movement_response_curve"),
                 "motion_curve",
                 &mut self.config.inertia.curve,
                 tokens,

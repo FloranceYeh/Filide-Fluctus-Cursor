@@ -23,7 +23,10 @@ impl SettingsApp {
                     self.config.language,
                     "performance_win.auto_yield_on_fullscreen_games_video",
                 ),
-                "检测到全屏窗口时自动恢复原生光标",
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_win.yield_fullscreen_desc",
+                ),
                 &mut self.config.yield_on_fullscreen,
                 tokens,
             ) {
@@ -35,7 +38,7 @@ impl SettingsApp {
                     self.config.language,
                     "performance_win.yield_on_elevated_windows_uipi",
                 ),
-                "在高权限窗口上方自动切回静态备用光标",
+                crate::i18n::t(self.config.language, "performance_win.yield_elevated_desc"),
                 &mut self.config.yield_on_elevated,
                 tokens,
             ) {
@@ -46,12 +49,27 @@ impl SettingsApp {
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
-                section_caption(ui, "原生回退窗口类名", "", tokens);
+                section_caption(
+                    ui,
+                    crate::i18n::t(
+                        self.config.language,
+                        "performance_win.native_fallback_classes",
+                    ),
+                    "",
+                    tokens,
+                );
                 let has_overrides = !self.config.extra_protected_shell_classes.is_empty()
                     || !self.config.disabled_protected_shell_classes.is_empty();
                 if has_overrides {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if chip_button(ui, false, "恢复默认", tokens).clicked() {
+                        if chip_button(
+                            ui,
+                            false,
+                            crate::i18n::t(self.config.language, "common.reset_default"),
+                            tokens,
+                        )
+                        .clicked()
+                        {
                             self.config.extra_protected_shell_classes.clear();
                             self.config.disabled_protected_shell_classes.clear();
                             self.dirty = true;
@@ -61,9 +79,10 @@ impl SettingsApp {
             });
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(
-                        "指针位于以下类名窗口上方时自动切回原生光标，避免被系统 XAML 弹出层遮挡（可用 Spy++ / AHK 查看类名）。",
-                    )
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "performance_win.native_fallback_classes_desc",
+                    ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),
                 )
@@ -85,7 +104,10 @@ impl SettingsApp {
                         ui.style_mut().visuals.widgets.active.corner_radius =
                             egui::CornerRadius::same(10);
                         let edit = egui::TextEdit::singleline(&mut self.shell_class_input)
-                            .hint_text("输入窗口类名，如 MyPopupClass")
+                            .hint_text(crate::i18n::t(
+                                self.config.language,
+                                "performance_win.window_class_hint",
+                            ))
                             .margin(egui::vec2(10.0, 7.0))
                             .desired_width(input_w);
                         ui.add_sized([input_w, input_h], edit)
@@ -95,7 +117,8 @@ impl SettingsApp {
                     resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let add_btn = ui.add_sized(
                     [btn_w, input_h],
-                    egui::Button::new("添加").corner_radius(egui::CornerRadius::same(10)),
+                    egui::Button::new(crate::i18n::t(self.config.language, "common.add"))
+                        .corner_radius(egui::CornerRadius::same(10)),
                 );
                 if (add_btn.clicked() || pressed_enter) && !self.shell_class_input.trim().is_empty()
                 {
@@ -127,7 +150,10 @@ impl SettingsApp {
                             .color(tokens.on_surface);
                         if ui
                             .selectable_label(true, label)
-                            .on_hover_text("移除自定义类名")
+                            .on_hover_text(crate::i18n::t(
+                                self.config.language,
+                                "performance_win.remove_custom_class_hover",
+                            ))
                             .clicked()
                         {
                             remove_idx = Some(idx);
@@ -141,16 +167,20 @@ impl SettingsApp {
             }
 
             ui.add_space(4.0);
-            egui::CollapsingHeader::new(format!(
-                "内置默认类名 ({})",
-                BUILTIN_PROTECTED_SHELL_CLASSES.len()
+            egui::CollapsingHeader::new(crate::i18n::t_fmt(
+                self.config.language,
+                "performance_win.builtin_default_classes",
+                &[("count", &BUILTIN_PROTECTED_SHELL_CLASSES.len().to_string())],
             ))
             .default_open(false)
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new("点击切换启用状态；灰显表示强制保留动态光标。")
-                        .size(11.0)
-                        .color(tokens.on_surface_variant),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "performance_win.builtin_classes_legend",
+                    ))
+                    .size(11.0)
+                    .color(tokens.on_surface_variant),
                 );
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -193,7 +223,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 crate::i18n::t(self.config.language, "performance_win.launch_on_startup"),
-                "登录 Windows 后自动启动 Filide Fluctus Cursor",
+                crate::i18n::t(self.config.language, "performance_win.autostart_desc"),
                 &mut self.config.launch_on_startup,
                 tokens,
             ) {
@@ -206,7 +236,7 @@ impl SettingsApp {
                     self.config.language,
                     "performance_win.associate_ffcpack_files_with_filide_fluctus_curs",
                 ),
-                "双击 .ffcpack 光标包时自动唤起本应用并弹出导入确认",
+                crate::i18n::t(self.config.language, "performance_win.assoc_ffcpack_desc"),
                 &mut self.config.associate_ffcpack,
                 tokens,
             ) {
@@ -219,7 +249,7 @@ impl SettingsApp {
                     self.config.language,
                     "performance_win.associate_ffmpack_files_with_filide_fluctus_curs",
                 ),
-                "双击 .ffmpack 动效包时自动唤起本应用并弹出导入确认",
+                crate::i18n::t(self.config.language, "performance_win.assoc_ffmpack_desc"),
                 &mut self.config.associate_ffmpack,
                 tokens,
             ) {
@@ -232,7 +262,7 @@ impl SettingsApp {
                     self.config.language,
                     "performance_win.associate_ffapack_files_with_filide_fluctus_curs",
                 ),
-                "双击 .ffapack 挂件包时自动唤起本应用并弹出导入确认",
+                crate::i18n::t(self.config.language, "performance_win.assoc_ffapack_desc"),
                 &mut self.config.associate_ffapack,
                 tokens,
             ) {
@@ -241,8 +271,11 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::t(self.config.language, "performance_win.hide_cursor_in_screenshots_recordings"),
-                "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标；会同时作用于所有基于系统捕获的画面（含 Sunshine、UU远程、ToDesk、会议共享等）",
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_win.hide_cursor_in_screenshots_recordings",
+                ),
+                crate::i18n::t(self.config.language, "performance_win.exclude_capture_desc"),
                 &mut self.config.exclude_from_capture,
                 tokens,
             ) {
@@ -260,9 +293,21 @@ impl SettingsApp {
             let current_compat = self.config.resolved_remote_control_compat();
             ui.horizontal_wrapped(|ui| {
                 for (mode, label) in [
-                    (RemoteControlCompat::AllowCapture, "放行捕获（推荐）"),
-                    (RemoteControlCompat::StaticCursor, "切回静态光标"),
-                    (RemoteControlCompat::Off, "关闭"),
+                    (
+                        RemoteControlCompat::AllowCapture,
+                        crate::i18n::t(self.config.language, "performance_win.remote_compat_allow"),
+                    ),
+                    (
+                        RemoteControlCompat::StaticCursor,
+                        crate::i18n::t(
+                            self.config.language,
+                            "performance_win.remote_compat_static",
+                        ),
+                    ),
+                    (
+                        RemoteControlCompat::Off,
+                        crate::i18n::t(self.config.language, "common.off"),
+                    ),
                 ] {
                     if chip_button(ui, current_compat == mode, label, tokens).clicked()
                         && (current_compat != mode
@@ -275,15 +320,18 @@ impl SettingsApp {
             });
             ui.add_space(4.0);
             let compat_hint = match current_compat {
-                RemoteControlCompat::AllowCapture => {
-                    "检测到远程桌面 (RDP) 或持续注入式鼠标移动（如 Sunshine、UU远程、ToDesk、向日葵、RustDesk、Parsec）时，自动临时放行捕获让远端可见动态光标；回到本机移动物理鼠标后自动恢复。注意：非 RDP 场景为启发式识别，若本机鼠标宏或自动化脚本持续模拟移动光标也可能短暂触发（纯连点与触控/手写笔已过滤）。"
-                }
-                RemoteControlCompat::StaticCursor => {
-                    "检测到远程桌面 (RDP) 或持续注入式鼠标移动时，自动切回可见静态光标，便于远端客户端本地低延迟绘制指针；回到本机移动物理鼠标后自动恢复。注意：非 RDP 场景为启发式识别，持续模拟鼠标移动的本地宏也可能短暂触发。"
-                }
-                RemoteControlCompat::Off => {
-                    "不对远程控制或远程桌面会话做自动兼容处理，严格遵循上方「截图 / 录屏时隐藏光标」开关。"
-                }
+                RemoteControlCompat::AllowCapture => crate::i18n::t(
+                    self.config.language,
+                    "performance_win.remote_compat_allow_desc",
+                ),
+                RemoteControlCompat::StaticCursor => crate::i18n::t(
+                    self.config.language,
+                    "performance_win.remote_compat_static_desc",
+                ),
+                RemoteControlCompat::Off => crate::i18n::t(
+                    self.config.language,
+                    "performance_win.remote_compat_off_desc",
+                ),
             };
             ui.add(
                 egui::Label::new(
@@ -299,12 +347,15 @@ impl SettingsApp {
                 let (severity, notice) = if is_off {
                     (
                         NoticeSeverity::Warning,
-                        "兼容性警告：当前已隐藏系统原生光标且关闭了远程自动兼容，开启此项后 Sunshine、UU远程、ToDesk、会议共享等画面中将完全看不到光标。可通过系统托盘右键菜单或下方快捷键随时切换。",
+                        crate::i18n::t(
+                            self.config.language,
+                            "performance_win.remote_compat_warning",
+                        ),
                     )
                 } else {
                     (
                         NoticeSeverity::Hint,
-                        "提示：纯画面共享（如 OBS、会议共享且无远程操控）或部分远程软件的驱动级游戏鼠标模式不会触发自动兼容，此时可通过系统托盘右键菜单或下方快捷键快速切换。",
+                        crate::i18n::t(self.config.language, "performance_win.remote_compat_tip"),
                     )
                 };
                 notice_box(ui, notice, severity, tokens);
@@ -317,7 +368,7 @@ impl SettingsApp {
                     self.config.language,
                     "performance_win.hide_system_tray_icon",
                 ),
-                "隐藏右下角托盘图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
+                crate::i18n::t(self.config.language, "performance_win.hide_tray_desc"),
                 &mut hide_tray,
                 tokens,
             ) {
@@ -332,11 +383,16 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "全局快捷键", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "common.global_hotkeys"),
+                "",
+                tokens,
+            );
             hotkey_row(
                 ui,
-                "打开设置界面 (GUI)",
-                "一键打开或唤起设置窗口（隐藏托盘图标时建议设置）",
+                crate::i18n::t(self.config.language, "performance_macos.hotkey_open_gui"),
+                crate::i18n::t(self.config.language, "performance_win.hotkey_open_gui_desc"),
                 HotkeySlot::OpenGui,
                 &mut self.config.hotkeys.open_gui,
                 "",
@@ -347,8 +403,11 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                "暂停 / 恢复动画",
-                "全局切换动态覆盖层显示状态",
+                crate::i18n::t(self.config.language, "performance_win.hotkey_toggle_anim"),
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_win.hotkey_toggle_anim_desc",
+                ),
                 HotkeySlot::TogglePause,
                 &mut self.config.hotkeys.toggle_pause,
                 "Ctrl+Alt+M",
@@ -359,8 +418,8 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                "抓拍当前光标指纹",
-                "将鼠标悬停处的系统光标轮廓直接保存到指纹映射列表",
+                crate::i18n::t(self.config.language, "performance_win.hotkey_capture"),
+                crate::i18n::t(self.config.language, "performance_win.hotkey_capture_desc"),
                 HotkeySlot::CaptureFingerprint,
                 &mut self.config.hotkeys.capture_fingerprint,
                 "",
@@ -371,8 +430,14 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                "切换截图 / 录屏隐藏",
-                "全局切换动态光标在截图和录屏中的显示状态（默认未绑定）",
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_win.hotkey_toggle_capture",
+                ),
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_win.hotkey_toggle_capture_desc",
+                ),
                 HotkeySlot::ToggleExcludeFromCapture,
                 &mut self.config.hotkeys.toggle_exclude_from_capture,
                 "",
@@ -394,17 +459,21 @@ impl SettingsApp {
             if has_conflict {
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new("不同操作不能使用相同快捷键，请修改其中重复项。")
-                        .size(11.5)
-                        .color(egui::Color32::from_rgb(217, 65, 65)),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "common.hotkey_duplicate_warning",
+                    ))
+                    .size(11.5)
+                    .color(egui::Color32::from_rgb(217, 65, 65)),
                 );
             } else {
                 ui.add_space(6.0);
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(
-                            "点击按钮后按下组合键即可录制（Esc 取消）；支持 Ctrl / Alt / Shift + 字母 / 数字 / F1–F12。",
-                        )
+                        egui::RichText::new(crate::i18n::t(
+                            self.config.language,
+                            "performance_win.hotkey_hint",
+                        ))
                         .size(11.5)
                         .color(tokens.on_surface_variant),
                     )
@@ -424,9 +493,9 @@ impl SettingsApp {
             let is_elevated = cursor_platform_win::elevation::is_current_process_elevated();
             let mut elevate_checked = is_elevated;
             let elevate_subtitle = if is_elevated {
-                "当前已处于管理员权限；如需切回普通权限，请退出后重新启动"
+                crate::i18n::t(self.config.language, "performance_win.elevated_desc_on")
             } else {
-                "开启后将弹出 UAC 请求提权重启，可覆盖任务管理器等管理员窗口"
+                crate::i18n::t(self.config.language, "performance_win.elevated_desc_off")
             };
             if md3_switch_row(
                 ui,
@@ -439,15 +508,26 @@ impl SettingsApp {
                     let signal = elevate_request_signal_path(&self.config_path);
                     match std::fs::write(&signal, "1") {
                         Ok(()) => {
-                            self.status_text = "正在请求管理员权限重启…".to_owned();
+                            self.status_text = crate::i18n::t(
+                                self.config.language,
+                                "performance_win.elevation_requesting",
+                            )
+                            .to_owned();
                         }
                         Err(err) => {
-                            self.status_text = format!("提权请求写入失败：{err}");
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "performance_win.elevation_failed",
+                                &[("err", &err.to_string())],
+                            );
                         }
                     }
                 } else if is_elevated {
-                    self.status_text =
-                        "当前已处于管理员权限；如需切回普通权限，请从托盘退出后重新启动".to_owned();
+                    self.status_text = crate::i18n::t(
+                        self.config.language,
+                        "performance_win.elevated_already_status",
+                    )
+                    .to_owned();
                 }
             }
         });

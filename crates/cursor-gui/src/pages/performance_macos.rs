@@ -17,7 +17,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 crate::i18n::t(self.config.language, "performance_macos.hide_menu_bar_icon"),
-                "隐藏右上角菜单栏图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
+                crate::i18n::t(self.config.language, "performance_macos.hide_menubar_desc"),
                 &mut hide_tray,
                 tokens,
             ) {
@@ -31,11 +31,19 @@ impl SettingsApp {
         });
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "全局快捷键", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "common.global_hotkeys"),
+                "",
+                tokens,
+            );
             hotkey_row(
                 ui,
-                "打开设置界面 (GUI)",
-                "一键打开或唤起设置窗口（隐藏菜单栏图标时建议设置）",
+                crate::i18n::t(self.config.language, "performance_macos.hotkey_open_gui"),
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_macos.hotkey_open_gui_desc",
+                ),
                 HotkeySlot::OpenGui,
                 &mut self.config.hotkeys.open_gui,
                 "",
@@ -46,8 +54,11 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                "开始 / 暂停动态光标",
-                "触发现有菜单栏开始 / 暂停动作",
+                crate::i18n::t(self.config.language, "performance_macos.hotkey_toggle_anim"),
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_macos.hotkey_toggle_anim_desc",
+                ),
                 HotkeySlot::TogglePause,
                 &mut self.config.hotkeys.toggle_pause,
                 "Ctrl+Alt+M",
@@ -58,8 +69,11 @@ impl SettingsApp {
             ui.add_space(8.0);
             hotkey_row(
                 ui,
-                "立即采集当前光标",
-                "采集当前系统光标并按现有规则去重",
+                crate::i18n::t(self.config.language, "performance_macos.hotkey_capture"),
+                crate::i18n::t(
+                    self.config.language,
+                    "performance_macos.hotkey_capture_desc",
+                ),
                 HotkeySlot::CaptureCursor,
                 &mut self.config.hotkeys.capture_cursor,
                 "Ctrl+Alt+C",
@@ -80,17 +94,21 @@ impl SettingsApp {
             if conflict {
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new("不同操作不能使用相同快捷键，请修改其中重复项。")
-                        .size(11.5)
-                        .color(egui::Color32::from_rgb(217, 65, 65)),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "common.hotkey_duplicate_warning",
+                    ))
+                    .size(11.5)
+                    .color(egui::Color32::from_rgb(217, 65, 65)),
                 );
             } else {
                 ui.add_space(6.0);
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(
-                            "点击按钮后按下组合键即可录制（Esc 取消）；支持 ⌘ ⌃ ⌥ ⇧ 与字母、数字或 F1–F12 组合。",
-                        )
+                        egui::RichText::new(crate::i18n::t(
+                            self.config.language,
+                            "performance_macos.hotkey_hint",
+                        ))
                         .size(11.5)
                         .color(tokens.on_surface_variant),
                     )

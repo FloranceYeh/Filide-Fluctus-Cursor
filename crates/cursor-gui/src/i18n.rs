@@ -39,7 +39,6 @@ pub(crate) fn t(lang: Language, key: &str) -> &str {
 }
 
 /// Looks up a localized string template and replaces `{name}` placeholders.
-#[allow(dead_code)]
 pub(crate) fn t_fmt(lang: Language, key: &str, args: &[(&str, &str)]) -> String {
     let mut out = t(lang, key).to_owned();
     for (name, value) in args {

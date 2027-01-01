@@ -175,7 +175,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                         .corner_radius(CornerRadius::same(13));
                         if ui
                             .add_sized(egui::vec2(28.0, 26.0), close_btn)
-                            .on_hover_text(crate::i18n::t(lang, "shell.close"))
+                            .on_hover_text(crate::i18n::t(lang, "common.close"))
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

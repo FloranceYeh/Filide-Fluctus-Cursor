@@ -29,7 +29,8 @@ impl SettingsApp {
             };
             if key == egui::Key::Escape {
                 self.recording_hotkey = None;
-                self.status_text = "已取消快捷键录制".to_owned();
+                self.status_text =
+                    crate::i18n::t(self.config.language, "performance.hotkey_cancelled").to_owned();
                 return;
             }
             let Some(spec) = format_recorded_hotkey(modifiers, key) else {
@@ -80,7 +81,8 @@ impl SettingsApp {
                 .any(|other| !other.is_empty() && other.eq_ignore_ascii_case(&spec))
             {
                 self.recording_hotkey = None;
-                self.status_text = "该快捷键已分配给其他操作，请选择不同组合键".to_owned();
+                self.status_text =
+                    crate::i18n::t(self.config.language, "performance.hotkey_conflict").to_owned();
                 return;
             }
             match slot {
@@ -99,7 +101,11 @@ impl SettingsApp {
             }
             self.recording_hotkey = None;
             self.dirty = true;
-            self.status_text = format!("已设置快捷键：{spec}");
+            self.status_text = crate::i18n::t_fmt(
+                self.config.language,
+                "performance.hotkey_set",
+                &[("spec", &spec)],
+            );
             return;
         }
     }
@@ -113,7 +119,10 @@ impl SettingsApp {
         let capabilities = self.services.capabilities();
         let macos_runtime = self.services.backend().id == cursor_platform::BackendId::MacOs;
         if !capabilities.cursor_overlay {
-            ui.label("系统光标后端尚未实现。当前支持光标包、动效包、配置编辑和窗口内实时预览，运行参数会保留供后端接入。");
+            ui.label(crate::i18n::t(
+                self.config.language,
+                "performance.backend_not_implemented",
+            ));
             ui.add_space(10.0);
         }
         md3_card(ui, tokens, |ui| {
@@ -131,7 +140,7 @@ impl SettingsApp {
                         self.config.language,
                         "performance.follow_monitor_refresh_rate",
                     ),
-                    "跟随鼠标所在屏幕；静止时仍会休眠",
+                    crate::i18n::t(self.config.language, "performance.follow_monitor_desc"),
                     &mut follow,
                     tokens,
                 )
@@ -174,7 +183,7 @@ impl SettingsApp {
             if md3_switch_row(
                 ui,
                 crate::i18n::t(self.config.language, "performance.local_2_supersampling_aa"),
-                "仅对光标包围盒做 2× 渲染并盒滤波下采样，平滑白底与非整数 DPI 边缘（略增内存与 CPU）",
+                crate::i18n::t(self.config.language, "performance.supersample_2x_desc"),
                 &mut self.config.supersample_2x,
                 tokens,
             ) {
@@ -197,9 +206,10 @@ impl SettingsApp {
             );
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(
-                        "将主题、缩放、已启用的光标包与动效包、所有动效绑定、快捷键、避让和性能选项全部恢复为出厂默认（不会删除本地已导入的包文件或自定义指纹）。",
-                    )
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "performance.reset_all_desc",
+                    ))
                     .size(12.0)
                     .color(tokens.on_surface_variant),
                 )
@@ -209,7 +219,7 @@ impl SettingsApp {
             if !self.confirm_reset_all_config {
                 if outlined_action_button(
                     ui,
-                    "恢复全部默认设置",
+                    crate::i18n::t(self.config.language, "performance.reset_all_btn"),
                     egui::vec2(160.0, 32.0),
                     16,
                     tokens,
@@ -222,9 +232,10 @@ impl SettingsApp {
             } else {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(
-                            "确认将所有设置恢复为出厂默认？当前自定义配置将被覆盖。",
-                        )
+                        egui::RichText::new(crate::i18n::t(
+                            self.config.language,
+                            "performance.reset_all_confirm_prompt",
+                        ))
                         .size(12.0)
                         .family(semibold_family())
                         .color(tokens.error),
@@ -234,10 +245,13 @@ impl SettingsApp {
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     let confirm_btn = egui::Button::new(
-                        egui::RichText::new("确认恢复默认")
-                            .size(12.5)
-                            .family(semibold_family())
-                            .color(tokens.error),
+                        egui::RichText::new(crate::i18n::t(
+                            self.config.language,
+                            "performance.reset_all_confirm_btn",
+                        ))
+                        .size(12.5)
+                        .family(semibold_family())
+                        .color(tokens.error),
                     )
                     .fill(tokens.surface_container_low)
                     .stroke(Stroke::new(1.2_f32, tokens.error))
@@ -246,7 +260,14 @@ impl SettingsApp {
                     if ui.add(confirm_btn).clicked() {
                         self.apply_full_default_reset();
                     }
-                    if chip_button(ui, false, "取消", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.cancel"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.confirm_reset_all_config = false;
                     }
                 });
