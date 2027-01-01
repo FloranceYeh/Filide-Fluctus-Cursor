@@ -9,14 +9,14 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "菜单栏图标", "Menu Bar Icon"),
+                crate::i18n::t(self.config.language, "performance_macos.menu_bar_icon"),
                 "",
                 tokens,
             );
             let mut hide_tray = self.config.hide_tray_icon;
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "隐藏菜单栏图标", "Hide Menu Bar Icon"),
+                crate::i18n::t(self.config.language, "performance_macos.hide_menu_bar_icon"),
                 "隐藏右上角菜单栏图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
                 &mut hide_tray,
                 tokens,

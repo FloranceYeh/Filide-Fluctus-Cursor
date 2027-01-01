@@ -102,7 +102,7 @@ impl SettingsApp {
     pub(crate) fn render_fingerprints(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "指纹映射", "Fingerprints"),
+            crate::i18n::t(self.config.language, "nav.fingerprints"),
             tokens,
         );
 
@@ -122,11 +122,7 @@ impl SettingsApp {
                 md3_card(ui, tokens, |ui| {
                     section_caption(
                         ui,
-                        crate::i18n::tr(
-                            self.config.language,
-                            "采集与导入导出",
-                            "Capture & Import/Export",
-                        ),
+                        crate::i18n::t(self.config.language, "fingerprints.capture_import_export"),
                         "",
                         tokens,
                     );
@@ -356,10 +352,9 @@ impl SettingsApp {
                 md3_card(ui, tokens, |ui| {
                     section_caption(
                         ui,
-                        crate::i18n::tr(
+                        crate::i18n::t(
                             self.config.language,
-                            "内置指纹覆盖",
-                            "Built-in Fingerprint Overrides",
+                            "fingerprints.built_in_fingerprint_overrides",
                         ),
                         "",
                         tokens,

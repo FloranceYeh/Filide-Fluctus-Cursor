@@ -175,7 +175,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                         .corner_radius(CornerRadius::same(13));
                         if ui
                             .add_sized(egui::vec2(28.0, 26.0), close_btn)
-                            .on_hover_text(crate::i18n::tr(lang, "关闭", "Close"))
+                            .on_hover_text(crate::i18n::t(lang, "shell.close"))
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -190,9 +190,9 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                     .corner_radius(CornerRadius::same(13)),
                             )
                             .on_hover_text(if is_maximized {
-                                crate::i18n::tr(lang, "还原", "Restore")
+                                crate::i18n::t(lang, "shell.restore")
                             } else {
-                                crate::i18n::tr(lang, "最大化", "Maximize")
+                                crate::i18n::t(lang, "shell.maximize")
                             });
                         let max_c = max_resp.rect.center();
                         let icon_stroke = Stroke::new(1.3_f32, tokens.on_surface);
@@ -243,7 +243,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                         .corner_radius(CornerRadius::same(13));
                         if ui
                             .add_sized(egui::vec2(28.0, 26.0), min_btn)
-                            .on_hover_text(crate::i18n::tr(lang, "最小化", "Minimize"))
+                            .on_hover_text(crate::i18n::t(lang, "shell.minimize"))
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -260,11 +260,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                     .corner_radius(CornerRadius::same(13));
                     if ui
                         .add_sized(egui::vec2(38.0, 26.0), lang_btn)
-                        .on_hover_text(crate::i18n::tr(
-                            lang,
-                            "切换语言（简体中文 / English）",
-                            "Switch language (English / 简体中文)",
-                        ))
+                        .on_hover_text(crate::i18n::t(lang, "shell.switch_language_english"))
                         .clicked()
                     {
                         app.config.language = lang.toggle();
@@ -339,14 +335,14 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                             .config_load_state
                                         {
                                             ConfigLoadState::PendingRetry { reason, .. } => (
-                                                crate::i18n::tr(app.config.language, "正在等待配置文件加载…", "Waiting for configuration to load…"),
+                                                crate::i18n::t(app.config.language, "shell.waiting_for_configuration_to_load"),
                                                 reason.clone(),
-                                                crate::i18n::tr(app.config.language, "立即重试", "Retry"),
+                                                crate::i18n::t(app.config.language, "shell.retry"),
                                             ),
                                             ConfigLoadState::LoadFailed { reason, .. } => (
-                                                crate::i18n::tr(app.config.language, "配置文件读取失败（已保护原文件）", "Failed to read config (original file protected)"),
+                                                crate::i18n::t(app.config.language, "shell.failed_to_read_config_original_file_protected"),
                                                 reason.clone(),
-                                                crate::i18n::tr(app.config.language, "重新加载", "Reload"),
+                                                crate::i18n::t(app.config.language, "shell.reload"),
                                             ),
                                             ConfigLoadState::Ready => ("", String::new(), ""),
                                         };
@@ -405,7 +401,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                             app.render_macos_mappings(ui, tokens);
                                             #[cfg(not(windows))]
                                             #[cfg(not(target_os = "macos"))]
-                                            ui.label(crate::i18n::tr(app.config.language, "此平台尚未实现系统光标指纹映射", "System cursor fingerprint mapping is not implemented on this platform."));
+                                            ui.label(crate::i18n::t(app.config.language, "shell.system_cursor_fingerprint_mapping_is_not_impleme"));
                                         }
                                         NavPage::Performance => app.render_performance(ui, tokens),
                                     });

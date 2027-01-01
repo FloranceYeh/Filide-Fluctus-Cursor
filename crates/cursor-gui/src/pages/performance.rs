@@ -107,7 +107,7 @@ impl SettingsApp {
     pub(crate) fn render_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "辅助与性能", "Performance"),
+            crate::i18n::t(self.config.language, "nav.performance"),
             tokens,
         );
         let capabilities = self.services.capabilities();
@@ -119,7 +119,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "性能", "Performance"),
+                crate::i18n::t(self.config.language, "performance.performance"),
                 "",
                 tokens,
             );
@@ -127,10 +127,9 @@ impl SettingsApp {
             if !macos_runtime
                 && md3_switch_row(
                     ui,
-                    crate::i18n::tr(
+                    crate::i18n::t(
                         self.config.language,
-                        "跟随显示器刷新率",
-                        "Follow Monitor Refresh Rate",
+                        "performance.follow_monitor_refresh_rate",
                     ),
                     "跟随鼠标所在屏幕；静止时仍会休眠",
                     &mut follow,
@@ -142,7 +141,7 @@ impl SettingsApp {
             }
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "刷新率上限 (FPS)", "FPS Cap"),
+                crate::i18n::t(self.config.language, "performance.fps_cap"),
                 tokens,
             );
             if ui
@@ -159,7 +158,7 @@ impl SettingsApp {
             if !macos_runtime {
                 field_label(
                     ui,
-                    crate::i18n::tr(self.config.language, "静止休眠延迟", "Idle Sleep Delay"),
+                    crate::i18n::t(self.config.language, "performance.idle_sleep_delay"),
                     tokens,
                 );
                 if ui
@@ -174,7 +173,7 @@ impl SettingsApp {
             }
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "局部 2× 超采样抗锯齿", "Local 2× Supersampling AA"),
+                crate::i18n::t(self.config.language, "performance.local_2_supersampling_aa"),
                 "仅对光标包围盒做 2× 渲染并盒滤波下采样，平滑白底与非整数 DPI 边缘（略增内存与 CPU）",
                 &mut self.config.supersample_2x,
                 tokens,
@@ -192,7 +191,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "配置管理", "Config Management"),
+                crate::i18n::t(self.config.language, "performance.config_management"),
                 "",
                 tokens,
             );

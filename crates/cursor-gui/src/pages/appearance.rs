@@ -21,7 +21,7 @@ impl SettingsApp {
     pub(crate) fn render_appearance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "主题与拓展", "Theme & Packs"),
+            crate::i18n::t(self.config.language, "nav.theme_packs"),
             tokens,
         );
         let capabilities = self.services.capabilities();
@@ -29,13 +29,13 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "主题与显示", "Appearance & Display"),
+                crate::i18n::t(self.config.language, "appearance.appearance_display"),
                 "",
                 tokens,
             );
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "主题模式", "Theme Mode"),
+                crate::i18n::t(self.config.language, "appearance.theme_mode"),
                 tokens,
             );
             ui.horizontal(|ui| {
@@ -54,10 +54,9 @@ impl SettingsApp {
             ui.add_space(8.0);
             field_label(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "界面字体（点击下载/切换，右键删除）",
-                    "UI Font (click to download/switch, right-click to delete)",
+                    "appearance.ui_font_click_to_download_switch_right_click_to_",
                 ),
                 tokens,
             );
@@ -77,31 +76,64 @@ impl SettingsApp {
                     };
                     let is_downloading = self.font_downloading == Some(variant);
                     let label = if is_downloading {
-                        format!("{} · {}", variant.label(), crate::i18n::tr(self.config.language, "下载中…", "Downloading…"))
+                        format!(
+                            "{} · {}",
+                            variant.label(),
+                            crate::i18n::t(self.config.language, "appearance.downloading")
+                        )
                     } else if builtin {
-                        format!("{} · {}", variant.label(), crate::i18n::tr(self.config.language, "内置", "Built-in"))
+                        format!(
+                            "{} · {}",
+                            variant.label(),
+                            crate::i18n::t(self.config.language, "appearance.built_in")
+                        )
                     } else if is_active {
                         variant.label().to_owned()
                     } else if installed {
-                        format!("{} · {}", variant.label(), crate::i18n::tr(self.config.language, "已下载", "Downloaded"))
+                        format!(
+                            "{} · {}",
+                            variant.label(),
+                            crate::i18n::t(self.config.language, "appearance.downloaded")
+                        )
                     } else {
                         variant.label().to_owned()
                     };
                     let tip = if builtin {
-                        crate::i18n::tr(self.config.language, "内置基础版（不可删除），中文走系统 CJK 兜底", "Built-in basic font (cannot be deleted); CJK falls back to system font")
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.built_in_basic_font_cannot_be_deleted_cjk_falls_",
+                        )
                     } else if is_downloading {
-                        crate::i18n::tr(self.config.language, "正在下载字体，完成后自动切换", "Downloading font, will switch automatically")
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.downloading_font_will_switch_automatically",
+                        )
                     } else if is_active {
-                        crate::i18n::tr(self.config.language, "当前使用中 · 右键可删除", "Active · Right-click to delete")
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.active_right_click_to_delete",
+                        )
                     } else if installed {
-                        crate::i18n::tr(self.config.language, "点击切换 · 右键可删除", "Click to switch · Right-click to delete")
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.click_to_switch_right_click_to_delete",
+                        )
                     } else {
-                        crate::i18n::tr(self.config.language, "点击下载并启用", "Click to download and enable")
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.click_to_download_and_enable",
+                        )
                     };
                     let resp = chip_button(ui, is_active, &label, tokens).on_hover_text(tip);
                     if installed && !builtin {
                         resp.context_menu(|ui| {
-                            if ui.button(crate::i18n::tr(self.config.language, "删除此字体包", "Delete Font Pack")).clicked() {
+                            if ui
+                                .button(crate::i18n::t(
+                                    self.config.language,
+                                    "appearance.delete_font_pack",
+                                ))
+                                .clicked()
+                            {
                                 delete_font = Some(variant);
                                 ui.close_menu();
                             }
@@ -122,15 +154,10 @@ impl SettingsApp {
             ui.add_space(6.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(self.config.language, "appearance.hide_native_cursor"),
+                crate::i18n::t(
                     self.config.language,
-                    "隐藏系统原生光标",
-                    "Hide Native Cursor",
-                ),
-                crate::i18n::tr(
-                    self.config.language,
-                    "在普通桌面区域仅显示动态覆盖层",
-                    "Show only the animated overlay on normal desktop areas",
+                    "appearance.show_only_the_animated_overlay_on_normal_desktop",
                 ),
                 &mut self.config.hide_native_cursor,
                 tokens,
@@ -141,15 +168,10 @@ impl SettingsApp {
                 ui.add_space(6.0);
                 if md3_switch_row(
                     ui,
-                    crate::i18n::tr(
+                    crate::i18n::t(self.config.language, "appearance.system_ui_fallback"),
+                    crate::i18n::t(
                         self.config.language,
-                        "系统界面备用模式",
-                        "System UI Fallback",
-                    ),
-                    crate::i18n::tr(
-                        self.config.language,
-                        "在开始菜单、任务栏与输入法候选框自动切回静态光标",
-                        "Switch back to static cursor on Start menu, taskbar, and IME windows",
+                        "appearance.switch_back_to_static_cursor_on_start_menu_taskb",
                     ),
                     &mut self.config.shell_cursor_fallback,
                     tokens,
@@ -170,10 +192,9 @@ impl SettingsApp {
             }
             ui.add_space(8.0);
             ui.label(
-                egui::RichText::new(crate::i18n::tr(
+                egui::RichText::new(crate::i18n::t(
                     self.config.language,
-                    "全局光标大小",
-                    "Global Cursor Scale",
+                    "appearance.global_cursor_scale",
                 ))
                 .size(13.5)
                 .family(semibold_family())
@@ -203,7 +224,7 @@ impl SettingsApp {
                     |ui| {
                         ui.set_max_width(left_w);
                         ui.label(
-                            egui::RichText::new(crate::i18n::tr(self.config.language, "同步静态回退光标", "Sync Static Fallback Cursor"))
+                            egui::RichText::new(crate::i18n::t(self.config.language, "appearance.sync_static_fallback_cursor"))
                                 .size(13.5)
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
@@ -224,7 +245,7 @@ impl SettingsApp {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new(crate::i18n::tr(self.config.language, "同步静态光标", "Sync Static Cursor"))
+                                egui::RichText::new(crate::i18n::t(self.config.language, "appearance.sync_static_cursor"))
                                     .size(12.0)
                                     .color(tokens.on_primary),
                             )
@@ -257,18 +278,14 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "光标包", "Cursor Packs"),
+                crate::i18n::t(self.config.language, "appearance.cursor_packs"),
                 "",
                 tokens,
             );
             ui.horizontal(|ui| {
                 field_label(
                     ui,
-                    crate::i18n::tr(
-                        self.config.language,
-                        "光标包 (.ffcpack)",
-                        "Cursor Packs (.ffcpack)",
-                    ),
+                    crate::i18n::t(self.config.language, "appearance.cursor_packs_ffcpack"),
                     tokens,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -341,7 +358,7 @@ impl SettingsApp {
                     if let Some(err) = entry.error {
                         let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
                         resp.context_menu(|ui| {
-                            if ui.button(crate::i18n::tr(self.config.language, "删除此光标包", "Delete Cursor Pack")).clicked() {
+                            if ui.button(crate::i18n::t(self.config.language, "appearance.delete_cursor_pack")).clicked() {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -376,11 +393,11 @@ impl SettingsApp {
                             .unwrap_or_default()
                         ));
                         resp.context_menu(|ui| {
-                            if can_promote && ui.button(crate::i18n::tr(self.config.language, "移至顶层", "Move to Top")).clicked() {
+                            if can_promote && ui.button(crate::i18n::t(self.config.language, "appearance.move_to_top")).clicked() {
                                 move_to_top = Some(entry_path_str.clone());
                                 ui.close_menu();
                             }
-                            if ui.button(crate::i18n::tr(self.config.language, "删除此光标包", "Delete Cursor Pack")).clicked() {
+                            if ui.button(crate::i18n::t(self.config.language, "appearance.delete_cursor_pack")).clicked() {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -528,7 +545,7 @@ impl SettingsApp {
             ui.add_space(6.0);
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "光标包能力", "Pack Capabilities"),
+                crate::i18n::t(self.config.language, "appearance.pack_capabilities"),
                 tokens,
             );
             ui.add_space(4.0);
@@ -597,10 +614,9 @@ impl SettingsApp {
                 ui.add_enabled_ui(pack_caps.supports_path_invert, |ui| {
                     if md3_switch_row(
                         ui,
-                        crate::i18n::tr(
+                        crate::i18n::t(
                             self.config.language,
-                            "路径级光标反色",
-                            "Per-Path Cursor Inversion",
+                            "appearance.per_path_cursor_inversion",
                         ),
                         invert_desc,
                         &mut self.config.invert_cursor_paths,
@@ -636,7 +652,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "动效包", "Motion Packs"),
+                crate::i18n::t(self.config.language, "appearance.motion_packs"),
                 "",
                 tokens,
             );
@@ -658,11 +674,7 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 field_label(
                     ui,
-                    crate::i18n::tr(
-                        self.config.language,
-                        "动效包 (.ffmpack)",
-                        "Motion Packs (.ffmpack)",
-                    ),
+                    crate::i18n::t(self.config.language, "appearance.motion_packs_ffmpack"),
                     tokens,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -760,7 +772,7 @@ impl SettingsApp {
                     if let Some(err) = entry.error {
                         let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
                         resp.context_menu(|ui| {
-                            if ui.button(crate::i18n::tr(self.config.language, "删除此动效包", "Delete Motion Pack")).clicked() {
+                            if ui.button(crate::i18n::t(self.config.language, "appearance.delete_motion_pack")).clicked() {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -783,11 +795,11 @@ impl SettingsApp {
                         ));
                         let preset_count = entry.preset_count;
                         resp.context_menu(|ui| {
-                            if preset_count > 0 && ui.button(crate::i18n::tr(self.config.language, "套用此包整套预设", "Apply Pack Presets")).clicked() {
+                            if preset_count > 0 && ui.button(crate::i18n::t(self.config.language, "appearance.apply_pack_presets")).clicked() {
                                 apply_preset_path = Some(entry_path.clone());
                                 ui.close_menu();
                             }
-                            if ui.button(crate::i18n::tr(self.config.language, "删除此动效包", "Delete Motion Pack")).clicked() {
+                            if ui.button(crate::i18n::t(self.config.language, "appearance.delete_motion_pack")).clicked() {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -939,18 +951,14 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "挂件包", "Attachment Packs"),
+                crate::i18n::t(self.config.language, "appearance.attachment_packs"),
                 "",
                 tokens,
             );
             ui.horizontal(|ui| {
                 field_label(
                     ui,
-                    crate::i18n::tr(
-                        self.config.language,
-                        "挂件包 (.ffapack)",
-                        "Attachment Packs (.ffapack)",
-                    ),
+                    crate::i18n::t(self.config.language, "appearance.attachment_packs_ffapack"),
                     tokens,
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1047,10 +1055,9 @@ impl SettingsApp {
                             let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
                             resp.context_menu(|ui| {
                                 if ui
-                                    .button(crate::i18n::tr(
+                                    .button(crate::i18n::t(
                                         self.config.language,
-                                        "删除此挂件包",
-                                        "Delete Attachment Pack",
+                                        "appearance.delete_attachment_pack",
                                     ))
                                     .clicked()
                                 {
@@ -1071,10 +1078,9 @@ impl SettingsApp {
                             ));
                             resp.context_menu(|ui| {
                                 if ui
-                                    .button(crate::i18n::tr(
+                                    .button(crate::i18n::t(
                                         self.config.language,
-                                        "删除此挂件包",
-                                        "Delete Attachment Pack",
+                                        "appearance.delete_attachment_pack",
                                     ))
                                     .clicked()
                                 {

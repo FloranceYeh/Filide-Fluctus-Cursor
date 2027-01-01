@@ -13,7 +13,7 @@ impl SettingsApp {
     pub(crate) fn render_buttons(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "事件动画", "Events"),
+            crate::i18n::t(self.config.language, "nav.events"),
             tokens,
         );
 
@@ -66,21 +66,13 @@ impl SettingsApp {
                     md3_card(ui, tokens, |ui| {
                         section_caption(
                             ui,
-                            crate::i18n::tr(
-                                self.config.language,
-                                "全局单击参数",
-                                "Global Click Settings",
-                            ),
+                            crate::i18n::t(self.config.language, "buttons.global_click_settings"),
                             "",
                             tokens,
                         );
                         field_label(
                             ui,
-                            crate::i18n::tr(
-                                self.config.language,
-                                "全局回弹势能",
-                                "Global Bounce Energy",
-                            ),
+                            crate::i18n::t(self.config.language, "buttons.global_bounce_energy"),
                             tokens,
                         );
                         slider_label(ui, "降低阻尼，作用于左/右/中键", tokens);
@@ -103,20 +95,18 @@ impl SettingsApp {
                     md3_card(ui, tokens, |ui| {
                         section_caption(
                             ui,
-                            crate::i18n::tr(
+                            crate::i18n::t(
                                 self.config.language,
-                                "全局双击触发参数",
-                                "Global Double-Click Settings",
+                                "buttons.global_double_click_settings",
                             ),
                             "",
                             tokens,
                         );
                         if md3_switch_row(
                             ui,
-                            crate::i18n::tr(
+                            crate::i18n::t(
                                 self.config.language,
-                                "跟随系统双击时间",
-                                "Follow System Double-Click Time",
+                                "buttons.follow_system_double_click_time",
                             ),
                             "使用系统双击间隔（不可用时回退至下方自定义值）",
                             &mut self.config.gestures.double_click_follow_system,
@@ -127,10 +117,9 @@ impl SettingsApp {
                         ui.add_enabled_ui(!self.config.gestures.double_click_follow_system, |ui| {
                             field_label(
                                 ui,
-                                crate::i18n::tr(
+                                crate::i18n::t(
                                     self.config.language,
-                                    "自定义双击窗口",
-                                    "Custom Double-Click Window",
+                                    "buttons.custom_double_click_window",
                                 ),
                                 tokens,
                             );
@@ -150,11 +139,7 @@ impl SettingsApp {
                         ui.add_space(4.0);
                         field_label(
                             ui,
-                            crate::i18n::tr(
-                                self.config.language,
-                                "双击位置容差",
-                                "Double-Click Tolerance",
-                            ),
+                            crate::i18n::t(self.config.language, "buttons.double_click_tolerance"),
                             tokens,
                         );
                         if ui
@@ -177,21 +162,16 @@ impl SettingsApp {
                     md3_card(ui, tokens, |ui| {
                         section_caption(
                             ui,
-                            crate::i18n::tr(
+                            crate::i18n::t(
                                 self.config.language,
-                                "全局长按触发参数",
-                                "Global Long-Press Settings",
+                                "buttons.global_long_press_settings",
                             ),
                             "",
                             tokens,
                         );
                         field_label(
                             ui,
-                            crate::i18n::tr(
-                                self.config.language,
-                                "长按触发阈值",
-                                "Long-Press Threshold",
-                            ),
+                            crate::i18n::t(self.config.language, "buttons.long_press_threshold"),
                             tokens,
                         );
                         let mut lp_ms = self.config.gestures.long_press_ms as f32;
@@ -209,11 +189,7 @@ impl SettingsApp {
                         ui.add_space(4.0);
                         field_label(
                             ui,
-                            crate::i18n::tr(
-                                self.config.language,
-                                "拖拽取消容差",
-                                "Drag Cancel Tolerance",
-                            ),
+                            crate::i18n::t(self.config.language, "buttons.drag_cancel_tolerance"),
                             tokens,
                         );
                         if ui
@@ -453,17 +429,13 @@ impl SettingsApp {
                 md3_card(ui, tokens, |ui| {
                     section_caption(
                         ui,
-                        crate::i18n::tr(self.config.language, "滚轮动画", "Scroll Animation"),
+                        crate::i18n::t(self.config.language, "buttons.scroll_animation"),
                         "",
                         tokens,
                     );
                     if md3_switch_row(
                         ui,
-                        crate::i18n::tr(
-                            self.config.language,
-                            "启用滚轮动画",
-                            "Enable Scroll Animation",
-                        ),
+                        crate::i18n::t(self.config.language, "buttons.enable_scroll_animation"),
                         "滚轮滚动时保持当前动画状态，移动鼠标或切换光标后自动回正",
                         &mut self.config.scroll.enabled,
                         tokens,
@@ -642,17 +614,13 @@ impl SettingsApp {
                 md3_card(ui, tokens, |ui| {
                     section_caption(
                         ui,
-                        crate::i18n::tr(self.config.language, "寻针动画", "Pointer Finder"),
+                        crate::i18n::t(self.config.language, "buttons.pointer_finder"),
                         "",
                         tokens,
                     );
                     if md3_switch_row(
                         ui,
-                        crate::i18n::tr(
-                            self.config.language,
-                            "晃动寻找指针",
-                            "Shake to Find Pointer",
-                        ),
+                        crate::i18n::t(self.config.language, "buttons.shake_to_find_pointer"),
                         "快速往返晃动鼠标时临时放大光标",
                         &mut self.config.finder.enabled,
                         tokens,
@@ -795,11 +763,7 @@ impl SettingsApp {
                     );
                     if md3_switch_row(
                         ui,
-                        crate::i18n::tr(
-                            self.config.language,
-                            "启用状态动画",
-                            "Enable State Animations",
-                        ),
+                        crate::i18n::t(self.config.language, "buttons.enable_state_animations"),
                         self.context_state_tab.trigger_desc(),
                         &mut enabled,
                         tokens,

@@ -329,7 +329,7 @@ impl SettingsApp {
     pub(crate) fn render_playground(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "关于", "About"),
+            crate::i18n::t(self.config.language, "nav.about"),
             tokens,
         );
 
@@ -924,10 +924,9 @@ impl SettingsApp {
             ui.add_space(6.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "打开设置时自动检查更新",
-                    "Auto-check for updates on launch",
+                    "about.auto_check_for_updates_on_launch",
                 ),
                 "仅向 GitHub Releases 查询最新稳定版本，不上传任何本地信息",
                 &mut self.config.auto_check_updates,

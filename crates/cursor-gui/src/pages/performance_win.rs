@@ -13,16 +13,15 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "避让", "Yield & Exclusion"),
+                crate::i18n::t(self.config.language, "performance_win.yield_exclusion"),
                 "",
                 tokens,
             );
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "全屏游戏/视频自动避让",
-                    "Auto-yield on Fullscreen Games/Video",
+                    "performance_win.auto_yield_on_fullscreen_games_video",
                 ),
                 "检测到全屏窗口时自动恢复原生光标",
                 &mut self.config.yield_on_fullscreen,
@@ -32,10 +31,9 @@ impl SettingsApp {
             }
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "管理员窗口避让 (UIPI)",
-                    "Yield on Elevated Windows (UIPI)",
+                    "performance_win.yield_on_elevated_windows_uipi",
                 ),
                 "在高权限窗口上方自动切回静态备用光标",
                 &mut self.config.yield_on_elevated,
@@ -188,13 +186,13 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "系统集成", "System Integration"),
+                crate::i18n::t(self.config.language, "performance_win.system_integration"),
                 "",
                 tokens,
             );
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "开机时启动", "Launch on Startup"),
+                crate::i18n::t(self.config.language, "performance_win.launch_on_startup"),
                 "登录 Windows 后自动启动 Filide Fluctus Cursor",
                 &mut self.config.launch_on_startup,
                 tokens,
@@ -204,10 +202,9 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "关联 .ffcpack 文件（用 Filide Fluctus Cursor 打开）",
-                    "Associate .ffcpack files with Filide Fluctus Cursor",
+                    "performance_win.associate_ffcpack_files_with_filide_fluctus_curs",
                 ),
                 "双击 .ffcpack 光标包时自动唤起本应用并弹出导入确认",
                 &mut self.config.associate_ffcpack,
@@ -218,10 +215,9 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "关联 .ffmpack 文件（用 Filide Fluctus Cursor 打开）",
-                    "Associate .ffmpack files with Filide Fluctus Cursor",
+                    "performance_win.associate_ffmpack_files_with_filide_fluctus_curs",
                 ),
                 "双击 .ffmpack 动效包时自动唤起本应用并弹出导入确认",
                 &mut self.config.associate_ffmpack,
@@ -232,10 +228,9 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "关联 .ffapack 文件（用 Filide Fluctus Cursor 打开）",
-                    "Associate .ffapack files with Filide Fluctus Cursor",
+                    "performance_win.associate_ffapack_files_with_filide_fluctus_curs",
                 ),
                 "双击 .ffapack 挂件包时自动唤起本应用并弹出导入确认",
                 &mut self.config.associate_ffapack,
@@ -246,7 +241,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "截图 / 录屏时隐藏光标", "Hide Cursor in Screenshots / Recordings"),
+                crate::i18n::t(self.config.language, "performance_win.hide_cursor_in_screenshots_recordings"),
                 "通过系统捕获排除属性（WDA_EXCLUDEFROMCAPTURE，需 Win10 2004+）让截图和录屏不拍到动态光标；会同时作用于所有基于系统捕获的画面（含 Sunshine、UU远程、ToDesk、会议共享等）",
                 &mut self.config.exclude_from_capture,
                 tokens,
@@ -256,10 +251,9 @@ impl SettingsApp {
             ui.add_space(6.0);
             field_label(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "远程控制自动兼容",
-                    "Remote Control Compatibility",
+                    "performance_win.remote_control_compatibility",
                 ),
                 tokens,
             );
@@ -319,10 +313,9 @@ impl SettingsApp {
             let mut hide_tray = self.config.hide_tray_icon;
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "隐藏系统托盘图标",
-                    "Hide System Tray Icon",
+                    "performance_win.hide_system_tray_icon",
                 ),
                 "隐藏右下角托盘图标但保持后台运行；建议先在下方设置一键打开设置快捷键",
                 &mut hide_tray,
@@ -424,7 +417,7 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                crate::i18n::tr(self.config.language, "权限", "Permissions"),
+                crate::i18n::t(self.config.language, "performance_win.permissions"),
                 "",
                 tokens,
             );
@@ -437,11 +430,7 @@ impl SettingsApp {
             };
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
-                    self.config.language,
-                    "以管理员权限运行",
-                    "Run as Administrator",
-                ),
+                crate::i18n::t(self.config.language, "performance_win.run_as_administrator"),
                 elevate_subtitle,
                 &mut elevate_checked,
                 tokens,

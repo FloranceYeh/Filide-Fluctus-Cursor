@@ -1775,30 +1775,27 @@ impl SettingsApp {
 
             let lang = self.config.language;
             let items = [
-                (NavPage::Preview, i18n::tr(lang, "光标预览", "Preview")),
-                (
-                    NavPage::Appearance,
-                    i18n::tr(lang, "主题与拓展", "Theme & Packs"),
-                ),
+                (NavPage::Preview, crate::i18n::t(lang, "nav.preview")),
+                (NavPage::Appearance, crate::i18n::t(lang, "nav.theme_packs")),
                 (
                     NavPage::Marketplace,
-                    i18n::tr(lang, "社区市场", "Marketplace"),
+                    crate::i18n::t(lang, "nav.marketplace"),
                 ),
-                (NavPage::Motion, i18n::tr(lang, "移动动画", "Motion")),
-                (NavPage::Buttons, i18n::tr(lang, "事件动画", "Events")),
+                (NavPage::Motion, crate::i18n::t(lang, "nav.motion")),
+                (NavPage::Buttons, crate::i18n::t(lang, "nav.events")),
                 (
                     NavPage::Attachments,
-                    i18n::tr(lang, "挂件设置", "Attachments"),
+                    crate::i18n::t(lang, "nav.attachments"),
                 ),
                 (
                     NavPage::Fingerprints,
-                    i18n::tr(lang, "指纹映射", "Fingerprints"),
+                    crate::i18n::t(lang, "nav.fingerprints"),
                 ),
                 (
                     NavPage::Performance,
-                    i18n::tr(lang, "辅助与性能", "Performance"),
+                    crate::i18n::t(lang, "nav.performance"),
                 ),
-                (NavPage::Playground, i18n::tr(lang, "关于", "About")),
+                (NavPage::Playground, crate::i18n::t(lang, "nav.about")),
             ];
             for (page, label) in items {
                 if page == NavPage::Fingerprints

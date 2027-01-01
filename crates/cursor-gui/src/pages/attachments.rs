@@ -116,7 +116,7 @@ impl SettingsApp {
     pub(crate) fn render_attachments(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "挂件设置", "Attachments"),
+            crate::i18n::t(self.config.language, "nav.attachments"),
             tokens,
         );
         self.ensure_default_attachment_profile();
@@ -168,10 +168,9 @@ impl SettingsApp {
                         let pid = profile.id.clone();
                         resp.context_menu(|ui| {
                             if ui
-                                .button(crate::i18n::tr(
+                                .button(crate::i18n::t(
                                     self.config.language,
-                                    "删除此配置",
-                                    "Delete Profile",
+                                    "attachments.delete_profile",
                                 ))
                                 .clicked()
                             {
@@ -243,7 +242,7 @@ impl SettingsApp {
             ui.horizontal(|ui| {
                 field_label(
                     ui,
-                    crate::i18n::tr(self.config.language, "配置名称", "Profile Name"),
+                    crate::i18n::t(self.config.language, "attachments.profile_name"),
                     tokens,
                 );
                 if ui.text_edit_singleline(&mut profile.name).changed() {
@@ -253,7 +252,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "启用此配置", "Enable Profile"),
+                crate::i18n::t(self.config.language, "attachments.enable_profile"),
                 "关闭后所有应用此配置的光标不显示挂件",
                 &mut profile.enabled,
                 tokens,
@@ -264,7 +263,7 @@ impl SettingsApp {
             ui.add_space(8.0);
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "挂件条目", "Attachment Entries"),
+                crate::i18n::t(self.config.language, "attachments.attachment_entries"),
                 tokens,
             );
             let mut remove_entry_idx: Option<usize> = None;
@@ -288,10 +287,9 @@ impl SettingsApp {
                     if can_remove_entry {
                         resp.context_menu(|ui| {
                             if ui
-                                .button(crate::i18n::tr(
+                                .button(crate::i18n::t(
                                     self.config.language,
-                                    "移除此挂件",
-                                    "Remove Attachment",
+                                    "attachments.remove_attachment",
                                 ))
                                 .clicked()
                             {
@@ -354,7 +352,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "启用此条目", "Enable Entry"),
+                crate::i18n::t(self.config.language, "attachments.enable_entry"),
                 "可单独开关配置中的某一个挂件",
                 &mut entry.enabled,
                 tokens,
@@ -365,7 +363,7 @@ impl SettingsApp {
             ui.add_space(10.0);
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "锚点", "Anchor"),
+                crate::i18n::t(self.config.language, "attachments.anchor"),
                 tokens,
             );
             ui.horizontal_wrapped(|ui| {
@@ -419,7 +417,7 @@ impl SettingsApp {
             ui.add_space(8.0);
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "位置偏移与大小", "Offset & Scale"),
+                crate::i18n::t(self.config.language, "attachments.offset_scale"),
                 tokens,
             );
             ui.horizontal(|ui| {
@@ -469,7 +467,7 @@ impl SettingsApp {
             ui.add_space(6.0);
             field_label(
                 ui,
-                crate::i18n::tr(self.config.language, "定位空间与层级", "Space & Layer"),
+                crate::i18n::t(self.config.language, "attachments.space_layer"),
                 tokens,
             );
             ui.horizontal_wrapped(|ui| {
@@ -521,7 +519,7 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(self.config.language, "随光标一起旋转", "Rotate with Cursor"),
+                crate::i18n::t(self.config.language, "attachments.rotate_with_cursor"),
                 "开启后跟随主光标旋转；关闭后保持正立（适合文字角标）",
                 &mut entry.mount.follow_rotation,
                 tokens,
@@ -990,10 +988,9 @@ impl SettingsApp {
             );
             if md3_switch_row(
                 ui,
-                crate::i18n::tr(
+                crate::i18n::t(
                     self.config.language,
-                    "启用挂件切换过渡",
-                    "Enable Attachment Transitions",
+                    "attachments.enable_attachment_transitions",
                 ),
                 "切换不同挂件配置时播放统一过渡动画",
                 &mut self.config.attachment_switch_enabled,

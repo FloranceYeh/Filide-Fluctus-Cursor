@@ -245,7 +245,7 @@ impl SettingsApp {
     pub(crate) fn render_marketplace(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
         page_heading(
             ui,
-            crate::i18n::tr(self.config.language, "社区市场", "Marketplace"),
+            crate::i18n::t(self.config.language, "nav.marketplace"),
             tokens,
         );
 
