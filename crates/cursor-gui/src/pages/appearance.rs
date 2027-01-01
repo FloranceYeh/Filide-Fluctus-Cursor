@@ -71,17 +71,23 @@ impl SettingsApp {
                     } else if is_downloading {
                         "正在下载字体，完成后自动切换"
                     } else if is_active {
-                        "当前使用中 · 右键删除"
+                        "当前使用中 · 右键可删除"
                     } else if installed {
-                        "点击切换 · 右键删除"
+                        "点击切换 · 右键可删除"
                     } else {
                         "点击下载并启用"
                     };
                     let resp = chip_button(ui, is_active, &label, tokens).on_hover_text(tip);
+                    if installed && !builtin {
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此字体包").clicked() {
+                                delete_font = Some(variant);
+                                ui.close_menu();
+                            }
+                        });
+                    }
                     if resp.clicked() {
                         clicked_font = Some(variant);
-                    } else if resp.secondary_clicked() && installed && !builtin {
-                        delete_font = Some(variant);
                     }
                 }
             });
