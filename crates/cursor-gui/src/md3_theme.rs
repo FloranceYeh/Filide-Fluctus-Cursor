@@ -361,32 +361,68 @@ pub fn plot_curve(ui: &mut egui::Ui, tokens: Md3Tokens, sample: impl Fn(f32) -> 
     painter.add(egui::Shape::line(pts, Stroke::new(1.8_f32, tokens.primary)));
 }
 
-const FILIDE_SC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
-const FILIDE_SC_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
-
-/// Font family backed by the real `FilideFontSC-SemiBold` static weight.
+/// Font family backed by an external `FilideFont` SemiBold weight when installed,
+/// falling back cleanly to Proportional + system CJK fonts.
 pub fn semibold_family() -> egui::FontFamily {
     egui::FontFamily::Name("filide_semibold".into())
 }
 
-/// Registers the full embedded FilideFontSC Regular & SemiBold weights.
+/// Registers externally discovered `FilideFont` Regular/SemiBold weights and a
+/// system CJK fallback font without embedding multi-megabyte TTF files.
 pub fn install_filide_font(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        "filide_sc_regular".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(FILIDE_SC_REGULAR)),
-    );
-    fonts.font_data.insert(
-        "filide_sc_semibold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(FILIDE_SC_SEMIBOLD)),
-    );
+    let discovered = cursor_render::signal_text::discovered_font_bytes();
+
+    let has_regular = if let Some(bytes) = discovered.regular.as_ref() {
+        fonts.font_data.insert(
+            "filide_sc_regular".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+        );
+        true
+    } else {
+        false
+    };
+    let has_semibold = if let Some(bytes) = discovered.semibold.as_ref() {
+        fonts.font_data.insert(
+            "filide_sc_semibold".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+        );
+        true
+    } else {
+        false
+    };
+    let has_cjk_fallback = if let Some(bytes) = discovered.cjk_fallback.as_ref() {
+        fonts.font_data.insert(
+            "system_cjk_fallback".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+        );
+        true
+    } else {
+        false
+    };
+
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-        family.insert(0, "filide_sc_regular".to_owned());
+        if has_regular {
+            family.insert(0, "filide_sc_regular".to_owned());
+        }
+        if has_cjk_fallback {
+            let idx = usize::from(has_regular).min(family.len());
+            family.insert(idx, "system_cjk_fallback".to_owned());
+        }
     }
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
-        family.push("filide_sc_regular".to_owned());
+        if has_regular {
+            family.push("filide_sc_regular".to_owned());
+        }
+        if has_cjk_fallback {
+            family.push("system_cjk_fallback".to_owned());
+        }
     }
-    let mut semibold_stack = vec!["filide_sc_semibold".to_owned()];
+
+    let mut semibold_stack = Vec::new();
+    if has_semibold {
+        semibold_stack.push("filide_sc_semibold".to_owned());
+    }
     if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional) {
         semibold_stack.extend(prop.iter().cloned());
     }
