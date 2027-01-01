@@ -1,24 +1,278 @@
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, RwLock};
 
-use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
+use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 const MAX_CACHE_ENTRIES: usize = 64;
 
-const FILIDE_SC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-Regular.ttf");
-const FILIDE_SC_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/FilideFontSC-SemiBold.ttf");
+const BUILTIN_BASIC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFont-Regular.ttf");
+const BUILTIN_BASIC_SEMIBOLD: &[u8] =
+    include_bytes!("../../../assets/fonts/FilideFont-SemiBold.ttf");
 
-fn font_regular() -> Option<&'static FontRef<'static>> {
-    static FONT: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
-    FONT.get_or_init(|| FontRef::try_from_slice(FILIDE_SC_REGULAR).ok())
-        .as_ref()
+fn builtin_basic_regular() -> Option<(Arc<[u8]>, FontArc)> {
+    let bytes = Arc::from(BUILTIN_BASIC_REGULAR);
+    FontArc::try_from_slice(BUILTIN_BASIC_REGULAR)
+        .ok()
+        .map(|f| (bytes, f))
 }
 
-fn font_semibold() -> Option<&'static FontRef<'static>> {
-    static FONT: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
-    FONT.get_or_init(|| FontRef::try_from_slice(FILIDE_SC_SEMIBOLD).ok())
-        .as_ref()
+fn builtin_basic_semibold() -> Option<(Arc<[u8]>, FontArc)> {
+    let bytes = Arc::from(BUILTIN_BASIC_SEMIBOLD);
+    FontArc::try_from_slice(BUILTIN_BASIC_SEMIBOLD)
+        .ok()
+        .map(|f| (bytes, f))
+}
+
+const REGULAR_CANDIDATES: &[&str] = &["FilideFontCJKSC-Regular.ttf", "FilideFontSC-Regular.ttf"];
+const SEMIBOLD_CANDIDATES: &[&str] = &["FilideFontCJKSC-SemiBold.ttf", "FilideFontSC-SemiBold.ttf"];
+
+/// Shared raw font bytes discovered externally (app/user/system font directories).
+///
+/// Stored as `Arc<[u8]>` so `cursor-gui` (`egui`) and `cursor-render` (`ab_glyph`)
+/// share a single copy of each font file in memory instead of embedding fonts via
+/// `include_bytes!`.
+#[derive(Debug, Clone, Default)]
+pub struct DiscoveredFontBytes {
+    pub regular: Option<Arc<[u8]>>,
+    pub semibold: Option<Arc<[u8]>>,
+    pub cjk_fallback: Option<Arc<[u8]>>,
+}
+
+struct LoadedFonts {
+    bytes: DiscoveredFontBytes,
+    regular: Option<FontArc>,
+    semibold: Option<FontArc>,
+    cjk_fallback: Option<FontArc>,
+}
+
+fn push_env_path(dirs: &mut Vec<PathBuf>, key: &str, suffix: &str) {
+    if let Some(val) = std::env::var_os(key) {
+        let base = PathBuf::from(val);
+        if base.is_absolute() {
+            dirs.push(if suffix.is_empty() {
+                base
+            } else {
+                base.join(suffix)
+            });
+        }
+    }
+}
+
+fn filide_font_search_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+
+    // 1. Portable `fonts/` directory next to the executable.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            dirs.push(parent.join("fonts"));
+        }
+    }
+
+    // 2. App-specific user data directory (persists across app updates).
+    #[cfg(windows)]
+    {
+        push_env_path(&mut dirs, "LOCALAPPDATA", "FilideFluctusCursor\\fonts");
+        push_env_path(&mut dirs, "LOCALAPPDATA", "Microsoft\\Windows\\Fonts");
+        push_env_path(&mut dirs, "WINDIR", "Fonts");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        push_env_path(
+            &mut dirs,
+            "HOME",
+            "Library/Application Support/FilideFluctusCursor/fonts",
+        );
+        push_env_path(&mut dirs, "HOME", "Library/Fonts");
+        dirs.push(PathBuf::from("/Library/Fonts"));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        push_env_path(&mut dirs, "XDG_CONFIG_HOME", "FilideFluctusCursor/fonts");
+        push_env_path(&mut dirs, "HOME", ".config/FilideFluctusCursor/fonts");
+        push_env_path(&mut dirs, "XDG_DATA_HOME", "fonts");
+        push_env_path(&mut dirs, "HOME", ".local/share/fonts");
+        dirs.push(PathBuf::from("/usr/local/share/fonts"));
+        dirs.push(PathBuf::from("/usr/share/fonts"));
+    }
+
+    dirs
+}
+
+fn system_cjk_fallback_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+
+    #[cfg(windows)]
+    {
+        let windir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let fonts = windir.join("Fonts");
+        for name in [
+            "msyh.ttc",
+            "msyh.ttf",
+            "simhei.ttf",
+            "Deng.ttf",
+            "simsun.ttc",
+        ] {
+            paths.push(fonts.join(name));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        for p in [
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/System/Library/Fonts/STHeiti Light.ttc",
+            "/Library/Fonts/Arial Unicode.ttf",
+        ] {
+            paths.push(PathBuf::from(p));
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for p in [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansSC-Regular.otf",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
+        ] {
+            paths.push(PathBuf::from(p));
+        }
+    }
+
+    paths
+}
+
+fn read_first_valid_font(paths: impl IntoIterator<Item = PathBuf>) -> Option<(Arc<[u8]>, FontArc)> {
+    for path in paths {
+        if !path.is_file() {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(font) = FontArc::try_from_vec(bytes.clone()) {
+                return Some((Arc::from(bytes), font));
+            }
+        }
+    }
+    None
+}
+
+fn find_in_dirs(dirs: &[PathBuf], names: &[&str]) -> Vec<PathBuf> {
+    let mut out = Vec::with_capacity(dirs.len() * names.len());
+    for dir in dirs {
+        for name in names {
+            out.push(dir.join(name));
+        }
+    }
+    out
+}
+
+fn font_store() -> &'static RwLock<LoadedFonts> {
+    static FONTS: OnceLock<RwLock<LoadedFonts>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let dirs = filide_font_search_dirs();
+        let regular = read_first_valid_font(find_in_dirs(&dirs, REGULAR_CANDIDATES))
+            .or_else(builtin_basic_regular);
+        let semibold = read_first_valid_font(find_in_dirs(&dirs, SEMIBOLD_CANDIDATES))
+            .or_else(builtin_basic_semibold);
+        let cjk_fallback = read_first_valid_font(system_cjk_fallback_paths());
+
+        let (regular_bytes, regular_font) = match regular {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+        let (semibold_bytes, semibold_font) = match semibold {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+        let (fallback_bytes, fallback_font) = match cjk_fallback {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+
+        RwLock::new(LoadedFonts {
+            bytes: DiscoveredFontBytes {
+                regular: regular_bytes,
+                semibold: semibold_bytes,
+                cjk_fallback: fallback_bytes,
+            },
+            regular: regular_font,
+            semibold: semibold_font,
+            cjk_fallback: fallback_font,
+        })
+    })
+}
+
+/// Returns a cloned snapshot (`Arc` handles only) of the currently loaded external
+/// Filide font bytes and system CJK fallback.
+pub fn discovered_font_bytes() -> DiscoveredFontBytes {
+    font_store()
+        .read()
+        .map(|g| g.bytes.clone())
+        .unwrap_or_default()
+}
+
+/// Returns `true` if both external Regular and SemiBold Filide font weights are loaded.
+pub fn has_external_filide_font() -> bool {
+    font_store()
+        .read()
+        .map(|g| g.regular.is_some() && g.semibold.is_some())
+        .unwrap_or(false)
+}
+
+/// Replaces the active external Filide font weights at runtime (for example,
+/// right after a first-launch background download completes) while preserving
+/// the system CJK fallback font.
+pub fn set_external_fonts(regular: Option<Vec<u8>>, semibold: Option<Vec<u8>>) {
+    let regular_loaded = regular.and_then(|bytes| {
+        FontArc::try_from_vec(bytes.clone())
+            .ok()
+            .map(|font| (Arc::from(bytes), font))
+    });
+    let semibold_loaded = semibold.and_then(|bytes| {
+        FontArc::try_from_vec(bytes.clone())
+            .ok()
+            .map(|font| (Arc::from(bytes), font))
+    });
+    if let Ok(mut guard) = font_store().write() {
+        if let Some((b, f)) = regular_loaded {
+            guard.bytes.regular = Some(b);
+            guard.regular = Some(f);
+        }
+        if let Some((b, f)) = semibold_loaded {
+            guard.bytes.semibold = Some(b);
+            guard.semibold = Some(f);
+        }
+    }
+}
+
+/// Clears any active external Filide font weights, reverting to the system CJK
+/// fallback font and `egui`'s built-in Latin fonts.
+pub fn clear_external_fonts() {
+    let regular = builtin_basic_regular();
+    let semibold = builtin_basic_semibold();
+    if let Ok(mut guard) = font_store().write() {
+        let (rb, rf) = match regular {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+        let (sb, sf) = match semibold {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+        guard.bytes.regular = rb;
+        guard.bytes.semibold = sb;
+        guard.regular = rf;
+        guard.semibold = sf;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -32,9 +286,9 @@ struct TextCacheKey {
     bold: bool,
 }
 
-/// Bounded bitmap cache for dynamic attachment text badges rendered with the
-/// bundled `FilideFontSC` TrueType fonts. Rasterizes only when the displayed
-/// string or visual style changes.
+/// Bounded bitmap cache for dynamic attachment text badges rendered with
+/// externally loaded `FilideFont` files and a system CJK fallback font.
+/// Rasterizes only when the displayed string or visual style changes.
 #[derive(Debug, Default)]
 pub struct SignalTextCache {
     entries: HashMap<TextCacheKey, Pixmap>,
@@ -140,6 +394,19 @@ fn blend_premultiplied_over(dst: &mut [u8], src_rgb: [u8; 3], src_alpha: f32) {
     dst[3] = (out_a * 255.0).round() as u8;
 }
 
+fn resolve_font_for_char<'a>(
+    candidates: &[&'a FontArc],
+    ch: char,
+) -> Option<(usize, &'a FontArc, ab_glyph::GlyphId)> {
+    for (idx, font) in candidates.iter().enumerate() {
+        let gid = font.glyph_id(ch);
+        if gid.0 != 0 {
+            return Some((idx, font, gid));
+        }
+    }
+    candidates.first().map(|font| (0, *font, font.glyph_id(ch)))
+}
+
 fn rasterize_pill_text(
     text: &str,
     pixel_size: f32,
@@ -149,30 +416,46 @@ fn rasterize_pill_text(
     radius_px: f32,
     bold: bool,
 ) -> Option<Pixmap> {
-    let font = if bold {
-        font_semibold().or_else(font_regular)
-    } else {
-        font_regular()
-    }?;
+    let loaded = font_store().read().ok()?;
+    let mut candidates: Vec<&FontArc> = Vec::with_capacity(3);
+    if bold {
+        if let Some(f) = loaded.semibold.as_ref() {
+            candidates.push(f);
+        }
+        if let Some(f) = loaded.regular.as_ref() {
+            candidates.push(f);
+        }
+    } else if let Some(f) = loaded.regular.as_ref() {
+        candidates.push(f);
+    }
+    if let Some(f) = loaded.cjk_fallback.as_ref() {
+        candidates.push(f);
+    }
+    let primary = *candidates.first()?;
+
     let scale = PxScale::from(pixel_size.max(4.0));
-    let scaled = font.as_scaled(scale);
+    let baseline = primary.as_scaled(scale).ascent();
 
     let mut glyphs = Vec::new();
     let mut pen_x = 0.0f32;
-    let mut prev_id = None;
-    let baseline = scaled.ascent();
+    let mut prev: Option<(usize, ab_glyph::GlyphId)> = None;
     let mut min_x = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
     for ch in text.chars() {
-        let gid = font.glyph_id(ch);
-        if let Some(prev) = prev_id {
-            pen_x += scaled.kern(prev, gid);
+        let Some((font_idx, font, gid)) = resolve_font_for_char(&candidates, ch) else {
+            continue;
+        };
+        let scaled = font.as_scaled(scale);
+        if let Some((prev_idx, prev_gid)) = prev {
+            if prev_idx == font_idx {
+                pen_x += scaled.kern(prev_gid, gid);
+            }
         }
         let glyph = gid.with_scale_and_position(scale, point(pen_x, baseline));
-        if let Some(outlined) = font.outline_glyph(glyph.clone()) {
+        if let Some(outlined) = font.outline_glyph(glyph) {
             let bounds = outlined.px_bounds();
             min_x = min_x.min(bounds.min.x);
             max_x = max_x.max(bounds.max.x);
@@ -181,7 +464,7 @@ fn rasterize_pill_text(
             glyphs.push(outlined);
         }
         pen_x += scaled.h_advance(gid);
-        prev_id = Some(gid);
+        prev = Some((font_idx, gid));
     }
 
     if !min_x.is_finite() || !max_x.is_finite() || !min_y.is_finite() || !max_y.is_finite() {
@@ -243,11 +526,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn renders_and_caches_ascii_and_cjk_badges_with_bundled_font() {
+    fn renders_and_caches_ascii_and_cjk_badges_with_external_or_fallback_font() {
         let mut cache = SignalTextCache::new();
         let pm1 = cache
             .get_or_render(
-                "中",
+                "中槃",
                 14.0,
                 [255, 255, 255, 255],
                 Some([110, 72, 230, 235]),
@@ -255,7 +538,7 @@ mod tests {
                 4.0,
                 true,
             )
-            .expect("should render CJK badge with FilideFontSC-SemiBold");
+            .expect("should render CJK badge including rare glyph via external/fallback font");
         assert!(pm1.width() > 10 && pm1.height() > 10);
         assert!(pm1.pixels().iter().any(|p| p.alpha() > 0));
         assert_eq!(cache.misses(), 1);
@@ -264,7 +547,7 @@ mod tests {
         // Second lookup with identical key hits cache without re-rasterizing
         let _pm2 = cache
             .get_or_render(
-                "中",
+                "中槃",
                 14.0,
                 [255, 255, 255, 255],
                 Some([110, 72, 230, 235]),
@@ -287,7 +570,7 @@ mod tests {
                 3.5,
                 false,
             )
-            .expect("should render digits and symbols with FilideFontSC-Regular");
+            .expect("should render digits and symbols");
         assert!(pm3.width() > 30);
     }
 }

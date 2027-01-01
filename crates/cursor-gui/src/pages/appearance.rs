@@ -39,6 +39,64 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
+            field_label(ui, "界面字体（点击下载/切换，右键删除）", tokens);
+            let fonts_dir = crate::font_fetch::app_fonts_dir();
+            let active_font = crate::font_fetch::read_active_variant_in(&fonts_dir);
+            let mut clicked_font = None;
+            let mut delete_font = None;
+            ui.horizontal_wrapped(|ui| {
+                for variant in crate::font_fetch::FontVariant::ALL {
+                    let builtin = variant.is_builtin();
+                    let installed =
+                        builtin || crate::font_fetch::is_variant_installed_in(&fonts_dir, variant);
+                    let is_active = if builtin {
+                        active_font.is_none() || active_font == Some(variant)
+                    } else {
+                        active_font == Some(variant)
+                    };
+                    let is_downloading = self.font_downloading == Some(variant);
+                    let label = if is_downloading {
+                        format!("{} · 下载中…", variant.label())
+                    } else if builtin {
+                        format!("{} · 内置", variant.label())
+                    } else if is_active {
+                        variant.label().to_owned()
+                    } else if installed {
+                        format!("{} · 已下载", variant.label())
+                    } else {
+                        variant.label().to_owned()
+                    };
+                    let tip = if builtin {
+                        "内置基础版（不可删除），中文走系统 CJK 兜底"
+                    } else if is_downloading {
+                        "正在下载字体，完成后自动切换"
+                    } else if is_active {
+                        "当前使用中 · 右键可删除"
+                    } else if installed {
+                        "点击切换 · 右键可删除"
+                    } else {
+                        "点击下载并启用"
+                    };
+                    let resp = chip_button(ui, is_active, &label, tokens).on_hover_text(tip);
+                    if installed && !builtin {
+                        resp.context_menu(|ui| {
+                            if ui.button("删除此字体包").clicked() {
+                                delete_font = Some(variant);
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    if resp.clicked() {
+                        clicked_font = Some(variant);
+                    }
+                }
+            });
+            if let Some(variant) = clicked_font {
+                self.select_or_download_font_variant(variant, ui.ctx());
+            } else if let Some(variant) = delete_font {
+                self.delete_font_variant(variant, ui.ctx());
+            }
+            ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
             if md3_switch_row(
