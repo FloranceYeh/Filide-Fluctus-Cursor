@@ -19,16 +19,35 @@ use crate::SettingsApp;
 
 impl SettingsApp {
     pub(crate) fn render_appearance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "主题与拓展", tokens);
+        page_heading(
+            ui,
+            crate::i18n::t(self.config.language, "nav.theme_packs"),
+            tokens,
+        );
         let capabilities = self.services.capabilities();
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "主题与显示", "", tokens);
-            field_label(ui, "主题模式", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "appearance.appearance_display"),
+                "",
+                tokens,
+            );
+            field_label(
+                ui,
+                crate::i18n::t(self.config.language, "appearance.theme_mode"),
+                tokens,
+            );
             ui.horizontal(|ui| {
                 for (variant, label) in [
-                    (ThemeVariant::Light, "浅色 Light"),
-                    (ThemeVariant::Dark, "深色 Dark"),
+                    (
+                        ThemeVariant::Light,
+                        crate::i18n::t(self.config.language, "appearance.theme_light"),
+                    ),
+                    (
+                        ThemeVariant::Dark,
+                        crate::i18n::t(self.config.language, "appearance.theme_dark"),
+                    ),
                 ] {
                     if chip_button(ui, self.config.theme == variant, label, tokens).clicked()
                         && self.config.theme != variant
@@ -39,7 +58,14 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
-            field_label(ui, "界面字体（点击下载/切换，右键删除）", tokens);
+            field_label(
+                ui,
+                crate::i18n::t(
+                    self.config.language,
+                    "appearance.ui_font_click_to_download_switch_right_click_to_",
+                ),
+                tokens,
+            );
             let fonts_dir = crate::font_fetch::app_fonts_dir();
             let active_font = crate::font_fetch::read_active_variant_in(&fonts_dir);
             let mut clicked_font = None;
@@ -56,31 +82,71 @@ impl SettingsApp {
                     };
                     let is_downloading = self.font_downloading == Some(variant);
                     let label = if is_downloading {
-                        format!("{} · 下载中…", variant.label())
+                        format!(
+                            "{} · {}",
+                            variant.label(),
+                            crate::i18n::t(self.config.language, "appearance.downloading")
+                        )
                     } else if builtin {
-                        format!("{} · 内置", variant.label())
+                        format!(
+                            "{} · {}",
+                            variant.label(),
+                            crate::i18n::t(self.config.language, "appearance.built_in")
+                        )
                     } else if is_active {
                         variant.label().to_owned()
                     } else if installed {
-                        format!("{} · 已下载", variant.label())
+                        format!(
+                            "{} · {}",
+                            variant.label(),
+                            crate::i18n::t(self.config.language, "appearance.downloaded")
+                        )
                     } else {
                         variant.label().to_owned()
                     };
                     let tip = if builtin {
-                        "内置基础版（不可删除），中文走系统 CJK 兜底"
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.built_in_basic_font_cannot_be_deleted_cjk_falls_",
+                        )
                     } else if is_downloading {
-                        "正在下载字体，完成后自动切换"
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.downloading_font_will_switch_automatically",
+                        )
                     } else if is_active {
-                        "当前使用中 · 右键可删除"
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.active_right_click_to_delete",
+                        )
                     } else if installed {
-                        "点击切换 · 右键可删除"
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.click_to_switch_right_click_to_delete",
+                        )
                     } else {
-                        "点击下载并启用"
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.click_to_download_and_enable",
+                        )
                     };
                     let resp = chip_button(ui, is_active, &label, tokens).on_hover_text(tip);
                     if installed && !builtin {
                         resp.context_menu(|ui| {
-                            if ui.button("删除此字体包").clicked() {
+                            if ui
+                                .button(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.delete_pack_menu",
+                                    &[(
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.font",
+                                        ),
+                                    )],
+                                ))
+                                .clicked()
+                            {
                                 delete_font = Some(variant);
                                 ui.close_menu();
                             }
@@ -101,8 +167,11 @@ impl SettingsApp {
             ui.add_space(6.0);
             if md3_switch_row(
                 ui,
-                "隐藏系统原生光标",
-                "在普通桌面区域仅显示动态覆盖层",
+                crate::i18n::t(self.config.language, "appearance.hide_native_cursor"),
+                crate::i18n::t(
+                    self.config.language,
+                    "appearance.show_only_the_animated_overlay_on_normal_desktop",
+                ),
                 &mut self.config.hide_native_cursor,
                 tokens,
             ) {
@@ -112,8 +181,11 @@ impl SettingsApp {
                 ui.add_space(6.0);
                 if md3_switch_row(
                     ui,
-                    "系统界面备用模式",
-                    "在开始菜单、任务栏与输入法候选框自动切回静态光标",
+                    crate::i18n::t(self.config.language, "appearance.system_ui_fallback"),
+                    crate::i18n::t(
+                        self.config.language,
+                        "appearance.switch_back_to_static_cursor_on_start_menu_taskb",
+                    ),
                     &mut self.config.shell_cursor_fallback,
                     tokens,
                 ) {
@@ -125,7 +197,7 @@ impl SettingsApp {
                     ui.add_space(4.0);
                     notice_box(
                         ui,
-                        "检测到 Windows 鼠标指针大小大于默认，管理员或系统窗口的静态光标会被系统放大。建议将 Windows 指针大小调回最小档，并改用下方「全局光标大小」。",
+                        crate::i18n::t(self.config.language, "appearance.win_pointer_size_warning"),
                         NoticeSeverity::Warning,
                         tokens,
                     );
@@ -133,10 +205,13 @@ impl SettingsApp {
             }
             ui.add_space(8.0);
             ui.label(
-                egui::RichText::new("全局光标大小")
-                    .size(13.5)
-                    .family(semibold_family())
-                    .color(tokens.on_surface),
+                egui::RichText::new(crate::i18n::t(
+                    self.config.language,
+                    "appearance.global_cursor_scale",
+                ))
+                .size(13.5)
+                .family(semibold_family())
+                .color(tokens.on_surface),
             );
             if ui
                 .add(
@@ -156,87 +231,154 @@ impl SettingsApp {
                 let is_synced = self.last_synced_static == Some(self.current_static_key());
                 let left_w = (ui.available_width() - 186.0).max(140.0);
                 ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, 0.0),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        ui.set_max_width(left_w);
-                        ui.label(
-                            egui::RichText::new("同步静态回退光标")
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, 0.0),
+                        egui::Layout::top_down(egui::Align::LEFT),
+                        |ui| {
+                            ui.set_max_width(left_w);
+                            ui.label(
+                                egui::RichText::new(crate::i18n::t(
+                                    self.config.language,
+                                    "appearance.sync_static_fallback_cursor",
+                                ))
                                 .size(13.5)
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(
-                                    "将当前光标样式同步到静态回退光标（暂停或退出仍还原系统原光标）",
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(crate::i18n::t(
+                                        self.config.language,
+                                        "appearance.sync_static_hover",
+                                    ))
+                                    .size(11.5)
+                                    .color(tokens.on_surface_variant),
                                 )
-                                .size(11.5)
-                                .color(tokens.on_surface_variant),
-                            )
-                            .wrap(),
-                        );
-                    },
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("同步静态光标")
+                                .wrap(),
+                            );
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(crate::i18n::t(
+                                        self.config.language,
+                                        "appearance.sync_static_cursor",
+                                    ))
                                     .size(12.0)
                                     .color(tokens.on_primary),
+                                )
+                                .fill(tokens.primary)
+                                .corner_radius(CornerRadius::same(16)),
                             )
-                            .fill(tokens.primary)
-                            .corner_radius(CornerRadius::same(16)),
-                        )
-                        .clicked()
-                    {
-                        self.config.static_sync_revision =
-                            self.config.static_sync_revision.wrapping_add(1);
-                        self.last_synced_static = Some(self.current_static_key());
-                        self.static_sync_prompt_visible = false;
-                        self.dirty = true;
-                        self.save();
-                        self.status_text = "已同步静态回退光标".to_owned();
-                    }
-                    ui.add_space(4.0);
-                    let (status_label, status_color) = if is_synced {
-                        ("● 已同步", tokens.primary)
-                    } else {
-                        ("● 未同步", tokens.on_surface_variant)
-                    };
-                    ui.label(egui::RichText::new(status_label).size(11.5).color(status_color));
-                });
+                            .clicked()
+                        {
+                            self.config.static_sync_revision =
+                                self.config.static_sync_revision.wrapping_add(1);
+                            self.last_synced_static = Some(self.current_static_key());
+                            self.static_sync_prompt_visible = false;
+                            self.dirty = true;
+                            self.save();
+                            self.status_text = crate::i18n::t(
+                                self.config.language,
+                                "appearance.static_synced_status",
+                            )
+                            .to_owned();
+                        }
+                        ui.add_space(4.0);
+                        let (status_label, status_color) = if is_synced {
+                            (
+                                crate::i18n::t(
+                                    self.config.language,
+                                    "appearance.static_synced_badge",
+                                ),
+                                tokens.primary,
+                            )
+                        } else {
+                            (
+                                crate::i18n::t(
+                                    self.config.language,
+                                    "appearance.static_unsynced_badge",
+                                ),
+                                tokens.on_surface_variant,
+                            )
+                        };
+                        ui.label(
+                            egui::RichText::new(status_label)
+                                .size(11.5)
+                                .color(status_color),
+                        );
                     });
+                });
             }
         });
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "光标包", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "appearance.cursor_packs"),
+                "",
+                tokens,
+            );
             ui.horizontal(|ui| {
-                field_label(ui, "光标包 (.ffcpack)", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "appearance.cursor_packs_ffcpack"),
+                    tokens,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if chip_button(ui, false, "打开目录", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.open_dir"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.open_packs_folder();
                     }
-                    if chip_button(ui, false, "刷新", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.refresh"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.installed_packs = scan_packs_dir(&self.packs_dir);
-                        self.status_text = format!(
-                            "已刷新光标包列表（共 {} 个外部包）",
-                            self.installed_packs.len()
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.packs_refreshed",
+                            &[
+                                (
+                                    "kind",
+                                    crate::i18n::t(self.config.language, "common.pack_kind.cursor"),
+                                ),
+                                ("count", &self.installed_packs.len().to_string()),
+                            ],
                         );
                     }
-                    if chip_button(ui, false, "导入光标包", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "appearance.import_cursor_pack"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         if let Some(selected) =
                             self.pick_file(cursor_platform::FileDialogKind::CursorPack)
                         {
                             self.import_and_activate_pack(&selected);
                         } else {
-                            self.status_text =
-                                "已取消导入，也可直接将 .ffcpack 放入光标包目录后点击「刷新」"
-                                    .to_owned();
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.import_pack_cancelled",
+                                &[("ext", ".ffcpack")],
+                            )
+                            .to_owned();
                         }
                     }
                 });
@@ -254,9 +396,17 @@ impl SettingsApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let builtin_selected = active_paths_snapshot.is_empty();
-                if pack_chip_button(ui, true, "Filide Cursor（内置底包）", PackBadgeColors::cursor(self.config.theme))
-                    .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部光标包")
-                    .clicked()
+                if pack_chip_button(
+                    ui,
+                    true,
+                    crate::i18n::t(self.config.language, "appearance.builtin_cursor_pack"),
+                    PackBadgeColors::cursor(self.config.theme),
+                )
+                .on_hover_text(crate::i18n::t(
+                    self.config.language,
+                    "appearance.builtin_cursor_pack_hover",
+                ))
+                .clicked()
                     && !builtin_selected
                 {
                     self.config.enabled_cursor_packs.clear();
@@ -279,54 +429,119 @@ impl SettingsApp {
                         .position(|p| p == &entry_path_str);
                     let is_selected = active_pos.is_some();
                     let label = if entry.error.is_some() {
-                        format!("{}（无效）", entry.name)
+                        crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.pack_invalid",
+                            &[("name", &entry.name)],
+                        )
                     } else {
                         format!("{} v{}", entry.name, entry.version)
                     };
-                    let btn = pack_chip_button(ui, is_selected, &label, PackBadgeColors::cursor(self.config.theme));
+                    let btn = pack_chip_button(
+                        ui,
+                        is_selected,
+                        &label,
+                        PackBadgeColors::cursor(self.config.theme),
+                    );
                     if let Some(err) = entry.error {
-                        let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
+                        let resp = btn.on_hover_text(crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.pack_parse_error_hover",
+                            &[("err", &err)],
+                        ));
                         resp.context_menu(|ui| {
-                            if ui.button("删除此光标包").clicked() {
+                            if ui
+                                .button(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.delete_pack_menu",
+                                    &[(
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.cursor",
+                                        ),
+                                    )],
+                                ))
+                                .clicked()
+                            {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
                         });
                     } else {
-                        let cap_tag = format_pack_capabilities(entry.capabilities);
+                        let cap_tag =
+                            format_pack_capabilities(self.config.language, entry.capabilities);
                         let effective_line = active_pos
                             .and_then(|cfg_idx| {
-                                let extra_idx = loaded_to_cfg.iter().position(|&ci| ci == cfg_idx)?;
+                                let extra_idx =
+                                    loaded_to_cfg.iter().position(|&ci| ci == cfg_idx)?;
                                 coverage
                                     .layers
                                     .iter()
                                     .find(|l| l.extra_index == Some(extra_idx))
                                     .map(|l| {
                                         if l.win_count == 0 {
-                                            "\n当前生效：0/30（已被上层覆盖）".to_owned()
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "appearance.pack_effective_overridden",
+                                            )
+                                            .to_owned()
                                         } else {
-                                            format!("\n当前生效：{}/30", l.win_count)
+                                            crate::i18n::t_fmt(
+                                                self.config.language,
+                                                "appearance.pack_effective_count",
+                                                &[("count", &l.win_count.to_string())],
+                                            )
                                         }
                                     })
                             })
                             .unwrap_or_default();
                         let can_promote =
                             active_pos.is_some_and(|pos| pos + 1 < active_paths_snapshot.len());
-                        let resp = btn.on_hover_text(format!(
-                            "{cap_tag}{effective_line}{}\n点击启用/停用（靠后覆盖靠前）· 右键可调整顺序或删除\n{entry_path_str}",
-                            crate::marketplace::min_version_warning(
-                                entry.min_ffc_version.as_deref(),
-                                env!("CARGO_PKG_VERSION"),
-                            )
-                            .map(|w| format!("\n⚠ {w}"))
-                            .unwrap_or_default()
+                        let resp = btn.on_hover_text(crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.cursor_pack_hover",
+                            &[
+                                ("cap_tag", &cap_tag),
+                                ("effective_line", &effective_line),
+                                (
+                                    "desc",
+                                    &crate::marketplace::min_version_warning(
+                                        entry.min_ffc_version.as_deref(),
+                                        env!("CARGO_PKG_VERSION"),
+                                    )
+                                    .map(|w| format!("\n⚠ {w}"))
+                                    .unwrap_or_default(),
+                                ),
+                                ("path", &entry_path_str),
+                            ],
                         ));
                         resp.context_menu(|ui| {
-                            if can_promote && ui.button("移至顶层").clicked() {
+                            if can_promote
+                                && ui
+                                    .button(crate::i18n::t(
+                                        self.config.language,
+                                        "appearance.move_to_top",
+                                    ))
+                                    .clicked()
+                            {
                                 move_to_top = Some(entry_path_str.clone());
                                 ui.close_menu();
                             }
-                            if ui.button("删除此光标包").clicked() {
+                            if ui
+                                .button(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.delete_pack_menu",
+                                    &[(
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.cursor",
+                                        ),
+                                    )],
+                                ))
+                                .clicked()
+                            {
                                 delete_cursor = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -376,12 +591,38 @@ impl SettingsApp {
                             let _ =
                                 apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
                             self.installed_packs = scan_packs_dir(&self.packs_dir);
-                            self.status_text = format!("已删除光标包：{del_name}");
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.deleted_pack",
+                                &[
+                                    (
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.cursor",
+                                        ),
+                                    ),
+                                    ("name", &del_name),
+                                ],
+                            );
                             self.static_sync_prompt_visible = true;
                             self.dirty = true;
                         }
                         Err(err) => {
-                            self.status_text = format!("删除光标包失败：{err}");
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.delete_pack_failed",
+                                &[
+                                    (
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.cursor",
+                                        ),
+                                    ),
+                                    ("err", &err.to_string()),
+                                ],
+                            );
                         }
                     }
                 }
@@ -389,21 +630,36 @@ impl SettingsApp {
 
             ui.add_space(8.0);
             let pack_caps = self.preview_renderer.pack_capabilities();
-            let cap_hint = format_pack_capabilities(pack_caps);
+            let cap_hint = format_pack_capabilities(self.config.language, pack_caps);
             let (native_n, ext_n) = self
                 .preview_renderer
                 .effective_cursor_counts(self.config.theme);
             let active_pack = self.preview_renderer.active_pack();
             let pack_count = 1 + self.config.active_cursor_pack_paths().len();
             let loaded_label = if pack_count > 1 {
-                format!(
-                    "当前加载：{pack_count} 个光标包（顶层：{} v{} · {cap_hint} · 原生 {native_n} · 拓展 {ext_n}）",
-                    active_pack.name, active_pack.version
+                crate::i18n::t_fmt(
+                    self.config.language,
+                    "appearance.cursor_loaded_multi",
+                    &[
+                        ("pack_count", &pack_count.to_string()),
+                        ("name", &active_pack.name),
+                        ("ver", &active_pack.version),
+                        ("cap_hint", &cap_hint),
+                        ("native_n", &native_n.to_string()),
+                        ("ext_n", &ext_n.to_string()),
+                    ],
                 )
             } else {
-                format!(
-                    "当前加载：{} v{}（{cap_hint} · 原生 {native_n} · 拓展 {ext_n}）",
-                    active_pack.name, active_pack.version
+                crate::i18n::t_fmt(
+                    self.config.language,
+                    "appearance.cursor_loaded_single",
+                    &[
+                        ("name", &active_pack.name),
+                        ("ver", &active_pack.version),
+                        ("cap_hint", &cap_hint),
+                        ("native_n", &native_n.to_string()),
+                        ("ext_n", &ext_n.to_string()),
+                    ],
                 )
             };
             ui.add(
@@ -472,12 +728,16 @@ impl SettingsApp {
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(6.0);
-            field_label(ui, "光标包能力", tokens);
+            field_label(
+                ui,
+                crate::i18n::t(self.config.language, "appearance.pack_capabilities"),
+                tokens,
+            );
             ui.add_space(4.0);
             let seed_desc = if pack_caps.supports_seed {
-                "按种子色生成深浅色阶，红色警示色保持不变"
+                crate::i18n::t(self.config.language, "appearance.seed_desc_supported")
             } else {
-                "当前光标包为固定配色，不支持动态种子色"
+                crate::i18n::t(self.config.language, "appearance.seed_desc_unsupported")
             };
             ui.add_enabled_ui(pack_caps.supports_seed, |ui| {
                 let text_max_w = (ui.available_width() - 210.0).max(120.0);
@@ -489,10 +749,13 @@ impl SettingsApp {
                             ui.set_max_width(text_max_w);
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new("光标主题色种子")
-                                        .size(13.5)
-                                        .family(semibold_family())
-                                        .color(tokens.on_surface),
+                                    egui::RichText::new(crate::i18n::t(
+                                        self.config.language,
+                                        "appearance.cursor_seed_label",
+                                    ))
+                                    .size(13.5)
+                                    .family(semibold_family())
+                                    .color(tokens.on_surface),
                                 )
                                 .wrap(),
                             );
@@ -507,7 +770,14 @@ impl SettingsApp {
                         },
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if chip_button(ui, false, "恢复默认", tokens).clicked() {
+                        if chip_button(
+                            ui,
+                            false,
+                            crate::i18n::t(self.config.language, "common.reset_default"),
+                            tokens,
+                        )
+                        .clicked()
+                        {
                             let default_seed = self.preview_renderer.pack_default_seed();
                             if self.config.cursor_seed_color != default_seed {
                                 self.config.cursor_seed_color = default_seed;
@@ -532,14 +802,17 @@ impl SettingsApp {
             {
                 ui.add_space(6.0);
                 let invert_desc = if pack_caps.supports_path_invert {
-                    "对光标包中标注了 invert 的路径按背景像素实时反色"
+                    crate::i18n::t(self.config.language, "appearance.invert_desc_supported")
                 } else {
-                    "当前光标包未声明反色路径"
+                    crate::i18n::t(self.config.language, "appearance.invert_desc_unsupported")
                 };
                 ui.add_enabled_ui(pack_caps.supports_path_invert, |ui| {
                     if md3_switch_row(
                         ui,
-                        "路径级光标反色",
+                        crate::i18n::t(
+                            self.config.language,
+                            "appearance.per_path_cursor_inversion",
+                        ),
                         invert_desc,
                         &mut self.config.invert_cursor_paths,
                         tokens,
@@ -548,7 +821,14 @@ impl SettingsApp {
                     }
                     if self.config.invert_cursor_paths {
                         ui.add_space(4.0);
-                        crate::widgets::slider_label(ui, "反色触发阈值（亮度差）", tokens);
+                        crate::widgets::slider_label(
+                            ui,
+                            crate::i18n::t(
+                                self.config.language,
+                                "appearance.invert_threshold_label",
+                            ),
+                            tokens,
+                        );
                         if ui
                             .add(egui::Slider::new(
                                 &mut self.config.invert_cursor_threshold,
@@ -559,9 +839,10 @@ impl SettingsApp {
                             self.dirty = true;
                         }
                         ui.label(
-                            egui::RichText::new(
-                                "路径原色与背景的亮度差不超过阈值时反色。255 表示始终反色。",
-                            )
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "appearance.invert_threshold_desc",
+                            ))
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                         );
@@ -572,7 +853,12 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "动效包", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "appearance.motion_packs"),
+                "",
+                tokens,
+            );
             let mut apply_preset_path: Option<std::path::PathBuf> = None;
             let top_preset_entry = self
                 .config
@@ -589,19 +875,51 @@ impl SettingsApp {
                 })
                 .and_then(|e| e.path.clone().map(|p| (p, e.preset_count)));
             ui.horizontal(|ui| {
-                field_label(ui, "动效包 (.ffmpack)", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "appearance.motion_packs_ffmpack"),
+                    tokens,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if chip_button(ui, false, "打开目录", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.open_dir"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.open_packs_folder();
                     }
-                    if chip_button(ui, false, "刷新", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.refresh"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
-                        self.status_text = format!(
-                            "已刷新动效包列表（共 {} 个外部包）",
-                            self.installed_motion_packs.len()
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.packs_refreshed",
+                            &[
+                                (
+                                    "kind",
+                                    crate::i18n::t(self.config.language, "common.pack_kind.motion"),
+                                ),
+                                ("count", &self.installed_motion_packs.len().to_string()),
+                            ],
                         );
                     }
-                    if chip_button(ui, false, "导入动效包", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "appearance.import_motion_pack"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         if let Some(selected) =
                             self.pick_file(cursor_platform::FileDialogKind::MotionPack)
                         {
@@ -620,28 +938,79 @@ impl SettingsApp {
                                             pack.min_ffc_version.as_deref(),
                                             env!("CARGO_PKG_VERSION"),
                                         ) {
-                                        format!(
-                                            "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
-                                            pack.name,
-                                            pack.motions.len()
+                                        crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "appearance.import_pack_ok_warn",
+                                            &[
+                                                (
+                                                    "kind",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.pack_kind.motion",
+                                                    ),
+                                                ),
+                                                ("name", &pack.name),
+                                                ("count", &pack.motions.len().to_string()),
+                                                (
+                                                    "unit",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.unit.motion",
+                                                    ),
+                                                ),
+                                                ("warn", &warn),
+                                            ],
                                         )
                                     } else {
-                                        format!(
-                                            "已导入并启用动效包：{}（{} 个动效）",
-                                            pack.name,
-                                            pack.motions.len()
+                                        crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "appearance.import_pack_ok",
+                                            &[
+                                                (
+                                                    "kind",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.pack_kind.motion",
+                                                    ),
+                                                ),
+                                                ("name", &pack.name),
+                                                ("count", &pack.motions.len().to_string()),
+                                                (
+                                                    "unit",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.unit.motion",
+                                                    ),
+                                                ),
+                                            ],
                                         )
                                     };
                                     self.dirty = true;
                                 }
                                 Err(err) => {
-                                    self.status_text = format!("动效包导入失败：{err}");
+                                    self.status_text = crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "appearance.import_pack_failed",
+                                        &[
+                                            (
+                                                "kind",
+                                                crate::i18n::t(
+                                                    self.config.language,
+                                                    "common.pack_kind.motion",
+                                                ),
+                                            ),
+                                            ("err", &err.to_string()),
+                                        ],
+                                    );
                                 }
                             }
                         } else {
-                            self.status_text =
-                                "已取消导入，也可直接将 .ffmpack 放入光标包目录后点击「刷新」"
-                                    .to_owned();
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.import_pack_cancelled",
+                                &[("ext", ".ffmpack")],
+                            )
+                            .to_owned();
                         }
                     }
                 });
@@ -651,9 +1020,17 @@ impl SettingsApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 let builtin_motion_selected = self.config.active_motion_pack_paths().is_empty();
-                if pack_chip_button(ui, true, "Fluctus Motion（内置底包）", PackBadgeColors::motion(self.config.theme))
-                    .on_hover_text("始终作为最底层兜底；点击可清空所有已启用的外部动效包")
-                    .clicked()
+                if pack_chip_button(
+                    ui,
+                    true,
+                    crate::i18n::t(self.config.language, "appearance.builtin_motion_pack"),
+                    PackBadgeColors::motion(self.config.theme),
+                )
+                .on_hover_text(crate::i18n::t(
+                    self.config.language,
+                    "appearance.builtin_motion_pack_hover",
+                ))
+                .clicked()
                     && !builtin_motion_selected
                 {
                     self.config.enabled_motion_packs.clear();
@@ -677,42 +1054,100 @@ impl SettingsApp {
                         .iter()
                         .any(|p| p == &entry_path_str);
                     let label = if entry.error.is_some() {
-                        format!("{}（无效）", entry.name)
+                        crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.pack_invalid",
+                            &[("name", &entry.name)],
+                        )
                     } else {
                         format!("{} v{}", entry.name, entry.version)
                     };
-                    let btn = pack_chip_button(ui, is_selected, &label, PackBadgeColors::motion(self.config.theme));
+                    let btn = pack_chip_button(
+                        ui,
+                        is_selected,
+                        &label,
+                        PackBadgeColors::motion(self.config.theme),
+                    );
                     if let Some(err) = entry.error {
-                        let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
+                        let resp = btn.on_hover_text(crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.pack_parse_error_hover",
+                            &[("err", &err)],
+                        ));
                         resp.context_menu(|ui| {
-                            if ui.button("删除此动效包").clicked() {
+                            if ui
+                                .button(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.delete_pack_menu",
+                                    &[(
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.motion",
+                                        ),
+                                    )],
+                                ))
+                                .clicked()
+                            {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
                         });
                     } else {
                         let preset_hint = if entry.preset_count > 0 {
-                            format!(" · {} 个槽位预设", entry.preset_count)
+                            crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.motion_preset_count_hint",
+                                &[("count", &entry.preset_count.to_string())],
+                            )
                         } else {
                             String::new()
                         };
-                        let resp = btn.on_hover_text(format!(
-                            "{} 个动效{preset_hint}{}\n点击启用/停用（靠后覆盖靠前）· 右键可套用预设或删除\n{entry_path_str}",
-                            entry.motion_count,
-                            crate::marketplace::min_version_warning(
-                                entry.min_ffc_version.as_deref(),
-                                env!("CARGO_PKG_VERSION"),
-                            )
-                            .map(|w| format!("\n⚠ {w}"))
-                            .unwrap_or_default()
+                        let resp = btn.on_hover_text(crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.motion_pack_hover",
+                            &[
+                                ("count", &entry.motion_count.to_string()),
+                                ("preset_hint", &preset_hint),
+                                (
+                                    "desc",
+                                    &crate::marketplace::min_version_warning(
+                                        entry.min_ffc_version.as_deref(),
+                                        env!("CARGO_PKG_VERSION"),
+                                    )
+                                    .map(|w| format!("\n⚠ {w}"))
+                                    .unwrap_or_default(),
+                                ),
+                                ("path", &entry_path_str),
+                            ],
                         ));
                         let preset_count = entry.preset_count;
                         resp.context_menu(|ui| {
-                            if preset_count > 0 && ui.button("套用此包整套预设").clicked() {
+                            if preset_count > 0
+                                && ui
+                                    .button(crate::i18n::t(
+                                        self.config.language,
+                                        "appearance.apply_pack_presets",
+                                    ))
+                                    .clicked()
+                            {
                                 apply_preset_path = Some(entry_path.clone());
                                 ui.close_menu();
                             }
-                            if ui.button("删除此动效包").clicked() {
+                            if ui
+                                .button(crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.delete_pack_menu",
+                                    &[(
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.motion",
+                                        ),
+                                    )],
+                                ))
+                                .clicked()
+                            {
                                 delete_motion = Some((entry_path.clone(), entry.name.clone()));
                                 ui.close_menu();
                             }
@@ -748,11 +1183,37 @@ impl SettingsApp {
                             let (reg, _) = load_motion_registry_paths_for_gui(&active);
                             self.motion_registry = reg;
                             self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
-                            self.status_text = format!("已删除动效包：{del_name}");
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.deleted_pack",
+                                &[
+                                    (
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.motion",
+                                        ),
+                                    ),
+                                    ("name", &del_name),
+                                ],
+                            );
                             self.dirty = true;
                         }
                         Err(err) => {
-                            self.status_text = format!("删除动效包失败：{err}");
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.delete_pack_failed",
+                                &[
+                                    (
+                                        "kind",
+                                        crate::i18n::t(
+                                            self.config.language,
+                                            "common.pack_kind.motion",
+                                        ),
+                                    ),
+                                    ("err", &err.to_string()),
+                                ],
+                            );
                         }
                     }
                 }
@@ -762,20 +1223,33 @@ impl SettingsApp {
             let mut reset_motions_clicked = false;
             ui.horizontal_wrapped(|ui| {
                 if let Some((path, preset_n)) = top_preset_entry {
-                    if chip_button(ui, false, "套用整套预设", tokens)
-                        .on_hover_text(format!(
-                            "将当前顶层动效包的 {preset_n} 个槽位预设一键绑定并开启对应开关"
-                        ))
-                        .clicked()
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "appearance.apply_all_presets"),
+                        tokens,
+                    )
+                    .on_hover_text(crate::i18n::t_fmt(
+                        self.config.language,
+                        "appearance.apply_all_presets_hover",
+                        &[("count", &preset_n.to_string())],
+                    ))
+                    .clicked()
                     {
                         apply_preset_path = Some(path);
                     }
                 }
-                if chip_button(ui, false, "还原默认动效", tokens)
-                    .on_hover_text(
-                        "清空所有动效槽位绑定与参数覆盖，并将移动/点击/手势/滚轮/寻针恢复为出厂默认（保留已安装动效包与主题设置）",
-                    )
-                    .clicked()
+                if chip_button(
+                    ui,
+                    false,
+                    crate::i18n::t(self.config.language, "appearance.reset_default_motions"),
+                    tokens,
+                )
+                .on_hover_text(crate::i18n::t(
+                    self.config.language,
+                    "appearance.reset_default_motions_hover",
+                ))
+                .clicked()
                 {
                     reset_motions_clicked = true;
                 }
@@ -789,14 +1263,19 @@ impl SettingsApp {
                         let active = self.config.active_motion_pack_paths();
                         let (reg, _) = load_motion_registry_paths_for_gui(&active);
                         self.motion_registry = reg;
-                        self.status_text = format!(
-                            "已套用「{}」的 {applied} 个槽位预设并开启对应开关",
-                            pack.name
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.applied_presets_status",
+                            &[("name", &pack.name), ("count", &applied.to_string())],
                         );
                         self.dirty = true;
                     }
                     Err(err) => {
-                        self.status_text = format!("套用动效包预设失败：{err}");
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.apply_presets_failed",
+                            &[("err", &err)],
+                        );
                     }
                 }
             }
@@ -850,8 +1329,18 @@ impl SettingsApp {
                 .unwrap_or(("Fluctus Motion", "1.0.0"));
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(format!(
-                        "当前加载：{active_motion_label} v{active_motion_ver}（移动 {move_n} · 切换 {switch_n} · 点击 {click_n} · 滚轮 {scroll_n} · 状态动画 {context_n}）"
+                    egui::RichText::new(crate::i18n::t_fmt(
+                        self.config.language,
+                        "appearance.motion_loaded_summary",
+                        &[
+                            ("name", active_motion_label),
+                            ("ver", active_motion_ver),
+                            ("move_n", &move_n.to_string()),
+                            ("switch_n", &switch_n.to_string()),
+                            ("click_n", &click_n.to_string()),
+                            ("scroll_n", &scroll_n.to_string()),
+                            ("context_n", &context_n.to_string()),
+                        ],
                     ))
                     .size(11.5)
                     .color(tokens.on_surface_variant),
@@ -862,22 +1351,62 @@ impl SettingsApp {
 
         ui.add_space(10.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "挂件包", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t(self.config.language, "appearance.attachment_packs"),
+                "",
+                tokens,
+            );
             ui.horizontal(|ui| {
-                field_label(ui, "挂件包 (.ffapack)", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "appearance.attachment_packs_ffapack"),
+                    tokens,
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if chip_button(ui, false, "打开目录", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.open_dir"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.open_packs_folder();
                     }
-                    if chip_button(ui, false, "刷新", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "common.refresh"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         self.installed_attachment_packs =
                             scan_attachment_packs_dir(&self.packs_dir);
-                        self.status_text = format!(
-                            "已刷新挂件包列表（共 {} 个外部包）",
-                            self.installed_attachment_packs.len()
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "appearance.packs_refreshed",
+                            &[
+                                (
+                                    "kind",
+                                    crate::i18n::t(
+                                        self.config.language,
+                                        "common.pack_kind.attachment",
+                                    ),
+                                ),
+                                ("count", &self.installed_attachment_packs.len().to_string()),
+                            ],
                         );
                     }
-                    if chip_button(ui, false, "导入挂件包", tokens).clicked() {
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t(self.config.language, "appearance.import_attachment_pack"),
+                        tokens,
+                    )
+                    .clicked()
+                    {
                         if let Some(selected) =
                             self.pick_file(cursor_platform::FileDialogKind::AttachmentPack)
                         {
@@ -896,28 +1425,79 @@ impl SettingsApp {
                                             pack.min_ffc_version.as_deref(),
                                             env!("CARGO_PKG_VERSION"),
                                         ) {
-                                        format!(
-                                            "已导入并启用挂件包：{}（{} 个挂件）；⚠ {warn}",
-                                            pack.name,
-                                            pack.attachments.len()
+                                        crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "appearance.import_pack_ok_warn",
+                                            &[
+                                                (
+                                                    "kind",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.pack_kind.attachment",
+                                                    ),
+                                                ),
+                                                ("name", &pack.name),
+                                                ("count", &pack.attachments.len().to_string()),
+                                                (
+                                                    "unit",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.unit.attachment",
+                                                    ),
+                                                ),
+                                                ("warn", &warn),
+                                            ],
                                         )
                                     } else {
-                                        format!(
-                                            "已导入并启用挂件包：{}（{} 个挂件）",
-                                            pack.name,
-                                            pack.attachments.len()
+                                        crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "appearance.import_pack_ok",
+                                            &[
+                                                (
+                                                    "kind",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.pack_kind.attachment",
+                                                    ),
+                                                ),
+                                                ("name", &pack.name),
+                                                ("count", &pack.attachments.len().to_string()),
+                                                (
+                                                    "unit",
+                                                    crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.unit.attachment",
+                                                    ),
+                                                ),
+                                            ],
                                         )
                                     };
                                     self.dirty = true;
                                 }
                                 Err(err) => {
-                                    self.status_text = format!("挂件包导入失败：{err}");
+                                    self.status_text = crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "appearance.import_pack_failed",
+                                        &[
+                                            (
+                                                "kind",
+                                                crate::i18n::t(
+                                                    self.config.language,
+                                                    "common.pack_kind.attachment",
+                                                ),
+                                            ),
+                                            ("err", &err.to_string()),
+                                        ],
+                                    );
                                 }
                             }
                         } else {
-                            self.status_text =
-                                "已取消导入，也可直接将 .ffapack 放入光标包目录后点击「刷新」"
-                                    .to_owned();
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.import_pack_cancelled",
+                                &[("ext", ".ffapack")],
+                            )
+                            .to_owned();
                         }
                     }
                 });
@@ -927,9 +1507,12 @@ impl SettingsApp {
             let att_packs_snapshot = self.installed_attachment_packs.clone();
             if att_packs_snapshot.is_empty() {
                 ui.label(
-                    egui::RichText::new("挂件包目录中暂无 .ffapack 文件")
-                        .size(12.0)
-                        .color(tokens.on_surface_variant),
+                    egui::RichText::new(crate::i18n::t(
+                        self.config.language,
+                        "appearance.no_attachment_packs",
+                    ))
+                    .size(12.0)
+                    .color(tokens.on_surface_variant),
                 );
             } else {
                 ui.horizontal_wrapped(|ui| {
@@ -945,7 +1528,11 @@ impl SettingsApp {
                             .iter()
                             .any(|p| p == &entry_path_str);
                         let label = if entry.error.is_some() {
-                            format!("{}（无效）", entry.name)
+                            crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.pack_invalid",
+                                &[("name", &entry.name)],
+                            )
                         } else {
                             format!("{} v{}", entry.name, entry.version)
                         };
@@ -956,26 +1543,63 @@ impl SettingsApp {
                             PackBadgeColors::attachment(self.config.theme),
                         );
                         if let Some(err) = entry.error {
-                            let resp = btn.on_hover_text(format!("解析失败：{err}\n右键可删除"));
+                            let resp = btn.on_hover_text(crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.pack_parse_error_hover",
+                                &[("err", &err)],
+                            ));
                             resp.context_menu(|ui| {
-                                if ui.button("删除此挂件包").clicked() {
+                                if ui
+                                    .button(crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "appearance.delete_pack_menu",
+                                        &[(
+                                            "kind",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "common.pack_kind.attachment",
+                                            ),
+                                        )],
+                                    ))
+                                    .clicked()
+                                {
                                     delete_att = Some((entry_path.clone(), entry.name.clone()));
                                     ui.close_menu();
                                 }
                             });
                         } else {
-                            let resp = btn.on_hover_text(format!(
-                                "{} 个挂件{}\n点击启用/停用 · 右键可删除\n{entry_path_str}",
-                                entry.attachment_count,
-                                crate::marketplace::min_version_warning(
-                                    entry.min_ffc_version.as_deref(),
-                                    env!("CARGO_PKG_VERSION"),
-                                )
-                                .map(|w| format!("\n⚠ {w}"))
-                                .unwrap_or_default()
+                            let resp = btn.on_hover_text(crate::i18n::t_fmt(
+                                self.config.language,
+                                "appearance.attachment_pack_hover",
+                                &[
+                                    ("count", &entry.attachment_count.to_string()),
+                                    (
+                                        "desc",
+                                        &crate::marketplace::min_version_warning(
+                                            entry.min_ffc_version.as_deref(),
+                                            env!("CARGO_PKG_VERSION"),
+                                        )
+                                        .map(|w| format!("\n⚠ {w}"))
+                                        .unwrap_or_default(),
+                                    ),
+                                    ("path", &entry_path_str),
+                                ],
                             ));
                             resp.context_menu(|ui| {
-                                if ui.button("删除此挂件包").clicked() {
+                                if ui
+                                    .button(crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "appearance.delete_pack_menu",
+                                        &[(
+                                            "kind",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "common.pack_kind.attachment",
+                                            ),
+                                        )],
+                                    ))
+                                    .clicked()
+                                {
                                     delete_att = Some((entry_path.clone(), entry.name.clone()));
                                     ui.close_menu();
                                 }
@@ -997,9 +1621,13 @@ impl SettingsApp {
                                     &self.config.enabled_attachment_packs,
                                 );
                                 self.attachment_packs_dirty = true;
-                                self.status_text = format!(
-                                    "已更新挂件包（当前启用 {} 个）",
-                                    self.config.enabled_attachment_packs.len()
+                                self.status_text = crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.updated_attachment_packs",
+                                    &[(
+                                        "count",
+                                        &self.config.enabled_attachment_packs.len().to_string(),
+                                    )],
                                 );
                                 self.dirty = true;
                             }
@@ -1018,11 +1646,37 @@ impl SettingsApp {
                                     &self.config.enabled_attachment_packs,
                                 );
                                 self.attachment_packs_dirty = true;
-                                self.status_text = format!("已删除挂件包：{del_name}");
+                                self.status_text = crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.deleted_pack",
+                                    &[
+                                        (
+                                            "kind",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "common.pack_kind.attachment",
+                                            ),
+                                        ),
+                                        ("name", &del_name),
+                                    ],
+                                );
                                 self.dirty = true;
                             }
                             Err(err) => {
-                                self.status_text = format!("删除挂件包失败：{err}");
+                                self.status_text = crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "appearance.delete_pack_failed",
+                                    &[
+                                        (
+                                            "kind",
+                                            crate::i18n::t(
+                                                self.config.language,
+                                                "common.pack_kind.attachment",
+                                            ),
+                                        ),
+                                        ("err", &err.to_string()),
+                                    ],
+                                );
                             }
                         }
                     }
@@ -1037,9 +1691,20 @@ impl SettingsApp {
                 .map(|p| p.attachments.len())
                 .sum();
             let summary_text = if enabled_pack_n == 0 {
-                "当前未启用外部挂件包（可在社区市场下载或导入 .ffapack）".to_owned()
+                crate::i18n::t(
+                    self.config.language,
+                    "appearance.no_attachment_packs_loaded",
+                )
+                .to_owned()
             } else {
-                format!("当前加载：{enabled_pack_n} 个挂件包（共 {loaded_att_n} 个挂件）")
+                crate::i18n::t_fmt(
+                    self.config.language,
+                    "appearance.attachment_loaded_summary",
+                    &[
+                        ("pack_count", &enabled_pack_n.to_string()),
+                        ("att_count", &loaded_att_n.to_string()),
+                    ],
+                )
             };
             ui.add(
                 egui::Label::new(
@@ -1089,16 +1754,19 @@ fn resolve_loaded_pack_config_indices(
     }
 }
 
-fn format_pack_capabilities(caps: cursor_core::PackCapabilities) -> String {
+fn format_pack_capabilities(
+    lang: cursor_core::Language,
+    caps: cursor_core::PackCapabilities,
+) -> String {
     let mut parts = Vec::new();
     if caps.supports_seed {
-        parts.push("支持种子色");
+        parts.push(crate::i18n::t(lang, "common.supports_seed"));
     }
     if caps.supports_path_invert {
-        parts.push("支持反色");
+        parts.push(crate::i18n::t(lang, "common.supports_invert"));
     }
     if parts.is_empty() {
-        "固定配色".to_owned()
+        crate::i18n::t(lang, "common.fixed_palette").to_owned()
     } else {
         parts.join(" · ")
     }

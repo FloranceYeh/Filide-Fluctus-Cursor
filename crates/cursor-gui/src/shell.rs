@@ -67,6 +67,7 @@ fn detect_resize_direction(
 }
 
 pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens) {
+    crate::i18n::set_current_lang(app.config.language);
     let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let corner_radius = if is_maximized {
         0
@@ -161,11 +162,12 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                     tokens.on_surface,
                 );
 
-                if !cfg!(target_os = "macos") {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Zero horizontal button_padding so icon buttons stay exact 28x26 pills
-                        // instead of inheriting the global 14px text-button padding.
-                        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                let lang = app.config.language;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Zero horizontal button_padding so icon buttons stay exact 28x26 pills
+                    // instead of inheriting the global 14px text-button padding.
+                    ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                    if !cfg!(target_os = "macos") {
                         let close_btn = egui::Button::new(
                             egui::RichText::new("×").size(14.5).color(tokens.on_surface),
                         )
@@ -174,7 +176,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                         .corner_radius(CornerRadius::same(13));
                         if ui
                             .add_sized(egui::vec2(28.0, 26.0), close_btn)
-                            .on_hover_text("关闭")
+                            .on_hover_text(crate::i18n::t(lang, "common.close"))
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -188,7 +190,11 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                     .stroke(Stroke::NONE)
                                     .corner_radius(CornerRadius::same(13)),
                             )
-                            .on_hover_text(if is_maximized { "还原" } else { "最大化" });
+                            .on_hover_text(if is_maximized {
+                                crate::i18n::t(lang, "shell.restore")
+                            } else {
+                                crate::i18n::t(lang, "shell.maximize")
+                            });
                         let max_c = max_resp.rect.center();
                         let icon_stroke = Stroke::new(1.3_f32, tokens.on_surface);
                         if is_maximized {
@@ -238,13 +244,31 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                         .corner_radius(CornerRadius::same(13));
                         if ui
                             .add_sized(egui::vec2(28.0, 26.0), min_btn)
-                            .on_hover_text("最小化")
+                            .on_hover_text(crate::i18n::t(lang, "shell.minimize"))
                             .clicked()
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
-                    });
-                }
+                        ui.add_space(6.0);
+                    }
+                    let lang_btn = egui::Button::new(
+                        egui::RichText::new(lang.short_label())
+                            .size(11.5)
+                            .color(tokens.on_surface),
+                    )
+                    .fill(tokens.surface_container_high)
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(13));
+                    if ui
+                        .add_sized(egui::vec2(38.0, 26.0), lang_btn)
+                        .on_hover_text(crate::i18n::t(lang, "shell.switch_language_english"))
+                        .clicked()
+                    {
+                        app.config.language = lang.toggle();
+                        app.dirty = true;
+                        ctx.request_repaint();
+                    }
+                });
             });
         });
 
@@ -312,14 +336,14 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                             .config_load_state
                                         {
                                             ConfigLoadState::PendingRetry { reason, .. } => (
-                                                "正在等待配置文件加载…",
+                                                crate::i18n::t(app.config.language, "shell.waiting_for_configuration_to_load"),
                                                 reason.clone(),
-                                                "立即重试",
+                                                crate::i18n::t(app.config.language, "shell.retry"),
                                             ),
                                             ConfigLoadState::LoadFailed { reason, .. } => (
-                                                "配置文件读取失败（已保护原文件）",
+                                                crate::i18n::t(app.config.language, "shell.failed_to_read_config_original_file_protected"),
                                                 reason.clone(),
-                                                "重新加载",
+                                                crate::i18n::t(app.config.language, "shell.reload"),
                                             ),
                                             ConfigLoadState::Ready => ("", String::new(), ""),
                                         };
@@ -378,7 +402,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                                             app.render_macos_mappings(ui, tokens);
                                             #[cfg(not(windows))]
                                             #[cfg(not(target_os = "macos"))]
-                                            ui.label("此平台尚未实现系统光标指纹映射");
+                                            ui.label(crate::i18n::t(app.config.language, "shell.system_cursor_fingerprint_mapping_is_not_impleme"));
                                         }
                                         NavPage::Performance => app.render_performance(ui, tokens),
                                     });
@@ -400,58 +424,75 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
         && app.services.capabilities().static_cursor_install
     {
         egui::Area::new(egui::Id::new("static_sync_toast"))
-                .order(egui::Order::Foreground)
-                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
-                .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(tokens.surface_container_low)
-                        .stroke(Stroke::new(1.0_f32, tokens.primary))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(12))
-                        .show(ui, |ui| {
-                            ui.set_max_width(290.0);
-                            ui.label(
-                                egui::RichText::new("同步到静态回退光标？")
-                                    .family(semibold_family())
-                                    .size(13.0)
-                                    .color(tokens.on_surface),
-                            );
-                            ui.add_space(2.0);
-                            ui.label(
-                                egui::RichText::new(
-                                    "已修改主题、光标包、种子色或光标大小，点击立即同步到静态回退光标。",
-                                )
-                                .size(11.5)
-                                .color(tokens.on_surface_variant),
-                            );
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new("立即同步")
-                                                .size(12.0)
-                                                .color(tokens.on_primary),
-                                        )
-                                        .fill(tokens.primary)
-                                        .corner_radius(CornerRadius::same(14)),
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-20.0, -20.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(tokens.surface_container_low)
+                    .stroke(Stroke::new(1.0_f32, tokens.primary))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_max_width(290.0);
+                        ui.label(
+                            egui::RichText::new(crate::i18n::t(
+                                app.config.language,
+                                "shell.sync_static_prompt_title",
+                            ))
+                            .family(semibold_family())
+                            .size(13.0)
+                            .color(tokens.on_surface),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new(crate::i18n::t(
+                                app.config.language,
+                                "shell.sync_static_prompt_desc",
+                            ))
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
+                        );
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(crate::i18n::t(
+                                            app.config.language,
+                                            "shell.sync_now",
+                                        ))
+                                        .size(12.0)
+                                        .color(tokens.on_primary),
                                     )
-                                    .clicked()
-                                {
-                                    app.config.static_sync_revision =
-                                        app.config.static_sync_revision.wrapping_add(1);
-                                    app.last_synced_static = Some(app.current_static_key());
-                                    app.static_sync_prompt_visible = false;
-                                    app.dirty = true;
-                                    app.save();
-                                    app.set_status("已同步静态回退光标");
-                                }
-                                if chip_button(ui, false, "暂不", tokens).clicked() {
-                                    app.static_sync_prompt_visible = false;
-                                }
-                            });
+                                    .fill(tokens.primary)
+                                    .corner_radius(CornerRadius::same(14)),
+                                )
+                                .clicked()
+                            {
+                                app.config.static_sync_revision =
+                                    app.config.static_sync_revision.wrapping_add(1);
+                                app.last_synced_static = Some(app.current_static_key());
+                                app.static_sync_prompt_visible = false;
+                                app.dirty = true;
+                                app.save();
+                                app.set_status(crate::i18n::t(
+                                    app.config.language,
+                                    "appearance.static_synced_status",
+                                ));
+                            }
+                            if chip_button(
+                                ui,
+                                false,
+                                crate::i18n::t(app.config.language, "shell.not_now"),
+                                tokens,
+                            )
+                            .clicked()
+                            {
+                                app.static_sync_prompt_visible = false;
+                            }
                         });
-                });
+                    });
+            });
     }
 
     // Subtle outer border on the frameless window.

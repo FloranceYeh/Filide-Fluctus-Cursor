@@ -93,11 +93,15 @@ pub fn macos_cursor_mappings_path(config_path: &std::path::Path) -> std::path::P
 
 #[cfg(target_os = "macos")]
 pub fn capture_cursor_shape() -> Result<CursorShapeSample, String> {
-    let sample =
-        macos::capture_current_sample().ok_or_else(|| "读取系统光标图像失败".to_owned())?;
+    let sample = macos::capture_current_sample().ok_or_else(|| {
+        cursor_core::i18n::t_cur("errors.platform.macos_capture_cursor_failed").to_owned()
+    })?;
     let sample = CursorShapeSample {
-        width: u16::try_from(sample.width).map_err(|_| "光标图像宽度超出限制")?,
-        height: u16::try_from(sample.height).map_err(|_| "光标图像高度超出限制")?,
+        width: u16::try_from(sample.width)
+            .map_err(|_| cursor_core::i18n::t_cur("errors.platform.macos_cursor_width_overflow"))?,
+        height: u16::try_from(sample.height).map_err(|_| {
+            cursor_core::i18n::t_cur("errors.platform.macos_cursor_height_overflow")
+        })?,
         hot_x: sample.hot_x.round().clamp(0.0, f64::from(u16::MAX)) as u16,
         hot_y: sample.hot_y.round().clamp(0.0, f64::from(u16::MAX)) as u16,
         rgba: sample.pixels,

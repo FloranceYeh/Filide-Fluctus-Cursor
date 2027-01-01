@@ -159,7 +159,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
             // Header row: title + compact legend counts + expand/collapse toggle.
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("覆盖分布")
+                    egui::RichText::new(crate::i18n::t_cur("widgets.raster.title"))
                         .size(12.0)
                         .family(semibold_family())
                         .color(tokens.on_surface),
@@ -168,8 +168,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                     let color = layer_color(r, layer.is_builtin, theme);
                     let (dot_rect, _) =
                         ui.allocate_exact_size(egui::vec2(8.0, 12.0), egui::Sense::hover());
-                    ui.painter()
-                        .circle_filled(dot_rect.center(), 3.6, color);
+                    ui.painter().circle_filled(dot_rect.center(), 3.6, color);
                     let tag_color = if !layer.is_builtin && layer.win_count == 0 {
                         warn_fg
                     } else {
@@ -184,16 +183,18 @@ pub(crate) fn show_pack_coverage_raster_inner(
                 }
                 if has_occluded_external {
                     ui.label(
-                        egui::RichText::new("· 有包已被完全覆盖")
-                            .size(11.0)
-                            .color(warn_fg),
+                        egui::RichText::new(crate::i18n::t_cur(
+                            "widgets.raster.some_fully_overridden",
+                        ))
+                        .size(11.0)
+                        .color(warn_fg),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if *expanded {
-                        "收起光栅 ↑"
+                        crate::i18n::t_cur("widgets.raster.collapse")
                     } else {
-                        "展开光栅 ↓"
+                        crate::i18n::t_cur("widgets.raster.expand")
                     };
                     let btn = egui::Button::new(
                         egui::RichText::new(label)
@@ -256,14 +257,14 @@ pub(crate) fn show_pack_coverage_raster_inner(
             painter.text(
                 Pos2::new(g1_x, top + 6.0),
                 Align2::CENTER_CENTER,
-                "原生 17",
+                crate::i18n::t_cur("widgets.raster.native_17"),
                 small_font.clone(),
                 tokens.on_surface_variant,
             );
             painter.text(
                 Pos2::new(g2_x, top + 6.0),
                 Align2::CENTER_CENTER,
-                "拓展 13",
+                crate::i18n::t_cur("widgets.raster.extended_13"),
                 small_font,
                 tokens.on_surface_variant,
             );
@@ -273,7 +274,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
             painter.text(
                 Pos2::new(rect.left() + 2.0, dot_y),
                 Align2::LEFT_CENTER,
-                "当前接管 (30)",
+                crate::i18n::t_cur("widgets.raster.active_30"),
                 label_font,
                 tokens.on_surface,
             );
@@ -324,7 +325,10 @@ pub(crate) fn show_pack_coverage_raster_inner(
                         let win_color = layer_color(win_r, win_layer.is_builtin, theme);
                         let win_y = top + first_row_offset + win_r as f32 * row_h;
                         painter.line_segment(
-                            [Pos2::new(col_xs[c], dot_y + 3.8), Pos2::new(col_xs[c], win_y)],
+                            [
+                                Pos2::new(col_xs[c], dot_y + 3.8),
+                                Pos2::new(col_xs[c], win_y),
+                            ],
                             Stroke::new(2.0_f32, win_color),
                         );
                     }
@@ -342,7 +346,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                     .enumerate()
                     .map(|(r, layer)| {
                         let prefix = if layer.is_builtin {
-                            "底包".to_owned()
+                            crate::i18n::t_cur("widgets.raster.base_pack").to_owned()
                         } else {
                             format!("#{}", r + 1)
                         };
@@ -442,7 +446,11 @@ pub(crate) fn show_pack_coverage_raster_inner(
                 if is_hov {
                     painter.circle_filled(Pos2::new(x, dot_y), 7.8, dot_color.gamma_multiply(0.22));
                 }
-                painter.circle_filled(Pos2::new(x, dot_y), if is_hov { 5.0 } else { 3.8 }, dot_color);
+                painter.circle_filled(
+                    Pos2::new(x, dot_y),
+                    if is_hov { 5.0 } else { 3.8 },
+                    dot_color,
+                );
             }
 
             // Live inspector strip below the canvas.
@@ -463,14 +471,18 @@ pub(crate) fn show_pack_coverage_raster_inner(
                             ui.label(
                                 egui::RichText::new(format!(
                                     "{} ({})",
-                                    kind.display_name_zh(),
+                                    kind.display_name_cur(),
                                     kind.id()
                                 ))
                                 .size(11.0)
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
                             );
-                            let group_text = if kind.is_extended() { "拓展" } else { "原生" };
+                            let group_text = if kind.is_extended() {
+                                crate::i18n::t_cur("widgets.raster.group_extended")
+                            } else {
+                                crate::i18n::t_cur("widgets.raster.group_native")
+                            };
                             ui.label(
                                 egui::RichText::new(format!("[{group_text}]"))
                                     .size(10.5)
@@ -495,8 +507,7 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                     egui::Sense::hover(),
                                 );
                                 if layer.defines[c] {
-                                    ui.painter()
-                                        .circle_filled(dot_rect.center(), 3.2, color);
+                                    ui.painter().circle_filled(dot_rect.center(), 3.2, color);
                                 } else {
                                     ui.painter().circle_stroke(
                                         dot_rect.center(),
@@ -505,11 +516,11 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                     );
                                 }
                                 let status = if !layer.defines[c] {
-                                    "缺失"
+                                    crate::i18n::t_cur("widgets.raster.state_missing")
                                 } else if layer.wins[c] {
-                                    "命中生效"
+                                    crate::i18n::t_cur("widgets.raster.state_active")
                                 } else {
-                                    "被覆盖"
+                                    crate::i18n::t_cur("widgets.raster.state_overridden")
                                 };
                                 ui.label(
                                     egui::RichText::new(format!("{}（{status}）", layer.name))
@@ -523,9 +534,9 @@ pub(crate) fn show_pack_coverage_raster_inner(
                             }
                         } else {
                             let hint = if *expanded {
-                                "悬停任意圆点或竖线查看命中链路 · 实线 = 生效，淡线/空心点 = 被覆盖，留空 = 兜底，单点不画横线"
+                                crate::i18n::t_cur("widgets.raster.hint_expanded")
                             } else {
-                                "悬停任意圆点查看当前接管主题 · 点击「展开光栅」查看逐层覆盖与补漏关系"
+                                crate::i18n::t_cur("widgets.raster.hint_collapsed")
                             };
                             ui.label(
                                 egui::RichText::new(hint)
@@ -559,18 +570,26 @@ pub(crate) fn show_pack_coverage_raster_inner(
                 for (r, layer) in snapshot.layers.iter().enumerate() {
                     let occluded = !layer.is_builtin && layer.win_count == 0;
                     let title = if layer.is_builtin {
-                        format!("底包 {}", layer.name)
+                        crate::i18n::t_cur_fmt(
+                            "widgets.raster.base_pack_named",
+                            &[("name", &layer.name)],
+                        )
                     } else {
                         format!("#{} {}", r + 1, layer.name)
                     };
                     let stat = if occluded {
-                        "0/30 · 完全覆盖".to_owned()
+                        crate::i18n::t_cur("widgets.raster.fully_overridden_badge").to_owned()
                     } else {
                         format!("{}/30", layer.win_count)
                     };
                     // padding(16) + border(2) + dot(8) + gap(5) + title + gap(5) + stat + buttons
                     let btns_w = if layer.extra_index.is_some() {
-                        6.0 + 18.0 + 2.0 + 18.0 + 2.0 + measure(ui, "停用", &btn_font) + 8.0
+                        6.0 + 18.0
+                            + 2.0
+                            + 18.0
+                            + 2.0
+                            + measure(ui, crate::i18n::t_cur("marketplace.disable"), &btn_font)
+                            + 8.0
                     } else {
                         0.0
                     };
@@ -629,10 +648,12 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                             egui::vec2(8.0, 12.0),
                                             egui::Sense::hover(),
                                         );
-                                        ui.painter()
-                                            .circle_filled(dot_rect.center(), 3.6, color);
+                                        ui.painter().circle_filled(dot_rect.center(), 3.6, color);
                                         let title = if layer.is_builtin {
-                                            format!("底包 {}", layer.name)
+                                            crate::i18n::t_cur_fmt(
+                                                "widgets.raster.base_pack_named",
+                                                &[("name", &layer.name)],
+                                            )
                                         } else {
                                             format!("#{} {}", r + 1, layer.name)
                                         };
@@ -643,19 +664,21 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                                 .color(tokens.on_surface),
                                         );
                                         let stat = if occluded {
-                                            "0/30 · 完全覆盖".to_owned()
+                                            crate::i18n::t_cur(
+                                                "widgets.raster.fully_overridden_badge",
+                                            )
+                                            .to_owned()
                                         } else {
                                             format!("{}/30", layer.win_count)
                                         };
                                         ui.label(
-                                            egui::RichText::new(stat)
-                                                .size(10.5)
-                                                .monospace()
-                                                .color(if occluded {
+                                            egui::RichText::new(stat).size(10.5).monospace().color(
+                                                if occluded {
                                                     warn_fg
                                                 } else {
                                                     tokens.on_surface_variant
-                                                }),
+                                                },
+                                            ),
                                         );
                                         if let Some(extra_idx) = layer.extra_index {
                                             ui.add_space(2.0);
@@ -673,21 +696,31 @@ pub(crate) fn show_pack_coverage_raster_inner(
                                                     )
                                                 };
                                             if mini(ui, "↑", r > 0)
-                                                .on_hover_text("上移（提高优先级）")
+                                                .on_hover_text(crate::i18n::t_cur(
+                                                    "widgets.raster.move_up_hover",
+                                                ))
                                                 .clicked()
                                             {
                                                 action = Some(PackRasterAction::MoveUp(extra_idx));
                                             }
                                             if mini(ui, "↓", r + 1 < external_count)
-                                                .on_hover_text("下移（降低优先级）")
+                                                .on_hover_text(crate::i18n::t_cur(
+                                                    "widgets.raster.move_down_hover",
+                                                ))
                                                 .clicked()
                                             {
                                                 action =
                                                     Some(PackRasterAction::MoveDown(extra_idx));
                                             }
-                                            if mini(ui, "停用", true)
-                                                .on_hover_text("停用此光标包")
-                                                .clicked()
+                                            if mini(
+                                                ui,
+                                                crate::i18n::t_cur("marketplace.disable"),
+                                                true,
+                                            )
+                                            .on_hover_text(crate::i18n::t_cur(
+                                                "widgets.raster.disable_pack_hover",
+                                            ))
+                                            .clicked()
                                             {
                                                 action = Some(PackRasterAction::Disable(extra_idx));
                                             }

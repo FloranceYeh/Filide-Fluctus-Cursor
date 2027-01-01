@@ -21,46 +21,62 @@ fn slot_for_tabs(
     ctx: ContextStateTab,
 ) -> (&'static str, MotionEventKind, &'static str) {
     match tab {
-        AttachmentMotionTab::Move => ("move", MotionEventKind::Move, "启用移动动画"),
+        AttachmentMotionTab::Move => ("move", MotionEventKind::Move, "common.enable_move_anim"),
         AttachmentMotionTab::Left => match sub {
             ButtonEventSubTab::DoubleClick => (
                 "double_click_left",
                 MotionEventKind::DoubleClick,
-                "启用双击动画",
+                "common.enable_double_click_anim",
             ),
             ButtonEventSubTab::LongPress => (
                 "long_press_left",
                 MotionEventKind::LongPress,
-                "启用长按动画",
+                "common.enable_long_press_anim",
             ),
-            _ => ("click_left", MotionEventKind::Click, "启用点击动画"),
+            _ => (
+                "click_left",
+                MotionEventKind::Click,
+                "common.enable_click_anim",
+            ),
         },
         AttachmentMotionTab::Right => match sub {
             ButtonEventSubTab::DoubleClick => (
                 "double_click_right",
                 MotionEventKind::DoubleClick,
-                "启用双击动画",
+                "common.enable_double_click_anim",
             ),
             ButtonEventSubTab::LongPress => (
                 "long_press_right",
                 MotionEventKind::LongPress,
-                "启用长按动画",
+                "common.enable_long_press_anim",
             ),
-            _ => ("click_right", MotionEventKind::Click, "启用点击动画"),
+            _ => (
+                "click_right",
+                MotionEventKind::Click,
+                "common.enable_click_anim",
+            ),
         },
         AttachmentMotionTab::Middle => match sub {
             ButtonEventSubTab::DoubleClick => (
                 "double_click_middle",
                 MotionEventKind::DoubleClick,
-                "启用双击动画",
+                "common.enable_double_click_anim",
             ),
             ButtonEventSubTab::LongPress => (
                 "long_press_middle",
                 MotionEventKind::LongPress,
-                "启用长按动画",
+                "common.enable_long_press_anim",
             ),
-            ButtonEventSubTab::Scroll => ("scroll", MotionEventKind::Scroll, "启用滚轮动画"),
-            _ => ("click_middle", MotionEventKind::Click, "启用点击动画"),
+            ButtonEventSubTab::Scroll => (
+                "scroll",
+                MotionEventKind::Scroll,
+                "common.enable_scroll_anim",
+            ),
+            _ => (
+                "click_middle",
+                MotionEventKind::Click,
+                "common.enable_click_anim",
+            ),
         },
         AttachmentMotionTab::Context => {
             let slot = match ctx {
@@ -70,7 +86,7 @@ fn slot_for_tabs(
                 ContextStateTab::HoverLink => "hover-link",
                 ContextStateTab::Busy => "busy",
             };
-            (slot, MotionEventKind::Context, "启用状态动画")
+            (slot, MotionEventKind::Context, "common.enable_context_anim")
         }
     }
 }
@@ -114,15 +130,25 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_attachments(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "挂件设置", tokens);
+        page_heading(
+            ui,
+            crate::i18n::t(self.config.language, "nav.attachments"),
+            tokens,
+        );
         self.ensure_default_attachment_profile();
 
         sub_tab_bar(
             ui,
             &mut self.attachment_page_tab,
             &[
-                (AttachmentPageTab::Configure, "配置"),
-                (AttachmentPageTab::Apply, "应用"),
+                (
+                    AttachmentPageTab::Configure,
+                    crate::i18n::t(self.config.language, "attachments.tab_configure"),
+                ),
+                (
+                    AttachmentPageTab::Apply,
+                    crate::i18n::t(self.config.language, "attachments.tab_apply"),
+                ),
             ],
             tokens,
         );
@@ -148,8 +174,8 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                "选择要修改的配置",
-                "在本页直接修改选中配置的内容；右键标签可删除该配置",
+                crate::i18n::t(self.config.language, "attachments.select_profile_title"),
+                crate::i18n::t(self.config.language, "attachments.select_profile_desc"),
                 tokens,
             );
             ui.horizontal_wrapped(|ui| {
@@ -163,7 +189,13 @@ impl SettingsApp {
                     if can_delete {
                         let pid = profile.id.clone();
                         resp.context_menu(|ui| {
-                            if ui.button("删除此配置").clicked() {
+                            if ui
+                                .button(crate::i18n::t(
+                                    self.config.language,
+                                    "attachments.delete_profile",
+                                ))
+                                .clicked()
+                            {
                                 delete_profile_id = Some(pid.clone());
                                 ui.close_menu();
                             }
@@ -174,7 +206,15 @@ impl SettingsApp {
                 if ui.available_size_before_wrap().x < button_size.x {
                     ui.end_row();
                 }
-                if outlined_action_button(ui, "新建配置", button_size, 14, tokens, true).clicked()
+                if outlined_action_button(
+                    ui,
+                    crate::i18n::t(self.config.language, "attachments.new_profile"),
+                    button_size,
+                    14,
+                    tokens,
+                    true,
+                )
+                .clicked()
                 {
                     let mut next_num = 1usize;
                     let id = loop {
@@ -186,7 +226,11 @@ impl SettingsApp {
                     };
                     let mut new_profile = AttachmentProfile::empty_default();
                     new_profile.id = id.clone();
-                    new_profile.name = format!("挂件配置 {next_num}");
+                    new_profile.name = crate::i18n::t_fmt(
+                        self.config.language,
+                        "attachments.new_profile_name",
+                        &[("num", &next_num.to_string())],
+                    );
                     self.config.attachment_profiles.push(new_profile);
                     self.selected_attachment_profile_id = id;
                     self.selected_attachment_entry_idx = 0;
@@ -204,20 +248,30 @@ impl SettingsApp {
             changed = true;
         }
 
+        let lang = self.config.language;
         let available_defs: Vec<(String, String, cursor_core::AttachmentMount)> = self
             .attachment_packs
             .iter()
-            .flat_map(|p| p.attachments.iter())
-            .filter(|a| a.cursor.bitmap.is_none())
-            .map(|a| (a.id.clone(), a.display_name().to_owned(), a.mount))
+            .flat_map(|p| {
+                p.attachments
+                    .iter()
+                    .filter(|a| a.cursor.bitmap.is_none())
+                    .map(move |a| {
+                        (
+                            a.id.clone(),
+                            p.localized_attachment_label(a, lang).to_owned(),
+                            a.mount,
+                        )
+                    })
+            })
             .collect();
 
         // Card 1: Mount & geometry settings (full width, no preview card)
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                "挂件位置与属性",
-                "设置锚点、偏移、旋转、定位空间与层级",
+                crate::i18n::t(self.config.language, "attachments.props_title"),
+                crate::i18n::t(self.config.language, "attachments.props_desc"),
                 tokens,
             );
             let Some(profile) = self
@@ -230,7 +284,11 @@ impl SettingsApp {
             };
 
             ui.horizontal(|ui| {
-                field_label(ui, "配置名称", tokens);
+                field_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "attachments.profile_name"),
+                    tokens,
+                );
                 if ui.text_edit_singleline(&mut profile.name).changed() {
                     changed = true;
                 }
@@ -238,8 +296,8 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "启用此配置",
-                "关闭后所有应用此配置的光标不显示挂件",
+                crate::i18n::t(self.config.language, "attachments.enable_profile"),
+                crate::i18n::t(self.config.language, "attachments.enable_profile_desc"),
                 &mut profile.enabled,
                 tokens,
             ) {
@@ -247,7 +305,11 @@ impl SettingsApp {
             }
 
             ui.add_space(8.0);
-            field_label(ui, "挂件条目", tokens);
+            field_label(
+                ui,
+                crate::i18n::t(self.config.language, "attachments.attachment_entries"),
+                tokens,
+            );
             let mut remove_entry_idx: Option<usize> = None;
             let can_remove_entry = profile.entries.len() > 1;
             ui.horizontal_wrapped(|ui| {
@@ -268,7 +330,13 @@ impl SettingsApp {
                     }
                     if can_remove_entry {
                         resp.context_menu(|ui| {
-                            if ui.button("移除此挂件").clicked() {
+                            if ui
+                                .button(crate::i18n::t(
+                                    self.config.language,
+                                    "attachments.remove_attachment",
+                                ))
+                                .clicked()
+                            {
                                 remove_entry_idx = Some(idx);
                                 ui.close_menu();
                             }
@@ -277,7 +345,11 @@ impl SettingsApp {
                 }
             });
             ui.add_space(6.0);
-            slider_label(ui, "点击挂件添加到当前配置（按挂件包分组）", tokens);
+            slider_label(
+                ui,
+                crate::i18n::t(self.config.language, "attachments.add_entry_hint"),
+                tokens,
+            );
             ui.add_space(2.0);
             for (pack_idx, pack) in self.attachment_packs.iter().enumerate() {
                 let pack_items: Vec<(usize, &str)> = pack
@@ -285,7 +357,12 @@ impl SettingsApp {
                     .iter()
                     .enumerate()
                     .filter(|(_, a)| a.cursor.bitmap.is_none())
-                    .map(|(idx, a)| (idx, a.display_name()))
+                    .map(|(idx, a)| {
+                        (
+                            idx,
+                            pack.localized_attachment_label(a, self.config.language),
+                        )
+                    })
                     .collect();
                 if pack_items.is_empty() {
                     continue;
@@ -328,8 +405,8 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "启用此条目",
-                "可单独开关配置中的某一个挂件",
+                crate::i18n::t(self.config.language, "attachments.enable_entry"),
+                crate::i18n::t(self.config.language, "attachments.enable_entry_desc"),
                 &mut entry.enabled,
                 tokens,
             ) {
@@ -337,12 +414,16 @@ impl SettingsApp {
             }
 
             ui.add_space(10.0);
-            field_label(ui, "锚点", tokens);
+            field_label(
+                ui,
+                crate::i18n::t(self.config.language, "attachments.anchor"),
+                tokens,
+            );
             ui.horizontal_wrapped(|ui| {
                 if chip_button(
                     ui,
                     matches!(entry.mount.anchor, AttachmentAnchor::Hotspot),
-                    "热点",
+                    crate::i18n::t(self.config.language, "attachments.anchor_hotspot"),
                     tokens,
                 )
                 .clicked()
@@ -353,7 +434,7 @@ impl SettingsApp {
                 if chip_button(
                     ui,
                     matches!(entry.mount.anchor, AttachmentAnchor::Center),
-                    "中心",
+                    crate::i18n::t(self.config.language, "attachments.anchor_center"),
                     tokens,
                 )
                 .clicked()
@@ -364,7 +445,7 @@ impl SettingsApp {
                 if chip_button(
                     ui,
                     matches!(entry.mount.anchor, AttachmentAnchor::Axis { .. }),
-                    "中轴",
+                    crate::i18n::t(self.config.language, "attachments.anchor_axis"),
                     tokens,
                 )
                 .clicked()
@@ -375,7 +456,11 @@ impl SettingsApp {
             });
             if let AttachmentAnchor::Axis { mut t } = entry.mount.anchor {
                 ui.horizontal(|ui| {
-                    slider_label(ui, "中轴 t", tokens);
+                    slider_label(
+                        ui,
+                        crate::i18n::t(self.config.language, "attachments.axis_t"),
+                        tokens,
+                    );
                     if ui
                         .add(egui::Slider::new(&mut t, 0.0..=1.0).fixed_decimals(2))
                         .changed()
@@ -387,9 +472,17 @@ impl SettingsApp {
             }
 
             ui.add_space(8.0);
-            field_label(ui, "位置偏移与大小", tokens);
+            field_label(
+                ui,
+                crate::i18n::t(self.config.language, "attachments.offset_scale"),
+                tokens,
+            );
             ui.horizontal(|ui| {
-                slider_label(ui, "X 偏移", tokens);
+                slider_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "attachments.offset_x"),
+                    tokens,
+                );
                 if ui
                     .add(egui::Slider::new(&mut entry.mount.offset[0], -32.0..=32.0).suffix(" u"))
                     .changed()
@@ -398,7 +491,11 @@ impl SettingsApp {
                 }
             });
             ui.horizontal(|ui| {
-                slider_label(ui, "Y 偏移", tokens);
+                slider_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "attachments.offset_y"),
+                    tokens,
+                );
                 if ui
                     .add(egui::Slider::new(&mut entry.mount.offset[1], -32.0..=32.0).suffix(" u"))
                     .changed()
@@ -407,7 +504,11 @@ impl SettingsApp {
                 }
             });
             ui.horizontal(|ui| {
-                slider_label(ui, "旋转角度", tokens);
+                slider_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "attachments.rotation"),
+                    tokens,
+                );
                 if ui
                     .add(
                         egui::Slider::new(&mut entry.mount.rotation_deg, -180.0..=180.0)
@@ -419,7 +520,11 @@ impl SettingsApp {
                 }
             });
             ui.horizontal(|ui| {
-                slider_label(ui, "大小缩放", tokens);
+                slider_label(
+                    ui,
+                    crate::i18n::t(self.config.language, "attachments.scale"),
+                    tokens,
+                );
                 if ui
                     .add(
                         egui::Slider::new(&mut entry.mount.scale, 0.25..=2.5)
@@ -433,12 +538,16 @@ impl SettingsApp {
             });
 
             ui.add_space(6.0);
-            field_label(ui, "定位空间与层级", tokens);
+            field_label(
+                ui,
+                crate::i18n::t(self.config.language, "attachments.space_layer"),
+                tokens,
+            );
             ui.horizontal_wrapped(|ui| {
                 if chip_button(
                     ui,
                     entry.mount.offset_space == AttachmentOffsetSpace::Cursor,
-                    "光标空间",
+                    crate::i18n::t(self.config.language, "attachments.space_cursor"),
                     tokens,
                 )
                 .clicked()
@@ -449,7 +558,7 @@ impl SettingsApp {
                 if chip_button(
                     ui,
                     entry.mount.offset_space == AttachmentOffsetSpace::Screen,
-                    "屏幕空间",
+                    crate::i18n::t(self.config.language, "attachments.space_screen"),
                     tokens,
                 )
                 .clicked()
@@ -460,7 +569,7 @@ impl SettingsApp {
                 if chip_button(
                     ui,
                     entry.mount.layer == AttachmentLayer::Behind,
-                    "后方",
+                    crate::i18n::t(self.config.language, "attachments.layer_behind"),
                     tokens,
                 )
                 .clicked()
@@ -471,7 +580,7 @@ impl SettingsApp {
                 if chip_button(
                     ui,
                     entry.mount.layer == AttachmentLayer::Front,
-                    "前方",
+                    crate::i18n::t(self.config.language, "attachments.layer_front"),
                     tokens,
                 )
                 .clicked()
@@ -483,8 +592,8 @@ impl SettingsApp {
             ui.add_space(4.0);
             if md3_switch_row(
                 ui,
-                "随光标一起旋转",
-                "开启后跟随主光标旋转；关闭后保持正立（适合文字角标）",
+                crate::i18n::t(self.config.language, "attachments.rotate_with_cursor"),
+                crate::i18n::t(self.config.language, "attachments.follow_rotation_desc"),
                 &mut entry.mount.follow_rotation,
                 tokens,
             ) {
@@ -498,19 +607,34 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                "挂件动效",
-                "复用主光标动效系统（切换动画统一在「应用」标签页配置）",
+                crate::i18n::t(self.config.language, "attachments.motion_title"),
+                crate::i18n::t(self.config.language, "attachments.motion_desc"),
                 tokens,
             );
             sub_tab_bar(
                 ui,
                 &mut self.attachment_motion_tab,
                 &[
-                    (AttachmentMotionTab::Move, "移动"),
-                    (AttachmentMotionTab::Left, "左键"),
-                    (AttachmentMotionTab::Right, "右键"),
-                    (AttachmentMotionTab::Middle, "中键"),
-                    (AttachmentMotionTab::Context, "状态动画"),
+                    (
+                        AttachmentMotionTab::Move,
+                        crate::i18n::t(self.config.language, "common.tab_move"),
+                    ),
+                    (
+                        AttachmentMotionTab::Left,
+                        crate::i18n::t(self.config.language, "common.tab_left"),
+                    ),
+                    (
+                        AttachmentMotionTab::Right,
+                        crate::i18n::t(self.config.language, "common.tab_right"),
+                    ),
+                    (
+                        AttachmentMotionTab::Middle,
+                        crate::i18n::t(self.config.language, "common.tab_middle"),
+                    ),
+                    (
+                        AttachmentMotionTab::Context,
+                        crate::i18n::t(self.config.language, "common.tab_context"),
+                    ),
                 ],
                 tokens,
             );
@@ -528,32 +652,75 @@ impl SettingsApp {
                         ui,
                         &mut self.attachment_context_tab,
                         &[
-                            (ContextStateTab::Idle, "闲置"),
-                            (ContextStateTab::Dragging, "拖拽"),
-                            (ContextStateTab::TextSelecting, "文本选择"),
-                            (ContextStateTab::HoverLink, "悬停链接"),
-                            (ContextStateTab::Busy, "忙碌"),
+                            (
+                                ContextStateTab::Idle,
+                                crate::i18n::t(self.config.language, "attachments.state_idle"),
+                            ),
+                            (
+                                ContextStateTab::Dragging,
+                                crate::i18n::t(self.config.language, "attachments.state_dragging"),
+                            ),
+                            (
+                                ContextStateTab::TextSelecting,
+                                crate::i18n::t(
+                                    self.config.language,
+                                    "attachments.state_text_selecting",
+                                ),
+                            ),
+                            (
+                                ContextStateTab::HoverLink,
+                                crate::i18n::t(
+                                    self.config.language,
+                                    "attachments.state_hover_link",
+                                ),
+                            ),
+                            (
+                                ContextStateTab::Busy,
+                                crate::i18n::t(self.config.language, "attachments.state_busy"),
+                            ),
                         ],
                         tokens,
                     );
                     ui.add_space(8.0);
                 }
                 _ => {
-                    let sub_items: &[(ButtonEventSubTab, &str)] =
-                        if self.attachment_motion_tab == AttachmentMotionTab::Middle {
-                            &[
-                                (ButtonEventSubTab::Click, "单击"),
-                                (ButtonEventSubTab::DoubleClick, "双击"),
-                                (ButtonEventSubTab::LongPress, "长按"),
-                                (ButtonEventSubTab::Scroll, "滚轮"),
-                            ]
-                        } else {
-                            &[
-                                (ButtonEventSubTab::Click, "单击"),
-                                (ButtonEventSubTab::DoubleClick, "双击"),
-                                (ButtonEventSubTab::LongPress, "长按"),
-                            ]
-                        };
+                    let sub_items: &[(ButtonEventSubTab, &str)] = if self.attachment_motion_tab
+                        == AttachmentMotionTab::Middle
+                    {
+                        &[
+                            (
+                                ButtonEventSubTab::Click,
+                                crate::i18n::t(self.config.language, "common.subtab_click"),
+                            ),
+                            (
+                                ButtonEventSubTab::DoubleClick,
+                                crate::i18n::t(self.config.language, "common.subtab_double_click"),
+                            ),
+                            (
+                                ButtonEventSubTab::LongPress,
+                                crate::i18n::t(self.config.language, "common.subtab_long_press"),
+                            ),
+                            (
+                                ButtonEventSubTab::Scroll,
+                                crate::i18n::t(self.config.language, "common.subtab_scroll"),
+                            ),
+                        ]
+                    } else {
+                        &[
+                            (
+                                ButtonEventSubTab::Click,
+                                crate::i18n::t(self.config.language, "common.subtab_click"),
+                            ),
+                            (
+                                ButtonEventSubTab::DoubleClick,
+                                crate::i18n::t(self.config.language, "common.subtab_double_click"),
+                            ),
+                            (
+                                ButtonEventSubTab::LongPress,
+                                crate::i18n::t(self.config.language, "common.subtab_long_press"),
+                            ),
+                        ]
+                    };
                     sub_tab_bar_compact(ui, &mut self.attachment_event_sub_tab, sub_items, tokens);
                     ui.add_space(8.0);
                 }
@@ -586,7 +753,13 @@ impl SettingsApp {
             };
 
             let mut enabled = selected_id.is_some();
-            if md3_switch_row(ui, enable_label, "", &mut enabled, tokens) {
+            if md3_switch_row(
+                ui,
+                crate::i18n::t(self.config.language, enable_label),
+                "",
+                &mut enabled,
+                tokens,
+            ) {
                 if enabled {
                     let default_id = grouped
                         .first()
@@ -695,8 +868,14 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                "选择要应用的配置",
-                "先选中一套配置，再直接点击下方标签即可启用或取消；已被其他配置占用的标签会置灰",
+                crate::i18n::t(
+                    self.config.language,
+                    "attachments.apply_select_profile_title",
+                ),
+                crate::i18n::t(
+                    self.config.language,
+                    "attachments.apply_select_profile_desc",
+                ),
                 tokens,
             );
             ui.horizontal_wrapped(|ui| {
@@ -714,8 +893,8 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                "应用到光标与指纹",
-                "点击标签直接启用/取消当前配置；已被其他配置选中的标签无法重复选择",
+                crate::i18n::t(self.config.language, "attachments.apply_targets_title"),
+                crate::i18n::t(self.config.language, "attachments.apply_targets_desc"),
                 tokens,
             );
 
@@ -785,7 +964,13 @@ impl SettingsApp {
                                         .map(|p| p.name.as_str())
                                 });
                             let occupied_by_other = other_owner_name.is_some();
-                            let hint = other_owner_name.map(|n| format!("已被「{n}」占用"));
+                            let hint = other_owner_name.map(|n| {
+                                crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "attachments.owned_by_other",
+                                    &[("name", n)],
+                                )
+                            });
                             (key.clone(), is_mine, !occupied_by_other, hint)
                         })
                         .collect()
@@ -810,7 +995,11 @@ impl SettingsApp {
                     ui,
                     &format!("att_apply_cursor_group_{source}"),
                     &items,
-                    &format!("来源：{source}"),
+                    &crate::i18n::t_fmt(
+                        self.config.language,
+                        "common.source_label",
+                        &[("source", source)],
+                    ),
                     tokens,
                 );
                 if let Some(idx) = clicked {
@@ -822,7 +1011,7 @@ impl SettingsApp {
             if fp_entries.is_empty() {
                 slider_label(
                     ui,
-                    "自定义指纹：暂无可绑定的指纹映射（请先在「指纹映射」页面添加）",
+                    crate::i18n::t(self.config.language, "attachments.no_custom_fingerprints"),
                     tokens,
                 );
             } else {
@@ -841,7 +1030,10 @@ impl SettingsApp {
                     ui,
                     "att_apply_custom_fingerprints",
                     &items,
-                    "自定义指纹（右键可解绑）",
+                    crate::i18n::t(
+                        self.config.language,
+                        "attachments.custom_fingerprints_unbind_hint",
+                    ),
                     tokens,
                 );
                 if let Some(idx) = clicked {
@@ -888,7 +1080,7 @@ impl SettingsApp {
             ui.horizontal_wrapped(|ui| {
                 if outlined_action_button(
                     ui,
-                    "全选",
+                    crate::i18n::t(self.config.language, "common.select_all"),
                     egui::vec2(72.0, 30.0),
                     15,
                     tokens,
@@ -913,7 +1105,7 @@ impl SettingsApp {
                 }
                 if outlined_action_button(
                     ui,
-                    "清空当前",
+                    crate::i18n::t(self.config.language, "common.clear_current"),
                     egui::vec2(84.0, 30.0),
                     15,
                     tokens,
@@ -946,14 +1138,17 @@ impl SettingsApp {
         md3_card(ui, tokens, |ui| {
             section_caption(
                 ui,
-                "挂件切换动画",
-                "在不同挂件配置之间切换时统一使用此过渡动画，避免两边配置冲突",
+                crate::i18n::t(self.config.language, "attachments.transition_title"),
+                crate::i18n::t(self.config.language, "attachments.transition_desc"),
                 tokens,
             );
             if md3_switch_row(
                 ui,
-                "启用挂件切换过渡",
-                "切换不同挂件配置时播放统一过渡动画",
+                crate::i18n::t(
+                    self.config.language,
+                    "attachments.enable_attachment_transitions",
+                ),
+                crate::i18n::t(self.config.language, "attachments.transition_switch_desc"),
                 &mut self.config.attachment_switch_enabled,
                 tokens,
             ) {
@@ -969,7 +1164,10 @@ impl SettingsApp {
                     "att_switch_motion_chips",
                     &switch_groups,
                     &mut selected_switch,
-                    Some("默认过渡"),
+                    Some(crate::i18n::t(
+                        self.config.language,
+                        "attachments.default_transition",
+                    )),
                     tokens,
                 ) {
                     self.config.attachment_switch_motion = selected_switch.clone();

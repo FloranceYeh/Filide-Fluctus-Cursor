@@ -124,20 +124,18 @@ pub fn show_low_integrity_warning(exe_path: &Path) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK};
 
-    let title: Vec<u16> = "Filide Fluctus Cursor — 启动完整性异常\0"
-        .encode_utf16()
-        .collect();
+    let title_str = format!(
+        "{}\0",
+        cursor_core::i18n::t_cur("errors.platform.win_low_integrity_title")
+    );
+    let title: Vec<u16> = title_str.encode_utf16().collect();
+    let path_str = exe_path.display().to_string();
     let msg = format!(
-        "检测到当前程序正以「低完整性级别（Low Integrity）」运行，无法写入配置、日志或系统光标备份，因此已停止在后台空转。
-
-         这通常是因为旧版本应用内更新器从下载目录继承了低完整性标签。
-
-         当前路径：{}
-
-         解决方法：
-         1. 从 GitHub Releases 重新下载并解压新版压缩包覆盖当前程序；
-         2. 或临时右键「以管理员身份运行」一次以完成更新修复。\0",
-        exe_path.display()
+        "{}\0",
+        cursor_core::i18n::t_cur_fmt(
+            "errors.platform.win_low_integrity_body",
+            &[("path", &path_str)],
+        )
     );
     let body: Vec<u16> = msg.encode_utf16().collect();
     // SAFETY: Both strings are valid null-terminated UTF-16 buffers.

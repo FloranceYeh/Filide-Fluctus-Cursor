@@ -7,6 +7,7 @@ pub mod config;
 pub mod context;
 pub mod coordinates;
 pub mod finder;
+pub mod i18n;
 pub mod inertia;
 pub mod motion_pack;
 pub mod move_player;
@@ -31,8 +32,8 @@ pub use attachment::{
 };
 pub use config::{
     ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig,
-    InertiaConfig, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig, ThemeVariant,
-    TransitionCenterMode, TransitionConfig, TransitionStyle,
+    InertiaConfig, Language, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig,
+    ThemeVariant, TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 pub use context::{ContextPlayer, ContextStep};
 pub use coordinates::{CoordinateScale, MotionCoordinates};

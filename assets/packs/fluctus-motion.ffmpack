@@ -8,52 +8,269 @@
       "id": "kinetic-ink",
       "name": "动感墨迹",
       "description": "随速度拉伸，加速时描边变粗，转向时改变倾斜和色相。",
-      "applies_to": ["move"],
+      "applies_to": [
+        "move"
+      ],
       "params": [
-        { "key": "amount", "type": "float", "label": "响应强度", "default": 1, "min": 0, "max": 2, "step": 0.05, "unit": "×" }
+        {
+          "key": "amount",
+          "type": "float",
+          "label": "响应强度",
+          "default": 1,
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "unit": "×"
+        }
       ],
       "channels": {
-        "scale_along": { "input": "speed", "range": [0, 1600], "keys": [[0, 1], [1, 1.16]], "amount": "amount" },
-        "stroke_scale": { "input": "acceleration", "range": [0, 48000], "keys": [[0, 1], [1, 1.32]], "amount": "amount" },
-        "shear": { "input": "angular_velocity", "range": [-900, 900], "keys": [[0, -0.12], [0.5, 0], [1, 0.12]], "amount": "amount" },
-        "hue_shift_deg": { "input": "angular_velocity", "range": [-900, 900], "keys": [[0, -65], [0.5, 0], [1, 65]], "amount": "amount" }
+        "scale_along": {
+          "input": "speed",
+          "range": [
+            0,
+            1600
+          ],
+          "keys": [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              1.16
+            ]
+          ],
+          "amount": "amount"
+        },
+        "stroke_scale": {
+          "input": "acceleration",
+          "range": [
+            0,
+            48000
+          ],
+          "keys": [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              1.32
+            ]
+          ],
+          "amount": "amount"
+        },
+        "shear": {
+          "input": "angular_velocity",
+          "range": [
+            -900,
+            900
+          ],
+          "keys": [
+            [
+              0,
+              -0.12
+            ],
+            [
+              0.5,
+              0
+            ],
+            [
+              1,
+              0.12
+            ]
+          ],
+          "amount": "amount"
+        },
+        "hue_shift_deg": {
+          "input": "angular_velocity",
+          "range": [
+            -900,
+            900
+          ],
+          "keys": [
+            [
+              0,
+              -65
+            ],
+            [
+              0.5,
+              0
+            ],
+            [
+              1,
+              65
+            ]
+          ],
+          "amount": "amount"
+        }
       }
     },
     {
       "id": "click-sparks",
       "name": "微光涟漪",
-      "applies_to": ["click"],
+      "applies_to": [
+        "click"
+      ],
       "params": [
-        { "key": "ripple", "type": "bool", "label": "扩散涟漪", "default": true },
-        { "key": "sparks", "type": "bool", "label": "微光粒子", "default": true }
+        {
+          "key": "ripple",
+          "type": "bool",
+          "label": "扩散涟漪",
+          "default": true
+        },
+        {
+          "key": "sparks",
+          "type": "bool",
+          "label": "微光粒子",
+          "default": true
+        }
       ],
       "channels": {
-        "ripple_opacity": { "when": "ripple", "keys": [[0, 0.95], [0.45, 0.6], [1, 0]] },
-        "particle_opacity": { "when": "sparks", "keys": [[0, 0], [0.22, 1], [1, 0]] }
+        "ripple_opacity": {
+          "when": "ripple",
+          "keys": [
+            [
+              0,
+              0.95
+            ],
+            [
+              0.45,
+              0.6
+            ],
+            [
+              1,
+              0
+            ]
+          ]
+        },
+        "particle_opacity": {
+          "when": "sparks",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              0.22,
+              1
+            ],
+            [
+              1,
+              0
+            ]
+          ]
+        }
       }
     },
     {
       "id": "context-breathe",
       "name": "轻柔呼吸",
-      "applies_to": ["context"],
+      "applies_to": [
+        "context"
+      ],
       "params": [
-        { "key": "period_ms", "type": "float", "label": "呼吸周期", "default": 1800, "min": 400, "max": 5000, "step": 50, "unit": " ms" }
+        {
+          "key": "period_ms",
+          "type": "float",
+          "label": "呼吸周期",
+          "default": 1800,
+          "min": 400,
+          "max": 5000,
+          "step": 50,
+          "unit": " ms"
+        }
       ],
       "channels": {
-        "scale_uniform": { "interpolation": "smoothstep", "keys": [[0, 1], [0.5, 1.08], [1, 1]] },
-        "opacity": { "interpolation": "smoothstep", "keys": [[0, 1], [0.5, 0.75], [1, 1]] }
+        "scale_uniform": {
+          "interpolation": "smoothstep",
+          "keys": [
+            [
+              0,
+              1
+            ],
+            [
+              0.5,
+              1.08
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        "opacity": {
+          "interpolation": "smoothstep",
+          "keys": [
+            [
+              0,
+              1
+            ],
+            [
+              0.5,
+              0.75
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        }
       }
     },
     {
       "id": "context-pulse",
       "name": "描边脉冲",
-      "applies_to": ["context"],
+      "applies_to": [
+        "context"
+      ],
       "params": [
-        { "key": "period_ms", "type": "float", "label": "脉冲周期", "default": 900, "min": 300, "max": 5000, "step": 50, "unit": " ms" }
+        {
+          "key": "period_ms",
+          "type": "float",
+          "label": "脉冲周期",
+          "default": 900,
+          "min": 300,
+          "max": 5000,
+          "step": 50,
+          "unit": " ms"
+        }
       ],
       "channels": {
-        "stroke_scale": { "interpolation": "smoothstep", "keys": [[0, 1], [0.4, 1.32], [1, 1]] },
-        "hue_shift_deg": { "interpolation": "smoothstep", "keys": [[0, 0], [0.4, 45], [1, 0]] }
+        "stroke_scale": {
+          "interpolation": "smoothstep",
+          "keys": [
+            [
+              0,
+              1
+            ],
+            [
+              0.4,
+              1.32
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        "hue_shift_deg": {
+          "interpolation": "smoothstep",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              0.4,
+              45
+            ],
+            [
+              1,
+              0
+            ]
+          ]
+        }
       }
     },
     {
@@ -1057,6 +1274,178 @@
       "duration_ms": 240,
       "params": {
         "amplitude": 1.0
+      }
+    }
+  },
+  "i18n": {
+    "en": {
+      "motions": {
+        "kinetic-ink": {
+          "name": "Kinetic Ink",
+          "description": "Stretches with speed, thickens stroke on acceleration, and shifts tilt and hue when turning.",
+          "params": {
+            "amount": "Response strength"
+          }
+        },
+        "click-sparks": {
+          "name": "Shimmer Ripple",
+          "params": {
+            "ripple": "Expanding ripple",
+            "sparks": "Spark particles"
+          }
+        },
+        "context-breathe": {
+          "name": "Soft Breathe",
+          "params": {
+            "period_ms": "Breathe period"
+          }
+        },
+        "context-pulse": {
+          "name": "Stroke Pulse",
+          "params": {
+            "period_ms": "Pulse period"
+          }
+        },
+        "anchored-drag": {
+          "name": "Anchored Drag",
+          "description": "Locks the hotspot while the tail trails smoothly with damped velocity.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Deform strength",
+            "response_speed": "Response speed",
+            "max_drag_px": "Max drag"
+          }
+        },
+        "elastic-bend": {
+          "name": "Elastic Bend",
+          "description": "Pronounced bend with slight velocity-driven stretch.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Deform strength",
+            "response_speed": "Response speed",
+            "max_drag_px": "Max drag"
+          }
+        },
+        "glide-tilt": {
+          "name": "Glide Tilt",
+          "description": "Subtle rigid tilt around the hotspot with light lag.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Tilt strength",
+            "response_speed": "Response speed",
+            "max_drag_px": "Max drag"
+          }
+        },
+        "follow-heading": {
+          "name": "Follow Heading",
+          "description": "Rotates around the hotspot to point along the movement direction.",
+          "params": {
+            "curve": "Easing curve",
+            "response_speed": "Turn speed",
+            "heading_hold": "Hold angle after stop"
+          }
+        },
+        "path-morph": {
+          "name": "Path Morph",
+          "description": "Uniform arc-length resampling with continuous vertex and color interpolation.",
+          "params": {
+            "curve": "Easing curve",
+            "morph_by_center": "Morph at center before sliding to hotspot"
+          }
+        },
+        "axial-squash": {
+          "name": "Axial Squash",
+          "description": "Compresses along the primary axis and widens perpendicularly on switch.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Squash strength"
+          }
+        },
+        "perp-squash": {
+          "name": "Perpendicular Squash",
+          "description": "Compresses perpendicular to the primary axis and elongates along it on switch.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Squash strength"
+          }
+        },
+        "scale-pop": {
+          "name": "Scale Pop",
+          "description": "Quickly shrinks around the visual center and pops into the new cursor.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Scale strength"
+          }
+        },
+        "primary-press": {
+          "name": "Axial Press",
+          "description": "Flattens along the primary axis with slight perpendicular width compensation.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Press strength"
+          }
+        },
+        "squeeze": {
+          "name": "Center Squeeze",
+          "description": "Uniformly contracts toward the hotspot.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Squeeze strength"
+          }
+        },
+        "secondary-wing": {
+          "name": "Wing Tuck",
+          "description": "Subtly tucks the side wing inward for non-radial cursors.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Tuck strength"
+          }
+        },
+        "rotate-tap": {
+          "name": "Rotate Tap",
+          "description": "Gently rotates clockwise around the hotspot with slight scaling.",
+          "params": {
+            "curve": "Easing curve",
+            "strength": "Tap strength"
+          }
+        },
+        "scroll-spinner": {
+          "name": "Scroll Spinner",
+          "description": "Accumulates rotation with scroll notches, supporting unwind return and unlimited turns.",
+          "params": {
+            "curve": "Easing curve",
+            "step_deg": "Degrees per notch",
+            "unlimited": "Unlimited turns",
+            "max_deg": "Max angle",
+            "invert": "Invert direction",
+            "auto_return": "Auto return",
+            "unwind_turns": "Unwind turns in reverse"
+          }
+        },
+        "magnify-focus": {
+          "name": "Magnify Focus",
+          "description": "Temporarily enlarges the cursor when shaken rapidly back and forth.",
+          "params": {
+            "max_scale": "Max scale",
+            "sensitivity": "Trigger sensitivity"
+          }
+        },
+        "double-tap-pulse": {
+          "name": "Double-Tap Pulse",
+          "description": "Triggers a snappy double elastic pulse on double-click.",
+          "params": {
+            "amplitude": "Pulse amplitude",
+            "curve": "Easing curve"
+          }
+        },
+        "long-press-charge": {
+          "name": "Long-Press Charge",
+          "description": "Gently compresses to charge after the hold threshold, supporting hold or single-shot.",
+          "params": {
+            "amplitude": "Charge amplitude",
+            "curve": "Easing curve"
+          }
+        }
       }
     }
   }

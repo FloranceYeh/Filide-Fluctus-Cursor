@@ -279,16 +279,16 @@ pub(crate) fn primary_action_button(
 }
 
 pub(crate) fn cursor_kind_label(kind: CursorKind) -> &'static str {
-    kind.display_name_zh()
+    kind.display_name_cur()
 }
 
 pub(crate) fn curve_label(curve: MotionCurve) -> &'static str {
     match curve {
-        MotionCurve::Linear => "线性 Linear",
-        MotionCurve::EaseOutCubic => "柔缓减速 EaseOut",
-        MotionCurve::EaseInOutQuad => "平滑过渡 EaseInOut",
-        MotionCurve::SpringSnappy => "清脆弹簧 Spring",
-        MotionCurve::SpringBouncy => "Q 弹过冲 Bouncy",
+        MotionCurve::Linear => crate::i18n::t_cur("widgets.curve_linear"),
+        MotionCurve::EaseOutCubic => crate::i18n::t_cur("widgets.curve_ease_out"),
+        MotionCurve::EaseInOutQuad => crate::i18n::t_cur("widgets.curve_ease_in_out"),
+        MotionCurve::SpringSnappy => crate::i18n::t_cur("widgets.curve_spring_snappy"),
+        MotionCurve::SpringBouncy => crate::i18n::t_cur("widgets.curve_spring_bouncy"),
     }
 }
 
@@ -330,20 +330,24 @@ pub(crate) fn hotkey_row(
             },
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if chip_button(ui, false, "默认", tokens).clicked() && value != default_value {
+            if chip_button(ui, false, crate::i18n::t_cur("widgets.default"), tokens).clicked()
+                && value != default_value
+            {
                 *value = default_value.to_owned();
                 *recording = None;
                 *dirty = true;
             }
-            if chip_button(ui, false, "清除", tokens).clicked() && !value.is_empty() {
+            if chip_button(ui, false, crate::i18n::t_cur("widgets.clear"), tokens).clicked()
+                && !value.is_empty()
+            {
                 value.clear();
                 *recording = None;
                 *dirty = true;
             }
             let btn_label = if is_recording {
-                "请按键…".to_owned()
+                crate::i18n::t_cur("widgets.press_key").to_owned()
             } else if value.trim().is_empty() {
-                "未设置".to_owned()
+                crate::i18n::t_cur("widgets.not_set").to_owned()
             } else {
                 display_hotkey(value)
             };
@@ -554,7 +558,10 @@ pub(crate) fn cursor_kind_selector(
                             egui::RichText::new(format!("  {}", cursor_kind_label(kind)))
                                 .color(color),
                         )
-                        .on_hover_text(format!("来源：{source_name}"))
+                        .on_hover_text(crate::i18n::t_cur_fmt(
+                            "common.source_label",
+                            &[("source", source_name)],
+                        ))
                         .clicked()
                         && !selected
                     {
@@ -565,7 +572,10 @@ pub(crate) fn cursor_kind_selector(
             }
         })
         .response
-        .on_hover_text(format!("来源：{current_source}"));
+        .on_hover_text(crate::i18n::t_cur_fmt(
+            "common.source_label",
+            &[("source", current_source)],
+        ));
     changed
 }
 
@@ -656,7 +666,13 @@ pub(crate) fn button_anim_card(
         };
         let motion_bindings = &mut config.motion_bindings;
         let mut enabled = *action != ButtonAction::None;
-        if md3_switch_row(ui, "启用点击动画", "", &mut enabled, tokens) {
+        if md3_switch_row(
+            ui,
+            crate::i18n::t_cur("common.enable_click_anim"),
+            "",
+            &mut enabled,
+            tokens,
+        ) {
             *action = if enabled {
                 default_action
             } else {
@@ -710,9 +726,16 @@ pub(crate) fn button_anim_card(
             changed |= render_motion_params(ui, slot_key, motion, config, tokens);
             return;
         }
-        changed |= curve_field(ui, "响应曲线", slot_key, curve, tokens, curve_preview);
+        changed |= curve_field(
+            ui,
+            crate::i18n::t_cur("widgets.response_curve"),
+            slot_key,
+            curve,
+            tokens,
+            curve_preview,
+        );
         ui.add_space(6.0);
-        field_label(ui, "强度", tokens);
+        field_label(ui, crate::i18n::t_cur("widgets.intensity"), tokens);
         changed |= ui
             .add(egui::Slider::new(strength, 0.0..=2.0).suffix("×"))
             .changed();
@@ -749,11 +772,7 @@ pub(crate) fn render_grouped_motion_chips(
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let label = if m.name.trim().is_empty() {
-                    m.id.as_str()
-                } else {
-                    m.name.as_str()
-                };
+                let label = localized_motion_name(m);
                 (i, label)
             })
             .collect();
@@ -853,6 +872,7 @@ pub(crate) fn render_motion_params(
         changed |= render_param_schema_row(
             ui,
             &format!("{slot}_{}_{}", motion.id, param.key),
+            motion,
             param,
             entry,
             enabled,
@@ -877,9 +897,14 @@ pub(crate) fn render_motion_params(
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_enabled_ui(has_overrides, |ui| {
-                    if chip_button(ui, false, "恢复默认", tokens)
-                        .on_hover_text("仅重置当前动效的参数")
-                        .clicked()
+                    if chip_button(
+                        ui,
+                        false,
+                        crate::i18n::t_cur("common.reset_default"),
+                        tokens,
+                    )
+                    .on_hover_text(crate::i18n::t_cur("widgets.reset_motion_params_hover"))
+                    .clicked()
                     {
                         reset_clicked = true;
                     }
@@ -899,14 +924,20 @@ pub(crate) fn render_motion_params(
     changed
 }
 
+pub(crate) fn localized_motion_name(motion: &cursor_core::MotionDef) -> &str {
+    motion.localized_name(cursor_core::i18n::current_lang())
+}
+
 pub(crate) fn render_param_schema_row(
     ui: &mut egui::Ui,
     id_salt: &str,
+    motion: &cursor_core::MotionDef,
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
     tokens: Md3Tokens,
 ) -> bool {
+    let label = motion.localized_param_label(schema, cursor_core::i18n::current_lang());
     let mut changed = false;
     ui.add_enabled_ui(enabled, |ui| match (&schema.kind, value) {
         (
@@ -919,7 +950,7 @@ pub(crate) fn render_param_schema_row(
             },
             cursor_core::ParamValue::Float(v),
         ) => {
-            field_label(ui, &schema.label, tokens);
+            field_label(ui, label, tokens);
             let mut slider = egui::Slider::new(v, *min..=*max);
             if let Some(s) = step {
                 slider = slider.step_by(*s as f64);
@@ -932,12 +963,12 @@ pub(crate) fn render_param_schema_row(
             }
         }
         (cursor_core::ParamKind::Bool { .. }, cursor_core::ParamValue::Bool(b)) => {
-            if md3_switch_row(ui, &schema.label, "", b, tokens) {
+            if md3_switch_row(ui, label, "", b, tokens) {
                 changed = true;
             }
         }
         (cursor_core::ParamKind::Enum { options, .. }, cursor_core::ParamValue::Enum(selected)) => {
-            field_label(ui, &schema.label, tokens);
+            field_label(ui, label, tokens);
             let current_label = options
                 .iter()
                 .find(|o| o.value == *selected)
@@ -957,7 +988,7 @@ pub(crate) fn render_param_schema_row(
                 });
         }
         (cursor_core::ParamKind::Curve { .. }, cursor_core::ParamValue::Curve(curve)) => {
-            changed |= curve_field(ui, &schema.label, id_salt, curve, tokens, curve_preview);
+            changed |= curve_field(ui, label, id_salt, curve, tokens, curve_preview);
         }
         _ => {}
     });
@@ -977,7 +1008,7 @@ pub(crate) fn dashed_collapsible_chip_box<T: Copy + PartialEq>(
         id_salt,
         items,
         selected,
-        &format!("来源：{source_label}"),
+        &crate::i18n::t_cur_fmt("common.source_label", &[("source", source_label)]),
         tokens,
     )
 }
@@ -1134,7 +1165,10 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
 
     // Pass 2: if overflowing and collapsed, pack items into strictly 2 rows leaving room on row 2 for the toggle button.
     let visible_count = if overflows && !expanded {
-        let toggle_sample = format!("+ 展开 ({})", items.len());
+        let toggle_sample = crate::i18n::t_cur_fmt(
+            "widgets.expand_count",
+            &[("count", &items.len().to_string())],
+        );
         let toggle_w = measure_chip(ui, &toggle_sample) + 6.0;
         let mut r = 0usize;
         let mut rx = 0.0_f32;
@@ -1192,9 +1226,15 @@ pub(crate) fn dashed_collapsible_multi_chip_box(
                 }
                 if overflows {
                     let toggle_text = if expanded {
-                        "− 收起".to_owned()
+                        crate::i18n::t_cur("widgets.collapse").to_owned()
                     } else {
-                        format!("+ 展开 ({})", items.len().saturating_sub(visible_count))
+                        crate::i18n::t_cur_fmt(
+                            "widgets.expand_count",
+                            &[(
+                                "count",
+                                &items.len().saturating_sub(visible_count).to_string(),
+                            )],
+                        )
                     };
                     let toggle_resp = ui.add(
                         egui::Button::new(

@@ -8,6 +8,15 @@ use crate::{CursorKind, CursorRig, ThemeVariant};
 
 /// Native self-contained vector cursor pack format (`*.ffcpack`).
 /// Both the built-in Filide Cursor template and user-imported packs share this exact schema.
+/// Optional per-language localized metadata at the top level of a `.ffcpack`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CursorPackI18n {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CursorPack {
     #[serde(default = "default_schema_version")]
@@ -25,6 +34,20 @@ pub struct CursorPack {
     pub palette: PackPalette,
     #[serde(default)]
     pub cursors: PackThemes,
+    /// Optional per-language localized pack name and description.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub i18n: std::collections::BTreeMap<String, CursorPackI18n>,
+}
+
+impl CursorPack {
+    /// Returns the localized pack name for `lang`, falling back to `self.name`.
+    pub fn localized_name(&self, lang: crate::Language) -> &str {
+        self.i18n
+            .get(lang.code())
+            .and_then(|e| e.name.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.name)
+    }
 }
 
 fn default_schema_version() -> u32 {
@@ -585,7 +608,9 @@ pub enum PackCmd {
 impl CursorPack {
     pub fn validate(&self) -> Result<(), String> {
         if !self.canvas_size.is_finite() || self.canvas_size <= 0.0 {
-            return Err("invalid canvas_size: must be positive and finite".to_owned());
+            return Err(
+                crate::i18n::t_cur("errors.validation.pack.invalid_canvas_size").to_owned(),
+            );
         }
         for (theme_name, map) in [("light", &self.cursors.light), ("dark", &self.cursors.dark)] {
             for (kind, cursor) in map {
@@ -596,7 +621,10 @@ impl CursorPack {
                         .enumerate()
                         .any(|(i, a)| !a.valid(i, cursor.shapes.len()) || cursor.bitmap.is_some())
                 {
-                    return Err(format!("invalid rig_anchors for {theme_name}.{kind:?}"));
+                    return Err(crate::i18n::t_cur_fmt(
+                        "errors.validation.pack.invalid_rig_anchors",
+                        &[("theme", theme_name), ("kind", &format!("{kind:?}"))],
+                    ));
                 }
                 if !cursor.hotspot[0].is_finite() || !cursor.hotspot[1].is_finite() {
                     return Err(format!(

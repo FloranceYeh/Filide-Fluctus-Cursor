@@ -135,7 +135,11 @@ impl SettingsApp {
             .preview_renderer
             .render_frame(frame.kind, &frame.transform)
         {
-            self.status_text = format!("预览渲染失败：{err}");
+            self.status_text = crate::i18n::t_fmt(
+                self.config.language,
+                "widgets.preview.render_failed",
+                &[("err", &err.to_string())],
+            );
             return;
         }
         let mut color_image = egui::ColorImage::from_rgba_premultiplied(

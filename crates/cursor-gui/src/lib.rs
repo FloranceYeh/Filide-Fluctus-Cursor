@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 mod font_fetch;
+mod i18n;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_mappings;
@@ -225,23 +226,23 @@ impl ContextStateTab {
         }
     }
 
-    const fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
-            Self::Idle => "静止",
-            Self::Dragging => "拖动",
-            Self::TextSelecting => "选择文本",
-            Self::HoverLink => "悬停链接",
-            Self::Busy => "忙碌等待",
+            Self::Idle => crate::i18n::t_cur("context_state.idle"),
+            Self::Dragging => crate::i18n::t_cur("context_state.dragging"),
+            Self::TextSelecting => crate::i18n::t_cur("context_state.text_selecting"),
+            Self::HoverLink => crate::i18n::t_cur("context_state.hover_link"),
+            Self::Busy => crate::i18n::t_cur("context_state.busy"),
         }
     }
 
-    const fn trigger_desc(self) -> &'static str {
+    fn trigger_desc(self) -> &'static str {
         match self {
-            Self::Idle => "鼠标静止达到休眠阈值时持续播放",
-            Self::Dragging => "抓取光标或按住按键拖动超过阈值时持续播放",
-            Self::TextSelecting => "在文本光标下按住左键拖动时持续播放",
-            Self::HoverLink => "悬停在链接手形光标且未按键时持续播放",
-            Self::Busy => "系统处于等待或后台处理光标时持续播放",
+            Self::Idle => crate::i18n::t_cur("context_state.idle_desc"),
+            Self::Dragging => crate::i18n::t_cur("context_state.dragging_desc"),
+            Self::TextSelecting => crate::i18n::t_cur("context_state.text_selecting_desc"),
+            Self::HoverLink => crate::i18n::t_cur("context_state.hover_link_desc"),
+            Self::Busy => crate::i18n::t_cur("context_state.busy_desc"),
         }
     }
 
@@ -291,7 +292,7 @@ pub(crate) enum ConfigLoadState {
 fn classify_config_load_error(err: &ConfigStoreError) -> (ConfigLoadState, String) {
     let now = Instant::now();
     if err.is_transient_contention() {
-        let reason = format!("配置文件正被占用，正在自动重试加载：{err}");
+        let reason = crate::i18n::t_cur_fmt("app.config_busy_retry", &[("err", &err.to_string())]);
         (
             ConfigLoadState::PendingRetry {
                 reason: reason.clone(),
@@ -302,11 +303,12 @@ fn classify_config_load_error(err: &ConfigStoreError) -> (ConfigLoadState, Strin
     } else {
         let reason = match err {
             ConfigStoreError::Json(jerr) => {
-                format!("配置文件格式损坏（已暂停保存以保护原文件）：{jerr}")
+                crate::i18n::t_cur_fmt("app.config_corrupt_paused", &[("err", &jerr.to_string())])
             }
-            ConfigStoreError::Io(ierr) => {
-                format!("读取配置文件失败（已暂停保存以保护原文件）：{ierr}")
-            }
+            ConfigStoreError::Io(ierr) => crate::i18n::t_cur_fmt(
+                "app.config_read_failed_paused",
+                &[("err", &ierr.to_string())],
+            ),
         };
         (
             ConfigLoadState::LoadFailed {
@@ -418,7 +420,8 @@ impl SettingsApp {
         match self.services.pick_file(kind) {
             Ok(path) => path,
             Err(err) => {
-                self.status_text = format!("文件选择失败：{err}");
+                self.status_text =
+                    crate::i18n::t_cur_fmt("app.file_picker_failed", &[("err", &err.to_string())]);
                 None
             }
         }
@@ -426,7 +429,8 @@ impl SettingsApp {
 
     fn open_packs_folder(&mut self) {
         if let Err(err) = self.services.open_folder(&self.packs_dir) {
-            self.status_text = format!("打开目录失败：{err}");
+            self.status_text =
+                crate::i18n::t_cur_fmt("app.open_dir_failed", &[("err", &err.to_string())]);
         }
     }
 
@@ -454,7 +458,8 @@ impl SettingsApp {
         let base_dir = font_fetch::app_fonts_dir();
         let (tx, rx) = std::sync::mpsc::channel();
         self.font_downloading = Some(variant);
-        self.status_text = format!("正在下载 FilideFont {}…", variant.label());
+        self.status_text =
+            crate::i18n::t_cur_fmt("app.font_downloading", &[("label", variant.label())]);
         std::thread::spawn(move || {
             let res = font_fetch::download_and_install_variant(&*services, &base_dir, variant);
             let _ = tx.send(res);
@@ -473,7 +478,7 @@ impl SettingsApp {
             font_fetch::write_active_variant_in(&base_dir, None);
             cursor_render::signal_text::clear_external_fonts();
             md3_theme::install_filide_font(ctx);
-            self.status_text = "已切换为内置 FilideFont 基础版".to_owned();
+            self.status_text = crate::i18n::t_cur("app.font_switched_builtin").to_owned();
             ctx.request_repaint();
             return;
         }
@@ -481,7 +486,8 @@ impl SettingsApp {
             font_fetch::write_active_variant_in(&base_dir, Some(variant));
             cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
             md3_theme::install_filide_font(ctx);
-            self.status_text = format!("已切换为 FilideFont {}", variant.label());
+            self.status_text =
+                crate::i18n::t_cur_fmt("app.font_switched", &[("label", variant.label())]);
             ctx.request_repaint();
             return;
         }
@@ -518,7 +524,8 @@ impl SettingsApp {
             md3_theme::install_filide_font(ctx);
             ctx.request_repaint();
         }
-        self.status_text = format!("已删除 FilideFont {}", variant.label());
+        self.status_text =
+            crate::i18n::t_cur_fmt("app.font_deleted", &[("label", variant.label())]);
     }
 
     fn poll_font_download(&mut self, ctx: &egui::Context) {
@@ -532,10 +539,10 @@ impl SettingsApp {
                     Some(fonts.semibold),
                 );
                 md3_theme::install_filide_font(ctx);
-                self.status_text = format!(
-                    "已下载并启用 FilideFont {}（{}）",
-                    fonts.variant.label(),
-                    fonts.install_dir.display()
+                let install_dir = fonts.install_dir.display().to_string();
+                self.status_text = crate::i18n::t_cur_fmt(
+                    "app.font_downloaded_enabled",
+                    &[("label", fonts.variant.label()), ("size", &install_dir)],
                 );
                 self.font_fetch_rx = None;
                 self.font_downloading = None;
@@ -543,7 +550,8 @@ impl SettingsApp {
             }
             Ok(Err(err)) => {
                 eprintln!("[font_fetch] background download skipped/failed: {err}");
-                self.status_text = format!("字体下载失败：{err}");
+                self.status_text =
+                    crate::i18n::t_cur_fmt("app.font_download_failed", &[("err", &err)]);
                 self.font_fetch_rx = None;
                 self.font_downloading = None;
             }
@@ -575,12 +583,17 @@ impl SettingsApp {
     ) -> Result<Self, RenderError> {
         let (config, last_config_sig, config_load_state, mut status_text) =
             match load_config_with_signature(&config_path) {
-                Ok((cfg, sig)) => (cfg, sig, ConfigLoadState::Ready, "已就绪".to_owned()),
+                Ok((cfg, sig)) => (
+                    cfg,
+                    sig,
+                    ConfigLoadState::Ready,
+                    crate::i18n::t_cur("app.ready").to_owned(),
+                ),
                 Err(err) if err.is_not_found() => (
                     Config::default(),
                     None,
                     ConfigLoadState::Ready,
-                    "已就绪".to_owned(),
+                    crate::i18n::t_cur("app.ready").to_owned(),
                 ),
                 Err(err) => {
                     let (state, reason) = classify_config_load_error(&err);
@@ -796,7 +809,7 @@ impl SettingsApp {
                 self.last_config_sig = locked_sig;
                 self.last_config_poll = Instant::now();
                 self.apply_synced_external_config_inner(disk_cfg, true);
-                self.set_status("已恢复加载配置文件");
+                self.set_status(crate::i18n::t_cur("app.config_recovered"));
             }
             Err(err) if err.is_not_found() => {
                 self.config_load_state = ConfigLoadState::Ready;
@@ -805,7 +818,7 @@ impl SettingsApp {
                 self.pending_window_size = None;
                 self.last_config_sig = None;
                 self.last_config_poll = Instant::now();
-                self.set_status("已就绪");
+                self.set_status(crate::i18n::t_cur("app.ready"));
             }
             Err(err) => {
                 let (state, reason) = classify_config_load_error(&err);
@@ -983,7 +996,10 @@ impl SettingsApp {
                 true
             }
             Err(err) => {
-                self.set_status(format!("保存窗口尺寸失败，稍后重试: {err}"));
+                self.set_status(crate::i18n::t_cur_fmt(
+                    "app.save_window_size_failed",
+                    &[("err", &err.to_string())],
+                ));
                 false
             }
         }
@@ -991,7 +1007,7 @@ impl SettingsApp {
 
     fn import_and_activate_pack(&mut self, source: &Path) {
         if !self.is_config_ready() {
-            self.set_status("配置文件尚未加载完成，暂无法导入光标包");
+            self.set_status(crate::i18n::t_cur("app.config_not_ready_import"));
             return;
         }
         match import_pack_file(source, &self.packs_dir) {
@@ -1010,9 +1026,15 @@ impl SettingsApp {
                         .as_deref(),
                     env!("CARGO_PKG_VERSION"),
                 ) {
-                    format!("已导入并启用：{name} v{version}；⚠ {warn}")
+                    crate::i18n::t_cur_fmt(
+                        "app.import_enabled_cursor_warn",
+                        &[("name", &name), ("version", &version), ("warn", &warn)],
+                    )
                 } else {
-                    format!("已导入并启用：{name} v{version}")
+                    crate::i18n::t_cur_fmt(
+                        "app.import_enabled_cursor",
+                        &[("name", &name), ("version", &version)],
+                    )
                 };
                 self.set_status(msg);
                 // The destination may replace an already active pack at the same path,
@@ -1021,7 +1043,10 @@ impl SettingsApp {
                 self.dirty = true;
             }
             Err(err) => {
-                self.set_status(format!("导入失败：{err}"));
+                self.set_status(crate::i18n::t_cur_fmt(
+                    "app.import_failed",
+                    &[("err", &err)],
+                ));
             }
         }
     }
@@ -1058,7 +1083,7 @@ impl SettingsApp {
                 kind,
                 pack_name: None,
                 pack_version: None,
-                error: Some("找不到该文件，可能已被移动或删除。".to_owned()),
+                error: Some(crate::i18n::t_cur("app.import_file_missing").to_owned()),
             }
         } else if is_ffmpack {
             match MotionPack::from_file(&source) {
@@ -1076,7 +1101,10 @@ impl SettingsApp {
                     kind: PendingPackKind::Motion,
                     pack_name: None,
                     pack_version: None,
-                    error: Some(format!("动效包格式校验失败：{err}")),
+                    error: Some(crate::i18n::t_cur_fmt(
+                        "app.import_motion_invalid",
+                        &[("err", &err)],
+                    )),
                 },
             }
         } else if is_ffapack {
@@ -1095,7 +1123,10 @@ impl SettingsApp {
                     kind: PendingPackKind::Attachment,
                     pack_name: None,
                     pack_version: None,
-                    error: Some(format!("挂件包格式校验失败：{err}")),
+                    error: Some(crate::i18n::t_cur_fmt(
+                        "app.import_attachment_invalid",
+                        &[("err", &err)],
+                    )),
                 },
             }
         } else if !is_ffcpack {
@@ -1105,7 +1136,7 @@ impl SettingsApp {
                 kind: PendingPackKind::Cursor,
                 pack_name: None,
                 pack_version: None,
-                error: Some("文件扩展名不是 .ffcpack、.ffmpack 或 .ffapack，无法导入。".to_owned()),
+                error: Some(crate::i18n::t_cur("app.import_unsupported_ext").to_owned()),
             }
         } else {
             match cursor_core::CursorPack::from_file(&source) {
@@ -1123,7 +1154,10 @@ impl SettingsApp {
                     kind: PendingPackKind::Cursor,
                     pack_name: None,
                     pack_version: None,
-                    error: Some(format!("光标包格式校验失败：{err}")),
+                    error: Some(crate::i18n::t_cur_fmt(
+                        "app.import_cursor_invalid",
+                        &[("err", &err)],
+                    )),
                 },
             }
         };
@@ -1236,12 +1270,12 @@ impl SettingsApp {
                         6.0_f32,
                     ));
                     let title = painter.layout_no_wrap(
-                        "松开以导入资源包".to_owned(),
+                        crate::i18n::t_cur("app.drop_to_import").to_owned(),
                         egui::FontId::new(18.0, semibold_family()),
                         tokens.primary,
                     );
                     let sub = painter.layout_no_wrap(
-                        "支持 .ffcpack 光标包、.ffmpack 动效包 与 .ffapack 挂件包".to_owned(),
+                        crate::i18n::t_cur("app.drop_supported_formats").to_owned(),
                         egui::FontId::proportional(13.0),
                         tokens.on_surface_variant,
                     );
@@ -1295,12 +1329,12 @@ impl SettingsApp {
                     .show(ui, |ui| {
                         ui.set_width(modal_w);
                         let title = match (pending.kind, pending.error.is_some()) {
-                            (PendingPackKind::Motion, true) => "无法导入动效包",
-                            (PendingPackKind::Motion, false) => "导入动效包",
-                            (PendingPackKind::Attachment, true) => "无法导入挂件包",
-                            (PendingPackKind::Attachment, false) => "导入挂件包",
-                            (PendingPackKind::Cursor, true) => "无法导入光标包",
-                            (PendingPackKind::Cursor, false) => "导入光标包",
+                            (PendingPackKind::Motion, true) => crate::i18n::t_cur("app.import_title_motion_err"),
+                            (PendingPackKind::Motion, false) => crate::i18n::t_cur("app.import_title_motion"),
+                            (PendingPackKind::Attachment, true) => crate::i18n::t_cur("app.import_title_attachment_err"),
+                            (PendingPackKind::Attachment, false) => crate::i18n::t_cur("app.import_title_attachment"),
+                            (PendingPackKind::Cursor, true) => crate::i18n::t_cur("app.import_title_cursor_err"),
+                            (PendingPackKind::Cursor, false) => crate::i18n::t_cur("app.import_title_cursor"),
                         };
                         ui.label(
                             egui::RichText::new(title)
@@ -1312,7 +1346,7 @@ impl SettingsApp {
 
                         if let Some(err) = &pending.error {
                             ui.label(
-                                egui::RichText::new(format!("文件：{}", pending.file_name))
+                                egui::RichText::new(crate::i18n::t_cur_fmt("app.import_file_label", &[("name", &pending.file_name)]))
                                     .size(13.0)
                                     .color(tokens.on_surface),
                             );
@@ -1331,15 +1365,13 @@ impl SettingsApp {
                                 .map(|v| format!(" v{v}"))
                                 .unwrap_or_default();
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "是否导入并启用「{display_name}{version_suffix}」？"
-                                ))
+                                egui::RichText::new(crate::i18n::t_cur_fmt("app.import_confirm_prompt", &[("name", display_name), ("version_suffix", &version_suffix)]))
                                 .size(13.5)
                                 .color(tokens.on_surface),
                             );
                             ui.add_space(6.0);
                             ui.label(
-                                egui::RichText::new(format!("文件名：{}", pending.file_name))
+                                egui::RichText::new(crate::i18n::t_cur_fmt("app.import_filename_label", &[("name", &pending.file_name)]))
                                     .size(12.0)
                                     .color(tokens.on_surface_variant),
                             );
@@ -1355,7 +1387,7 @@ impl SettingsApp {
                                             .add_enabled(
                                                 self.is_config_ready(),
                                                 egui::Button::new(
-                                                    egui::RichText::new("确认导入")
+                                                    egui::RichText::new(crate::i18n::t_cur("app.import_confirm_btn"))
                                                         .size(13.0)
                                                         .color(tokens.on_primary),
                                                 )
@@ -1393,25 +1425,15 @@ impl SettingsApp {
                                                                 env!("CARGO_PKG_VERSION"),
                                                             )
                                                         {
-                                                            format!(
-                                                                "已导入并启用动效包：{}（{} 个动效）；⚠ {warn}",
-                                                                pack.name,
-                                                                pack.motions.len()
-                                                            )
+                                                            crate::i18n::t_cur_fmt("app.import_enabled_motion_warn", &[("name", &pack.name), ("count", &pack.motions.len().to_string()), ("warn", &warn)])
                                                         } else {
-                                                            format!(
-                                                                "已导入并启用动效包：{}（{} 个动效）",
-                                                                pack.name,
-                                                                pack.motions.len()
-                                                            )
+                                                            crate::i18n::t_cur_fmt("app.import_enabled_motion", &[("name", &pack.name), ("count", &pack.motions.len().to_string())])
                                                         };
                                                         self.set_status(msg);
                                                         self.dirty = true;
                                                     }
                                                     Err(err) => {
-                                                        self.set_status(format!(
-                                                            "动效包导入失败：{err}"
-                                                        ));
+                                                        self.set_status(crate::i18n::t_cur_fmt("app.import_motion_failed", &[("err", &err)]));
                                                     }
                                                 }
                                             }
@@ -1444,25 +1466,15 @@ impl SettingsApp {
                                                                 env!("CARGO_PKG_VERSION"),
                                                             )
                                                         {
-                                                            format!(
-                                                                "已导入并启用挂件包：{}（{} 个挂件）；⚠ {warn}",
-                                                                pack.name,
-                                                                pack.attachments.len()
-                                                            )
+                                                            crate::i18n::t_cur_fmt("app.import_enabled_attachment_warn", &[("name", &pack.name), ("count", &pack.attachments.len().to_string()), ("warn", &warn)])
                                                         } else {
-                                                            format!(
-                                                                "已导入并启用挂件包：{}（{} 个挂件）",
-                                                                pack.name,
-                                                                pack.attachments.len()
-                                                            )
+                                                            crate::i18n::t_cur_fmt("app.import_enabled_attachment", &[("name", &pack.name), ("count", &pack.attachments.len().to_string())])
                                                         };
                                                         self.set_status(msg);
                                                         self.dirty = true;
                                                     }
                                                     Err(err) => {
-                                                        self.set_status(format!(
-                                                            "挂件包导入失败：{err}"
-                                                        ));
+                                                        self.set_status(crate::i18n::t_cur_fmt("app.import_attachment_failed", &[("err", &err)]));
                                                     }
                                                 }
                                             }
@@ -1475,9 +1487,9 @@ impl SettingsApp {
                                     }
 
                                     let cancel_label = if pending.error.is_some() {
-                                        "关闭"
+                                        crate::i18n::t_cur("common.close")
                                     } else {
-                                        "取消"
+                                        crate::i18n::t_cur("common.cancel")
                                     };
                                     if ui
                                         .add(
@@ -1496,9 +1508,9 @@ impl SettingsApp {
                                         self.pending_import = None;
                                         if pending.error.is_none() {
                                             self.status_text = match pending.kind {
-                                                PendingPackKind::Motion => "已取消导入动效包",
-                                                PendingPackKind::Attachment => "已取消导入挂件包",
-                                                PendingPackKind::Cursor => "已取消导入光标包",
+                                                PendingPackKind::Motion => crate::i18n::t_cur("app.import_cancelled_motion"),
+                                                PendingPackKind::Attachment => crate::i18n::t_cur("app.import_cancelled_attachment"),
+                                                PendingPackKind::Cursor => crate::i18n::t_cur("app.import_cancelled_cursor"),
                                             }
                                             .to_owned();
                                         }
@@ -1544,9 +1556,9 @@ impl SettingsApp {
                         let open_gui = self.config.hotkeys.open_gui.trim().to_owned();
                         let has_hotkey = !open_gui.is_empty();
                         let title = if has_hotkey {
-                            "确认隐藏托盘图标？"
+                            crate::i18n::t_cur("app.hide_tray_title_with_hotkey")
                         } else {
-                            "建议先设置打开设置快捷键"
+                            crate::i18n::t_cur("app.hide_tray_title_no_hotkey")
                         };
                         ui.label(
                             egui::RichText::new(title)
@@ -1556,12 +1568,12 @@ impl SettingsApp {
                         );
                         ui.add_space(10.0);
                         let body = if has_hotkey {
-                            format!(
-                                "隐藏系统托盘 / 菜单栏图标后，动态光标仍会在后台运行。建议牢记当前「打开设置界面」快捷键 {open_gui}，或启动时传入 --gui 参数重新打开设置。"
+                            crate::i18n::t_cur_fmt(
+                                "app.hide_tray_body_with_hotkey",
+                                &[("hotkey", &open_gui)],
                             )
                         } else {
-                            "你尚未设置「打开设置界面 (GUI)」全局快捷键。隐藏系统托盘 / 菜单栏图标后，建议先设置一个快捷键以便随时一键打开设置界面（也可通过传入 --gui 参数启动）。"
-                                .to_owned()
+                            crate::i18n::t_cur("app.hide_tray_body_no_hotkey").to_owned()
                         };
                         ui.add(
                             egui::Label::new(
@@ -1577,9 +1589,9 @@ impl SettingsApp {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     let confirm_label = if has_hotkey {
-                                        "确认隐藏"
+                                        crate::i18n::t_cur("app.hide_tray_confirm")
                                     } else {
-                                        "仍要隐藏"
+                                        crate::i18n::t_cur("app.hide_tray_confirm_anyway")
                                     };
                                     if ui
                                         .add(
@@ -1599,20 +1611,23 @@ impl SettingsApp {
                                         self.dirty = true;
                                         self.hide_tray_alert_open = false;
                                         self.status_text = if has_hotkey {
-                                            format!(
-                                                "已隐藏托盘图标，可按 {open_gui} 一键打开设置"
+                                            crate::i18n::t_cur_fmt(
+                                                "app.hide_tray_done_with_hotkey",
+                                                &[("hotkey", &open_gui)],
                                             )
                                         } else {
-                                            "已隐藏托盘图标，建议在上方设置「打开设置界面」快捷键"
+                                            crate::i18n::t_cur("app.hide_tray_done_no_hotkey")
                                                 .to_owned()
                                         };
                                     }
                                     if ui
                                         .add(
                                             egui::Button::new(
-                                                egui::RichText::new("取消")
-                                                    .size(13.0)
-                                                    .color(tokens.on_surface),
+                                                egui::RichText::new(crate::i18n::t_cur(
+                                                    "common.cancel",
+                                                ))
+                                                .size(13.0)
+                                                .color(tokens.on_surface),
                                             )
                                             .fill(tokens.surface_container_high)
                                             .stroke(Stroke::new(1.0_f32, tokens.outline_variant))
@@ -1653,7 +1668,7 @@ impl SettingsApp {
 
     fn persist_merged_config_with_hook(&mut self, after_lock_release: impl FnOnce()) -> Result<()> {
         if !self.is_config_ready() {
-            anyhow::bail!("配置文件尚未加载完成，已阻止写入以保护磁盘配置");
+            anyhow::bail!("{}", crate::i18n::t_cur("app.config_not_ready_write"));
         }
         let base = self.last_saved_config.clone();
         let local = self.config.clone();
@@ -1676,7 +1691,7 @@ impl SettingsApp {
         self.dirty = true;
         self.save();
         if !self.dirty {
-            self.set_status("已还原所有动效绑定、参数与开关为默认设置");
+            self.set_status(crate::i18n::t_cur("app.reset_motion_done"));
         }
     }
 
@@ -1701,7 +1716,7 @@ impl SettingsApp {
         self.dirty = true;
         self.save();
         if !self.dirty {
-            self.set_status("已恢复全部设置为出厂默认");
+            self.set_status(crate::i18n::t_cur("app.reset_all_done"));
         }
     }
 
@@ -1711,13 +1726,16 @@ impl SettingsApp {
                 self.preview_scene
                     .configure(&self.config, &self.motion_registry);
                 if !self.status_updated_this_frame {
-                    self.status_text = "已自动保存并热重载".to_owned();
+                    self.status_text = crate::i18n::t_cur("app.autosaved").to_owned();
                 }
             }
             Err(err) => {
                 self.config_save_retry_after =
                     Some(Instant::now() + std::time::Duration::from_millis(800));
-                self.set_status(format!("保存失败，稍后重试: {err}"));
+                self.set_status(crate::i18n::t_cur_fmt(
+                    "app.save_failed_retry",
+                    &[("err", &err.to_string())],
+                ));
             }
         }
     }
@@ -1726,7 +1744,10 @@ impl SettingsApp {
         if let Err(err) = self.persist_merged_config() {
             self.config_save_retry_after =
                 Some(Instant::now() + std::time::Duration::from_millis(800));
-            self.set_status(format!("保存设置失败，稍后重试: {err}"));
+            self.set_status(crate::i18n::t_cur_fmt(
+                "app.save_settings_failed_retry",
+                &[("err", &err.to_string())],
+            ));
         }
     }
 
@@ -1772,16 +1793,29 @@ impl SettingsApp {
             );
             ui.add_space(14.0);
 
+            let lang = self.config.language;
             let items = [
-                (NavPage::Preview, "光标预览"),
-                (NavPage::Appearance, "主题与拓展"),
-                (NavPage::Marketplace, "社区市场"),
-                (NavPage::Motion, "移动动画"),
-                (NavPage::Buttons, "事件动画"),
-                (NavPage::Attachments, "挂件设置"),
-                (NavPage::Fingerprints, "指纹映射"),
-                (NavPage::Performance, "辅助与性能"),
-                (NavPage::Playground, "关于"),
+                (NavPage::Preview, crate::i18n::t(lang, "nav.preview")),
+                (NavPage::Appearance, crate::i18n::t(lang, "nav.theme_packs")),
+                (
+                    NavPage::Marketplace,
+                    crate::i18n::t(lang, "nav.marketplace"),
+                ),
+                (NavPage::Motion, crate::i18n::t(lang, "nav.motion")),
+                (NavPage::Buttons, crate::i18n::t(lang, "nav.events")),
+                (
+                    NavPage::Attachments,
+                    crate::i18n::t(lang, "nav.attachments"),
+                ),
+                (
+                    NavPage::Fingerprints,
+                    crate::i18n::t(lang, "nav.fingerprints"),
+                ),
+                (
+                    NavPage::Performance,
+                    crate::i18n::t(lang, "nav.performance"),
+                ),
+                (NavPage::Playground, crate::i18n::t(lang, "nav.about")),
             ];
             for (page, label) in items {
                 if page == NavPage::Fingerprints
@@ -1831,7 +1865,7 @@ impl SettingsApp {
     }
 
     fn render_preview(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "光标预览与切换动画", tokens);
+        page_heading(ui, crate::i18n::t_cur("preview.heading"), tokens);
 
         md3_card(ui, tokens, |ui| {
             ui.horizontal(|ui| {
@@ -1839,19 +1873,21 @@ impl SettingsApp {
 
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
-                    field_label(ui, "点击切换测试形态", tokens);
+                    field_label(
+                        ui,
+                        crate::i18n::t_cur("preview.click_to_switch_kind"),
+                        tokens,
+                    );
                     ui.label(
-                        egui::RichText::new(
-                            "在预览框内点击左、中、右键，按住左键拖动或滚动滚轮来测试动效",
-                        )
-                        .size(11.5)
-                        .color(tokens.on_surface_variant),
+                        egui::RichText::new(crate::i18n::t_cur("preview.interaction_hint"))
+                            .size(11.5)
+                            .color(tokens.on_surface_variant),
                     );
                     ui.add_space(4.0);
                     md3_switch_row(
                         ui,
-                        "显示热点标记",
-                        "在光标作用点叠加十字准星便于校准",
+                        crate::i18n::t_cur("preview.show_hotspot"),
+                        crate::i18n::t_cur("preview.show_hotspot_desc"),
                         &mut self.show_hotspot,
                         tokens,
                     );
@@ -1888,10 +1924,15 @@ impl SettingsApp {
 
         ui.add_space(8.0);
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "切换动画", "", tokens);
+            section_caption(
+                ui,
+                crate::i18n::t_cur("preview.transition_section"),
+                "",
+                tokens,
+            );
             if md3_switch_row(
                 ui,
-                "启用光标切换动画",
+                crate::i18n::t_cur("preview.enable_transition"),
                 "",
                 &mut self.config.transition.enabled,
                 tokens,
@@ -1908,7 +1949,7 @@ impl SettingsApp {
             }
 
             ui.add_space(8.0);
-            field_label(ui, "切换动画种类", tokens);
+            field_label(ui, crate::i18n::t_cur("preview.transition_style"), tokens);
             let tr_groups = group_motions_by_source(&self.motion_registry, MotionEventKind::Switch);
             let mut tr_selected_id = self
                 .config
@@ -1923,7 +1964,7 @@ impl SettingsApp {
                 let items: Vec<(usize, &str)> = motions
                     .iter()
                     .enumerate()
-                    .map(|(i, m)| (i, m.name.as_str()))
+                    .map(|(i, m)| (i, crate::widgets::localized_motion_name(m)))
                     .collect();
                 let selected_idx = tr_selected_id
                     .as_deref()
@@ -1952,7 +1993,7 @@ impl SettingsApp {
             let mut cfg = self.config.transition.clone();
             self.dirty |= curve_field(
                 ui,
-                "切换响应曲线",
+                crate::i18n::t_cur("preview.transition_curve"),
                 "transition_curve",
                 &mut self.config.transition.curve,
                 tokens,
@@ -1966,7 +2007,7 @@ impl SettingsApp {
                 },
             );
             ui.add_space(6.0);
-            field_label(ui, "形变过渡时长 (ms)", tokens);
+            field_label(ui, crate::i18n::t_cur("preview.morph_duration_ms"), tokens);
             if ui
                 .add(
                     egui::Slider::new(
@@ -1980,33 +2021,46 @@ impl SettingsApp {
                 self.dirty = true;
             }
             ui.add_space(6.0);
-            field_label(ui, "切换中心位置", tokens);
+            field_label(ui, crate::i18n::t_cur("preview.center_mode"), tokens);
             let previous_mode = self.config.transition.center_mode;
             sub_tab_bar_compact(
                 ui,
                 &mut self.config.transition.center_mode,
                 &[
-                    (TransitionCenterMode::Hotspot, "热点固定"),
-                    (TransitionCenterMode::Synchronized, "同步移动中心"),
-                    (TransitionCenterMode::AfterMorph, "形变后归位"),
+                    (
+                        TransitionCenterMode::Hotspot,
+                        crate::i18n::t_cur("preview.center_hotspot"),
+                    ),
+                    (
+                        TransitionCenterMode::Synchronized,
+                        crate::i18n::t_cur("preview.center_synchronized"),
+                    ),
+                    (
+                        TransitionCenterMode::AfterMorph,
+                        crate::i18n::t_cur("preview.center_after_morph"),
+                    ),
                 ],
                 tokens,
             );
             self.dirty |= self.config.transition.center_mode != previous_mode;
             let description = match self.config.transition.center_mode {
-                TransitionCenterMode::Hotspot => "保持热点对齐鼠标位置，完成光标形变",
+                TransitionCenterMode::Hotspot => crate::i18n::t_cur("preview.center_hotspot_desc"),
                 TransitionCenterMode::Synchronized => {
-                    "围绕视觉中心形变，同时将中心平滑移动到目标位置"
+                    crate::i18n::t_cur("preview.center_synchronized_desc")
                 }
                 TransitionCenterMode::AfterMorph => {
-                    "先在原光标的视觉中心完成形变，再将新光标的热点滑到鼠标位置"
+                    crate::i18n::t_cur("preview.center_after_morph_desc")
                 }
             };
             slider_label(ui, description, tokens);
             if self.config.transition.center_mode == TransitionCenterMode::AfterMorph {
                 ui.add_space(6.0);
-                field_label(ui, "热点归位时长 (ms)", tokens);
-                slider_label(ui, "0 表示立即归位", tokens);
+                field_label(ui, crate::i18n::t_cur("preview.hotspot_return_ms"), tokens);
+                slider_label(
+                    ui,
+                    crate::i18n::t_cur("preview.hotspot_return_zero_hint"),
+                    tokens,
+                );
                 self.dirty |= ui
                     .add(
                         egui::Slider::new(
@@ -2018,7 +2072,14 @@ impl SettingsApp {
                     .changed();
                 let total = self.config.transition.shape_duration_ms()
                     + self.config.transition.return_duration_ms();
-                slider_label(ui, &format!("切换总时长 {total} ms"), tokens);
+                slider_label(
+                    ui,
+                    &crate::i18n::t_cur_fmt(
+                        "preview.total_duration_ms",
+                        &[("total", &total.to_string())],
+                    ),
+                    tokens,
+                );
             }
         });
     }
@@ -2059,7 +2120,7 @@ impl eframe::App for SettingsApp {
                         self.mac_capture_mode = Some(MacCaptureMode::Countdown {
                             deadline: Instant::now(),
                         });
-                        self.status_text = "正在采集当前系统光标…".to_owned();
+                        self.status_text = crate::i18n::t_cur("app.capturing_cursor").to_owned();
                     }
                 }
                 Some(SettingsCommand::Close) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -2122,7 +2183,10 @@ impl eframe::App for SettingsApp {
                 }
             }
             if let Err(err) = self.updater.request_daemon_exit() {
-                let message = format!("无法通知主程序退出，更新已中止：{err}");
+                let message = crate::i18n::t_cur_fmt(
+                    "app.update_quit_notify_failed",
+                    &[("err", &err.to_string())],
+                );
                 self.set_status(message.clone());
                 self.updater.status = updater::UpdateStatus::Error {
                     message,
@@ -2164,7 +2228,10 @@ impl eframe::App for SettingsApp {
                         .and_then(|m| m.modified().ok());
                 }
                 Err(err) => {
-                    self.set_status(format!("指纹配置保存失败，稍后重试：{err}"));
+                    self.set_status(crate::i18n::t_cur_fmt(
+                        "app.save_fingerprint_failed_retry",
+                        &[("err", &err.to_string())],
+                    ));
                     self.fp_save_retry_after =
                         Some(Instant::now() + std::time::Duration::from_millis(800));
                 }
@@ -2175,10 +2242,13 @@ impl eframe::App for SettingsApp {
             match self.mac_mappings.save(&self.mac_mappings_path) {
                 Ok(()) => {
                     self.mac_mappings_dirty = false;
-                    self.set_status("macOS 光标映射已保存，运行时会自动热加载");
+                    self.set_status(crate::i18n::t_cur("app.macos_mappings_saved"));
                 }
                 Err(err) => {
-                    self.set_status(format!("macOS 光标映射保存失败：{err}"));
+                    self.set_status(crate::i18n::t_cur_fmt(
+                        "app.macos_mappings_save_failed",
+                        &[("err", &err.to_string())],
+                    ));
                     self.mac_mappings_dirty = false;
                 }
             }

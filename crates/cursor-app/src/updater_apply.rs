@@ -381,7 +381,7 @@ pub(crate) fn run_apply_update(args: ApplyUpdateArgs) -> Result<()> {
             tracing::warn!(%err, tray_pid, "failed to restart KDE tray after Arch update");
             append_post_update_notice(
                 &cursor_platform::AppPaths::discover().cache_dir,
-                "旧托盘未在超时内退出，请手动重启托盘",
+                cursor_core::i18n::t_cur("errors.updater.old_tray_exit_timeout"),
             );
         }
     }

@@ -40,11 +40,11 @@ impl FontVariant {
         }
     }
 
-    pub(crate) const fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Basic => "基础版",
-            Self::Sc => "SC 版",
-            Self::CjkSc => "CJK SC 版",
+            Self::Basic => crate::i18n::t_cur("common.font_variant.basic"),
+            Self::Sc => crate::i18n::t_cur("common.font_variant.sc"),
+            Self::CjkSc => crate::i18n::t_cur("common.font_variant.cjk_sc"),
         }
     }
 
@@ -96,10 +96,13 @@ pub(crate) struct DownloadedFonts {
 
 pub(crate) fn validate_font_download_url(url: &str) -> Result<(), String> {
     if !url.starts_with(FONT_RELEASE_URL_PREFIX) {
-        return Err(format!("不允许从非官方字体地址下载：{url}"));
+        return Err(crate::i18n::t_cur_fmt(
+            "errors.font.disallowed_url",
+            &[("url", url)],
+        ));
     }
     if url.contains("..") || url.contains('\\') || url.chars().any(char::is_whitespace) {
-        return Err("字体下载地址格式无效".to_owned());
+        return Err(crate::i18n::t_cur("errors.font.invalid_url").to_owned());
     }
     Ok(())
 }
@@ -161,15 +164,16 @@ pub(crate) fn load_variant_bytes_in(
 
 pub(crate) fn delete_variant_in(base_dir: &Path, variant: FontVariant) -> Result<(), String> {
     if variant.is_builtin() {
-        return Err("基础版字体为内置字体，无法删除".to_owned());
+        return Err(crate::i18n::t_cur("errors.font.cannot_delete_builtin").to_owned());
     }
     let dir = variant_dir_in(base_dir, variant);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|err| {
-            format!(
-                "删除{}字体失败（{}）：{err}",
-                variant.label(),
-                dir.display()
+            let path = dir.display().to_string();
+            let err_s = err.to_string();
+            crate::i18n::t_cur_fmt(
+                "errors.font.delete_failed",
+                &[("label", variant.label()), ("path", &path), ("err", &err_s)],
             )
         })?;
     }
@@ -202,18 +206,37 @@ fn pick_matching_entry<'a>(
 }
 
 fn write_file_atomic(dir: &Path, filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir)
-        .map_err(|err| format!("创建字体目录失败（{}）：{err}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|err| {
+        let path = dir.display().to_string();
+        let err_s = err.to_string();
+        crate::i18n::t_cur_fmt(
+            "errors.font.create_dir_failed",
+            &[("path", &path), ("err", &err_s)],
+        )
+    })?;
     let target = dir.join(filename);
     let tmp = dir.join(format!("{filename}.tmp"));
-    std::fs::write(&tmp, bytes)
-        .map_err(|err| format!("写入临时字体文件失败（{}）：{err}", tmp.display()))?;
+    std::fs::write(&tmp, bytes).map_err(|err| {
+        let path = tmp.display().to_string();
+        let err_s = err.to_string();
+        crate::i18n::t_cur_fmt(
+            "errors.font.write_tmp_failed",
+            &[("path", &path), ("err", &err_s)],
+        )
+    })?;
     if target.exists() {
         let _ = std::fs::remove_file(&target);
     }
     std::fs::rename(&tmp, &target).map_err(|err| {
         let _ = std::fs::remove_file(&tmp);
-        format!("保存字体文件失败（{}）：{err}", target.display())
+        {
+            let path = target.display().to_string();
+            let err_s = err.to_string();
+            crate::i18n::t_cur_fmt(
+                "errors.font.save_failed",
+                &[("path", &path), ("err", &err_s)],
+            )
+        }
     })?;
     Ok(target)
 }
@@ -227,9 +250,19 @@ pub(crate) fn extract_and_install_variant(
 ) -> Result<DownloadedFonts, String> {
     let entries = zip_extract::parse_zip_central_directory(zip_bytes)?;
     let (reg_entry, reg_name) = pick_matching_entry(&entries, variant.regular_candidates())
-        .ok_or_else(|| format!("字体压缩包中未找到{} Regular TTF 文件", variant.label()))?;
+        .ok_or_else(|| {
+            crate::i18n::t_cur_fmt(
+                "errors.font.missing_regular_ttf",
+                &[("label", variant.label())],
+            )
+        })?;
     let (semi_entry, semi_name) = pick_matching_entry(&entries, variant.semibold_candidates())
-        .ok_or_else(|| format!("字体压缩包中未找到{} SemiBold TTF 文件", variant.label()))?;
+        .ok_or_else(|| {
+            crate::i18n::t_cur_fmt(
+                "errors.font.missing_semibold_ttf",
+                &[("label", variant.label())],
+            )
+        })?;
 
     let regular = zip_extract::extract_zip_entry(zip_bytes, reg_entry, MAX_FONT_FILE_BYTES)?;
     let semibold = zip_extract::extract_zip_entry(zip_bytes, semi_entry, MAX_FONT_FILE_BYTES)?;
@@ -260,7 +293,7 @@ pub(crate) fn download_and_install_variant(
         .http_get_bytes(&url, MAX_FONT_ARCHIVE_BYTES)
         .map_err(|err| err.to_string())?;
     if zip_bytes.is_empty() {
-        return Err("下载的字体压缩包为空".to_owned());
+        return Err(crate::i18n::t_cur("errors.font.empty_archive").to_owned());
     }
     extract_and_install_variant(&zip_bytes, base_dir, variant)
 }

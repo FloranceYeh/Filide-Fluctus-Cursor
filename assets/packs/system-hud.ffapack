@@ -891,5 +891,29 @@
         }
       }
     }
-  ]
+  ],
+  "i18n": {
+    "en": {
+      "attachments": {
+        "analog_clock": {
+          "label": "Mini Clock"
+        },
+        "digital_clock": {
+          "label": "Digital Clock"
+        },
+        "ime_badge": {
+          "label": "IME Indicator"
+        },
+        "battery_hud": {
+          "label": "Battery Status"
+        },
+        "perf_cpu": {
+          "label": "CPU Usage"
+        },
+        "perf_mem": {
+          "label": "Memory Usage"
+        }
+      }
+    }
+  }
 }

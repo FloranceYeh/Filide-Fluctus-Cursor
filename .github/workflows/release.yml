@@ -188,7 +188,7 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Extract release notes from CHANGELOG.zh-CN.md (fallback CHANGELOG.md)
+      - name: Extract bilingual release notes from CHANGELOG.zh-CN.md and CHANGELOG.md
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -197,24 +197,33 @@ jobs:
           $version = "${{ needs.version.outputs.version }}"
           $escaped = [regex]::Escape($version)
           $pattern = "(?ms)^## \[$escaped\][^\r\n]*\r?\n(.*?)(?=^## \[|\Z)"
-          $sourceFile = $null
-          $notes = $null
-          foreach ($candidate in @("CHANGELOG.zh-CN.md", "CHANGELOG.md")) {
-            if (Test-Path $candidate) {
-              $content = Get-Content $candidate -Raw -Encoding utf8
-              if ($content -match $pattern) {
-                $sourceFile = $candidate
-                $notes = $Matches[1].Trim()
-                break
-              }
+          $zhNotes = $null
+          $enNotes = $null
+          if (Test-Path "CHANGELOG.zh-CN.md") {
+            $zhContent = Get-Content "CHANGELOG.zh-CN.md" -Raw -Encoding utf8
+            if ($zhContent -match $pattern) {
+              $zhNotes = $Matches[1].Trim()
             }
           }
-          if ($null -ne $notes) {
+          if (Test-Path "CHANGELOG.md") {
+            $enContent = Get-Content "CHANGELOG.md" -Raw -Encoding utf8
+            if ($enContent -match $pattern) {
+              $enNotes = $Matches[1].Trim()
+            }
+          }
+          if ($null -ne $zhNotes -or $null -ne $enNotes) {
             $currentTag = "${{ needs.version.outputs.tag }}"
             $prevTag = git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1
             $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
             $logins = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             $fallbackNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            $excludedLogins = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            [void]$excludedLogins.Add("github-actions[bot]")
+            [void]$excludedLogins.Add("github-actions")
+            function Is-ExcludedAuthor([string]$name) {
+              if ([string]::IsNullOrWhiteSpace($name)) { return $true }
+              return $excludedLogins.Contains($name.Trim())
+            }
             try {
               $headers = @{
                 Accept = "application/vnd.github+json"
@@ -229,7 +238,7 @@ jobs:
                 $resp = Invoke-RestMethod -Uri $apiUrl -Headers $headers -Method Get
                 foreach ($c in @($resp.commits)) {
                   if ($c.parents -and $c.parents.Count -gt 1) { continue }
-                  if ($c.author -and $c.author.login) {
+                  if ($c.author -and $c.author.login -and -not (Is-ExcludedAuthor $c.author.login)) {
                     [void]$logins.Add($c.author.login)
                   }
                 }
@@ -243,8 +252,11 @@ jobs:
               $aName = $parts[0].Trim()
               $aEmail = if ($parts.Count -gt 1) { $parts[1].Trim() } else { "" }
               if ($aEmail -match '^(?:\d+\+)?([^@\s]+)@users\.noreply\.github\.com$') {
-                [void]$logins.Add($Matches[1])
-              } elseif (-not [string]::IsNullOrWhiteSpace($aName) -and -not $logins.Contains($aName)) {
+                $noreplyLogin = $Matches[1]
+                if (-not (Is-ExcludedAuthor $noreplyLogin)) {
+                  [void]$logins.Add($noreplyLogin)
+                }
+              } elseif (-not (Is-ExcludedAuthor $aName) -and -not $logins.Contains($aName)) {
                 [void]$fallbackNames.Add($aName)
               }
             }
@@ -255,14 +267,31 @@ jobs:
                 $contributors += $n
               }
             }
-            if ($contributors.Count -gt 0) {
-              $contribLines = ($contributors | ForEach-Object { "- $_" }) -join "`n"
-              $notes = "$notes`n`n## 贡献者`n`n$contribLines"
-              Write-Host "Added $($contributors.Count) contributor(s) from $range"
+            $contribLines = if ($contributors.Count -gt 0) {
+              ($contributors | ForEach-Object { "- $_" }) -join "`n"
+            } else {
+              $null
             }
+            if ($null -ne $contribLines) {
+              Write-Host "Added $($contributors.Count) contributor(s) from $range (excluding github-actions[bot])"
+              if ($null -ne $zhNotes) {
+                $zhNotes = "$zhNotes`n`n## 贡献者`n`n$contribLines"
+              }
+              if ($null -ne $enNotes) {
+                $enNotes = "$enNotes`n`n## Contributors`n`n$contribLines"
+              }
+            }
+            $sections = @()
+            if ($null -ne $zhNotes) {
+              $sections += "<!-- i18n:zh-CN -->`n$zhNotes"
+            }
+            if ($null -ne $enNotes) {
+              $sections += "<!-- i18n:en -->`n$enNotes"
+            }
+            $notes = $sections -join "`n`n---`n`n"
             Set-Content -Path "dist/release-notes.md" -Value $notes -Encoding utf8
             "body_path=dist/release-notes.md" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            Write-Host "Extracted release notes for v$version from $sourceFile"
+            Write-Host "Extracted bilingual release notes for v$version (zh=$($null -ne $zhNotes), en=$($null -ne $enNotes))"
           } else {
             Write-Warning "No section found for [$version] in CHANGELOG.zh-CN.md or CHANGELOG.md; falling back to auto-generated release notes."
           }

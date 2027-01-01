@@ -31,9 +31,13 @@ pub(crate) fn poll_capture_status(app: &mut SettingsApp) {
             app.last_fp_mtime = current_mtime;
             if latest != app.fp_config {
                 if !got_status_signal && latest.custom.len() > app.fp_config.custom.len() {
-                    app.set_status(format!(
-                        "已加载 {} 条新抓拍指纹，请在待处理列表中设置映射",
-                        latest.custom.len() - app.fp_config.custom.len()
+                    app.set_status(crate::i18n::t_fmt(
+                        app.config.language,
+                        "performance.win_polling.loaded_new_fingerprints",
+                        &[(
+                            "count",
+                            &(latest.custom.len() - app.fp_config.custom.len()).to_string(),
+                        )],
                     ));
                 }
                 app.fp_config = latest;

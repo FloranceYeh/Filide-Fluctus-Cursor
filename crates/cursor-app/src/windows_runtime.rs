@@ -643,7 +643,7 @@ impl AppRuntime {
                             cursor_gui::capture_status_signal_path(self.config_watcher.path());
                         let _ = std::fs::write(
                             &signal,
-                            "当前光标是系统标准光标（已由软件接管），无需采集",
+                            cursor_core::i18n::t_cur("capture.standard_cursor_skip"),
                         );
                         continue;
                     }
@@ -681,10 +681,10 @@ impl AppRuntime {
                             hcursor = format!("0x{raw:x}"),
                             "capture hotkey skipped known standard OS cursor"
                         );
-                        "当前光标是系统标准光标（已由软件接管），无需采集".to_owned()
+                        cursor_core::i18n::t_cur("capture.standard_cursor_skip").to_owned()
                     } else if raw == 0 {
                         tracing::warn!("capture hotkey pressed but current HCURSOR is 0");
-                        "未读取到当前系统光标句柄".to_owned()
+                        cursor_core::i18n::t_cur("capture.handle_missing").to_owned()
                     } else if let Some(fp) = captured {
                         let fp_path = self.fingerprint_watcher.path().to_path_buf();
                         let mut fp_cfg = FingerprintConfigFile::load(&fp_path);
@@ -693,26 +693,35 @@ impl AppRuntime {
                                 hash = format!("0x{:016x}", fp.exact_hash),
                                 "captured cursor fingerprint already exists"
                             );
-                            format!("该光标轮廓已存在 (0x{:08x})", fp.exact_hash & 0xffff_ffff)
+                            cursor_core::i18n::t_cur_fmt(
+                                "capture.already_exists",
+                                &[("hash", &format!("{:08x}", fp.exact_hash & 0xffff_ffff))],
+                            )
                         } else {
                             let idx = fp_cfg.custom.len() + 1;
                             fp_cfg
                                 .custom
                                 .push(CustomFingerprintEntry::from_captured_pending(
-                                    format!("待处理 #{idx}"),
+                                    cursor_core::i18n::t_cur_fmt(
+                                        "capture.pending_name",
+                                        &[("idx", &idx.to_string())],
+                                    ),
                                     fp,
                                 ));
                             if let Err(err) = fp_cfg.save(&fp_path) {
                                 tracing::warn!(?err, "failed to save captured fingerprint");
-                                format!("保存抓拍指纹失败：{err}")
+                                cursor_core::i18n::t_cur_fmt(
+                                    "capture.save_failed",
+                                    &[("err", &err.to_string())],
+                                )
                             } else {
                                 tracing::info!(
                                     hash = format!("0x{:016x}", fp.exact_hash),
                                     "queued new cursor fingerprint as pending in custom-fingerprints.json"
                                 );
-                                format!(
-                                    "已抓拍新光标指纹 (0x{:08x})，已加入待处理列表",
-                                    fp.exact_hash & 0xffff_ffff
+                                cursor_core::i18n::t_cur_fmt(
+                                    "capture.captured_added",
+                                    &[("hash", &format!("{:08x}", fp.exact_hash & 0xffff_ffff))],
                                 )
                             }
                         }
@@ -721,7 +730,7 @@ impl AppRuntime {
                             hcursor = format!("0x{raw:x}"),
                             "capture hotkey pressed but current cursor is blank or could not be extracted"
                         );
-                        "当前光标为空白或无法提取有效轮廓".to_owned()
+                        cursor_core::i18n::t_cur("capture.blank_or_unextractable").to_owned()
                     };
                     let signal = cursor_gui::capture_status_signal_path(self.config_watcher.path());
                     let _ = std::fs::write(&signal, status_msg);

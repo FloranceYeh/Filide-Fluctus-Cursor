@@ -5,6 +5,36 @@ use serde::{Deserialize, Serialize};
 use crate::{EasingFn, ParamValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    ZhCn,
+    En,
+}
+
+impl Language {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::ZhCn => "zh-CN",
+            Self::En => "en",
+        }
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::ZhCn => "中",
+            Self::En => "EN",
+        }
+    }
+
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::ZhCn => Self::En,
+            Self::En => Self::ZhCn,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeVariant {
     #[default]
@@ -554,6 +584,8 @@ pub struct Config {
     /// Per-motion parameter overrides keyed by `motion_id -> param_key -> ParamValue`.
     #[serde(default)]
     pub motion_param_overrides: BTreeMap<String, BTreeMap<String, ParamValue>>,
+    #[serde(default)]
+    pub language: Language,
     pub theme: ThemeVariant,
     pub cursor_seed_color: [u8; 3],
     /// Keep the last custom RGB even while the Extra comet follows the theme.
@@ -644,6 +676,7 @@ impl Default for Config {
             attachment_switch_motion: None,
             motion_bindings: BTreeMap::new(),
             motion_param_overrides: BTreeMap::new(),
+            language: Language::ZhCn,
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
             custom_comet_trail: false,

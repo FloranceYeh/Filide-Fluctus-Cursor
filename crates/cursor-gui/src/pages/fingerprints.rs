@@ -31,30 +31,42 @@ impl SettingsApp {
                     let raw = CursorTracker::current_hcursor();
                     if raw == 0 {
                         self.status_text =
-                            "未读取到当前系统光标句柄（需在 Windows 下运行）".to_owned();
+                            crate::i18n::t(self.config.language, "fingerprints.no_handle_win")
+                                .to_owned();
                     } else if self.std_tracker.is_known_standard_handle(raw) {
                         self.status_text =
-                            "当前光标是系统标准光标（已由软件接管），无需采集".to_owned();
+                            crate::i18n::t(self.config.language, "fingerprints.already_standard")
+                                .to_owned();
                     } else if let Some(fp) = capture_hcursor_fingerprint(raw) {
                         if self.fp_config.contains_hash(fp.exact_hash) {
-                            self.status_text =
-                                format!("该光标轮廓已存在 (0x{:08x})", fp.exact_hash & 0xffff_ffff);
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "fingerprints.already_exists_hash",
+                                &[("hash", &format!("0x{:08x}", fp.exact_hash & 0xffff_ffff))],
+                            );
                         } else {
                             let idx = self.fp_config.custom.len() + 1;
                             self.fp_config.custom.push(
                                 CustomFingerprintEntry::from_captured_pending(
-                                    format!("待处理 #{idx}"),
+                                    crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "common.pending_indexed",
+                                        &[("idx", &idx.to_string())],
+                                    ),
                                     fp,
                                 ),
                             );
                             self.fp_dirty = true;
-                            self.status_text = format!(
-                                "已捕获新光标指纹 (0x{:08x})，请在下方选择映射目标",
-                                fp.exact_hash & 0xffff_ffff
+                            self.status_text = crate::i18n::t_fmt(
+                                self.config.language,
+                                "fingerprints.captured_new_hash",
+                                &[("hash", &format!("0x{:08x}", fp.exact_hash & 0xffff_ffff))],
                             );
                         }
                     } else {
-                        self.status_text = "当前光标为空白或无法提取有效轮廓".to_owned();
+                        self.status_text =
+                            crate::i18n::t(self.config.language, "fingerprints.blank_cursor")
+                                .to_owned();
                     }
                 } else {
                     ctx.request_repaint_after(std::time::Duration::from_millis(80));
@@ -67,7 +79,11 @@ impl SettingsApp {
             } => {
                 if now >= deadline {
                     self.fp_capture = None;
-                    self.status_text = format!("录制结束，共新增 {captured} 个光标指纹");
+                    self.status_text = crate::i18n::t_fmt(
+                        self.config.language,
+                        "fingerprints.record_finished",
+                        &[("count", &captured.to_string())],
+                    );
                 } else {
                     let raw = CursorTracker::current_hcursor();
                     if raw != 0 && raw != last_raw {
@@ -79,7 +95,11 @@ impl SettingsApp {
                                 let idx = self.fp_config.custom.len() + 1;
                                 self.fp_config.custom.push(
                                     CustomFingerprintEntry::from_captured_pending(
-                                        format!("待处理 #{idx}"),
+                                        crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "common.pending_indexed",
+                                            &[("idx", &idx.to_string())],
+                                        ),
                                         fp,
                                     ),
                                 );
@@ -100,14 +120,24 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_fingerprints(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "指纹映射", tokens);
+        page_heading(
+            ui,
+            crate::i18n::t(self.config.language, "nav.fingerprints"),
+            tokens,
+        );
 
         sub_tab_bar(
             ui,
             &mut self.fp_tab,
             &[
-                (FingerprintTab::Custom, "自定义规则"),
-                (FingerprintTab::Builtin, "内置指纹"),
+                (
+                    FingerprintTab::Custom,
+                    crate::i18n::t(self.config.language, "fingerprints.tab_custom"),
+                ),
+                (
+                    FingerprintTab::Builtin,
+                    crate::i18n::t(self.config.language, "fingerprints.tab_builtin"),
+                ),
             ],
             tokens,
         );
@@ -116,7 +146,12 @@ impl SettingsApp {
         match self.fp_tab {
             FingerprintTab::Custom => {
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "采集与导入导出", "", tokens);
+                    section_caption(
+                        ui,
+                        crate::i18n::t(self.config.language, "fingerprints.capture_import_export"),
+                        "",
+                        tokens,
+                    );
                     ui.horizontal_wrapped(|ui| {
                         let countdown_label = match self.fp_capture {
                             Some(CaptureMode::Countdown { deadline }) => {
@@ -125,22 +160,37 @@ impl SettingsApp {
                                     .as_secs_f32()
                                     .ceil()
                                     .max(1.0) as u32;
-                                format!("抓取倒计时 {secs}s…")
+                                crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "fingerprints.capture_countdown",
+                                    &[("secs", &secs.to_string())],
+                                )
                             }
-                            _ => "3 秒后抓取".to_owned(),
+                            _ => crate::i18n::t(
+                                self.config.language,
+                                "fingerprints.capture_after_3s",
+                            )
+                            .to_owned(),
                         };
                         let counting =
                             matches!(self.fp_capture, Some(CaptureMode::Countdown { .. }));
                         if chip_button(ui, counting, &countdown_label, tokens).clicked() {
                             if counting {
                                 self.fp_capture = None;
-                                self.status_text = "已取消倒计时抓取".to_owned();
+                                self.status_text = crate::i18n::t(
+                                    self.config.language,
+                                    "fingerprints.capture_cancelled",
+                                )
+                                .to_owned();
                             } else {
                                 self.fp_capture = Some(CaptureMode::Countdown {
                                     deadline: Instant::now() + std::time::Duration::from_secs(3),
                                 });
-                                self.status_text =
-                                    "请把鼠标移到目标光标上，3 秒后自动抓取…".to_owned();
+                                self.status_text = crate::i18n::t(
+                                    self.config.language,
+                                    "fingerprints.capture_prompt",
+                                )
+                                .to_owned();
                             }
                         }
 
@@ -153,27 +203,54 @@ impl SettingsApp {
                                     .as_secs_f32()
                                     .ceil()
                                     .max(1.0) as u32;
-                                (true, format!("停止录制 ({secs}s · 已抓 {captured})"))
+                                (
+                                    true,
+                                    crate::i18n::t_fmt(
+                                        self.config.language,
+                                        "fingerprints.stop_recording",
+                                        &[
+                                            ("secs", &secs.to_string()),
+                                            ("count", &captured.to_string()),
+                                        ],
+                                    ),
+                                )
                             }
-                            _ => (false, "录制 15s（自动去重）".to_owned()),
+                            _ => (
+                                false,
+                                crate::i18n::t(self.config.language, "fingerprints.record_15s")
+                                    .to_owned(),
+                            ),
                         };
                         if chip_button(ui, rec_active, &rec_label, tokens).clicked() {
                             if rec_active {
                                 self.fp_capture = None;
-                                self.status_text = "已手动停止录制".to_owned();
+                                self.status_text = crate::i18n::t(
+                                    self.config.language,
+                                    "fingerprints.record_stopped",
+                                )
+                                .to_owned();
                             } else {
                                 self.fp_capture = Some(CaptureMode::Recording {
                                     deadline: Instant::now() + std::time::Duration::from_secs(15),
                                     last_raw: 0,
                                     captured: 0,
                                 });
-                                self.status_text =
-                                    "正在录制新光标轮廓，请在 15 秒内悬停需要识别的目标光标…"
-                                        .to_owned();
+                                self.status_text = crate::i18n::t(
+                                    self.config.language,
+                                    "fingerprints.recording_prompt",
+                                )
+                                .to_owned();
                             }
                         }
 
-                        if chip_button(ui, false, "导入 JSON", tokens).clicked() {
+                        if chip_button(
+                            ui,
+                            false,
+                            crate::i18n::t(self.config.language, "fingerprints.import_json"),
+                            tokens,
+                        )
+                        .clicked()
+                        {
                             if let Some(src) =
                                 self.pick_file(cursor_platform::FileDialogKind::FingerprintImport)
                             {
@@ -182,20 +259,38 @@ impl SettingsApp {
                                 if added > 0 {
                                     self.fp_dirty = true;
                                 }
-                                self.status_text = format!("已导入并合并 {added} 条指纹规则");
+                                self.status_text = crate::i18n::t_fmt(
+                                    self.config.language,
+                                    "fingerprints.imported_count",
+                                    &[("count", &added.to_string())],
+                                );
                             }
                         }
-                        if chip_button(ui, false, "导出 JSON", tokens).clicked() {
+                        if chip_button(
+                            ui,
+                            false,
+                            crate::i18n::t(self.config.language, "fingerprints.export_json"),
+                            tokens,
+                        )
+                        .clicked()
+                        {
                             if let Some(dst) =
                                 self.pick_file(cursor_platform::FileDialogKind::FingerprintExport)
                             {
                                 match self.fp_config.save(&dst) {
                                     Ok(()) => {
-                                        self.status_text =
-                                            format!("已导出指纹规则到 {}", dst.display());
+                                        self.status_text = crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "fingerprints.exported_to",
+                                            &[("path", &dst.display().to_string())],
+                                        );
                                     }
                                     Err(err) => {
-                                        self.status_text = format!("导出失败：{err}");
+                                        self.status_text = crate::i18n::t_fmt(
+                                            self.config.language,
+                                            "fingerprints.export_failed",
+                                            &[("err", &err.to_string())],
+                                        );
                                     }
                                 }
                             }
@@ -204,9 +299,10 @@ impl SettingsApp {
                     ui.add_space(4.0);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(
-                                "自定义规则优先级高于内置指纹；保存后约 0.5 秒自动热重载生效（仅采集光标轮廓，不截屏）。",
-                            )
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "fingerprints.win_custom_desc",
+                            ))
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                         )
@@ -218,15 +314,19 @@ impl SettingsApp {
                 if self.fp_config.custom.is_empty() {
                     md3_card(ui, tokens, |ui| {
                         ui.label(
-                            egui::RichText::new("还没有自定义指纹规则")
-                                .size(13.5)
-                                .family(semibold_family())
-                                .color(tokens.on_surface),
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "fingerprints.empty_custom",
+                            ))
+                            .size(13.5)
+                            .family(semibold_family())
+                            .color(tokens.on_surface),
                         );
                         ui.label(
-                            egui::RichText::new(
-                                "点击上方「3 秒后抓取」或「录制 15s（自动去重）」捕获第三方软件的特殊光标。",
-                            )
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "fingerprints.empty_custom_hint",
+                            ))
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                         );
@@ -255,10 +355,13 @@ impl SettingsApp {
                                             }
                                             if !entry.enabled {
                                                 ui.label(
-                                                    egui::RichText::new("待处理")
-                                                        .size(11.0)
-                                                        .family(semibold_family())
-                                                        .color(tokens.primary),
+                                                    egui::RichText::new(crate::i18n::t(
+                                                        self.config.language,
+                                                        "common.pending",
+                                                    ))
+                                                    .size(11.0)
+                                                    .family(semibold_family())
+                                                    .color(tokens.primary),
                                                 );
                                             }
                                             ui.label(
@@ -273,8 +376,16 @@ impl SettingsApp {
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(egui::Align::Center),
                                                 |ui| {
-                                                    if chip_button(ui, false, "删除", tokens)
-                                                        .clicked()
+                                                    if chip_button(
+                                                        ui,
+                                                        false,
+                                                        crate::i18n::t(
+                                                            self.config.language,
+                                                            "common.delete",
+                                                        ),
+                                                        tokens,
+                                                    )
+                                                    .clicked()
                                                     {
                                                         remove_idx = Some(idx);
                                                     }
@@ -311,9 +422,12 @@ impl SettingsApp {
                                                 self.fp_dirty = true;
                                             }
                                             ui.label(
-                                                egui::RichText::new("阈值")
-                                                    .size(11.5)
-                                                    .color(tokens.on_surface_variant),
+                                                egui::RichText::new(crate::i18n::t(
+                                                    self.config.language,
+                                                    "fingerprints.threshold",
+                                                ))
+                                                .size(11.5)
+                                                .color(tokens.on_surface_variant),
                                             );
                                             let slider = egui::Slider::new(&mut sim, 0.65..=1.0)
                                                 .fixed_decimals(2);
@@ -335,18 +449,29 @@ impl SettingsApp {
                     if let Some(idx) = remove_idx {
                         self.fp_config.custom.remove(idx);
                         self.fp_dirty = true;
-                        self.status_text = "已删除自定义指纹规则".to_owned();
+                        self.status_text =
+                            crate::i18n::t(self.config.language, "fingerprints.deleted_custom")
+                                .to_owned();
                     }
                 }
             }
             FingerprintTab::Builtin => {
                 md3_card(ui, tokens, |ui| {
-                    section_caption(ui, "内置指纹覆盖", "", tokens);
+                    section_caption(
+                        ui,
+                        crate::i18n::t(
+                            self.config.language,
+                            "fingerprints.built_in_fingerprint_overrides",
+                        ),
+                        "",
+                        tokens,
+                    );
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(
-                                "修改只写入 custom-fingerprints.json 覆盖层，不会改动内置默认表；点击「恢复默认」可随时撤销。",
-                            )
+                            egui::RichText::new(crate::i18n::t(
+                                self.config.language,
+                                "fingerprints.win_builtin_desc",
+                            ))
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                         )
@@ -394,16 +519,20 @@ impl SettingsApp {
                                         );
                                         if is_modified {
                                             ui.label(
-                                                egui::RichText::new("已修改")
-                                                    .size(11.0)
-                                                    .family(semibold_family())
-                                                    .color(tokens.primary),
+                                                egui::RichText::new(crate::i18n::t(
+                                                    self.config.language,
+                                                    "fingerprints.modified",
+                                                ))
+                                                .size(11.0)
+                                                .family(semibold_family())
+                                                .color(tokens.primary),
                                             );
                                         }
                                         ui.label(
-                                            egui::RichText::new(format!(
-                                                "默认: {}",
-                                                cursor_kind_label(def.kind)
+                                            egui::RichText::new(crate::i18n::t_fmt(
+                                                self.config.language,
+                                                "fingerprints.default_mapping",
+                                                &[("label", cursor_kind_label(def.kind))],
                                             ))
                                             .size(11.0)
                                             .color(tokens.on_surface_variant),
@@ -412,8 +541,16 @@ impl SettingsApp {
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
                                                 if is_modified
-                                                    && chip_button(ui, false, "恢复默认", tokens)
-                                                        .clicked()
+                                                    && chip_button(
+                                                        ui,
+                                                        false,
+                                                        crate::i18n::t(
+                                                            self.config.language,
+                                                            "common.reset_default",
+                                                        ),
+                                                        tokens,
+                                                    )
+                                                    .clicked()
                                                 {
                                                     reset = true;
                                                 }
@@ -440,9 +577,12 @@ impl SettingsApp {
                                             changed = true;
                                         }
                                         ui.label(
-                                            egui::RichText::new("阈值")
-                                                .size(11.5)
-                                                .color(tokens.on_surface_variant),
+                                            egui::RichText::new(crate::i18n::t(
+                                                self.config.language,
+                                                "fingerprints.threshold",
+                                            ))
+                                            .size(11.5)
+                                            .color(tokens.on_surface_variant),
                                         );
                                         let slider = egui::Slider::new(&mut sim, 0.65..=1.0)
                                             .fixed_decimals(2);
@@ -463,7 +603,11 @@ impl SettingsApp {
                     if reset {
                         self.fp_config.remove_override(hash);
                         self.fp_dirty = true;
-                        self.status_text = format!("已恢复内置指纹 {} 的默认映射", def.label);
+                        self.status_text = crate::i18n::t_fmt(
+                            self.config.language,
+                            "fingerprints.restored_builtin",
+                            &[("label", def.label)],
+                        );
                     } else if changed {
                         let target_ov = if selected_kind == def.kind {
                             None

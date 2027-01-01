@@ -3,6 +3,10 @@
 
 use std::path::Path;
 
+use cursor_core::i18n::t_cur;
+#[cfg(target_os = "linux")]
+use cursor_core::i18n::t_cur_fmt;
+
 pub const ARCH_PACKAGE_NAME: &str = "filide-fluctus-cursor";
 pub const KWIN_PLUGIN_INSTALLED_PATH: &str =
     "/usr/lib/qt6/plugins/kwin/effects/plugins/fluctuscursor.so";
@@ -115,9 +119,11 @@ pub fn parse_pkginfo(raw: &str) -> Result<ArchPkgInfo, String> {
     }
 
     Ok(ArchPkgInfo {
-        pkgname: pkgname.ok_or_else(|| ".PKGINFO 缺少 pkgname 字段".to_owned())?,
-        pkgver: pkgver.ok_or_else(|| ".PKGINFO 缺少 pkgver 字段".to_owned())?,
-        arch: arch.ok_or_else(|| ".PKGINFO 缺少 arch 字段".to_owned())?,
+        pkgname: pkgname
+            .ok_or_else(|| t_cur("errors.platform.arch_pkginfo_missing_pkgname").to_owned())?,
+        pkgver: pkgver
+            .ok_or_else(|| t_cur("errors.platform.arch_pkginfo_missing_pkgver").to_owned())?,
+        arch: arch.ok_or_else(|| t_cur("errors.platform.arch_pkginfo_missing_arch").to_owned())?,
     })
 }
 
@@ -166,33 +172,39 @@ pub fn inspect_arch_package(
     pkg_path: &Path,
     expected_tag: &str,
 ) -> Result<ArchPackageCheck, String> {
-    let pkginfo_out = extract_archive_member(pkg_path, ".PKGINFO")
-        .map_err(|err| format!("读取安装包元数据失败：{err}"))?;
+    let pkginfo_out = extract_archive_member(pkg_path, ".PKGINFO").map_err(|err| {
+        let err_s = err.to_string();
+        t_cur_fmt("errors.platform.arch_read_meta_failed", &[("err", &err_s)])
+    })?;
     if !pkginfo_out.status.success() {
         let stderr = String::from_utf8_lossy(&pkginfo_out.stderr);
-        return Err(format!("安装包缺少有效的 .PKGINFO：{}", stderr.trim()));
+        return Err(t_cur_fmt(
+            "errors.platform.arch_missing_pkginfo",
+            &[("err", stderr.trim())],
+        ));
     }
     let pkginfo_text = std::str::from_utf8(&pkginfo_out.stdout)
-        .map_err(|_| ".PKGINFO 不是有效的 UTF-8".to_owned())?;
+        .map_err(|_| t_cur("errors.platform.arch_pkginfo_not_utf8").to_owned())?;
     let info = parse_pkginfo(pkginfo_text)?;
 
     if info.pkgname != ARCH_PACKAGE_NAME {
-        return Err(format!(
-            "安装包名称不匹配（期望 {ARCH_PACKAGE_NAME}，实际 {}）",
-            info.pkgname
+        return Err(t_cur_fmt(
+            "errors.platform.arch_name_mismatch",
+            &[("expected", ARCH_PACKAGE_NAME), ("actual", &info.pkgname)],
         ));
     }
     if info.arch != "x86_64" {
-        return Err(format!(
-            "安装包架构不匹配（期望 x86_64，实际 {}）",
-            info.arch
+        return Err(t_cur_fmt(
+            "errors.platform.arch_arch_mismatch",
+            &[("actual", &info.arch)],
         ));
     }
     let expected_ver = expected_tag.trim().trim_start_matches(['v', 'V']);
     let actual_ver = upstream_version(&info.pkgver);
     if actual_ver != expected_ver {
-        return Err(format!(
-            "安装包版本不匹配（期望 {expected_ver}，实际 {actual_ver}）"
+        return Err(t_cur_fmt(
+            "errors.platform.arch_ver_mismatch",
+            &[("expected", expected_ver), ("actual", actual_ver)],
         ));
     }
 
@@ -223,7 +235,7 @@ pub fn inspect_arch_package(
     _pkg_path: &Path,
     _expected_tag: &str,
 ) -> Result<ArchPackageCheck, String> {
-    Err("Arch Linux 安装包检查仅在 Linux 上受支持".to_owned())
+    Err(t_cur("errors.platform.arch_linux_only").to_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -262,7 +274,7 @@ fn condense_command_error(stdout: &[u8], stderr: &[u8]) -> String {
         .filter(|l| !l.is_empty())
         .collect();
     if lines.is_empty() {
-        return "未知错误".to_owned();
+        return t_cur("errors.platform.unknown_error").to_owned();
     }
     let start = lines.len().saturating_sub(4);
     lines[start..].join(" | ")
@@ -272,14 +284,20 @@ fn condense_command_error(stdout: &[u8], stderr: &[u8]) -> String {
 pub fn install_package_via_pkexec(pkg_path: &Path) -> PkexecOutcome {
     let canonical = match std::fs::canonicalize(pkg_path) {
         Ok(p) => p,
-        Err(err) => return PkexecOutcome::Failed(format!("无法解析安装包路径：{err}")),
+        Err(err) => {
+            let err_s = err.to_string();
+            return PkexecOutcome::Failed(t_cur_fmt(
+                "errors.platform.arch_resolve_path_failed",
+                &[("err", &err_s)],
+            ));
+        }
     };
     let is_pkg_archive = canonical
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.ends_with(".pkg.tar.zst"));
     if !canonical.is_absolute() || !is_pkg_archive {
-        return PkexecOutcome::Failed("安装包路径或扩展名无效".to_owned());
+        return PkexecOutcome::Failed(t_cur("errors.platform.arch_invalid_pkg_path").to_owned());
     }
 
     let output = match std::process::Command::new("pkexec")
@@ -289,7 +307,13 @@ pub fn install_package_via_pkexec(pkg_path: &Path) -> PkexecOutcome {
         .output()
     {
         Ok(out) => out,
-        Err(err) => return PkexecOutcome::Failed(format!("无法执行 pkexec：{err}")),
+        Err(err) => {
+            let err_s = err.to_string();
+            return PkexecOutcome::Failed(t_cur_fmt(
+                "errors.platform.arch_exec_pkexec_failed",
+                &[("err", &err_s)],
+            ));
+        }
     };
 
     match output.status.code() {
@@ -302,7 +326,7 @@ pub fn install_package_via_pkexec(pkg_path: &Path) -> PkexecOutcome {
 
 #[cfg(not(target_os = "linux"))]
 pub fn install_package_via_pkexec(_pkg_path: &Path) -> PkexecOutcome {
-    PkexecOutcome::Failed("仅在 Arch Linux 上受支持".to_owned())
+    PkexecOutcome::Failed(t_cur("errors.platform.arch_only").to_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -342,26 +366,41 @@ pub fn is_kwin_effect_loaded() -> bool {
 
 #[cfg(target_os = "linux")]
 pub fn reload_kwin_effect() -> Result<(), String> {
-    let cmd = qdbus_command().ok_or_else(|| "未找到 qdbus6/qdbus".to_owned())?;
+    let cmd =
+        qdbus_command().ok_or_else(|| t_cur("errors.platform.arch_qdbus_missing").to_owned())?;
     let unload = std::process::Command::new(cmd)
         .args(["org.kde.KWin", "/Effects", "unloadEffect", "fluctuscursor"])
         .output()
-        .map_err(|err| format!("卸载 KWin 效果失败：{err}"))?;
+        .map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt(
+                "errors.platform.arch_kwin_unload_failed",
+                &[("err", &err_s)],
+            )
+        })?;
     if !unload.status.success() {
-        return Err(format!(
-            "卸载 KWin 效果失败：{}",
-            condense_command_error(&unload.stdout, &unload.stderr)
+        let detail = condense_command_error(&unload.stdout, &unload.stderr);
+        return Err(t_cur_fmt(
+            "errors.platform.arch_kwin_unload_failed",
+            &[("err", &detail)],
         ));
     }
     std::thread::sleep(std::time::Duration::from_millis(150));
     let load = std::process::Command::new(cmd)
         .args(["org.kde.KWin", "/Effects", "loadEffect", "fluctuscursor"])
         .output()
-        .map_err(|err| format!("重新加载 KWin 效果失败：{err}"))?;
+        .map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt(
+                "errors.platform.arch_kwin_reload_failed",
+                &[("err", &err_s)],
+            )
+        })?;
     if !load.status.success() {
-        return Err(format!(
-            "重新加载 KWin 效果失败：{}",
-            condense_command_error(&load.stdout, &load.stderr)
+        let detail = condense_command_error(&load.stdout, &load.stderr);
+        return Err(t_cur_fmt(
+            "errors.platform.arch_kwin_reload_failed",
+            &[("err", &detail)],
         ));
     }
     Ok(())
@@ -369,7 +408,7 @@ pub fn reload_kwin_effect() -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn reload_kwin_effect() -> Result<(), String> {
-    Err("仅在 Linux KDE Plasma 上受支持".to_owned())
+    Err(t_cur("errors.platform.kde_linux_only").to_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -475,7 +514,10 @@ pub fn spawn_detached_in_scope(_program: &Path, _args: &[String]) -> std::io::Re
 #[cfg(target_os = "linux")]
 pub fn restart_tray(tray_pid: u32) -> Result<(), String> {
     if is_owned_tray_process(tray_pid) {
-        let raw_pid = i32::try_from(tray_pid).map_err(|_| format!("无效的托盘 PID：{tray_pid}"))?;
+        let raw_pid = i32::try_from(tray_pid).map_err(|_| {
+            let pid_s = tray_pid.to_string();
+            t_cur_fmt("errors.platform.arch_invalid_tray_pid", &[("pid", &pid_s)])
+        })?;
         let mut exited = false;
         // SAFETY: Verified above that `tray_pid` belongs to the current user and matches `fluctus-cursor-tray`.
         let rc = unsafe { libc::kill(raw_pid, libc::SIGTERM) };
@@ -484,7 +526,11 @@ pub fn restart_tray(tray_pid: u32) -> Result<(), String> {
             if err.raw_os_error() == Some(libc::ESRCH) {
                 exited = true;
             } else {
-                return Err(format!("停止旧托盘进程失败：{err}"));
+                let err_s = err.to_string();
+                return Err(t_cur_fmt(
+                    "errors.platform.arch_stop_tray_failed",
+                    &[("err", &err_s)],
+                ));
             }
         }
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -498,22 +544,30 @@ pub fn restart_tray(tray_pid: u32) -> Result<(), String> {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         if !exited {
-            return Err(format!(
-                "旧托盘进程（PID {tray_pid}）在 5 秒内未退出，已跳过自动重启托盘，请手动重启托盘"
+            let pid_s = tray_pid.to_string();
+            return Err(t_cur_fmt(
+                "errors.platform.arch_tray_exit_timeout",
+                &[("pid", &pid_s)],
             ));
         }
     }
 
     let tray_bin = Path::new(TRAY_INSTALLED_PATH);
     if tray_bin.is_file() {
-        spawn_detached_in_scope(tray_bin, &[]).map_err(|err| format!("重启托盘进程失败：{err}"))?;
+        spawn_detached_in_scope(tray_bin, &[]).map_err(|err| {
+            let err_s = err.to_string();
+            t_cur_fmt(
+                "errors.platform.arch_restart_tray_failed",
+                &[("err", &err_s)],
+            )
+        })?;
     }
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn restart_tray(_tray_pid: u32) -> Result<(), String> {
-    Err("仅在 Linux KDE Plasma 上受支持".to_owned())
+    Err(t_cur("errors.platform.kde_linux_only").to_owned())
 }
 
 #[cfg(test)]
