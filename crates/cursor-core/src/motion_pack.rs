@@ -986,7 +986,13 @@ pub enum ReleaseMode {
     /// Strictly reverse the logical timeline `t` back to `0.0`.
     RewindTimeline,
     /// Finish playing the current cycle to completion and stop.
+    /// When `hold_at < 1.0`, releasing from hold plays `[hold_at, 1.0]` forward
+    /// (timed by `release.duration_ms` when set, or continuing at `duration_ms` pace).
     Finish,
+    /// Two-phase charge-and-release: releasing at or after `hold_at` plays `[hold_at, 1.0]`
+    /// forward (timed by `release.duration_ms` when set, or continuing at `duration_ms` pace);
+    /// releasing earlier rewinds `cur_t -> 0.0` to cancel the charge without firing.
+    Launch,
 }
 
 /// Direction profile mapped across normalized timeline `t` in `0.0..=1.0`.
@@ -1030,7 +1036,7 @@ pub struct ReleaseSpec {
 }
 
 /// Unified declarative playback lifecycle for a motion definition.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlaybackSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u32>,
@@ -1040,6 +1046,10 @@ pub struct PlaybackSpec {
     pub repeat: PlaybackRepeat,
     #[serde(default)]
     pub hold: PlaybackHold,
+    /// Optional normalized timeline pause point in `0.01..=0.99` when `hold` is `end`.
+    /// Omitted means `1.0` (hold at the end of the cycle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_at: Option<f32>,
     #[serde(default)]
     pub release: ReleaseSpec,
 }
@@ -1057,6 +1067,13 @@ impl PlaybackSpec {
             if !(16..=5000).contains(&ms) {
                 return Err(format!(
                     "motion '{motion_id}': playback.release.duration_ms ({ms}) must be in 16..=5000"
+                ));
+            }
+        }
+        if let Some(h) = self.hold_at {
+            if !h.is_finite() || !(0.01..=0.99).contains(&h) {
+                return Err(format!(
+                    "motion '{motion_id}': playback.hold_at ({h}) must be a finite value in 0.01..=0.99"
                 ));
             }
         }
@@ -1224,6 +1241,7 @@ impl MotionDef {
             direction: PlaybackDirection::Normal,
             repeat: PlaybackRepeat::Once,
             hold: PlaybackHold::None,
+            hold_at: None,
             release: ReleaseSpec {
                 mode: self.release_mode,
                 duration_ms: self.release_ms,
@@ -1236,7 +1254,8 @@ impl MotionDef {
     /// - `playback_direction` (`Enum`: `normal` | `reverse` | `alternate`)
     /// - `playback_repeat` (`Enum`: `once` | `loop`)
     /// - `playback_hold` (`Enum`: `none` | `end`, or `Bool`)
-    /// - `release_mode` (`Enum`: `snap` | `rewind` | `rewind_timeline` | `finish`)
+    /// - `hold_at` (`Float`, clamped to `0.01..=0.99`)
+    /// - `release_mode` (`Enum`: `snap` | `rewind` | `rewind_timeline` | `finish` | `launch`)
     /// - `release_ms` (`Float`, clamped to `16..=5000`)
     pub fn resolve_playback(
         &self,
@@ -1279,12 +1298,18 @@ impl MotionDef {
             },
             _ => {}
         }
+        if let Some(ParamValue::Float(v)) = params.get("hold_at") {
+            if v.is_finite() {
+                pb.hold_at = Some(v.clamp(0.01, 0.99));
+            }
+        }
         if let Some(ParamValue::Enum(s)) = params.get("release_mode") {
             match s.as_str() {
                 "snap" => pb.release.mode = ReleaseMode::Snap,
                 "rewind" => pb.release.mode = ReleaseMode::Rewind,
                 "rewind_timeline" => pb.release.mode = ReleaseMode::RewindTimeline,
                 "finish" => pb.release.mode = ReleaseMode::Finish,
+                "launch" => pb.release.mode = ReleaseMode::Launch,
                 _ => {}
             }
         }
@@ -1908,12 +1933,16 @@ pub struct SlotPlayer {
     elapsed_sec: f32,
     duration_sec: f32,
     release_duration_sec: f32,
+    hold_at: f32,
+    release_start_t: f32,
     sign: f32,
     active: bool,
     hold: bool,
     holding: bool,
     looping: bool,
     reversing: bool,
+    releasing_forward: bool,
+    post_hold_release: bool,
     rewind_visual_u: bool,
     direction: PlaybackDirection,
     release_mode: ReleaseMode,
@@ -1946,6 +1975,7 @@ impl SlotPlayer {
             } else {
                 PlaybackHold::None
             },
+            hold_at: None,
             release: ReleaseSpec {
                 mode: ReleaseMode::Snap,
                 duration_ms: None,
@@ -1971,6 +2001,7 @@ impl SlotPlayer {
             } else {
                 PlaybackHold::None
             },
+            hold_at: None,
             release: ReleaseSpec {
                 mode: ReleaseMode::Rewind,
                 duration_ms: Some(release_ms),
@@ -1990,12 +2021,20 @@ impl SlotPlayer {
         } else {
             0.0
         };
+        self.hold = playback.hold == PlaybackHold::End;
+        self.hold_at = if self.hold {
+            playback.hold_at.unwrap_or(1.0).clamp(0.01, 1.0)
+        } else {
+            1.0
+        };
+        self.release_start_t = 0.0;
         self.sign = if sign < 0.0 { -1.0 } else { 1.0 };
         self.active = true;
-        self.hold = playback.hold == PlaybackHold::End;
         self.holding = false;
         self.looping = playback.repeat == PlaybackRepeat::Loop;
         self.reversing = false;
+        self.releasing_forward = false;
+        self.post_hold_release = false;
         self.rewind_visual_u = false;
         self.direction = playback.direction;
         self.release_mode = playback.release.mode;
@@ -2006,8 +2045,9 @@ impl SlotPlayer {
         if !self.active || (!self.hold && !self.looping) {
             return;
         }
-        let cur_t = if self.holding {
-            1.0
+        let was_holding = self.holding;
+        let cur_t = if was_holding {
+            self.hold_at
         } else {
             (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0)
         };
@@ -2015,16 +2055,65 @@ impl SlotPlayer {
         self.hold = false;
         self.holding = false;
         self.looping = false;
+        self.post_hold_release = false;
         match self.release_mode {
             ReleaseMode::Snap => {
                 self.elapsed_sec = 0.0;
                 self.active = false;
                 self.reversing = false;
+                self.releasing_forward = false;
             }
             ReleaseMode::Finish => {
                 self.reversing = false;
+                if was_holding && self.hold_at < 1.0 - 1e-4 {
+                    self.post_hold_release = true;
+                    if self.release_duration_sec > 0.0 {
+                        self.releasing_forward = true;
+                        self.release_start_t = self.hold_at;
+                        self.elapsed_sec = 0.0;
+                    } else {
+                        self.releasing_forward = false;
+                        self.elapsed_sec = self.hold_at * self.duration_sec;
+                    }
+                } else {
+                    self.releasing_forward = false;
+                }
+            }
+            ReleaseMode::Launch => {
+                self.reversing = false;
+                if was_holding || cur_t >= self.hold_at - 1e-4 {
+                    if self.hold_at >= 1.0 - 1e-4 {
+                        self.releasing_forward = false;
+                    } else {
+                        self.post_hold_release = true;
+                        if self.release_duration_sec > 0.0 {
+                            self.releasing_forward = true;
+                            self.release_start_t = self.hold_at;
+                            self.elapsed_sec = 0.0;
+                        } else {
+                            self.releasing_forward = false;
+                            self.elapsed_sec = self.hold_at * self.duration_sec;
+                        }
+                    }
+                } else if cur_t <= 1e-4 {
+                    self.elapsed_sec = 0.0;
+                    self.active = false;
+                    self.releasing_forward = false;
+                } else {
+                    let rewind_sec = if self.release_duration_sec > 0.0 {
+                        self.release_duration_sec
+                    } else {
+                        self.duration_sec.max(0.04)
+                    };
+                    self.release_duration_sec = rewind_sec;
+                    self.rewind_visual_u = false;
+                    self.releasing_forward = false;
+                    self.elapsed_sec = cur_t * rewind_sec;
+                    self.reversing = true;
+                }
             }
             ReleaseMode::Rewind => {
+                self.releasing_forward = false;
                 if cur_u <= 1e-4 || self.release_duration_sec <= 0.0 {
                     self.elapsed_sec = 0.0;
                     self.active = false;
@@ -2036,6 +2125,7 @@ impl SlotPlayer {
                 }
             }
             ReleaseMode::RewindTimeline => {
+                self.releasing_forward = false;
                 if cur_t <= 1e-4 || self.release_duration_sec <= 0.0 {
                     self.elapsed_sec = 0.0;
                     self.active = false;
@@ -2055,7 +2145,11 @@ impl SlotPlayer {
         self.holding = false;
         self.looping = false;
         self.reversing = false;
+        self.releasing_forward = false;
+        self.post_hold_release = false;
         self.rewind_visual_u = false;
+        self.hold_at = 1.0;
+        self.release_start_t = 0.0;
         self.elapsed_sec = 0.0;
     }
 
@@ -2069,6 +2163,11 @@ impl SlotPlayer {
 
     pub fn is_reversing(&self) -> bool {
         self.reversing
+    }
+
+    /// Returns `true` while playing the post-hold forward release phase `[hold_at, 1.0]`.
+    pub fn is_post_hold_release(&self) -> bool {
+        self.post_hold_release
     }
 
     /// Advances playback and returns `(u, sign)` while active.
@@ -2087,6 +2186,7 @@ impl SlotPlayer {
                 self.elapsed_sec = 0.0;
                 self.active = false;
                 self.reversing = false;
+                self.post_hold_release = false;
                 self.rewind_visual_u = false;
                 return None;
             }
@@ -2098,24 +2198,41 @@ impl SlotPlayer {
             };
             return Some((u, self.sign));
         }
-        if self.holding {
-            return Some((self.map_u(1.0), self.sign));
+        if self.releasing_forward {
+            self.elapsed_sec += dt;
+            let dur = self.release_duration_sec.max(0.016);
+            if self.elapsed_sec >= dur {
+                self.elapsed_sec = 0.0;
+                self.active = false;
+                self.releasing_forward = false;
+                self.post_hold_release = false;
+                return None;
+            }
+            let frac = (self.elapsed_sec / dur).clamp(0.0, 1.0);
+            let t = self.release_start_t + (1.0 - self.release_start_t) * frac;
+            return Some((self.map_u(t), self.sign));
         }
+        if self.holding {
+            return Some((self.map_u(self.hold_at), self.sign));
+        }
+        let dur = self.duration_sec.max(0.04);
         self.elapsed_sec += dt;
+        if !self.looping && self.hold && self.elapsed_sec >= self.hold_at * dur {
+            self.elapsed_sec = self.hold_at * dur;
+            self.holding = true;
+            return Some((self.map_u(self.hold_at), self.sign));
+        }
         if self.elapsed_sec >= self.duration_sec {
             if self.looping {
-                self.elapsed_sec = self.elapsed_sec.rem_euclid(self.duration_sec.max(0.04));
-            } else if self.hold {
-                self.elapsed_sec = self.duration_sec;
-                self.holding = true;
-                return Some((self.map_u(1.0), self.sign));
+                self.elapsed_sec = self.elapsed_sec.rem_euclid(dur);
             } else {
                 self.elapsed_sec = 0.0;
                 self.active = false;
+                self.post_hold_release = false;
                 return None;
             }
         }
-        let t = (self.elapsed_sec / self.duration_sec.max(0.04)).clamp(0.0, 1.0);
+        let t = (self.elapsed_sec / dur).clamp(0.0, 1.0);
         Some((self.map_u(t), self.sign))
     }
 }

@@ -98,6 +98,7 @@ struct ButtonPlayers {
     origin: glam::Vec2,
     double: SlotPlayer,
     long: SlotPlayer,
+    long_origin: glam::Vec2,
 }
 
 impl PointerAnimator {
@@ -554,7 +555,7 @@ impl PointerAnimator {
                 players.click.trigger_with_playback(duration_ms, 1.0, pb);
             }
             if let Some(motion) = long.filter(|_| events.long_press_triggered) {
-                players.origin = snap.position;
+                players.long_origin = snap.position;
                 let params = config.effective_motion_params(motion);
                 let mut pb = motion.resolve_playback(&params, 240);
                 let duration_ms = pb.duration_ms.unwrap_or(240);
@@ -569,11 +570,14 @@ impl PointerAnimator {
             }
             if events.long_press_released {
                 players.long.release_hold();
+                if players.long.is_post_hold_release() {
+                    players.long_origin = snap.position;
+                }
             }
-            for (motion, player) in [
-                (single, &mut players.click),
-                (double, &mut players.double),
-                (long, &mut players.long),
+            for (motion, player, origin) in [
+                (single, &mut players.click, players.origin),
+                (double, &mut players.double, players.origin),
+                (long, &mut players.long, players.long_origin),
             ] {
                 let Some(motion) = motion else {
                     player.cancel();
@@ -581,7 +585,7 @@ impl PointerAnimator {
                 };
                 if let Some((u, _)) = player.step(dt) {
                     let sample = motion.sample(u, &config.effective_motion_params(motion));
-                    let offset = players.origin - snap.position;
+                    let offset = origin - snap.position;
                     if sample.ripple_opacity > 0.0 || sample.particle_opacity > 0.0 {
                         self.clicks.push(ClickEffect {
                             offset,
