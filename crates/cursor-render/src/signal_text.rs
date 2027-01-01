@@ -7,6 +7,24 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 const MAX_CACHE_ENTRIES: usize = 64;
 
+const BUILTIN_BASIC_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/FilideFont-Regular.ttf");
+const BUILTIN_BASIC_SEMIBOLD: &[u8] =
+    include_bytes!("../../../assets/fonts/FilideFont-SemiBold.ttf");
+
+fn builtin_basic_regular() -> Option<(Arc<[u8]>, FontArc)> {
+    let bytes = Arc::from(BUILTIN_BASIC_REGULAR);
+    FontArc::try_from_slice(BUILTIN_BASIC_REGULAR)
+        .ok()
+        .map(|f| (bytes, f))
+}
+
+fn builtin_basic_semibold() -> Option<(Arc<[u8]>, FontArc)> {
+    let bytes = Arc::from(BUILTIN_BASIC_SEMIBOLD);
+    FontArc::try_from_slice(BUILTIN_BASIC_SEMIBOLD)
+        .ok()
+        .map(|f| (bytes, f))
+}
+
 const REGULAR_CANDIDATES: &[&str] = &["FilideFontCJKSC-Regular.ttf", "FilideFontSC-Regular.ttf"];
 const SEMIBOLD_CANDIDATES: &[&str] = &["FilideFontCJKSC-SemiBold.ttf", "FilideFontSC-SemiBold.ttf"];
 
@@ -161,8 +179,10 @@ fn font_store() -> &'static RwLock<LoadedFonts> {
     static FONTS: OnceLock<RwLock<LoadedFonts>> = OnceLock::new();
     FONTS.get_or_init(|| {
         let dirs = filide_font_search_dirs();
-        let regular = read_first_valid_font(find_in_dirs(&dirs, REGULAR_CANDIDATES));
-        let semibold = read_first_valid_font(find_in_dirs(&dirs, SEMIBOLD_CANDIDATES));
+        let regular = read_first_valid_font(find_in_dirs(&dirs, REGULAR_CANDIDATES))
+            .or_else(builtin_basic_regular);
+        let semibold = read_first_valid_font(find_in_dirs(&dirs, SEMIBOLD_CANDIDATES))
+            .or_else(builtin_basic_semibold);
         let cjk_fallback = read_first_valid_font(system_cjk_fallback_paths());
 
         let (regular_bytes, regular_font) = match regular {
@@ -237,11 +257,21 @@ pub fn set_external_fonts(regular: Option<Vec<u8>>, semibold: Option<Vec<u8>>) {
 /// Clears any active external Filide font weights, reverting to the system CJK
 /// fallback font and `egui`'s built-in Latin fonts.
 pub fn clear_external_fonts() {
+    let regular = builtin_basic_regular();
+    let semibold = builtin_basic_semibold();
     if let Ok(mut guard) = font_store().write() {
-        guard.bytes.regular = None;
-        guard.bytes.semibold = None;
-        guard.regular = None;
-        guard.semibold = None;
+        let (rb, rf) = match regular {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+        let (sb, sf) = match semibold {
+            Some((b, f)) => (Some(b), Some(f)),
+            None => (None, None),
+        };
+        guard.bytes.regular = rb;
+        guard.bytes.semibold = sb;
+        guard.regular = rf;
+        guard.semibold = sf;
     }
 }
 

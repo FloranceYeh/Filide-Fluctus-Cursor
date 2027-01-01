@@ -46,11 +46,19 @@ impl SettingsApp {
             let mut delete_font = None;
             ui.horizontal_wrapped(|ui| {
                 for variant in crate::font_fetch::FontVariant::ALL {
-                    let installed = crate::font_fetch::is_variant_installed_in(&fonts_dir, variant);
-                    let is_active = active_font == Some(variant);
+                    let builtin = variant.is_builtin();
+                    let installed =
+                        builtin || crate::font_fetch::is_variant_installed_in(&fonts_dir, variant);
+                    let is_active = if builtin {
+                        active_font.is_none() || active_font == Some(variant)
+                    } else {
+                        active_font == Some(variant)
+                    };
                     let is_downloading = self.font_downloading == Some(variant);
                     let label = if is_downloading {
                         format!("{} · 下载中…", variant.label())
+                    } else if builtin {
+                        format!("{} · 内置", variant.label())
                     } else if is_active {
                         variant.label().to_owned()
                     } else if installed {
@@ -58,7 +66,9 @@ impl SettingsApp {
                     } else {
                         variant.label().to_owned()
                     };
-                    let tip = if is_downloading {
+                    let tip = if builtin {
+                        "内置基础版（不可删除），中文走系统 CJK 兜底"
+                    } else if is_downloading {
                         "正在下载字体，完成后自动切换"
                     } else if is_active {
                         "当前使用中 · 右键删除"
@@ -70,7 +80,7 @@ impl SettingsApp {
                     let resp = chip_button(ui, is_active, &label, tokens).on_hover_text(tip);
                     if resp.clicked() {
                         clicked_font = Some(variant);
-                    } else if resp.secondary_clicked() && installed {
+                    } else if resp.secondary_clicked() && installed && !builtin {
                         delete_font = Some(variant);
                     }
                 }

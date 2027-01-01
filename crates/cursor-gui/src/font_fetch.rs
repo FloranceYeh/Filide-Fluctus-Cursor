@@ -28,6 +28,10 @@ pub(crate) enum FontVariant {
 impl FontVariant {
     pub(crate) const ALL: [Self; 3] = [Self::Basic, Self::Sc, Self::CjkSc];
 
+    pub(crate) const fn is_builtin(self) -> bool {
+        matches!(self, Self::Basic)
+    }
+
     pub(crate) const fn id(self) -> &'static str {
         match self {
             Self::Basic => "basic",
@@ -156,6 +160,9 @@ pub(crate) fn load_variant_bytes_in(
 }
 
 pub(crate) fn delete_variant_in(base_dir: &Path, variant: FontVariant) -> Result<(), String> {
+    if variant.is_builtin() {
+        return Err("基础版字体为内置字体，无法删除".to_owned());
+    }
     let dir = variant_dir_in(base_dir, variant);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|err| {

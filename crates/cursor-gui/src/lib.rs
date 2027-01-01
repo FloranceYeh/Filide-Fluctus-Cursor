@@ -433,16 +433,13 @@ impl SettingsApp {
     fn start_font_download_if_missing(&mut self, ctx: egui::Context) {
         let base_dir = font_fetch::app_fonts_dir();
         if let Some(active) = font_fetch::read_active_variant_in(&base_dir) {
-            if let Some((reg, semi)) = font_fetch::load_variant_bytes_in(&base_dir, active) {
-                cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
-                md3_theme::install_filide_font(&ctx);
-                return;
+            if !active.is_builtin() {
+                if let Some((reg, semi)) = font_fetch::load_variant_bytes_in(&base_dir, active) {
+                    cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
+                    md3_theme::install_filide_font(&ctx);
+                }
             }
         }
-        if cursor_render::signal_text::has_external_filide_font() {
-            return;
-        }
-        self.start_font_variant_download(font_fetch::FontVariant::Basic, ctx);
     }
 
     pub(crate) fn start_font_variant_download(
@@ -472,6 +469,14 @@ impl SettingsApp {
         ctx: &egui::Context,
     ) {
         let base_dir = font_fetch::app_fonts_dir();
+        if variant.is_builtin() {
+            font_fetch::write_active_variant_in(&base_dir, None);
+            cursor_render::signal_text::clear_external_fonts();
+            md3_theme::install_filide_font(ctx);
+            self.status_text = "已切换为内置 FilideFont 基础版".to_owned();
+            ctx.request_repaint();
+            return;
+        }
         if let Some((reg, semi)) = font_fetch::load_variant_bytes_in(&base_dir, variant) {
             font_fetch::write_active_variant_in(&base_dir, Some(variant));
             cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
@@ -489,7 +494,7 @@ impl SettingsApp {
         ctx: &egui::Context,
     ) {
         let base_dir = font_fetch::app_fonts_dir();
-        if !font_fetch::is_variant_installed_in(&base_dir, variant) {
+        if variant.is_builtin() || !font_fetch::is_variant_installed_in(&base_dir, variant) {
             return;
         }
         let was_active = font_fetch::read_active_variant_in(&base_dir) == Some(variant);
