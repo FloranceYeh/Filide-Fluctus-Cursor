@@ -234,6 +234,17 @@ pub fn set_external_fonts(regular: Option<Vec<u8>>, semibold: Option<Vec<u8>>) {
     }
 }
 
+/// Clears any active external Filide font weights, reverting to the system CJK
+/// fallback font and `egui`'s built-in Latin fonts.
+pub fn clear_external_fonts() {
+    if let Ok(mut guard) = font_store().write() {
+        guard.bytes.regular = None;
+        guard.bytes.semibold = None;
+        guard.regular = None;
+        guard.semibold = None;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct TextCacheKey {
     text: String,

@@ -1,9 +1,8 @@
-//! First-launch on-demand downloader for external `FilideFont` files.
+//! On-demand downloader and local manager for external `FilideFont` variants.
 //!
-//! Reuses `DesktopServices::http_get_bytes` and `zip_extract` (zero new crates)
-//! so the release binary stays small while the UI upgrades seamlessly from the
-//! system CJK fallback font to `FilideFont` once downloaded into the app's
-//! persistent user data directory.
+//! Supports three static Regular+SemiBold variants stored in separate
+//! subdirectories under `<app_fonts_dir>/<variant>/` so users can download,
+//! switch, and delete each variant independently without bloating the binary.
 
 use std::path::{Path, PathBuf};
 
@@ -13,17 +12,82 @@ use crate::zip_extract;
 
 pub(crate) const FONT_RELEASE_URL_PREFIX: &str =
     "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/";
-pub(crate) const DEFAULT_FONT_ARCHIVE_URL: &str =
-    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/latest/download/FilideFont-SC.zip";
 
 pub(crate) const MAX_FONT_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const MAX_FONT_FILE_BYTES: usize = 24 * 1024 * 1024;
 
-const REGULAR_NAMES: &[&str] = &["FilideFontCJKSC-Regular.ttf", "FilideFontSC-Regular.ttf"];
-const SEMIBOLD_NAMES: &[&str] = &["FilideFontCJKSC-SemiBold.ttf", "FilideFontSC-SemiBold.ttf"];
+const ACTIVE_MARKER_FILE: &str = "active.txt";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum FontVariant {
+    Basic,
+    Sc,
+    CjkSc,
+}
+
+impl FontVariant {
+    pub(crate) const ALL: [Self; 3] = [Self::Basic, Self::Sc, Self::CjkSc];
+
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Basic => "basic",
+            Self::Sc => "sc",
+            Self::CjkSc => "cjk-sc",
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Basic => "基础版",
+            Self::Sc => "SC 版",
+            Self::CjkSc => "CJK SC 版",
+        }
+    }
+
+    pub(crate) const fn archive_name(self) -> &'static str {
+        match self {
+            Self::Basic => "FilideFont-Basic.zip",
+            Self::Sc => "FilideFont-SC.zip",
+            Self::CjkSc => "FilideFont-CJK-SC.zip",
+        }
+    }
+
+    pub(crate) fn download_url(self) -> String {
+        format!(
+            "{FONT_RELEASE_URL_PREFIX}latest/download/{}",
+            self.archive_name()
+        )
+    }
+
+    pub(crate) const fn regular_candidates(self) -> &'static [&'static str] {
+        match self {
+            Self::Basic => &["FilideFont-Regular.ttf", "FilideFontNF-Regular.ttf"],
+            Self::Sc => &["FilideFontSC-Regular.ttf"],
+            Self::CjkSc => &["FilideFontCJKSC-Regular.ttf"],
+        }
+    }
+
+    pub(crate) const fn semibold_candidates(self) -> &'static [&'static str] {
+        match self {
+            Self::Basic => &["FilideFont-SemiBold.ttf", "FilideFontNF-SemiBold.ttf"],
+            Self::Sc => &["FilideFontSC-SemiBold.ttf"],
+            Self::CjkSc => &["FilideFontCJKSC-SemiBold.ttf"],
+        }
+    }
+
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        match id.trim() {
+            "basic" => Some(Self::Basic),
+            "sc" => Some(Self::Sc),
+            "cjk-sc" => Some(Self::CjkSc),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct DownloadedFonts {
+    pub variant: FontVariant,
     pub regular: Vec<u8>,
     pub semibold: Vec<u8>,
     pub install_dir: PathBuf,
@@ -41,6 +105,77 @@ pub(crate) fn validate_font_download_url(url: &str) -> Result<(), String> {
 
 pub(crate) fn app_fonts_dir() -> PathBuf {
     AppPaths::discover().config_dir.join("fonts")
+}
+
+pub(crate) fn variant_dir_in(base_dir: &Path, variant: FontVariant) -> PathBuf {
+    base_dir.join(variant.id())
+}
+
+fn find_variant_file(dir: &Path, candidates: &[&str]) -> Option<PathBuf> {
+    for &name in candidates {
+        let p = dir.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+pub(crate) fn is_variant_installed_in(base_dir: &Path, variant: FontVariant) -> bool {
+    let dir = variant_dir_in(base_dir, variant);
+    find_variant_file(&dir, variant.regular_candidates()).is_some()
+        && find_variant_file(&dir, variant.semibold_candidates()).is_some()
+}
+
+pub(crate) fn read_active_variant_in(base_dir: &Path) -> Option<FontVariant> {
+    let raw = std::fs::read_to_string(base_dir.join(ACTIVE_MARKER_FILE)).ok()?;
+    let variant = FontVariant::from_id(&raw)?;
+    is_variant_installed_in(base_dir, variant).then_some(variant)
+}
+
+pub(crate) fn write_active_variant_in(base_dir: &Path, variant: Option<FontVariant>) {
+    let marker = base_dir.join(ACTIVE_MARKER_FILE);
+    match variant {
+        Some(v) => {
+            let _ = std::fs::create_dir_all(base_dir);
+            let _ = std::fs::write(marker, v.id());
+        }
+        None => {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
+}
+
+pub(crate) fn load_variant_bytes_in(
+    base_dir: &Path,
+    variant: FontVariant,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let dir = variant_dir_in(base_dir, variant);
+    let reg_path = find_variant_file(&dir, variant.regular_candidates())?;
+    let semi_path = find_variant_file(&dir, variant.semibold_candidates())?;
+    let regular = std::fs::read(reg_path).ok()?;
+    let semibold = std::fs::read(semi_path).ok()?;
+    Some((regular, semibold))
+}
+
+pub(crate) fn delete_variant_in(base_dir: &Path, variant: FontVariant) -> Result<(), String> {
+    let dir = variant_dir_in(base_dir, variant);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|err| {
+            format!(
+                "删除{}字体失败（{}）：{err}",
+                variant.label(),
+                dir.display()
+            )
+        })?;
+    }
+    if read_active_variant_in(base_dir).is_none() {
+        let marker = base_dir.join(ACTIVE_MARKER_FILE);
+        if marker.exists() {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
+    Ok(())
 }
 
 fn entry_basename(entry_name: &str) -> &str {
@@ -79,46 +214,51 @@ fn write_file_atomic(dir: &Path, filename: &str, bytes: &[u8]) -> Result<PathBuf
     Ok(target)
 }
 
-/// Extracts Regular and SemiBold TTF files from a `Filide-Font` release ZIP and
-/// writes them atomically into `target_dir`.
-pub(crate) fn extract_and_install_fonts(
+/// Extracts Regular and SemiBold TTF files for `variant` from a release ZIP and
+/// writes them atomically into `<base_dir>/<variant>/`.
+pub(crate) fn extract_and_install_variant(
     zip_bytes: &[u8],
-    target_dir: &Path,
+    base_dir: &Path,
+    variant: FontVariant,
 ) -> Result<DownloadedFonts, String> {
     let entries = zip_extract::parse_zip_central_directory(zip_bytes)?;
-    let (reg_entry, reg_name) = pick_matching_entry(&entries, REGULAR_NAMES)
-        .ok_or_else(|| "字体压缩包中未找到 Regular TTF 文件".to_owned())?;
-    let (semi_entry, semi_name) = pick_matching_entry(&entries, SEMIBOLD_NAMES)
-        .ok_or_else(|| "字体压缩包中未找到 SemiBold TTF 文件".to_owned())?;
+    let (reg_entry, reg_name) = pick_matching_entry(&entries, variant.regular_candidates())
+        .ok_or_else(|| format!("字体压缩包中未找到{} Regular TTF 文件", variant.label()))?;
+    let (semi_entry, semi_name) = pick_matching_entry(&entries, variant.semibold_candidates())
+        .ok_or_else(|| format!("字体压缩包中未找到{} SemiBold TTF 文件", variant.label()))?;
 
     let regular = zip_extract::extract_zip_entry(zip_bytes, reg_entry, MAX_FONT_FILE_BYTES)?;
     let semibold = zip_extract::extract_zip_entry(zip_bytes, semi_entry, MAX_FONT_FILE_BYTES)?;
 
-    write_file_atomic(target_dir, reg_name, &regular)?;
-    write_file_atomic(target_dir, semi_name, &semibold)?;
+    let install_dir = variant_dir_in(base_dir, variant);
+    write_file_atomic(&install_dir, reg_name, &regular)?;
+    write_file_atomic(&install_dir, semi_name, &semibold)?;
+    write_active_variant_in(base_dir, Some(variant));
 
     Ok(DownloadedFonts {
+        variant,
         regular,
         semibold,
-        install_dir: target_dir.to_path_buf(),
+        install_dir,
     })
 }
 
-/// Downloads the official `Filide-Font` SC archive and installs it into the
-/// persistent per-user app fonts directory.
-pub(crate) fn download_and_install_fonts(
+/// Downloads the official archive for `variant` and installs it into
+/// `<base_dir>/<variant>/`.
+pub(crate) fn download_and_install_variant(
     services: &dyn PlatformServices,
-    url: &str,
-    target_dir: &Path,
+    base_dir: &Path,
+    variant: FontVariant,
 ) -> Result<DownloadedFonts, String> {
-    validate_font_download_url(url)?;
+    let url = variant.download_url();
+    validate_font_download_url(&url)?;
     let zip_bytes = services
-        .http_get_bytes(url, MAX_FONT_ARCHIVE_BYTES)
+        .http_get_bytes(&url, MAX_FONT_ARCHIVE_BYTES)
         .map_err(|err| err.to_string())?;
     if zip_bytes.is_empty() {
         return Err("下载的字体压缩包为空".to_owned());
     }
-    extract_and_install_fonts(&zip_bytes, target_dir)
+    extract_and_install_variant(&zip_bytes, base_dir, variant)
 }
 
 #[cfg(test)]
@@ -132,11 +272,10 @@ mod tests {
         let crc = crc32fast::hash(content);
         let name_bytes = name.as_bytes();
 
-        // Local file header
         archive.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         archive.extend_from_slice(&20u16.to_le_bytes());
         archive.extend_from_slice(&0u16.to_le_bytes());
-        archive.extend_from_slice(&0u16.to_le_bytes()); // stored
+        archive.extend_from_slice(&0u16.to_le_bytes());
         archive.extend_from_slice(&0u16.to_le_bytes());
         archive.extend_from_slice(&0u16.to_le_bytes());
         archive.extend_from_slice(&crc.to_le_bytes());
@@ -147,7 +286,6 @@ mod tests {
         archive.extend_from_slice(name_bytes);
         archive.extend_from_slice(content);
 
-        // Central directory header
         central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
         central.extend_from_slice(&20u16.to_le_bytes());
         central.extend_from_slice(&20u16.to_le_bytes());
@@ -190,7 +328,9 @@ mod tests {
 
     #[test]
     fn validates_official_font_release_urls() {
-        assert!(validate_font_download_url(DEFAULT_FONT_ARCHIVE_URL).is_ok());
+        for v in FontVariant::ALL {
+            assert!(validate_font_download_url(&v.download_url()).is_ok());
+        }
         assert!(validate_font_download_url("https://example.com/font.zip").is_err());
         assert!(validate_font_download_url(
             "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/../evil.zip"
@@ -199,31 +339,35 @@ mod tests {
     }
 
     #[test]
-    fn extracts_and_installs_sc_fonts_atomically() {
-        let zip_bytes = build_zip(&[
-            ("FilideFont-SC/README.txt", b"ignored"),
-            ("FilideFont-SC/FilideFontSC-Regular.ttf", b"REG_FONT_DATA"),
-            ("FilideFont-SC/FilideFontSC-SemiBold.ttf", b"SEMI_FONT_DATA"),
-        ]);
+    fn extracts_switches_and_deletes_font_variants_atomically() {
         let temp_dir = std::env::temp_dir().join(format!(
-            "filide-font-fetch-test-{}",
+            "filide-font-variants-test-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("clock")
                 .as_nanos()
         ));
+
+        let sc_zip = build_zip(&[
+            ("FilideFont-SC/FilideFontSC-Regular.ttf", b"SC_REG"),
+            ("FilideFont-SC/FilideFontSC-SemiBold.ttf", b"SC_SEMI"),
+        ]);
         let installed =
-            extract_and_install_fonts(&zip_bytes, &temp_dir).expect("should extract SC fonts");
-        assert_eq!(installed.regular, b"REG_FONT_DATA");
-        assert_eq!(installed.semibold, b"SEMI_FONT_DATA");
-        assert_eq!(
-            std::fs::read(temp_dir.join("FilideFontSC-Regular.ttf")).expect("read reg"),
-            b"REG_FONT_DATA"
-        );
-        assert_eq!(
-            std::fs::read(temp_dir.join("FilideFontSC-SemiBold.ttf")).expect("read semi"),
-            b"SEMI_FONT_DATA"
-        );
+            extract_and_install_variant(&sc_zip, &temp_dir, FontVariant::Sc).expect("install sc");
+        assert_eq!(installed.variant, FontVariant::Sc);
+        assert!(is_variant_installed_in(&temp_dir, FontVariant::Sc));
+        assert!(!is_variant_installed_in(&temp_dir, FontVariant::Basic));
+        assert_eq!(read_active_variant_in(&temp_dir), Some(FontVariant::Sc));
+
+        let (reg, semi) =
+            load_variant_bytes_in(&temp_dir, FontVariant::Sc).expect("load installed sc");
+        assert_eq!(reg, b"SC_REG");
+        assert_eq!(semi, b"SC_SEMI");
+
+        delete_variant_in(&temp_dir, FontVariant::Sc).expect("delete sc");
+        assert!(!is_variant_installed_in(&temp_dir, FontVariant::Sc));
+        assert_eq!(read_active_variant_in(&temp_dir), None);
+
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

@@ -408,6 +408,7 @@ struct SettingsApp {
     last_known_window_size: [f32; 2],
     pending_window_size: Option<([f32; 2], Instant)>,
     font_fetch_rx: Option<std::sync::mpsc::Receiver<Result<font_fetch::DownloadedFonts, String>>>,
+    font_downloading: Option<font_fetch::FontVariant>,
     start_time: Instant,
     last_frame: Instant,
 }
@@ -430,22 +431,89 @@ impl SettingsApp {
     }
 
     fn start_font_download_if_missing(&mut self, ctx: egui::Context) {
+        let base_dir = font_fetch::app_fonts_dir();
+        if let Some(active) = font_fetch::read_active_variant_in(&base_dir) {
+            if let Some((reg, semi)) = font_fetch::load_variant_bytes_in(&base_dir, active) {
+                cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
+                md3_theme::install_filide_font(&ctx);
+                return;
+            }
+        }
         if cursor_render::signal_text::has_external_filide_font() {
             return;
         }
+        self.start_font_variant_download(font_fetch::FontVariant::Basic, ctx);
+    }
+
+    pub(crate) fn start_font_variant_download(
+        &mut self,
+        variant: font_fetch::FontVariant,
+        ctx: egui::Context,
+    ) {
+        if self.font_downloading.is_some() {
+            return;
+        }
         let services = Arc::clone(&self.services);
-        let target_dir = font_fetch::app_fonts_dir();
+        let base_dir = font_fetch::app_fonts_dir();
         let (tx, rx) = std::sync::mpsc::channel();
+        self.font_downloading = Some(variant);
+        self.status_text = format!("正在下载 FilideFont {}…", variant.label());
         std::thread::spawn(move || {
-            let res = font_fetch::download_and_install_fonts(
-                services.as_ref(),
-                font_fetch::DEFAULT_FONT_ARCHIVE_URL,
-                &target_dir,
-            );
+            let res = font_fetch::download_and_install_variant(&*services, &base_dir, variant);
             let _ = tx.send(res);
             ctx.request_repaint();
         });
         self.font_fetch_rx = Some(rx);
+    }
+
+    pub(crate) fn select_or_download_font_variant(
+        &mut self,
+        variant: font_fetch::FontVariant,
+        ctx: &egui::Context,
+    ) {
+        let base_dir = font_fetch::app_fonts_dir();
+        if let Some((reg, semi)) = font_fetch::load_variant_bytes_in(&base_dir, variant) {
+            font_fetch::write_active_variant_in(&base_dir, Some(variant));
+            cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
+            md3_theme::install_filide_font(ctx);
+            self.status_text = format!("已切换为 FilideFont {}", variant.label());
+            ctx.request_repaint();
+            return;
+        }
+        self.start_font_variant_download(variant, ctx.clone());
+    }
+
+    pub(crate) fn delete_font_variant(
+        &mut self,
+        variant: font_fetch::FontVariant,
+        ctx: &egui::Context,
+    ) {
+        let base_dir = font_fetch::app_fonts_dir();
+        if !font_fetch::is_variant_installed_in(&base_dir, variant) {
+            return;
+        }
+        let was_active = font_fetch::read_active_variant_in(&base_dir) == Some(variant);
+        if let Err(err) = font_fetch::delete_variant_in(&base_dir, variant) {
+            self.status_text = err;
+            return;
+        }
+        if was_active {
+            let fallback = font_fetch::FontVariant::ALL
+                .into_iter()
+                .find(|v| font_fetch::is_variant_installed_in(&base_dir, *v));
+            if let Some(next) = fallback {
+                if let Some((reg, semi)) = font_fetch::load_variant_bytes_in(&base_dir, next) {
+                    font_fetch::write_active_variant_in(&base_dir, Some(next));
+                    cursor_render::signal_text::set_external_fonts(Some(reg), Some(semi));
+                }
+            } else {
+                font_fetch::write_active_variant_in(&base_dir, None);
+                cursor_render::signal_text::clear_external_fonts();
+            }
+            md3_theme::install_filide_font(ctx);
+            ctx.request_repaint();
+        }
+        self.status_text = format!("已删除 FilideFont {}", variant.label());
     }
 
     fn poll_font_download(&mut self, ctx: &egui::Context) {
@@ -459,18 +527,25 @@ impl SettingsApp {
                     Some(fonts.semibold),
                 );
                 md3_theme::install_filide_font(ctx);
-                self.status_text =
-                    format!("已下载并启用 FilideFont（{}）", fonts.install_dir.display());
+                self.status_text = format!(
+                    "已下载并启用 FilideFont {}（{}）",
+                    fonts.variant.label(),
+                    fonts.install_dir.display()
+                );
                 self.font_fetch_rx = None;
+                self.font_downloading = None;
                 ctx.request_repaint();
             }
             Ok(Err(err)) => {
                 eprintln!("[font_fetch] background download skipped/failed: {err}");
+                self.status_text = format!("字体下载失败：{err}");
                 self.font_fetch_rx = None;
+                self.font_downloading = None;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.font_fetch_rx = None;
+                self.font_downloading = None;
             }
         }
     }
@@ -662,6 +737,7 @@ impl SettingsApp {
             last_known_window_size: resolved_win_size,
             pending_window_size: None,
             font_fetch_rx: None,
+            font_downloading: None,
             start_time: Instant::now(),
             last_frame: Instant::now(),
         })
