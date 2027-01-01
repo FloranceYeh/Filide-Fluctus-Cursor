@@ -33,6 +33,22 @@ fn default_scale() -> f32 {
 
 /// Pure static asset pack (`*.ffapack`) containing reusable vector attachments.
 /// Assignment and motion bindings live in [`AttachmentProfile`] and `Config`.
+/// Optional localized label for a single attachment entry inside a `.ffapack`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentI18n {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// Optional per-language localization table at the top level of a `.ffapack`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentPackI18n {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub attachments: std::collections::BTreeMap<String, AttachmentI18n>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AttachmentPack {
     #[serde(default = "default_schema_version")]
@@ -50,9 +66,35 @@ pub struct AttachmentPack {
     pub palette: PackPalette,
     #[serde(default)]
     pub attachments: Vec<AttachmentDef>,
+    /// Optional per-language localized pack name and attachment labels.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub i18n: std::collections::BTreeMap<String, AttachmentPackI18n>,
 }
 
 impl AttachmentPack {
+    /// Returns the localized pack name for `lang`, falling back to `self.name`.
+    pub fn localized_name(&self, lang: crate::Language) -> &str {
+        self.i18n
+            .get(lang.code())
+            .and_then(|e| e.name.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.name)
+    }
+
+    /// Returns the localized label for `att` in `lang`, falling back to `att.display_name()`.
+    pub fn localized_attachment_label<'a>(
+        &'a self,
+        att: &'a AttachmentDef,
+        lang: crate::Language,
+    ) -> &'a str {
+        self.i18n
+            .get(lang.code())
+            .and_then(|e| e.attachments.get(&att.id))
+            .and_then(|e| e.label.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| att.display_name())
+    }
+
     pub fn from_file(path: &Path) -> Result<Self, String> {
         let raw = std::fs::read_to_string(path)
             .map_err(|err| format!("failed to read attachment pack '{}': {err}", path.display()))?;

@@ -248,17 +248,21 @@ impl SettingsApp {
             changed = true;
         }
 
+        let lang = self.config.language;
         let available_defs: Vec<(String, String, cursor_core::AttachmentMount)> = self
             .attachment_packs
             .iter()
-            .flat_map(|p| p.attachments.iter())
-            .filter(|a| a.cursor.bitmap.is_none())
-            .map(|a| {
-                (
-                    a.id.clone(),
-                    localized_attachment_name(a).to_owned(),
-                    a.mount,
-                )
+            .flat_map(|p| {
+                p.attachments
+                    .iter()
+                    .filter(|a| a.cursor.bitmap.is_none())
+                    .map(move |a| {
+                        (
+                            a.id.clone(),
+                            p.localized_attachment_label(a, lang).to_owned(),
+                            a.mount,
+                        )
+                    })
             })
             .collect();
 
@@ -353,7 +357,12 @@ impl SettingsApp {
                     .iter()
                     .enumerate()
                     .filter(|(_, a)| a.cursor.bitmap.is_none())
-                    .map(|(idx, a)| (idx, localized_attachment_name(a)))
+                    .map(|(idx, a)| {
+                        (
+                            idx,
+                            pack.localized_attachment_label(a, self.config.language),
+                        )
+                    })
                     .collect();
                 if pack_items.is_empty() {
                     continue;
@@ -1186,9 +1195,4 @@ impl SettingsApp {
 
         changed
     }
-}
-
-fn localized_attachment_name(att: &cursor_core::AttachmentDef) -> &str {
-    cursor_core::i18n::t_cur_opt(&format!("packs.attachments.{}.label", att.id))
-        .unwrap_or_else(|| att.display_name())
 }

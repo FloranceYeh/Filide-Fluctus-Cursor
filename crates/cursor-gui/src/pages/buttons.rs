@@ -584,7 +584,7 @@ impl SettingsApp {
                                 if render_param_schema_row(
                                     ui,
                                     &format!("scroll_{}_{}", motion.id, schema.key),
-                                    &motion.id,
+                                    motion,
                                     schema,
                                     val,
                                     enabled,
@@ -729,7 +729,7 @@ impl SettingsApp {
                                 if render_param_schema_row(
                                     ui,
                                     &format!("finder_{}_{}", motion.id, schema.key),
-                                    &motion.id,
+                                    motion,
                                     schema,
                                     val,
                                     enabled,

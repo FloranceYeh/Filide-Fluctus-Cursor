@@ -8,6 +8,15 @@ use crate::{CursorKind, CursorRig, ThemeVariant};
 
 /// Native self-contained vector cursor pack format (`*.ffcpack`).
 /// Both the built-in Filide Cursor template and user-imported packs share this exact schema.
+/// Optional per-language localized metadata at the top level of a `.ffcpack`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CursorPackI18n {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CursorPack {
     #[serde(default = "default_schema_version")]
@@ -25,6 +34,20 @@ pub struct CursorPack {
     pub palette: PackPalette,
     #[serde(default)]
     pub cursors: PackThemes,
+    /// Optional per-language localized pack name and description.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub i18n: std::collections::BTreeMap<String, CursorPackI18n>,
+}
+
+impl CursorPack {
+    /// Returns the localized pack name for `lang`, falling back to `self.name`.
+    pub fn localized_name(&self, lang: crate::Language) -> &str {
+        self.i18n
+            .get(lang.code())
+            .and_then(|e| e.name.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.name)
+    }
 }
 
 fn default_schema_version() -> u32 {

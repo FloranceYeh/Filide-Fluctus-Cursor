@@ -1022,6 +1022,42 @@ pub struct MotionDef {
     /// Unified playback lifecycle (takes precedence over top-level `duration_ms` / `release_mode` / `release_ms`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playback: Option<PlaybackSpec>,
+    /// Optional per-language localized metadata (populated inline or merged from `MotionPack::i18n`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub i18n: BTreeMap<String, MotionI18n>,
+}
+
+impl MotionDef {
+    /// Returns the localized display name for `lang`, falling back to `name` or `id`.
+    pub fn localized_name(&self, lang: crate::Language) -> &str {
+        if let Some(name) = self
+            .i18n
+            .get(lang.code())
+            .and_then(|e| e.name.as_deref())
+            .filter(|s| !s.trim().is_empty())
+        {
+            return name;
+        }
+        if self.name.trim().is_empty() {
+            &self.id
+        } else {
+            &self.name
+        }
+    }
+
+    /// Returns the localized parameter label for `lang`, falling back to `schema.label`.
+    pub fn localized_param_label<'a>(
+        &'a self,
+        schema: &'a ParamSchema,
+        lang: crate::Language,
+    ) -> &'a str {
+        self.i18n
+            .get(lang.code())
+            .and_then(|e| e.params.get(&schema.key))
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&schema.label)
+    }
 }
 
 /// Behavior when a held or looping motion is released.
@@ -1698,6 +1734,26 @@ pub struct EventBinding {
 }
 
 /// Top-level `.ffmpack` motion pack document.
+/// Optional localized metadata for a single motion entry inside a `.ffmpack`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MotionI18n {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
+}
+
+/// Optional per-language localization table at the top level of a `.ffmpack`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MotionPackI18n {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub motions: BTreeMap<String, MotionI18n>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotionPack {
     #[serde(default = "default_format_version_v1")]
@@ -1713,6 +1769,9 @@ pub struct MotionPack {
     pub motions: Vec<MotionDef>,
     #[serde(default)]
     pub presets: BTreeMap<String, EventBinding>,
+    /// Optional per-language localized names, descriptions, and parameter labels.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub i18n: BTreeMap<String, MotionPackI18n>,
 }
 
 fn default_motion_pack_version() -> String {
@@ -1915,8 +1974,23 @@ impl MotionRegistry {
     /// Registers a validated pack, overriding existing motions/presets with matching keys.
     pub fn register_pack(&mut self, pack: MotionPack) {
         let source_name = pack.name;
-        for motion in pack.motions {
+        let pack_i18n = pack.i18n;
+        for mut motion in pack.motions {
             let id = motion.id.clone();
+            for (lang_code, locale) in &pack_i18n {
+                if let Some(entry) = locale.motions.get(&id) {
+                    let target = motion.i18n.entry(lang_code.clone()).or_default();
+                    if entry.name.is_some() {
+                        target.name.clone_from(&entry.name);
+                    }
+                    if entry.description.is_some() {
+                        target.description.clone_from(&entry.description);
+                    }
+                    for (k, v) in &entry.params {
+                        target.params.insert(k.clone(), v.clone());
+                    }
+                }
+            }
             if !self.motions.contains_key(&id) {
                 self.order.push(id.clone());
             }

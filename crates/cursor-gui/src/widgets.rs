@@ -872,7 +872,7 @@ pub(crate) fn render_motion_params(
         changed |= render_param_schema_row(
             ui,
             &format!("{slot}_{}_{}", motion.id, param.key),
-            &motion.id,
+            motion,
             param,
             entry,
             enabled,
@@ -925,43 +925,19 @@ pub(crate) fn render_motion_params(
 }
 
 pub(crate) fn localized_motion_name(motion: &cursor_core::MotionDef) -> &str {
-    if let Some(name) = cursor_core::i18n::t_cur_opt(&format!("packs.motions.{}.name", motion.id)) {
-        return name;
-    }
-    if motion.name.trim().is_empty() {
-        motion.id.as_str()
-    } else {
-        motion.name.as_str()
-    }
-}
-
-pub(crate) fn localized_motion_param_label<'a>(
-    motion_id: &str,
-    schema: &'a cursor_core::ParamSchema,
-) -> &'a str {
-    if let Some(label) =
-        cursor_core::i18n::t_cur_opt(&format!("packs.motions.{motion_id}.params.{}", schema.key))
-    {
-        return label;
-    }
-    if let Some(label) =
-        cursor_core::i18n::t_cur_opt(&format!("packs.motion_params.{}", schema.key))
-    {
-        return label;
-    }
-    &schema.label
+    motion.localized_name(cursor_core::i18n::current_lang())
 }
 
 pub(crate) fn render_param_schema_row(
     ui: &mut egui::Ui,
     id_salt: &str,
-    motion_id: &str,
+    motion: &cursor_core::MotionDef,
     schema: &cursor_core::ParamSchema,
     value: &mut cursor_core::ParamValue,
     enabled: bool,
     tokens: Md3Tokens,
 ) -> bool {
-    let label = localized_motion_param_label(motion_id, schema);
+    let label = motion.localized_param_label(schema, cursor_core::i18n::current_lang());
     let mut changed = false;
     ui.add_enabled_ui(enabled, |ui| match (&schema.kind, value) {
         (
