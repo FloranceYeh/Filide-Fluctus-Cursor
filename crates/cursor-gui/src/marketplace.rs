@@ -803,11 +803,21 @@ impl MarketplaceState {
         thread::spawn(move || {
             let result = services
                 .http_get_bytes(DEFAULT_INDEX_URL, MAX_INDEX_BYTES)
-                .map_err(|e| format!("网络请求失败：{e}"))
+                .map_err(|e| {
+                    crate::i18n::t_cur_fmt(
+                        "errors.marketplace.network_failed",
+                        &[("err", &e.to_string())],
+                    )
+                })
                 .and_then(|bytes| {
                     let parsed = serde_json::from_slice::<CommunityIndex>(&bytes)
                         .map(Box::new)
-                        .map_err(|e| format!("索引 JSON 解析失败：{e}"))?;
+                        .map_err(|e| {
+                            crate::i18n::t_cur_fmt(
+                                "errors.marketplace.index_parse_failed",
+                                &[("err", &e.to_string())],
+                            )
+                        })?;
                     let _ = write_cached_index(&cache_dir, &bytes);
                     Ok(parsed)
                 });
@@ -861,8 +871,12 @@ impl MarketplaceState {
             let services = Arc::clone(&self.services);
             thread::spawn(move || {
                 let decode_png = |bytes: &[u8]| -> Result<(usize, usize, Vec<u8>), String> {
-                    let pixmap = tiny_skia::Pixmap::decode_png(bytes)
-                        .map_err(|e| format!("预览图解码失败：{e}"))?;
+                    let pixmap = tiny_skia::Pixmap::decode_png(bytes).map_err(|e| {
+                        crate::i18n::t_cur_fmt(
+                            "errors.marketplace.preview_decode_failed",
+                            &[("err", &e.to_string())],
+                        )
+                    })?;
                     Ok((
                         pixmap.width() as usize,
                         pixmap.height() as usize,
@@ -876,7 +890,12 @@ impl MarketplaceState {
                 let fetch_from_network = || {
                     services
                         .http_get_bytes(&job.url, MAX_PREVIEW_BYTES)
-                        .map_err(|e| format!("预览图下载失败：{e}"))
+                        .map_err(|e| {
+                            crate::i18n::t_cur_fmt(
+                                "errors.marketplace.preview_download_failed",
+                                &[("err", &e.to_string())],
+                            )
+                        })
                         .and_then(|bytes| {
                             let decoded = decode_png(&bytes)?;
                             let _ = write_cached_preview(&cache_dir, &job.cache_key, &bytes);
@@ -1050,7 +1069,7 @@ pub fn read_cached_stats(cache_dir: &Path) -> Option<CommunityStats> {
 
 pub fn write_cached_stats(cache_dir: &Path, bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > MAX_STATS_BYTES {
-        return Err("统计缓存大小超出限制".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.stats_cache_too_large").to_owned());
     }
     write_bytes_atomic(&cached_stats_path(cache_dir), bytes)
 }
@@ -1085,9 +1104,12 @@ pub fn download_pack_bytes(
         }
     }
     entry.resolved_download_url().and_then(|url| {
-        services
-            .http_get_bytes(&url, MAX_PACK_BYTES)
-            .map_err(|e| format!("下载失败：{e}"))
+        services.http_get_bytes(&url, MAX_PACK_BYTES).map_err(|e| {
+            crate::i18n::t_cur_fmt(
+                "errors.marketplace.download_failed",
+                &[("err", &e.to_string())],
+            )
+        })
     })
 }
 
@@ -1116,15 +1138,29 @@ pub fn clear_disk_cache(cache_dir: &Path) -> Result<u64, String> {
     for file_path in [cached_index_path(cache_dir), cached_stats_path(cache_dir)] {
         if let Ok(meta) = fs::metadata(&file_path) {
             freed = freed.saturating_add(meta.len());
-            fs::remove_file(&file_path)
-                .map_err(|e| format!("无法删除缓存文件 {}：{e}", file_path.display()))?;
+            fs::remove_file(&file_path).map_err(|e| {
+                crate::i18n::t_cur_fmt(
+                    "errors.marketplace.delete_cache_failed",
+                    &[
+                        ("path", &file_path.display().to_string()),
+                        ("err", &e.to_string()),
+                    ],
+                )
+            })?;
         }
     }
     let previews_dir = cache_dir.join("previews");
     if previews_dir.exists() {
         freed = freed.saturating_add(dir_file_bytes(&previews_dir));
-        fs::remove_dir_all(&previews_dir)
-            .map_err(|e| format!("无法清理预览缓存目录 {}：{e}", previews_dir.display()))?;
+        fs::remove_dir_all(&previews_dir).map_err(|e| {
+            crate::i18n::t_cur_fmt(
+                "errors.marketplace.clear_preview_dir_failed",
+                &[
+                    ("path", &previews_dir.display().to_string()),
+                    ("err", &e.to_string()),
+                ],
+            )
+        })?;
     }
     Ok(freed)
 }
@@ -1149,13 +1185,26 @@ fn unique_temp_path(dest: &Path, label: &str) -> PathBuf {
 
 fn write_bytes_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("无法创建缓存目录：{e}"))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            crate::i18n::t_cur_fmt(
+                "errors.marketplace.create_cache_dir_failed",
+                &[("err", &e.to_string())],
+            )
+        })?;
     }
     let tmp = unique_temp_path(dest, "cache");
-    fs::write(&tmp, bytes).map_err(|e| format!("写入缓存临时文件失败：{e}"))?;
+    fs::write(&tmp, bytes).map_err(|e| {
+        crate::i18n::t_cur_fmt(
+            "errors.marketplace.write_cache_tmp_failed",
+            &[("err", &e.to_string())],
+        )
+    })?;
     if let Err(err) = fs::rename(&tmp, dest) {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("提交缓存文件失败：{err}"));
+        return Err(crate::i18n::t_cur_fmt(
+            "errors.marketplace.commit_cache_failed",
+            &[("err", &err.to_string())],
+        ));
     }
     Ok(())
 }
@@ -1172,7 +1221,7 @@ pub fn read_cached_index(cache_dir: &Path) -> Option<CommunityIndex> {
 
 pub fn write_cached_index(cache_dir: &Path, bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > MAX_INDEX_BYTES {
-        return Err("索引缓存大小超出限制".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.index_cache_too_large").to_owned());
     }
     write_bytes_atomic(&cached_index_path(cache_dir), bytes)
 }
@@ -1199,7 +1248,7 @@ pub fn read_cached_preview(
 
 pub fn write_cached_preview(cache_dir: &Path, cache_key: &str, bytes: &[u8]) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > MAX_PREVIEW_BYTES {
-        return Err("预览图缓存大小超出限制".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.preview_cache_too_large").to_owned());
     }
     write_bytes_atomic(&preview_cache_path(cache_dir, cache_key), bytes)
 }
@@ -1207,7 +1256,7 @@ pub fn write_cached_preview(cache_dir: &Path, cache_key: &str, bytes: &[u8]) -> 
 pub fn resolve_repo_relative_url(rel: &str) -> Result<String, String> {
     let trimmed = rel.trim();
     if trimmed.is_empty() {
-        return Err("相对路径为空".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.rel_path_empty").to_owned());
     }
     let lower = trimmed.to_ascii_lowercase();
     if trimmed.starts_with('/')
@@ -1224,10 +1273,10 @@ pub fn resolve_repo_relative_url(rel: &str) -> Result<String, String> {
             .any(|c| c.is_ascii_control() || c.is_whitespace())
         || trimmed.split('/').any(str::is_empty)
     {
-        return Err("非法相对路径".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.rel_path_invalid").to_owned());
     }
     if trimmed.contains("://") {
-        return Err("相对路径不应包含协议头".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.rel_path_scheme").to_owned());
     }
     Ok(format!("{RAW_BASE_URL}{trimmed}"))
 }
@@ -1244,10 +1293,13 @@ pub fn install_pack_bytes(
     packs_dir: &Path,
 ) -> Result<PathBuf, String> {
     if bytes.is_empty() {
-        return Err("下载内容为空".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.empty_download").to_owned());
     }
     if bytes.len() > MAX_PACK_BYTES {
-        return Err(format!("文件超过大小上限（{MAX_PACK_BYTES} 字节）"));
+        return Err(crate::i18n::t_cur_fmt(
+            "errors.marketplace.file_too_large",
+            &[("limit", &MAX_PACK_BYTES.to_string())],
+        ));
     }
     if let Some(required) = entry
         .min_ffc_version
@@ -1257,35 +1309,48 @@ pub fn install_pack_bytes(
     {
         let current = env!("CARGO_PKG_VERSION");
         if !is_version_compatible(current, required) {
-            return Err(format!(
-                "该拓展包需要 Filide Fluctus Cursor {required} 或更高版本（当前 {current}）"
+            return Err(crate::i18n::t_cur_fmt(
+                "errors.marketplace.version_required",
+                &[("required", required), ("current", current)],
             ));
         }
     }
     if entry.size_bytes > 0 && bytes.len() as u64 != entry.size_bytes {
-        return Err(format!(
-            "文件大小与索引不一致（期望 {} 字节，实际 {} 字节），已取消安装",
-            entry.size_bytes,
-            bytes.len()
+        return Err(crate::i18n::t_cur_fmt(
+            "errors.marketplace.size_mismatch",
+            &[
+                ("expected", &entry.size_bytes.to_string()),
+                ("actual", &bytes.len().to_string()),
+            ],
         ));
     }
     let expected_sha = entry.sha256.trim();
     if expected_sha.is_empty() {
-        return Err("索引缺少 SHA-256 校验值，已取消安装".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.missing_sha256").to_owned());
     }
     if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("索引 SHA-256 校验值格式无效，已取消安装".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.invalid_sha256").to_owned());
     }
     let actual_sha = sha256_hex(bytes);
     if !actual_sha.eq_ignore_ascii_case(expected_sha) {
-        return Err("SHA-256 校验失败，已取消安装".to_owned());
+        return Err(crate::i18n::t_cur("errors.marketplace.sha256_mismatch").to_owned());
     }
 
     let filename = entry.local_filename()?;
-    fs::create_dir_all(packs_dir).map_err(|e| format!("无法创建拓展包目录：{e}"))?;
+    fs::create_dir_all(packs_dir).map_err(|e| {
+        crate::i18n::t_cur_fmt(
+            "errors.marketplace.create_packs_dir_failed",
+            &[("err", &e.to_string())],
+        )
+    })?;
     let dest = packs_dir.join(&filename);
     let tmp = unique_temp_path(&dest, "download");
-    fs::write(&tmp, bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
+    fs::write(&tmp, bytes).map_err(|e| {
+        crate::i18n::t_cur_fmt(
+            "errors.marketplace.write_tmp_failed",
+            &[("err", &e.to_string())],
+        )
+    })?;
 
     let validation = match entry.kind {
         CommunityPackKind::Cursor => CursorPack::from_file(&tmp).map(|_| ()),
@@ -1294,12 +1359,18 @@ pub fn install_pack_bytes(
     };
     if let Err(err) = validation {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("包格式校验失败：{err}"));
+        return Err(crate::i18n::t_cur_fmt(
+            "errors.marketplace.pack_validate_failed",
+            &[("err", &err)],
+        ));
     }
 
     if let Err(err) = fs::rename(&tmp, &dest) {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("保存拓展包失败：{err}"));
+        return Err(crate::i18n::t_cur_fmt(
+            "errors.marketplace.save_pack_failed",
+            &[("err", &err.to_string())],
+        ));
     }
     Ok(dest)
 }
@@ -1331,8 +1402,9 @@ pub fn is_version_compatible(current: &str, required: &str) -> bool {
 pub fn min_version_warning(min_ffc_version: Option<&str>, current: &str) -> Option<String> {
     let required = min_ffc_version.map(str::trim).filter(|s| !s.is_empty())?;
     if !is_version_compatible(current, required) {
-        Some(format!(
-            "建议 Filide Fluctus Cursor v{required} 或更高版本（当前 v{current}）"
+        Some(crate::i18n::t_cur_fmt(
+            "errors.marketplace.min_version_warning",
+            &[("required", required), ("current", current)],
         ))
     } else {
         None

@@ -106,11 +106,17 @@ where
 pub(crate) fn load_motion_registry_paths_for_gui(paths: &[String]) -> (MotionRegistry, String) {
     let (registry, errors) = MotionRegistry::with_pack_paths(paths);
     let msg = if !errors.is_empty() {
-        format!("部分动效包加载失败：{}", errors.join("；"))
+        crate::i18n::t_cur_fmt(
+            "pack_io.motion_partial_failed",
+            &[("errors", &errors.join("；"))],
+        )
     } else if paths.is_empty() {
-        "当前使用内置 Fluctus Motion 动效包".to_owned()
+        crate::i18n::t_cur("pack_io.motion_using_builtin").to_owned()
     } else {
-        format!("已叠加启用 {} 个外部动效包", paths.len())
+        crate::i18n::t_cur_fmt(
+            "pack_io.motion_external_count",
+            &[("count", &paths.len().to_string())],
+        )
     };
     (registry, msg)
 }
@@ -137,11 +143,17 @@ pub(crate) fn apply_packs_to_renderer_gui(
         renderer.set_packs(loaded);
     }
     if !errors.is_empty() {
-        format!("部分光标包加载失败：{}", errors.join("；"))
+        crate::i18n::t_cur_fmt(
+            "pack_io.cursor_partial_failed",
+            &[("errors", &errors.join("；"))],
+        )
     } else if paths.is_empty() {
-        "当前使用内置 Filide Cursor 光标包".to_owned()
+        crate::i18n::t_cur("pack_io.cursor_using_builtin").to_owned()
     } else {
-        format!("已叠加启用 {} 个外部光标包", paths.len())
+        crate::i18n::t_cur_fmt(
+            "pack_io.cursor_external_count",
+            &[("count", &paths.len().to_string())],
+        )
     }
 }
 
@@ -255,18 +267,25 @@ pub(crate) fn import_pack_file(
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("ffcpack"));
     if !is_ffcpack {
-        return Err("仅支持导入 .ffcpack 光标包文件".to_owned());
+        return Err(crate::i18n::t_cur("pack_io.only_ffcpack").to_owned());
     }
     let pack = cursor_core::CursorPack::from_file(source)?;
-    fs::create_dir_all(packs_dir).map_err(|err| format!("创建光标包目录失败：{err}"))?;
+    fs::create_dir_all(packs_dir).map_err(|err| {
+        crate::i18n::t_cur_fmt(
+            "pack_io.create_cursor_dir_failed",
+            &[("err", &err.to_string())],
+        )
+    })?;
     let file_name = source
         .file_name()
-        .ok_or_else(|| "无效的文件名".to_owned())?;
+        .ok_or_else(|| crate::i18n::t_cur("pack_io.invalid_filename").to_owned())?;
     let dest = packs_dir.join(file_name);
     let same_file =
         matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
     if !same_file {
-        fs::copy(source, &dest).map_err(|err| format!("复制光标包失败：{err}"))?;
+        fs::copy(source, &dest).map_err(|err| {
+            crate::i18n::t_cur_fmt("pack_io.copy_cursor_failed", &[("err", &err.to_string())])
+        })?;
     }
     Ok((dest, pack))
 }
@@ -376,19 +395,34 @@ pub(crate) fn import_motion_pack_file(
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("ffmpack"));
     if !is_ffmpack {
-        return Err("仅支持导入 .ffmpack 动效包文件".to_owned());
+        return Err(crate::i18n::t_cur("pack_io.only_ffmpack").to_owned());
     }
     let pack = MotionPack::from_file(source)?;
-    fs::create_dir_all(packs_dir)
-        .map_err(|e| format!("无法创建动效包目录 '{}': {e}", packs_dir.display()))?;
+    fs::create_dir_all(packs_dir).map_err(|e| {
+        crate::i18n::t_cur_fmt(
+            "pack_io.create_motion_dir_failed",
+            &[
+                ("dir", &packs_dir.display().to_string()),
+                ("err", &e.to_string()),
+            ],
+        )
+    })?;
     let file_name = source
         .file_name()
-        .ok_or_else(|| "无效的动效包文件名".to_owned())?;
+        .ok_or_else(|| crate::i18n::t_cur("pack_io.invalid_motion_filename").to_owned())?;
     let dest = packs_dir.join(file_name);
     let same_file =
         matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
     if !same_file {
-        fs::copy(source, &dest).map_err(|e| format!("复制动效包失败 '{}': {e}", dest.display()))?;
+        fs::copy(source, &dest).map_err(|e| {
+            crate::i18n::t_cur_fmt(
+                "pack_io.copy_motion_failed",
+                &[
+                    ("dest", &dest.display().to_string()),
+                    ("err", &e.to_string()),
+                ],
+            )
+        })?;
     }
     Ok((dest, pack))
 }
@@ -452,19 +486,34 @@ pub(crate) fn import_attachment_pack_file(
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("ffapack"));
     if !is_ffapack {
-        return Err("仅支持导入 .ffapack 挂件包文件".to_owned());
+        return Err(crate::i18n::t_cur("pack_io.only_ffapack").to_owned());
     }
     let pack = cursor_core::AttachmentPack::from_file(source)?;
-    fs::create_dir_all(packs_dir)
-        .map_err(|e| format!("无法创建挂件包目录 '{}': {e}", packs_dir.display()))?;
+    fs::create_dir_all(packs_dir).map_err(|e| {
+        crate::i18n::t_cur_fmt(
+            "pack_io.create_attachment_dir_failed",
+            &[
+                ("dir", &packs_dir.display().to_string()),
+                ("err", &e.to_string()),
+            ],
+        )
+    })?;
     let file_name = source
         .file_name()
-        .ok_or_else(|| "无效的挂件包文件名".to_owned())?;
+        .ok_or_else(|| crate::i18n::t_cur("pack_io.invalid_attachment_filename").to_owned())?;
     let dest = packs_dir.join(file_name);
     let same_file =
         matches!((fs::canonicalize(source), fs::canonicalize(&dest)), (Ok(a), Ok(b)) if a == b);
     if !same_file {
-        fs::copy(source, &dest).map_err(|e| format!("复制挂件包失败 '{}': {e}", dest.display()))?;
+        fs::copy(source, &dest).map_err(|e| {
+            crate::i18n::t_cur_fmt(
+                "pack_io.copy_attachment_failed",
+                &[
+                    ("dest", &dest.display().to_string()),
+                    ("err", &e.to_string()),
+                ],
+            )
+        })?;
     }
     Ok((dest, pack))
 }
