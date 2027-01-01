@@ -34,7 +34,7 @@ Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，
 
 ## 核心特性
 
-- **主题与显示**　「主题与拓展」页拆分为 **「主题与显示」**、**「光标包」** 和 **「动效包」** 三张独立卡片。「主题与显示」集中管理明暗主题、隐藏系统原生光标、系统界面备用模式、全局光标大小与静态回退光标同步。
+- **主题与显示**　「主题与拓展」页拆分为 **「主题与显示」**、**「光标包」**、**「动效包」** 和 **「挂件包」** 四张独立卡片。「主题与显示」集中管理明暗主题、隐藏系统原生光标、系统界面备用模式、全局光标大小与静态回退光标同步。
 - **光标包与能力体系**　内置 **Filide Cursor**（`.ffcpack`），包含 30 种光标角色（浅色 30 + 深色 30）。支持叠加多个光标包，后启用的包覆盖同名角色。程序会通过 `PackCapabilities` 自动识别当前生效光标包的能力，并在「光标包」卡片的 **「光标包能力」** 分组中统一管理：
   - **可变种子色（`supports_seed`）**：通过 Material Design 3（HCT）实时生成设置界面与光标可着色部分的深浅色阶；固定配色包会自动置灰并提示。
   - **路径级光标反色（Windows，`invert`）**：支持在光标包每条矢量路径上声明 `"invert": "none" | "fill" | "stroke" | "both"`，按背景像素实时反色（含中灰保护与预乘替换消除抗锯齿白缝，并在轮廓变形期间持续生效）。关闭「截图 / 录屏时隐藏光标」时自动改用透明边界环均值采样以避免 DWM 自捕获闪烁；如需逐像素反色，请保持开启捕获排除。
@@ -44,6 +44,9 @@ Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，
   - **彗星拖尾**　导入 [Fluctus Extra](assets/packs/fluctus-extra.ffmpack)，在「移动动画」选择「彗星拖尾」。尾迹默认跟随主题色，开启「自定义拖尾颜色」即可单独选色。Windows 下，热点圆点沿用光标首个图层的反色标记和触发阈值，尾迹不参与反色。查看[渲染对照图](assets/promo/comet-inversion.png)，从左到右依次为关闭反色、阈值 40、阈值 255、阈值 255 配合蓝色尾迹。
   - **切换**　默认用 220 ms 完成「轮廓变形」，保持热点对齐。也可选择「轴向展缩」「垂直展缩」或「缩放弹跳」，并调整形变中心和归位时间。
   - **按键、滚轮与寻针**　左、中、右键可分别绑定单击、双击和长按动效。滚轮旋转可设置角度与回正方式。快速来回晃动鼠标可触发寻针放大。
+- **挂件包与系统信号（`.ffapack`）**　挂件包作为独立外部拓展包管理（采用紫色语义强调色），与光标包、动效包共用相同的导入、拖放、社区市场、启停与 Windows 文件关联流程：
+  - **分层挂载与配置/应用模式**　挂件本质上是可挂载在主光标上的小矢量光标，支持 `behind` / `front` 图层、锚点定位（`hotspot` / `center` / `axis`）与独立动效绑定。可在「挂件设置」（位于「事件动画」之后）中按配置组合多个挂件，并分别指派给默认、指定光标角色或自定义指纹。
+  - **声明式系统信号（`signals`）**　支持把系统状态直接绑定到挂件的矢量部件、条件显隐、圆弧叠加层与文本徽标（基于内置 `FilideFontSC` 渲染），涵盖时间（圆盘时钟/数字时钟）、输入法与 `Caps Lock`、电量/充电状态以及 CPU/内存占用等。可导入 [System HUD](assets/packs/system-hud.ffapack) 示例体验。
 - **实时预览**　在「光标预览」中切换光标角色，在预览框内点击、按住左键拖动或滚动滚轮来测试动效。「显示热点标记」会在预览中用十字准星标出光标作用点。
 - **指纹映射**　Windows 和 macOS 可抓取第三方应用的特殊光标并指定替代角色，支持倒计时抓取和 15 秒自动去重录制。Windows 还会从本机 `ole32.dll` 采样多种 DPI 下的拖放光标，用于识别系统拖放状态。
 - **Windows 桌面适配**　覆盖层按指针所在显示器的 DPI 渲染，可跟随屏幕刷新率，并可在全屏或高权限窗口中避让。通过「主题与拓展」中的「同步静态光标」可生成静态回退光标，非居中热点的静态回退光标会按可见像素与热点裁切，避免被固定画布截断。
@@ -56,7 +59,7 @@ Windows 提供完整的系统光标运行时。macOS 提供菜单栏运行时，
 ## 社区拓展包
 
 - **在线安装（Windows / macOS）**　在「社区市场」浏览、预览和下载 [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) 中的包。安装时会核对 SHA-256、检查包格式，并在索引声明最低版本时检查兼容性。光标包卡片显示浅色/深色角色数量与能力标签（支持种子色 / 固定配色、支持反色）。
-- **本地导入（三端）**　将 `.ffcpack` 或 `.ffmpack` 拖入设置窗口，确认后导入并启用。也可以启动时传入 `--gui --import <包路径>`。Windows 和 macOS 还可在「主题与拓展」中选择文件。Windows 启用文件关联后可双击导入。
+- **本地导入（三端）**　将 `.ffcpack`、`.ffmpack` 或 `.ffapack` 拖入设置窗口，确认后导入并启用。也可以启动时传入 `--gui --import <包路径>`。Windows 和 macOS 还可在「主题与拓展」中选择文件。Windows 启用文件关联后可双击导入。
 - **制作与投稿**　参阅 [光标包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md)、[动效包开发与使用指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md)、[AI Agent 开发指南](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/ai-agent-pack-guide.md) 和 [社区包投稿模板](https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml)。
 
 ## 常用操作与快捷键
@@ -147,7 +150,8 @@ Filide-Fluctus-Cursor/
 │   └── packs/
 │       ├── filide-cursor.ffcpack   # 内置光标包
 │       ├── fluctus-motion.ffmpack  # 内置动效包
-│       └── fluctus-extra.ffmpack   # 可另行导入的扩展示例
+│       ├── fluctus-extra.ffmpack   # 可另行导入的动效包示例
+│       └── system-hud.ffapack      # 可另行导入的挂件包示例（时钟/输入法/电量/性能 HUD）
 ├── crates/
 │   ├── cursor-app/              # 启动参数、Windows 托盘、macOS 菜单栏与运行循环
 │   ├── cursor-core/             # 配置、包格式、PackCapabilities、动作与事件调度

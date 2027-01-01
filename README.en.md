@@ -34,7 +34,7 @@ The previews above are illustrative. The banner, PathMorph, click, and seed-colo
 
 ## Key Features
 
-- **Theme & Display**　The "Theme & Extensions" page is split into three independent cards: **Theme & Display**, **Cursor Packs**, and **Motion Packs**. Theme & Display centralizes light/dark theme, hiding the native system cursor, shell fallback mode, global cursor size, and static fallback cursor sync.
+- **Theme & Display**　The "Theme & Extensions" page is split into four independent cards: **Theme & Display**, **Cursor Packs**, **Motion Packs**, and **Attachment Packs**. Theme & Display centralizes light/dark theme, hiding the native system cursor, shell fallback mode, global cursor size, and static fallback cursor sync.
 - **Cursor Packs & Capabilities**　Ships with the built-in **Filide Cursor** (`.ffcpack`) pack containing 30 cursor roles (30 light + 30 dark). Multiple cursor packs can be layered, with later-enabled packs overriding matching roles. The app automatically inspects active pack capabilities via `PackCapabilities` and displays them in the **Pack Capabilities** section of the Cursor Packs card:
   - **Dynamic seed color (`supports_seed`)**: Uses Material Design 3 (HCT) to generate matching light and dark color ramps for both the Settings UI and recolorable cursor parts. Fixed-palette packs automatically disable and explain this control.
   - **Path-level cursor inversion (Windows, `invert`)**: Each vector path in a cursor pack can declare `"invert": "none" | "fill" | "stroke" | "both"` to invert real background pixels beneath that path in real time (with mid-gray protection, premultiplied replacement to prevent anti-aliasing seams, and persistence through PathMorph transitions). When "Hide cursor in screenshots / screen recordings" is disabled, it falls back to transparent-border ring mean sampling to avoid DWM self-capture flicker; keep capture exclusion enabled for per-pixel inversion.
@@ -44,6 +44,9 @@ The previews above are illustrative. The banner, PathMorph, click, and seed-colo
   - **Comet trail** is available under Move after importing [Fluctus Extra](assets/packs/fluctus-extra.ffmpack). The trail follows the theme unless you choose a custom color. On Windows the dot inherits the first path's inversion flags and shares the cursor threshold. The trail keeps its own color. The [render comparison](assets/promo/comet-inversion.png) shows inversion off, a threshold of 40, a threshold of 255, and 255 with a blue trail, from left to right.
   - **Switch**　Defaults to a 220 ms **PathMorph** transition that preserves hotspot alignment. Also supports axial squash/stretch, vertical squash/stretch, and scale bounce, with configurable morph pivot and settle duration.
   - **Buttons, Scroll & Finder**　Left, middle, and right buttons independently bind single-click, double-click, and long-press animations. Scroll rotation supports configurable angles and unwind behavior. Shaking the pointer quickly triggers finder magnification.
+- **Attachment Packs & System Signals (`.ffapack`)**　Managed as external extension packs (with a violet semantic accent) sharing the same import, drag-and-drop, marketplace, enable/disable, and Windows file-association workflows as cursor and motion packs:
+  - **Layered Mounting & Configure / Apply Modes**　Attachments are small vector cursors mounted onto the parent cursor with `behind` / `front` layers, anchor placement (`hotspot` / `center` / `axis`), and independent motion bindings. Under **Attachments** (right after **Event Animations**), group attachments into profiles and assign them to defaults, specific cursor roles, or captured fingerprints.
+  - **Declarative System Signals (`signals`)**　Bind live system states directly to attachment vector parts, conditional visibility, arc overlays, and text badges (rendered with the built-in `FilideFontSC` font)—including time (analog/digital clocks), IME mode & `Caps Lock`, battery/charging status, and CPU/memory usage. Try [System HUD](assets/packs/system-hud.ffapack).
 - **Live Preview**　Switch cursor roles inside the preview panel and click, hold-drag, or scroll directly in the canvas to test animations. "Show hotspot marker" draws a crosshair at the active hotspot.
 - **Fingerprint Mapping**　Windows and macOS can capture custom cursors from third-party apps and map them to preferred roles, with countdown capture and 15-second auto-deduplicated recording. Windows also samples `ole32.dll` drag-and-drop cursors across DPI scales to recognize system drag states.
 - **Windows Desktop Adaptation**　The overlay renders at the DPI of the monitor under the pointer, tracks the display refresh rate, and yields cleanly over fullscreen or elevated windows. "Sync static cursors" generates static fallback cursors cropped around visible pixels and hotspot so off-center pointer packs are never clipped by a fixed canvas.
@@ -56,7 +59,7 @@ The previews above are illustrative. The banner, PathMorph, click, and seed-colo
 ## Community Packs
 
 - **Online Install (Windows / macOS)**　Browse, preview, and download packs from [Fluctus Community Packs](https://github.com/FloranceYeh/Fluctus-Community-Packs) inside the built-in Marketplace. Installs verify SHA-256 checksums, validate pack structure, and check `min_ffc_version` compatibility when declared. Cursor pack cards show light/dark counts and capability tags (seed color / fixed palette, path invert).
-- **Local Import (All Platforms)**　Drag and drop `.ffcpack` or `.ffmpack` files into the settings window to confirm, import, and enable them, or launch with `--gui --import <pack-path>`. Windows and macOS also provide a file picker in Theme & Extensions. When file associations are enabled on Windows, double-clicking a pack imports it.
+- **Local Import (All Platforms)**　Drag and drop `.ffcpack`, `.ffmpack`, or `.ffapack` files into the settings window to confirm, import, and enable them, or launch with `--gui --import <pack-path>`. Windows and macOS also provide a file picker in Theme & Extensions. When file associations are enabled on Windows, double-clicking a pack imports it.
 - **Authoring & Submission**　See the [Cursor Pack Guide](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/cursor-pack-guide.md), [Motion Pack Guide](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/motion-pack-guide.md), [AI Agent Pack Guide](https://github.com/FloranceYeh/Fluctus-Community-Packs/blob/main/docs/ai-agent-pack-guide.md), and [Submit Pack Issue Template](https://github.com/FloranceYeh/Fluctus-Community-Packs/issues/new?template=submit-pack.yml).
 
 ## Common Actions & Shortcuts
@@ -145,7 +148,8 @@ Filide-Fluctus-Cursor/
 │   └── packs/
 │       ├── filide-cursor.ffcpack   # Built-in cursor pack
 │       ├── fluctus-motion.ffmpack  # Built-in motion pack
-│       └── fluctus-extra.ffmpack   # Optional extension example
+│       ├── fluctus-extra.ffmpack   # Optional motion pack example
+│       └── system-hud.ffapack      # Optional attachment pack example (clock/IME/battery/perf HUD)
 ├── crates/
 │   ├── cursor-app/              # CLI flags, Windows tray, macOS menu bar, and run loop
 │   ├── cursor-core/             # Config, pack formats, PackCapabilities, motion & event dispatch
