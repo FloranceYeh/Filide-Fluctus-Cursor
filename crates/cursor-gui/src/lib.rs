@@ -1964,7 +1964,7 @@ impl SettingsApp {
                 let items: Vec<(usize, &str)> = motions
                     .iter()
                     .enumerate()
-                    .map(|(i, m)| (i, m.name.as_str()))
+                    .map(|(i, m)| (i, crate::widgets::localized_motion_name(m)))
                     .collect();
                 let selected_idx = tr_selected_id
                     .as_deref()
