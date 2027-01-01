@@ -19,12 +19,25 @@ use crate::SettingsApp;
 
 impl SettingsApp {
     pub(crate) fn render_appearance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "主题与拓展", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "主题与拓展", "Theme & Packs"),
+            tokens,
+        );
         let capabilities = self.services.capabilities();
 
         md3_card(ui, tokens, |ui| {
-            section_caption(ui, "主题与显示", "", tokens);
-            field_label(ui, "主题模式", tokens);
+            section_caption(
+                ui,
+                crate::i18n::tr(self.config.language, "主题与显示", "Appearance & Display"),
+                "",
+                tokens,
+            );
+            field_label(
+                ui,
+                crate::i18n::tr(self.config.language, "主题模式", "Theme Mode"),
+                tokens,
+            );
             ui.horizontal(|ui| {
                 for (variant, label) in [
                     (ThemeVariant::Light, "浅色 Light"),
@@ -39,7 +52,15 @@ impl SettingsApp {
                 }
             });
             ui.add_space(8.0);
-            field_label(ui, "界面字体（点击下载/切换，右键删除）", tokens);
+            field_label(
+                ui,
+                crate::i18n::tr(
+                    self.config.language,
+                    "界面字体（点击下载/切换，右键删除）",
+                    "UI Font (click to download/switch, right-click to delete)",
+                ),
+                tokens,
+            );
             let fonts_dir = crate::font_fetch::app_fonts_dir();
             let active_font = crate::font_fetch::read_active_variant_in(&fonts_dir);
             let mut clicked_font = None;
@@ -56,31 +77,31 @@ impl SettingsApp {
                     };
                     let is_downloading = self.font_downloading == Some(variant);
                     let label = if is_downloading {
-                        format!("{} · 下载中…", variant.label())
+                        format!("{} · {}", variant.label(), crate::i18n::tr(self.config.language, "下载中…", "Downloading…"))
                     } else if builtin {
-                        format!("{} · 内置", variant.label())
+                        format!("{} · {}", variant.label(), crate::i18n::tr(self.config.language, "内置", "Built-in"))
                     } else if is_active {
                         variant.label().to_owned()
                     } else if installed {
-                        format!("{} · 已下载", variant.label())
+                        format!("{} · {}", variant.label(), crate::i18n::tr(self.config.language, "已下载", "Downloaded"))
                     } else {
                         variant.label().to_owned()
                     };
                     let tip = if builtin {
-                        "内置基础版（不可删除），中文走系统 CJK 兜底"
+                        crate::i18n::tr(self.config.language, "内置基础版（不可删除），中文走系统 CJK 兜底", "Built-in basic font (cannot be deleted); CJK falls back to system font")
                     } else if is_downloading {
-                        "正在下载字体，完成后自动切换"
+                        crate::i18n::tr(self.config.language, "正在下载字体，完成后自动切换", "Downloading font, will switch automatically")
                     } else if is_active {
-                        "当前使用中 · 右键可删除"
+                        crate::i18n::tr(self.config.language, "当前使用中 · 右键可删除", "Active · Right-click to delete")
                     } else if installed {
-                        "点击切换 · 右键可删除"
+                        crate::i18n::tr(self.config.language, "点击切换 · 右键可删除", "Click to switch · Right-click to delete")
                     } else {
-                        "点击下载并启用"
+                        crate::i18n::tr(self.config.language, "点击下载并启用", "Click to download and enable")
                     };
                     let resp = chip_button(ui, is_active, &label, tokens).on_hover_text(tip);
                     if installed && !builtin {
                         resp.context_menu(|ui| {
-                            if ui.button("删除此字体包").clicked() {
+                            if ui.button(crate::i18n::tr(self.config.language, "删除此字体包", "Delete Font Pack")).clicked() {
                                 delete_font = Some(variant);
                                 ui.close_menu();
                             }
@@ -101,8 +122,16 @@ impl SettingsApp {
             ui.add_space(6.0);
             if md3_switch_row(
                 ui,
-                "隐藏系统原生光标",
-                "在普通桌面区域仅显示动态覆盖层",
+                crate::i18n::tr(
+                    self.config.language,
+                    "隐藏系统原生光标",
+                    "Hide Native Cursor",
+                ),
+                crate::i18n::tr(
+                    self.config.language,
+                    "在普通桌面区域仅显示动态覆盖层",
+                    "Show only the animated overlay on normal desktop areas",
+                ),
                 &mut self.config.hide_native_cursor,
                 tokens,
             ) {
@@ -112,8 +141,16 @@ impl SettingsApp {
                 ui.add_space(6.0);
                 if md3_switch_row(
                     ui,
-                    "系统界面备用模式",
-                    "在开始菜单、任务栏与输入法候选框自动切回静态光标",
+                    crate::i18n::tr(
+                        self.config.language,
+                        "系统界面备用模式",
+                        "System UI Fallback",
+                    ),
+                    crate::i18n::tr(
+                        self.config.language,
+                        "在开始菜单、任务栏与输入法候选框自动切回静态光标",
+                        "Switch back to static cursor on Start menu, taskbar, and IME windows",
+                    ),
                     &mut self.config.shell_cursor_fallback,
                     tokens,
                 ) {
@@ -133,10 +170,14 @@ impl SettingsApp {
             }
             ui.add_space(8.0);
             ui.label(
-                egui::RichText::new("全局光标大小")
-                    .size(13.5)
-                    .family(semibold_family())
-                    .color(tokens.on_surface),
+                egui::RichText::new(crate::i18n::tr(
+                    self.config.language,
+                    "全局光标大小",
+                    "Global Cursor Scale",
+                ))
+                .size(13.5)
+                .family(semibold_family())
+                .color(tokens.on_surface),
             );
             if ui
                 .add(
@@ -162,7 +203,7 @@ impl SettingsApp {
                     |ui| {
                         ui.set_max_width(left_w);
                         ui.label(
-                            egui::RichText::new("同步静态回退光标")
+                            egui::RichText::new(crate::i18n::tr(self.config.language, "同步静态回退光标", "Sync Static Fallback Cursor"))
                                 .size(13.5)
                                 .family(semibold_family())
                                 .color(tokens.on_surface),
@@ -183,7 +224,7 @@ impl SettingsApp {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("同步静态光标")
+                                egui::RichText::new(crate::i18n::tr(self.config.language, "同步静态光标", "Sync Static Cursor"))
                                     .size(12.0)
                                     .color(tokens.on_primary),
                             )

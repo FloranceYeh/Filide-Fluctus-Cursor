@@ -31,8 +31,8 @@ pub use attachment::{
 };
 pub use config::{
     ButtonAction, ClickFeedbackConfig, Config, FinderConfig, GestureConfig, HotkeyConfig,
-    InertiaConfig, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig, ThemeVariant,
-    TransitionCenterMode, TransitionConfig, TransitionStyle,
+    InertiaConfig, Language, MotionCurve, MotionStyle, RemoteControlCompat, ScrollAnimConfig,
+    ThemeVariant, TransitionCenterMode, TransitionConfig, TransitionStyle,
 };
 pub use context::{ContextPlayer, ContextStep};
 pub use coordinates::{CoordinateScale, MotionCoordinates};

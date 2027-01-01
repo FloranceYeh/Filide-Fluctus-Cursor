@@ -100,7 +100,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_fingerprints(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "指纹映射", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "指纹映射", "Fingerprints"),
+            tokens,
+        );
 
         sub_tab_bar(
             ui,

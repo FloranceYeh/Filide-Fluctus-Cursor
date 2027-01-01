@@ -10,7 +10,11 @@ use crate::SettingsApp;
 
 impl SettingsApp {
     pub(crate) fn render_motion(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "移动动画", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "移动动画", "Motion"),
+            tokens,
+        );
 
         md3_card(ui, tokens, |ui| {
             section_caption(ui, "移动惯性", "", tokens);

@@ -327,7 +327,11 @@ pub(crate) fn percent_encode_query_value(input: &str) -> String {
 
 impl SettingsApp {
     pub(crate) fn render_playground(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "关于", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "关于", "About"),
+            tokens,
+        );
 
         // Top Hero card: vector icon + title + version badge + tagline, Star & Releases on next row.
         md3_card(ui, tokens, |ui| {

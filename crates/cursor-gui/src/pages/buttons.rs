@@ -11,7 +11,11 @@ use crate::{ButtonAnimTab, ButtonEventSubTab, ContextStateTab, SettingsApp};
 
 impl SettingsApp {
     pub(crate) fn render_buttons(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "事件动画", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "事件动画", "Events"),
+            tokens,
+        );
 
         sub_tab_bar(
             ui,

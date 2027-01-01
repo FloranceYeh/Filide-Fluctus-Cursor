@@ -105,7 +105,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_performance(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "辅助与性能", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "辅助与性能", "Performance"),
+            tokens,
+        );
         let capabilities = self.services.capabilities();
         let macos_runtime = self.services.backend().id == cursor_platform::BackendId::MacOs;
         if !capabilities.cursor_overlay {

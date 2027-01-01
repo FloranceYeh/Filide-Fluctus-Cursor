@@ -114,7 +114,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_attachments(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "挂件设置", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "挂件设置", "Attachments"),
+            tokens,
+        );
         self.ensure_default_attachment_profile();
 
         sub_tab_bar(

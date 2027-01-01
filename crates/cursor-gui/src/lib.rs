@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 mod font_fetch;
+mod i18n;
 mod launch;
 #[cfg(target_os = "macos")]
 mod macos_mappings;
@@ -1772,16 +1773,32 @@ impl SettingsApp {
             );
             ui.add_space(14.0);
 
+            let lang = self.config.language;
             let items = [
-                (NavPage::Preview, "光标预览"),
-                (NavPage::Appearance, "主题与拓展"),
-                (NavPage::Marketplace, "社区市场"),
-                (NavPage::Motion, "移动动画"),
-                (NavPage::Buttons, "事件动画"),
-                (NavPage::Attachments, "挂件设置"),
-                (NavPage::Fingerprints, "指纹映射"),
-                (NavPage::Performance, "辅助与性能"),
-                (NavPage::Playground, "关于"),
+                (NavPage::Preview, i18n::tr(lang, "光标预览", "Preview")),
+                (
+                    NavPage::Appearance,
+                    i18n::tr(lang, "主题与拓展", "Theme & Packs"),
+                ),
+                (
+                    NavPage::Marketplace,
+                    i18n::tr(lang, "社区市场", "Marketplace"),
+                ),
+                (NavPage::Motion, i18n::tr(lang, "移动动画", "Motion")),
+                (NavPage::Buttons, i18n::tr(lang, "事件动画", "Events")),
+                (
+                    NavPage::Attachments,
+                    i18n::tr(lang, "挂件设置", "Attachments"),
+                ),
+                (
+                    NavPage::Fingerprints,
+                    i18n::tr(lang, "指纹映射", "Fingerprints"),
+                ),
+                (
+                    NavPage::Performance,
+                    i18n::tr(lang, "辅助与性能", "Performance"),
+                ),
+                (NavPage::Playground, i18n::tr(lang, "关于", "About")),
             ];
             for (page, label) in items {
                 if page == NavPage::Fingerprints

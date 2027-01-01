@@ -243,7 +243,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn render_marketplace(&mut self, ui: &mut egui::Ui, tokens: Md3Tokens) {
-        page_heading(ui, "社区市场", tokens);
+        page_heading(
+            ui,
+            crate::i18n::tr(self.config.language, "社区市场", "Marketplace"),
+            tokens,
+        );
 
         if !self.marketplace.has_started_initial_load() {
             self.marketplace.request_refresh(ui.ctx());
