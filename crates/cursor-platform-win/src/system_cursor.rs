@@ -226,6 +226,7 @@ impl Drop for SystemCursorLease {
 }
 
 /// Returns the WORD-aligned scanline byte stride for a 1bpp cursor plane of `width` pixels.
+#[cfg(any(windows, test))]
 pub(crate) fn blank_cursor_row_bytes(width: usize) -> usize {
     width.div_ceil(16) * 2
 }
