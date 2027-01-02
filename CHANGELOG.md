@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.2] - 2027-01-02
+
+### Changed
+- **Idle animation timing**: The delay before idle animations start can now be configured independently of the sleep delay.
+
+### Fixed
+- **Windows on VirtualBox**: Use DirectX 12 for rendering and clip the GUI to its rounded corners.
+
 ## [2.7.1] - 2027-01-02
 
 ### Changed

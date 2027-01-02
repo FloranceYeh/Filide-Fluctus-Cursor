@@ -4,6 +4,14 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.7.2] - 2027-01-02
+
+### 变更
+- **空闲动画时机**：空闲动画的启动延迟现在可以独立于休眠延迟进行设置。
+
+### 修复
+- **VirtualBox 中的 Windows**：改用 DirectX 12 渲染，并按圆角轮廓裁剪界面。
+
 ## [2.7.1] - 2027-01-02
 
 ### 变更
