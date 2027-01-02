@@ -117,3 +117,132 @@ fn static_cursor_crop_handles_empty_frame_cleanly() {
     assert_eq!(img2.height, MIN_STATIC_CURSOR_SIZE);
     assert_eq!((img2.hotspot_x, img2.hotspot_y), (16, 16));
 }
+
+#[test]
+fn blank_cursor_row_bytes_are_word_aligned() {
+    assert_eq!(blank_cursor_row_bytes(16), 2);
+    assert_eq!(blank_cursor_row_bytes(32), 4);
+    assert_eq!(blank_cursor_row_bytes(40), 6);
+    assert_eq!(blank_cursor_row_bytes(48), 6);
+    assert_eq!(blank_cursor_row_bytes(64), 8);
+}
+
+#[cfg(windows)]
+#[test]
+fn blank_cursor_creation_and_visibility_detection() {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::BOOL;
+    use windows::Win32::Graphics::Gdi::{
+        CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateCursor, CreateIconIndirect, DestroyCursor, HCURSOR, ICONINFO,
+    };
+
+    assert_eq!(is_hcursor_blank(0), None);
+
+    let host_dims = blank_cursor_dimensions();
+    for (w, h) in [(32, 32), (40, 40), (48, 48), (64, 64), host_dims] {
+        let Ok(cursor) = create_blank_cursor(w, h) else {
+            panic!("create_blank_cursor({w}, {h}) failed");
+        };
+        assert_eq!(
+            is_hcursor_blank(cursor.0 as isize),
+            Some(true),
+            "expected blank cursor {w}x{h} to be detected as transparent"
+        );
+        // SAFETY: `cursor` was created locally by `create_blank_cursor`.
+        let _ = unsafe { DestroyCursor(cursor) };
+    }
+
+    // 1bpp opaque black pixel (AND=0, XOR=0).
+    let mut opaque_and = [0xFFu8; 128];
+    opaque_and[0] = 0x7F;
+    let zero_xor = [0x00u8; 128];
+    // SAFETY: Both masks are 32x32 1bpp = 128 bytes.
+    let Ok(opaque_cursor) = (unsafe {
+        CreateCursor(
+            None,
+            0,
+            0,
+            32,
+            32,
+            opaque_and.as_ptr().cast(),
+            zero_xor.as_ptr().cast(),
+        )
+    }) else {
+        panic!("CreateCursor for opaque cursor failed");
+    };
+    assert_eq!(is_hcursor_blank(opaque_cursor.0 as isize), Some(false));
+    let _ = unsafe { DestroyCursor(opaque_cursor) };
+
+    // 1bpp inverted pixel (AND=1, XOR=1, as used by monochrome IDC_IBEAM / IDC_CROSS).
+    let all_and = [0xFFu8; 128];
+    let mut inverted_xor = [0x00u8; 128];
+    inverted_xor[0] = 0x80;
+    // SAFETY: Both masks are 32x32 1bpp = 128 bytes.
+    let Ok(inverted_cursor) = (unsafe {
+        CreateCursor(
+            None,
+            0,
+            0,
+            32,
+            32,
+            all_and.as_ptr().cast(),
+            inverted_xor.as_ptr().cast(),
+        )
+    }) else {
+        panic!("CreateCursor for inverted cursor failed");
+    };
+    assert_eq!(is_hcursor_blank(inverted_cursor.0 as isize), Some(false));
+    let _ = unsafe { DestroyCursor(inverted_cursor) };
+
+    // 32bpp ARGB cursor with a single visible pixel.
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: 32,
+            biHeight: -32,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Creates a temporary 32x32 32bpp DIB section.
+    let Ok(color_bmp) =
+        (unsafe { CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) })
+    else {
+        panic!("CreateDIBSection failed");
+    };
+    if !bits.is_null() {
+        // SAFETY: `bits` points to 32 * 32 * 4 writable bytes.
+        let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), 32 * 32 * 4) };
+        dst.fill(0);
+        dst[0..4].copy_from_slice(&[255, 255, 255, 255]);
+    }
+    // SAFETY: Temporary monochrome mask bitmap.
+    let mask_bmp = unsafe { CreateBitmap(32, 32, 1, 1, None) };
+    let icon_info = ICONINFO {
+        fIcon: BOOL(0),
+        xHotspot: 0,
+        yHotspot: 0,
+        hbmMask: mask_bmp,
+        hbmColor: color_bmp,
+    };
+    // SAFETY: Creates a local cursor and immediately frees source bitmaps.
+    let hicon = unsafe { CreateIconIndirect(&icon_info) };
+    unsafe {
+        let _ = DeleteObject(color_bmp);
+        let _ = DeleteObject(mask_bmp);
+    }
+    let Ok(hicon) = hicon else {
+        panic!("CreateIconIndirect failed");
+    };
+    let argb_cursor = HCURSOR(hicon.0);
+    assert_eq!(is_hcursor_blank(argb_cursor.0 as isize), Some(false));
+    let _ = unsafe { DestroyCursor(argb_cursor) };
+}

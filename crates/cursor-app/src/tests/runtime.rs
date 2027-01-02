@@ -519,3 +519,51 @@ fn static_fallback_renders_off_center_pack_without_clipping() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn blank_cursor_health_guard_checks_on_change_and_backs_off() {
+    let mut guard = BlankCursorHealthGuard::new();
+    const ARROW: isize = 0x1001;
+    const SIZEWE: isize = 0x1002;
+
+    assert!(!guard.should_check(0.0, 0, false));
+    assert!(!guard.should_check(0.0, 0, true));
+
+    // First sample checks immediately; once verified blank, skips checks inside 0.5s.
+    assert!(guard.should_check(0.0, ARROW, false));
+    guard.record_blank(0.0, ARROW);
+    assert!(!guard.should_check(0.1, ARROW, false));
+    assert!(!guard.should_check(0.49, ARROW, false));
+    assert!(guard.should_check(0.50, ARROW, false));
+
+    // Handle switch or forced check (mode transition / WM_SETTINGCHANGE) checks immediately.
+    assert!(guard.should_check(0.1, SIZEWE, false));
+    assert!(guard.should_check(0.1, ARROW, true));
+
+    // Visible cursor triggers re-hide with exponential backoff (0.25 -> 0.5 -> 1.0 -> 2.0)
+    // and avoids re-polling GetIconInfo during backoff on the same handle.
+    assert!(guard.record_visible_and_should_rehide(1.0, SIZEWE));
+    assert!(guard.should_warn(1.0));
+    assert!(!guard.should_warn(2.0));
+    assert!(!guard.should_check(1.10, SIZEWE, false));
+    assert!(!guard.record_visible_and_should_rehide(1.10, SIZEWE));
+    assert!(guard.should_check(1.25, SIZEWE, false));
+    assert!(guard.record_visible_and_should_rehide(1.25, SIZEWE));
+    assert!(!guard.should_check(1.74, SIZEWE, false));
+    assert!(guard.should_check(1.75, SIZEWE, false));
+    assert!(guard.record_visible_and_should_rehide(1.75, SIZEWE));
+    assert!(!guard.should_check(2.74, SIZEWE, false));
+    assert!(guard.should_check(2.75, SIZEWE, false));
+    assert!(guard.record_visible_and_should_rehide(2.75, SIZEWE));
+    assert!(!guard.should_check(4.74, SIZEWE, false));
+    assert!(guard.should_check(4.75, SIZEWE, false));
+
+    // Observing a blank cursor resets backoff immediately.
+    guard.record_blank(4.75, SIZEWE);
+    assert!(!guard.should_check(4.80, SIZEWE, false));
+    guard.invalidate_verification();
+    assert!(guard.should_check(4.80, SIZEWE, false));
+    assert!(guard.record_visible_and_should_rehide(4.80, SIZEWE));
+    assert!(!guard.should_check(5.00, SIZEWE, false));
+    assert!(guard.should_check(5.05, SIZEWE, false));
+}

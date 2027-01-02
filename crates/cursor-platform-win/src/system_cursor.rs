@@ -151,7 +151,7 @@ impl SystemCursorLease {
     }
 
     /// Saves the current cursor scheme backup to disk (if not already active), then replaces
-    /// standard system cursors with a 1x1-hotspot transparent 32x32 cursor.
+    /// standard system cursors with transparent 1bpp cursors matching OS cursor metrics.
     pub fn hide_native(&mut self) -> Result<(), PlatformError> {
         // Returning from OS-hidden mode must not reinstall the transparent scheme.
         if self.blank {
@@ -168,6 +168,13 @@ impl SystemCursorLease {
         self.blank = true;
 
         Ok(())
+    }
+
+    /// Re-applies blank system cursors across all standard slots without overwriting
+    /// the pre-session cursor scheme backup on disk.
+    pub fn rehide_native(&mut self) -> Result<(), PlatformError> {
+        self.blank = false;
+        self.hide_native()
     }
 
     /// Saves the current cursor scheme backup (if not already active) and replaces matching
@@ -218,36 +225,79 @@ impl Drop for SystemCursorLease {
     }
 }
 
+/// Returns the WORD-aligned scanline byte stride for a 1bpp cursor plane of `width` pixels.
+pub(crate) fn blank_cursor_row_bytes(width: usize) -> usize {
+    width.div_ceil(16) * 2
+}
+
+#[cfg(windows)]
+fn blank_cursor_dimensions() -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXCURSOR, SM_CYCURSOR};
+
+    // SAFETY: `GetSystemMetrics` reads integer metrics without taking pointers.
+    let raw_w = unsafe { GetSystemMetrics(SM_CXCURSOR) };
+    let raw_h = unsafe { GetSystemMetrics(SM_CYCURSOR) };
+    let width = if raw_w > 0 { raw_w } else { 32 }.clamp(16, 256);
+    let height = if raw_h > 0 { raw_h } else { 32 }.clamp(16, 256);
+    (width, height)
+}
+
+#[cfg(windows)]
+fn create_blank_cursor(
+    width: i32,
+    height: i32,
+) -> Result<windows::Win32::UI::WindowsAndMessaging::HCURSOR, PlatformError> {
+    use windows::Win32::UI::WindowsAndMessaging::CreateCursor;
+
+    let w = width.max(1) as usize;
+    let h = height.max(1) as usize;
+    let byte_len = blank_cursor_row_bytes(w)
+        .checked_mul(h)
+        .ok_or_else(|| PlatformError::Win32("blank cursor dimensions overflow".to_owned()))?;
+    // 1bpp monochrome masks: AND = all 1s, XOR = all 0s => fully transparent cursor.
+    let and_mask = vec![0xFFu8; byte_len];
+    let xor_mask = vec![0x00u8; byte_len];
+
+    // SAFETY: Both masks hold `byte_len` bytes matching the WORD-aligned 1bpp plane size.
+    unsafe {
+        CreateCursor(
+            None,
+            0,
+            0,
+            width,
+            height,
+            and_mask.as_ptr().cast(),
+            xor_mask.as_ptr().cast(),
+        )
+    }
+    .map_err(|err| PlatformError::Win32(format!("CreateCursor({width}x{height}) failed: {err}")))
+}
+
 #[cfg(windows)]
 fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateCursor, DestroyCursor, SetSystemCursor, SYSTEM_CURSOR_ID,
+        DestroyCursor, SetSystemCursor, SYSTEM_CURSOR_ID,
     };
 
-    // 32x32 1bpp masks: AND = all 1s, XOR = all 0s => fully transparent cursor.
-    let and_mask = [0xFFu8; 128];
-    let xor_mask = [0x00u8; 128];
+    let (width, height) = blank_cursor_dimensions();
+    let total = crate::cursor_mappings::STANDARD_CURSOR_SLOTS.len();
     let mut replaced = 0usize;
     let mut last_err = String::new();
 
     for slot in crate::cursor_mappings::STANDARD_CURSOR_SLOTS {
         let cursor_id = slot.ocr_id;
-        // SAFETY: Both masks are 32x32/8 = 128 bytes and valid for the duration of `CreateCursor`.
-        let cursor = match unsafe {
-            CreateCursor(
-                None,
-                0,
-                0,
-                32,
-                32,
-                and_mask.as_ptr().cast(),
-                xor_mask.as_ptr().cast(),
-            )
-        } {
+        let cursor = match create_blank_cursor(width, height) {
             Ok(c) => c,
             Err(err) => {
-                last_err = format!("CreateCursor({cursor_id}) failed: {err}");
-                tracing::warn!("{last_err}");
+                last_err = format!("{err} (slot {} / {cursor_id})", slot.registry_name);
+                tracing::warn!(
+                    ocr_id = cursor_id,
+                    slot = slot.registry_name,
+                    width,
+                    height,
+                    %err,
+                    "failed to create blank cursor for slot"
+                );
                 continue;
             }
         };
@@ -256,8 +306,18 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
         if let Err(err) = unsafe { SetSystemCursor(cursor, SYSTEM_CURSOR_ID(cursor_id)) } {
             // SAFETY: Only destroy if `SetSystemCursor` did not take ownership.
             let _ = unsafe { DestroyCursor(cursor) };
-            last_err = format!("SetSystemCursor({cursor_id}) failed: {err}");
-            tracing::warn!("{last_err}");
+            last_err = format!(
+                "SetSystemCursor({} / {cursor_id}) failed: {err}",
+                slot.registry_name
+            );
+            tracing::warn!(
+                ocr_id = cursor_id,
+                slot = slot.registry_name,
+                width,
+                height,
+                ?err,
+                "failed to replace system cursor with blank"
+            );
         } else {
             replaced += 1;
         }
@@ -270,12 +330,184 @@ fn replace_standard_cursors_with_blank() -> Result<(), PlatformError> {
             last_err
         }));
     }
-    tracing::info!(
-        replaced,
-        total = crate::cursor_mappings::STANDARD_CURSOR_SLOTS.len(),
-        "replaced system cursors with blank"
-    );
+    if replaced < total {
+        tracing::warn!(
+            replaced,
+            total,
+            width,
+            height,
+            "only partially replaced system cursors with blank"
+        );
+    } else {
+        tracing::info!(
+            replaced,
+            total,
+            width,
+            height,
+            "replaced system cursors with blank"
+        );
+    }
     Ok(())
+}
+
+/// Inspects a live Win32 `HCURSOR` handle to determine whether it is completely transparent.
+///
+/// Returns `Some(true)` if every pixel is transparent (no visible color/alpha pixel, no opaque
+/// AND=0 bit, and no inverted XOR=1 bit), `Some(false)` if any visible or inverted pixel is
+/// present, and `None` when the handle is null or cannot be inspected.
+#[cfg(windows)]
+pub fn is_hcursor_blank(raw: isize) -> Option<bool> {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, HCURSOR, ICONINFO};
+
+    if raw == 0 {
+        return None;
+    }
+
+    let mut info = ICONINFO::default();
+    // SAFETY: Querying icon/cursor bitmaps from a raw live HCURSOR handle.
+    if unsafe { GetIconInfo(HCURSOR(raw as *mut c_void), &mut info) }.is_err() {
+        return None;
+    }
+
+    let query_bitmap = |bmp: HBITMAP| -> Option<(usize, usize)> {
+        let mut bm = BITMAP::default();
+        // SAFETY: Querying dimensions of a bitmap returned by `GetIconInfo`.
+        if unsafe {
+            GetObjectW(
+                bmp,
+                size_of::<BITMAP>() as i32,
+                Some((&mut bm as *mut BITMAP).cast::<c_void>()),
+            )
+        } == 0
+        {
+            return None;
+        }
+        Some((bm.bmWidth.max(0) as usize, bm.bmHeight.max(0) as usize))
+    };
+
+    let read_bitmap_bgra =
+        |hdc: HDC, bmp: HBITMAP, width: usize, height: usize| -> Option<Vec<u8>> {
+            let mut bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width as i32,
+                    biHeight: -(height as i32), // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let len = width.checked_mul(height)?.checked_mul(4)?;
+            let mut buf = vec![0u8; len];
+            // SAFETY: `buf` is allocated for `width * height` 32bpp top-down BGRA pixels.
+            let rows = unsafe {
+                GetDIBits(
+                    hdc,
+                    bmp,
+                    0,
+                    height as u32,
+                    Some(buf.as_mut_ptr().cast()),
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                )
+            };
+            (rows != 0).then_some(buf)
+        };
+
+    let result = (|| {
+        // SAFETY: Temporary memory DC used only for `GetDIBits`.
+        let hdc = unsafe { CreateCompatibleDC(None) };
+        if hdc.is_invalid() {
+            return None;
+        }
+
+        let blank = (|| {
+            if !info.hbmColor.is_invalid() {
+                let (w, h) = query_bitmap(info.hbmColor)?;
+                if w == 0 || h == 0 || w > 512 || h > 512 {
+                    return None;
+                }
+                let color = read_bitmap_bgra(hdc, info.hbmColor, w, h)?;
+                if color
+                    .chunks_exact(4)
+                    .any(|px| px[3] != 0 || (px[0] | px[1] | px[2]) != 0)
+                {
+                    return Some(false);
+                }
+                if !info.hbmMask.is_invalid() {
+                    let (mask_w, mask_full_h) = query_bitmap(info.hbmMask)?;
+                    if mask_w != w || mask_full_h < h || mask_full_h > 1024 {
+                        return None;
+                    }
+                    let mask = read_bitmap_bgra(hdc, info.hbmMask, w, mask_full_h)?;
+                    if mask[..w * h * 4].chunks_exact(4).any(|px| px[0] < 128) {
+                        return Some(false);
+                    }
+                    if mask_full_h >= h * 2
+                        && mask[w * h * 4..w * h * 2 * 4]
+                            .chunks_exact(4)
+                            .any(|px| px[0] >= 128)
+                    {
+                        return Some(false);
+                    }
+                }
+                Some(true)
+            } else {
+                if info.hbmMask.is_invalid() {
+                    return None;
+                }
+                let (w, mask_full_h) = query_bitmap(info.hbmMask)?;
+                let h = mask_full_h / 2;
+                if w == 0
+                    || h == 0
+                    || w > 512
+                    || h > 512
+                    || mask_full_h < h * 2
+                    || mask_full_h > 1024
+                {
+                    return None;
+                }
+                let mask = read_bitmap_bgra(hdc, info.hbmMask, w, mask_full_h)?;
+                let plane_bytes = w * h * 4;
+                let has_visible_and = mask[..plane_bytes].chunks_exact(4).any(|px| px[0] < 128);
+                let has_inverted_xor = mask[plane_bytes..plane_bytes * 2]
+                    .chunks_exact(4)
+                    .any(|px| px[0] >= 128);
+                Some(!(has_visible_and || has_inverted_xor))
+            }
+        })();
+
+        // SAFETY: Releases the temporary memory DC created above.
+        unsafe {
+            let _ = DeleteDC(hdc);
+        }
+        blank
+    })();
+
+    // SAFETY: `GetIconInfo` returns bitmap copies that the caller must delete.
+    unsafe {
+        if !info.hbmColor.is_invalid() {
+            let _ = DeleteObject(info.hbmColor);
+        }
+        if !info.hbmMask.is_invalid() {
+            let _ = DeleteObject(info.hbmMask);
+        }
+    }
+
+    result
+}
+
+#[cfg(not(windows))]
+pub fn is_hcursor_blank(_raw: isize) -> Option<bool> {
+    None
 }
 
 #[cfg(windows)]

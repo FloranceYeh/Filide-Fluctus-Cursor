@@ -1,6 +1,10 @@
 use crate::PlatformError;
 
 #[cfg(windows)]
+static CURSOR_SCHEME_INVALIDATED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
 mod screen_sampler;
 
 #[cfg(windows)]
@@ -404,6 +408,13 @@ impl OverlayWindow {
         ) -> LRESULT {
             if msg == windows::Win32::UI::WindowsAndMessaging::WM_DISPLAYCHANGE {
                 crate::refresh::display_changed();
+                CURSOR_SCHEME_INVALIDATED.store(true, std::sync::atomic::Ordering::Release);
+            } else if matches!(
+                msg,
+                windows::Win32::UI::WindowsAndMessaging::WM_SETTINGCHANGE
+                    | windows::Win32::UI::WindowsAndMessaging::WM_THEMECHANGED
+            ) {
+                CURSOR_SCHEME_INVALIDATED.store(true, std::sync::atomic::Ordering::Release);
             }
             match msg {
                 WM_ERASEBKGND => LRESULT(1),
@@ -559,6 +570,12 @@ impl OverlayWindow {
 
     pub fn is_excluded_from_capture(&self) -> bool {
         self.exclude_from_capture
+    }
+
+    /// Consumes whether Windows notified the overlay that display settings, themes, or
+    /// system cursor settings changed since the last poll.
+    pub fn take_cursor_scheme_invalidated(&self) -> bool {
+        CURSOR_SCHEME_INVALIDATED.swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
     /// Excludes or includes this overlay window from screenshots and screen capture
@@ -1202,6 +1219,10 @@ impl OverlayWindow {
 
     pub fn is_excluded_from_capture(&self) -> bool {
         self.exclude_from_capture
+    }
+
+    pub fn take_cursor_scheme_invalidated(&self) -> bool {
+        false
     }
 
     pub fn set_exclude_from_capture(&mut self, exclude: bool) -> Result<(), PlatformError> {
