@@ -260,7 +260,7 @@ pub(super) fn draw(app: &mut SettingsApp, ctx: &egui::Context, tokens: Md3Tokens
                     .stroke(Stroke::NONE)
                     .corner_radius(CornerRadius::same(13));
                     if ui
-                        .add_sized(egui::vec2(38.0, 26.0), lang_btn)
+                        .add_sized(egui::vec2(48.0, 26.0), lang_btn)
                         .on_hover_text(crate::i18n::t(lang, "shell.switch_language_english"))
                         .clicked()
                     {

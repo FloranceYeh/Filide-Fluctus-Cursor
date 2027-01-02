@@ -65,6 +65,7 @@ fn percent_encode_query_value_encodes_reserved_and_utf8() {
 #[test]
 fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     let config = Config {
+        language: cursor_core::Language::ZhCn,
         pack_path: Some(r"C:\Users\Alice\AppData\Roaming\packs\filide-cursor.ffcpack".into()),
         motion_pack_path: Some("/home/alice/.config/packs/fluctus-extra.ffmpack".into()),
         exclude_from_capture: false,
@@ -91,8 +92,15 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     assert!(!template.contains("主题 (theme)"));
     assert!(template.contains("Filide Cursor（内置底包） + filide-cursor.ffcpack"));
     assert!(template.contains("Fluctus Motion（内置底包） + fluctus-extra.ffmpack"));
-    let default_diag =
-        build_diagnostics_text(&Config::default(), "Windows 11", Some(false), Some(96));
+    let default_diag = build_diagnostics_text(
+        &Config {
+            language: cursor_core::Language::ZhCn,
+            ..Config::default()
+        },
+        "Windows 11",
+        Some(false),
+        Some(96),
+    );
     assert!(default_diag.contains("光标包 (.ffcpack): Filide Cursor（内置底包）"));
     assert!(default_diag.contains("动效包 (.ffmpack): Fluctus Motion（内置底包）"));
     let feat = build_issue_template(
@@ -114,21 +122,36 @@ fn build_issue_template_strips_full_pack_paths_and_includes_env() {
     let url = build_issue_url("[Bug] 光标闪烁", "内容", &["bug"]);
     assert_eq!(
         url,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9&labels=bug"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9&labels=bug"
     );
     let url_no_title = build_issue_url("   ", "内容", &["bug"]);
     assert_eq!(
         url_no_title,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?body=%E5%86%85%E5%AE%B9&labels=bug"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new?body=%E5%86%85%E5%AE%B9&labels=bug"
     );
     let url_no_labels = build_issue_url("[Bug] 光标闪烁", "内容", &[]);
     assert_eq!(
         url_no_labels,
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&body=%E5%86%85%E5%AE%B9"
     );
     assert!(template.contains("fluctus-extra.ffmpack"));
     assert!(!template.contains("Alice"));
     assert!(!template.contains("alice"));
+    let portuguese_config = Config {
+        language: cursor_core::Language::PtBr,
+        ..config
+    };
+    let pt = build_issue_template(
+        IssueTemplate::BugReport,
+        &portuguese_config,
+        "Windows 11",
+        Some(true),
+        Some(144),
+    );
+    assert!(pt.contains("## Descrição do problema"));
+    assert!(pt.contains("## Passos para reproduzir"));
+    assert!(!pt.contains("Alice"));
+    assert!(!pt.contains("alice"));
 }
 
 #[test]
@@ -166,18 +189,18 @@ fn issue_title_is_required_and_never_auto_filled_from_description() {
     // Fallback title-only URL omits query when title is empty and no labels are requested.
     assert_eq!(
         build_issue_title_only_url("[Bug] 光标闪烁", &[]),
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81"
     );
     assert_eq!(build_issue_title_only_url("   ", &[]), ISSUES_NEW_URL);
 
     // The template label is appended so GitHub pre-selects it on the new-issue page.
     assert_eq!(
         build_issue_title_only_url("[Bug] 光标闪烁", &[default_issue_label(IssueTemplate::BugReport)]),
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&labels=bug"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new?title=%5BBug%5D%20%E5%85%89%E6%A0%87%E9%97%AA%E7%83%81&labels=bug"
     );
     assert_eq!(
         build_issue_title_only_url("   ", &[default_issue_label(IssueTemplate::BugReport)]),
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new?labels=bug"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new?labels=bug"
     );
     assert_eq!(default_issue_label(IssueTemplate::BugReport), "bug");
     assert_eq!(
@@ -214,11 +237,11 @@ fn about_page_renders_without_panic() {
                     .collect::<Vec<_>>()
                     .join("\n"),
                 html_url:
-                    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.7.0"
+                    "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v1.7.0"
                         .to_owned(),
                 asset: Some(updater::ReleaseAsset {
                     name: "Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip".to_owned(),
-                    download_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip".to_owned(),
+                    download_url: "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip".to_owned(),
                     size_bytes: 8 * 1024 * 1024,
                     sha256: Some("a".repeat(64)),
                     sha256_url: None,
@@ -234,7 +257,7 @@ fn about_page_renders_without_panic() {
             tag: "v1.7.0".to_owned(),
             message: "需要管理员权限，请打开更新目录手动替换。".to_owned(),
             folder: std::env::temp_dir(),
-            html_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.7.0"
+            html_url: "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v1.7.0"
                 .to_owned(),
         },
         updater::UpdateStatus::Error {
@@ -263,7 +286,7 @@ fn about_page_renders_without_panic() {
         serde_json::from_value::<crate::marketplace::CommunityStats>(serde_json::json!({
             "schema_version": 1,
             "app": {
-                "repo": "FloranceYeh/Filide-Fluctus-Cursor",
+                "repo": "AdrianoHG/Filide-Fluctus-Cursor",
                 "total_downloads": 12345,
                 "latest_tag": "v2.3.0",
                 "latest_downloads": 678
@@ -294,12 +317,12 @@ fn attachment_profile_chips_wrap_within_top_card() {
         std::process::id()
     ));
     let mut app = SettingsApp::new(config_path).expect("SettingsApp::new");
-    let long_name = "很长的挂件配置名称".repeat(40);
+    let long_name = "Nome muito longo de perfil de acessórios".repeat(40);
     app.config.attachment_profiles = (0..24)
         .map(|index| {
             let mut profile = cursor_core::AttachmentProfile::empty_default();
             profile.id = format!("profile_{index}");
-            profile.name = format!("挂件配置 {index}");
+            profile.name = format!("Perfil de acessórios {index}");
             profile
         })
         .collect();
@@ -351,12 +374,12 @@ fn attachment_profile_chips_wrap_within_top_card() {
                     continue;
                 }
                 let label = text.galley.text();
-                if label.starts_with("挂件配置 ") || label == long_name {
+                if label.starts_with("Perfil de acessórios ") || label == long_name {
                     assert_eq!(text.galley.rows.len(), 1, "{tab:?} at {width}");
                     assert!(card.contains_rect(text.visual_bounding_rect()));
                     assert_eq!(text.galley.elided, label == long_name);
                     profile_rows.push(text.pos.y);
-                } else if label == "新建配置" {
+                } else if label == "Novo perfil" {
                     assert_eq!(text.galley.rows.len(), 1);
                     assert!(card.contains_rect(text.visual_bounding_rect()));
                     add_y = Some(text.pos.y);
@@ -377,7 +400,7 @@ fn attachment_profile_chips_wrap_within_top_card() {
 #[allow(clippy::expect_used)]
 fn appearance_warns_when_windows_cursor_base_size_exceeds_default() {
     use crate::test_services::TestServices;
-    let warning = "检测到 Windows 鼠标指针大小大于默认";
+    let warning = "O ponteiro do Windows está maior que o tamanho padrão.";
     let root =
         std::env::temp_dir().join(format!("ffc-cursor-base-size-test-{}", std::process::id()));
     let ctx = egui::Context::default();
@@ -492,8 +515,8 @@ fn injected_desktop_services_preserve_cancellation_and_report_errors() {
         facts.system_dpi,
     );
     assert!(text.contains("test backend"));
-    assert!(text.contains("管理员权限: 不适用"));
-    assert!(text.contains("系统 DPI: 不适用"));
+    assert!(text.contains("Privilégios elevados: N/D"));
+    assert!(text.contains("DPI do sistema: N/D"));
     assert!(!text.contains(root.to_string_lossy().as_ref()));
 }
 
@@ -1143,13 +1166,13 @@ fn gui_corrupted_json_enters_load_failed_protects_file_and_recovers_once_repaire
         app.config_load_state,
         ConfigLoadState::LoadFailed { .. }
     ));
-    assert!(app.status_text.contains("保护原文件"));
+    assert!(app.status_text.contains("proteger o original"));
 
     // Rendering the error banner (even with a very long reason string) and disabled page
     // must wrap cleanly without panicking.
     app.config_load_state = ConfigLoadState::LoadFailed {
         reason: format!(
-            "配置文件格式损坏（已暂停保存以保护原文件）：{}",
+            "Arquivo de configuração corrompido (gravação pausada para proteger o original): {}",
             "x".repeat(240)
         ),
         next_check_after: Instant::now() + std::time::Duration::from_secs(1),

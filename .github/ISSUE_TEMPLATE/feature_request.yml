@@ -1,19 +1,19 @@
-name: 功能建议 / Feature Request
-description: 提出新功能、物理动效、光标状态或界面改进建议 / Suggest new features, physics motions, cursor states, or UI improvements
+name: Solicitar recurso
+description: Sugira recursos, movimentos físicos, estados de cursor ou melhorias na interface
 title: "[Feature] "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: summary
     attributes:
-      label: 功能概述 / Summary
-      description: 清晰描述你希望新增或改进的功能 / Clearly describe the feature or improvement you would like
+      label: Resumo do recurso
+      description: Descreva claramente o recurso ou melhoria que gostaria de ter
     validations:
       required: true
   - type: textarea
     id: use_case
     attributes:
-      label: 使用场景 / Use Case
-      description: 说明该功能解决什么问题或提升什么体验 / Explain what problem this solves or how it improves your workflow
+      label: Caso de uso
+      description: Explique qual problema seria resolvido ou como melhoraria sua experiência
     validations:
       required: false

@@ -129,7 +129,7 @@ bool openOrFocusSettings(const QString &importPath, const QString &activationTok
     if (binary.isEmpty()) {
         if (item) {
             item->showMessage(QStringLiteral("Filide Fluctus Cursor"),
-                              QStringLiteral("找不到设置程序 Filide-Fluctus-Cursor"),
+                              QStringLiteral("Não foi possível localizar o aplicativo de configurações Filide-Fluctus-Cursor"),
                               QStringLiteral("dialog-information"));
         }
         return false;
@@ -141,7 +141,7 @@ bool openOrFocusSettings(const QString &importPath, const QString &activationTok
     if (!startSettingsProcess(binary, extraArgs, activationToken)) {
         if (item) {
             item->showMessage(QStringLiteral("Filide Fluctus Cursor"),
-                              QStringLiteral("无法启动设置程序 Filide-Fluctus-Cursor"),
+                              QStringLiteral("Não foi possível iniciar as configurações do Filide-Fluctus-Cursor"),
                               QStringLiteral("dialog-warning"));
         }
         return false;
@@ -268,7 +268,7 @@ int main(int argc, char **argv)
     if (!icon.isEmpty()) {
         item.setIconByPixmap(QIcon(icon));
         item.setToolTip(QIcon(icon), QStringLiteral("Filide Fluctus Cursor"),
-                        QStringLiteral("左键打开设置，右键打开菜单"));
+                        QStringLiteral("Clique esquerdo para abrir configurações, clique direito para abrir o menu"));
     } else {
         item.setIconByName(QStringLiteral("input-mouse"));
     }
@@ -277,24 +277,24 @@ int main(int argc, char **argv)
 
     // KStatusNotifierItem takes ownership of the context menu and deletes it in its destructor.
     auto *menu = new QMenu();
-    QAction *openAction = menu->addAction(QStringLiteral("打开设置"));
-    QAction *toggleAction = menu->addAction(QStringLiteral("暂停动态光标"));
-    QAction *autostartAction = menu->addAction(QStringLiteral("开机自动启动托盘"));
+    QAction *openAction = menu->addAction(QStringLiteral("Abrir configurações"));
+    QAction *toggleAction = menu->addAction(QStringLiteral("Pausar cursor dinâmico"));
+    QAction *autostartAction = menu->addAction(QStringLiteral("Iniciar bandeja ao entrar"));
     autostartAction->setCheckable(true);
     autostartAction->setChecked(QFileInfo::exists(autostartPath()));
     menu->addSeparator();
-    QAction *quitAction = menu->addAction(QStringLiteral("退出并还原光标"));
+    QAction *quitAction = menu->addAction(QStringLiteral("Sair e restaurar cursor"));
 
     const auto refreshToggle = [toggleAction]() {
         const bool connected = QDBusConnection::sessionBus().isConnected();
         toggleAction->setEnabled(connected);
         if (!connected) {
-            toggleAction->setText(QStringLiteral("KWin 不可用"));
+            toggleAction->setText(QStringLiteral("KWin indisponível"));
             return;
         }
         toggleAction->setText(isEffectLoaded()
-                                  ? QStringLiteral("暂停动态光标（恢复原生光标）")
-                                  : QStringLiteral("恢复动态光标"));
+                                  ? QStringLiteral("Pausar cursor dinâmico (restaurar cursor nativo)")
+                                  : QStringLiteral("Retomar cursor dinâmico"));
     };
     QObject::connect(menu, &QMenu::aboutToShow, &app, refreshToggle);
     refreshToggle();
@@ -312,7 +312,7 @@ int main(int argc, char **argv)
         const bool loaded = isEffectLoaded();
         if (!setEffectLoaded(!loaded)) {
             item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
-                             QStringLiteral("无法切换动态光标：请确认 KWin 效果 fluctuscursor 已安装"),
+                             QStringLiteral("Não foi possível alternar o cursor dinâmico: confirme se o efeito KWin fluctuscursor está instalado"),
                              QStringLiteral("dialog-warning"));
         }
         refreshToggle();
@@ -353,7 +353,7 @@ int main(int argc, char **argv)
             } else {
                 QTimer::singleShot(0, &app, [&item]() {
                     item.showMessage(QStringLiteral("Filide Fluctus Cursor"),
-                                     QStringLiteral("动态光标已在后台运行，左键点击托盘图标可打开设置"),
+                                     QStringLiteral("O cursor dinâmico está em segundo plano; clique com o botão esquerdo no ícone da bandeja para abrir configurações"),
                                      QStringLiteral("dialog-information"), 3000);
                 });
             }

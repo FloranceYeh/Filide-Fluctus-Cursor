@@ -1,37 +1,37 @@
-name: 问题反馈 / Bug Report
-description: 反馈光标渲染、物理动画、系统集成或社区市场中的异常问题 / Report bugs in cursor rendering, physics animations, OS integration, or the marketplace
+name: Relatar problema
+description: Relate problemas na renderização, nas animações, na integração com o sistema ou na comunidade
 title: "[Bug] "
 labels: ["bug"]
 body:
   - type: input
     id: version
     attributes:
-      label: 软件版本 / App Version
-      description: 可在设置界面左侧栏底部或「关于」页面查看 / Found at the bottom of the left sidebar or on the About page
-      placeholder: "e.g. v2.6.0"
+      label: Versão do aplicativo
+      description: Encontre a versão na parte inferior da barra lateral ou na página Sobre
+      placeholder: "ex.: v2.7.3"
     validations:
       required: true
   - type: input
     id: os
     attributes:
-      label: 系统环境 / OS & Display
-      placeholder: "e.g. Windows 11 24H2 (26100) / 144Hz"
+      label: Sistema operacional e tela
+      placeholder: "ex.: Windows 11 24H2 (26100) / 144 Hz"
     validations:
       required: true
   - type: textarea
     id: description
     attributes:
-      label: 问题描述 / Description
-      description: 请描述发生了什么，以及预期应该是什么行为 / Describe what happened and what you expected to happen
+      label: Descrição do problema
+      description: Descreva o que aconteceu e o comportamento esperado
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 复现步骤 / Steps to Reproduce
+      label: Passos para reproduzir
       placeholder: |
-        1. Open Settings / 打开设置 -> ...
-        2. Trigger / 触发 ...
-        3. Observed / 观察到 ...
+        1. Abra as configurações e ...
+        2. Acione ...
+        3. Observe ...
     validations:
       required: false

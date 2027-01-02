@@ -1,6 +1,6 @@
 # Filide Fluctus Cursor
 
-[中文](README.md) | English
+[Português do Brasil](README.md) | English | [简体中文](README.zh-CN.md)
 
 ![Filide Fluctus Cursor Banner](assets/promo/hero-banner.png)
 

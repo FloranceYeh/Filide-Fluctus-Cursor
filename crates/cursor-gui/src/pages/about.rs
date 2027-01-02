@@ -10,11 +10,11 @@ use crate::widgets::{
 };
 use crate::{IssueTemplate, SettingsApp};
 
-pub(crate) const REPO_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor";
-pub(crate) const RELEASES_URL: &str =
-    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases";
+pub(crate) const REPO_URL: &str = "https://github.com/AdrianoHG/Filide-Fluctus-Cursor";
+const UPSTREAM_REPO_URL: &str = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor";
+pub(crate) const RELEASES_URL: &str = "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases";
 pub(crate) const ISSUES_NEW_URL: &str =
-    "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues/new";
+    "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/issues/new";
 pub(crate) const FILIDE_CURSOR_URL: &str = "https://github.com/FloranceYeh/Filide-Cursor";
 pub(crate) const FILIDE_FONT_URL: &str = "https://github.com/FloranceYeh/Filide-Font";
 pub(crate) const MAX_ISSUE_URL_LEN: usize = 6000;
@@ -96,16 +96,22 @@ pub(crate) fn pack_file_names(paths: &[String]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn format_pack_list(paths: &[String], builtin_name: &str) -> String {
+pub(crate) fn format_pack_list(
+    paths: &[String],
+    builtin_name: &str,
+    lang: cursor_core::Language,
+) -> String {
     let names = pack_file_names(paths);
     if names.is_empty() {
-        crate::i18n::t_cur_fmt(
+        crate::i18n::t_fmt(
+            lang,
             "about.issue_template.builtin_base",
             &[("name", builtin_name)],
         )
     } else {
         let joined = names.join(", ");
-        crate::i18n::t_cur_fmt(
+        crate::i18n::t_fmt(
+            lang,
             "about.issue_template.builtin_base_plus",
             &[("name", builtin_name), ("names", &joined)],
         )
@@ -118,9 +124,10 @@ pub(crate) fn build_diagnostics_text(
     elevated: Option<bool>,
     dpi: Option<u32>,
 ) -> String {
+    let lang = config.language;
     let dpi_text = dpi
         .map(|dpi| format!("{dpi} ({}%)", ((dpi as f32 / 96.0) * 100.0).round() as u32))
-        .unwrap_or_else(|| crate::i18n::t_cur("about.issue_template.na").into());
+        .unwrap_or_else(|| crate::i18n::t(lang, "about.issue_template.na").into());
     let cursor_packs = config.active_cursor_pack_paths();
     let motion_packs = config.active_motion_pack_paths();
     let attachment_packs = config.enabled_attachment_packs.clone();
@@ -129,10 +136,10 @@ pub(crate) fn build_diagnostics_text(
     let yield_el_s = config.yield_on_elevated.to_string();
     let exclude_cap_s = config.exclude_from_capture.to_string();
     let ss2x_s = config.supersample_2x.to_string();
-    let cursor_packs_s = format_pack_list(&cursor_packs, "Filide Cursor");
-    let motion_packs_s = format_pack_list(&motion_packs, "Fluctus Motion");
+    let cursor_packs_s = format_pack_list(&cursor_packs, "Filide Cursor", lang);
+    let motion_packs_s = format_pack_list(&motion_packs, "Fluctus Motion", lang);
     let attachment_packs_s = if attachment_packs.is_empty() {
-        crate::i18n::t_cur("about.issue_template.none").to_owned()
+        crate::i18n::t(lang, "about.issue_template.none").to_owned()
     } else {
         attachment_packs
             .iter()
@@ -145,7 +152,8 @@ pub(crate) fn build_diagnostics_text(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    crate::i18n::t_cur_fmt(
+    crate::i18n::t_fmt(
+        lang,
         "about.issue_template.diag_block",
         &[
             (
@@ -158,9 +166,9 @@ pub(crate) fn build_diagnostics_text(
             (
                 "elevated",
                 match elevated {
-                    Some(true) => crate::i18n::t_cur("about.issue_template.yes"),
-                    Some(false) => crate::i18n::t_cur("about.issue_template.no"),
-                    None => crate::i18n::t_cur("about.issue_template.na"),
+                    Some(true) => crate::i18n::t(lang, "about.issue_template.yes"),
+                    Some(false) => crate::i18n::t(lang, "about.issue_template.no"),
+                    None => crate::i18n::t(lang, "about.issue_template.na"),
                 },
             ),
             ("dpi_text", &dpi_text),
@@ -281,26 +289,30 @@ pub(crate) fn build_issue_template(
     elevated: Option<bool>,
     dpi: Option<u32>,
 ) -> String {
+    let lang = config.language;
     let diag = build_diagnostics_text(config, os_version, elevated, dpi);
     match template {
-        IssueTemplate::BugReport => crate::i18n::t_cur_fmt(
+        IssueTemplate::BugReport => crate::i18n::t_fmt(
+            lang,
             "about.issue_template.bug_body",
             &[
-                ("desc", crate::i18n::t_cur(BUG_DESC_PLACEHOLDER_KEY)),
+                ("desc", crate::i18n::t(lang, BUG_DESC_PLACEHOLDER_KEY)),
                 ("diag", &diag),
             ],
         ),
-        IssueTemplate::FeatureRequest => crate::i18n::t_cur_fmt(
+        IssueTemplate::FeatureRequest => crate::i18n::t_fmt(
+            lang,
             "about.issue_template.feature_body",
             &[
-                ("desc", crate::i18n::t_cur(FEATURE_DESC_PLACEHOLDER_KEY)),
+                ("desc", crate::i18n::t(lang, FEATURE_DESC_PLACEHOLDER_KEY)),
                 ("diag", &diag),
             ],
         ),
-        IssueTemplate::Question => crate::i18n::t_cur_fmt(
+        IssueTemplate::Question => crate::i18n::t_fmt(
+            lang,
             "about.issue_template.question_body",
             &[
-                ("desc", crate::i18n::t_cur(QUESTION_DESC_PLACEHOLDER_KEY)),
+                ("desc", crate::i18n::t(lang, QUESTION_DESC_PLACEHOLDER_KEY)),
                 ("diag", &diag),
             ],
         ),
@@ -490,7 +502,7 @@ impl SettingsApp {
                 for (label, url, hint) in [
                     (
                         "Filide Fluctus Cursor ↗",
-                        REPO_URL,
+                        UPSTREAM_REPO_URL,
                         crate::i18n::t(app.config.language, "about.project_ffc_desc"),
                     ),
                     (

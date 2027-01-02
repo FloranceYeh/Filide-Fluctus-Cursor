@@ -168,11 +168,11 @@ void *ffc_status_create(void) {
         button.title = @"";
         button.toolTip = @"Filide Fluctus Cursor";
         status.menu = [NSMenu new];
-        status.openSettings = [status add:@"打开设置…" command:1];
-        status.toggle = [status add:@"启用动态光标" command:2];
-        [status add:@"切换明暗主题" command:3];
+        status.openSettings = [status add:@"Abrir configurações…" command:1];
+        status.toggle = [status add:@"Ativar cursor dinâmico" command:2];
+        [status add:@"Alternar tema claro/escuro" command:3];
         [status.menu addItem:NSMenuItem.separatorItem];
-        [status add:@"退出并还原光标" command:4];
+        [status add:@"Sair e restaurar cursor" command:4];
         // Let AppKit own status-item menu tracking. This makes one click
         // select an item and avoids a second event round-trip through the
         // custom popup action.
@@ -215,11 +215,11 @@ int ffc_status_next(void *handle, int state) {
     @autoreleasepool {
         FFCStatus *status = (__bridge FFCStatus *)handle;
         switch (state) {
-            case 1: status.toggle.title = @"取消启动"; break;
-            case 2: status.toggle.title = @"暂停动画"; break;
-            case 3: status.toggle.title = @"恢复动画"; break;
-            case 4: status.toggle.title = @"启动失败，重试"; break;
-            default: status.toggle.title = @"启用动态光标"; break;
+            case 1: status.toggle.title = @"Cancelar inicialização"; break;
+            case 2: status.toggle.title = @"Pausar animação"; break;
+            case 3: status.toggle.title = @"Retomar animação"; break;
+            case 4: status.toggle.title = @"Falha ao iniciar, tentar novamente"; break;
+            default: status.toggle.title = @"Ativar cursor dinâmico"; break;
         }
         // Wake periodically to reap exited children, without spinning at frame rate.
         NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny

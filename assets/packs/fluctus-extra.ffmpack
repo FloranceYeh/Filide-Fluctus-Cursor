@@ -283,6 +283,73 @@
           "params": { "gain": "Scale boost" }
         }
       }
+    },
+    "pt-BR": {
+      "motions": {
+        "extra-speed-fold": {
+          "name": "Recolhimento por velocidade",
+          "description": "Acompanha suavemente a velocidade do ponteiro, recolhendo-se em direção ao ponto ativo acima da velocidade inicial e abrindo ao desacelerar.",
+          "params": {
+            "speed_min": "Velocidade inicial",
+            "speed_max": "Velocidade máxima",
+            "smoothing_ms": "Suavização da velocidade",
+            "attack_ms": "Duração do recolhimento",
+            "release_ms": "Duração da recuperação"
+          }
+        },
+        "extra-comet": {
+          "name": "Rastro de cometa",
+          "description": "Transforma o cursor em um ponto ativo em alta velocidade, deixando um rastro que se afina, e restaura ao desacelerar.",
+          "params": {
+            "speed_threshold": "Velocidade de ativação",
+            "release_ratio": "Proporção de velocidade de recuperação",
+            "smoothing_ms": "Suavização da velocidade",
+            "attack_ms": "Duração da transformação",
+            "release_ms": "Duração da recuperação",
+            "dot_radius": "Raio do ponto",
+            "trail": "Rastro do percurso",
+            "trail_ms": "Duração do rastro",
+            "trail_width": "Largura do rastro",
+            "intensity": "Opacidade do rastro"
+          }
+        },
+        "extra-fan-open": {
+          "name": "Abertura em leque",
+          "description": "Entra girando de lado na troca, abrindo-se em leque antes de voltar suavemente."
+        },
+        "extra-snap": {
+          "name": "Estalo de dedo",
+          "description": "Prepara o movimento para um lado ao clicar, estala na direção oposta e se estabiliza suavemente."
+        },
+        "extra-flip": {
+          "name": "Giro de moeda",
+          "description": "Estreita-se duas vezes ao clique duplo para imitar uma volta completa de moeda.",
+          "params": {
+            "depth": "Profundidade do giro"
+          }
+        },
+        "extra-pin": {
+          "name": "Fixação em agulha",
+          "description": "Estica-se e afina ao manter pressionado, conservando uma silhueta fina após breve rebote.",
+          "params": {
+            "strength": "Intensidade do estiramento"
+          }
+        },
+        "extra-pendulum": {
+          "name": "Oscilação pendular",
+          "description": "Oscila na direção da rolagem e retorna com amplitude decrescente.",
+          "params": {
+            "angle": "Ângulo de oscilação"
+          }
+        },
+        "extra-beacon": {
+          "name": "Pulso sinalizador",
+          "description": "Amplia, reduz ligeiramente, atinge o pico e volta ao tamanho original ao agitar para encontrar o cursor.",
+          "params": {
+            "gain": "Aumento de escala"
+          }
+        }
+      }
     }
   }
 }

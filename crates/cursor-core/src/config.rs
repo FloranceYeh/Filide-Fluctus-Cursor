@@ -6,9 +6,10 @@ use crate::{EasingFn, ParamValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
-    #[default]
     ZhCn,
     En,
+    #[default]
+    PtBr,
 }
 
 impl Language {
@@ -16,6 +17,7 @@ impl Language {
         match self {
             Self::ZhCn => "zh-CN",
             Self::En => "en",
+            Self::PtBr => "pt-BR",
         }
     }
 
@@ -23,13 +25,15 @@ impl Language {
         match self {
             Self::ZhCn => "中",
             Self::En => "EN",
+            Self::PtBr => "PT-BR",
         }
     }
 
     pub const fn toggle(self) -> Self {
         match self {
-            Self::ZhCn => Self::En,
+            Self::ZhCn => Self::PtBr,
             Self::En => Self::ZhCn,
+            Self::PtBr => Self::En,
         }
     }
 }
@@ -678,7 +682,7 @@ impl Default for Config {
             attachment_switch_motion: None,
             motion_bindings: BTreeMap::new(),
             motion_param_overrides: BTreeMap::new(),
-            language: Language::ZhCn,
+            language: Language::PtBr,
             theme: ThemeVariant::Light,
             cursor_seed_color: [5, 150, 105],
             custom_comet_trail: false,

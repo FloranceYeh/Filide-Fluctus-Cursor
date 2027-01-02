@@ -914,6 +914,28 @@
           "label": "Memory Usage"
         }
       }
+    },
+    "pt-BR": {
+      "attachments": {
+        "analog_clock": {
+          "label": "Minirrelógio"
+        },
+        "digital_clock": {
+          "label": "Relógio digital"
+        },
+        "ime_badge": {
+          "label": "Indicador de IME"
+        },
+        "battery_hud": {
+          "label": "Estado da bateria"
+        },
+        "perf_cpu": {
+          "label": "Uso de CPU"
+        },
+        "perf_mem": {
+          "label": "Uso de memória"
+        }
+      }
     }
   }
 }

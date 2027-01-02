@@ -174,16 +174,17 @@ fn semver_parsing_and_comparison_reject_prereleases() {
 
 #[test]
 fn download_url_allowlist_and_sha256_parsers_validate_strictly() {
-    let valid = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip";
+    let valid = "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip";
     assert!(validate_release_download_url(valid).is_ok());
     for bad in [
-        "http://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip",
-        "https://evil.example/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip",
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/../a.zip",
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/%2e%2e/a.zip",
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip?x=1",
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip#frag",
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip\0",
+        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip",
+        "http://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip",
+        "https://evil.example/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip",
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/../a.zip",
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/%2e%2e/a.zip",
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip?x=1",
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip#frag",
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/a.zip\0",
     ] {
         assert!(validate_release_download_url(bad).is_err(), "bad={bad}");
     }
@@ -213,24 +214,24 @@ fn parses_github_release_json_for_both_platforms_and_rejects_bad_payloads() {
         "name": "v1.7.0",
         "published_at": "2026-12-28T05:00:00Z",
         "body": "- feat: in-app updater\n- fix: ole drag",
-        "html_url": "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.7.0",
+        "html_url": "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v1.7.0",
         "draft": false,
         "prerelease": false,
         "assets": [
             {
                 "name": "Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip",
-                "browser_download_url": "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip",
+                "browser_download_url": "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip",
                 "size": 1234,
                 "digest": format!("sha256:{sha_win}")
             },
             {
                 "name": "Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip.sha256",
-                "browser_download_url": "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip.sha256",
+                "browser_download_url": "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-windows-x64.zip.sha256",
                 "size": 110
             },
             {
                 "name": "Filide-Fluctus-Cursor-v1.7.0-macos-universal.zip",
-                "browser_download_url": "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-macos-universal.zip",
+                "browser_download_url": "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.7.0/Filide-Fluctus-Cursor-v1.7.0-macos-universal.zip",
                 "size": 5678,
                 "digest": format!("sha256:{sha_mac}")
             }
@@ -275,14 +276,14 @@ fn parses_atom_feed_skips_prereleases_and_falls_back_from_api() {
   <entry>
     <id>tag:github.com,2008:Repository/1/v2.0.0-rc.1</id>
     <updated>2026-12-28T09:00:00Z</updated>
-    <link rel="alternate" type="text/html" href="https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.0.0-rc.1"/>
+    <link rel="alternate" type="text/html" href="https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v2.0.0-rc.1"/>
     <title>v2.0.0-rc.1</title>
     <content type="html">&lt;p&gt;Pre&lt;/p&gt;</content>
   </entry>
   <entry>
     <id>tag:github.com,2008:Repository/1/v1.8.0</id>
     <updated>2026-12-27T08:00:00Z</updated>
-    <link rel="alternate" type="text/html" href="https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.8.0"/>
+    <link rel="alternate" type="text/html" href="https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v1.8.0"/>
     <title>Release 1.8.0</title>
     <content type="html">&lt;ul&gt;&lt;li&gt;Auto update &amp;amp; check&lt;/li&gt;&lt;/ul&gt;</content>
   </entry>
@@ -312,7 +313,7 @@ fn download_verification_fails_closed_on_sha256_mismatch() {
         &fake_pe_bytes(128),
         8,
     )]);
-    let url = "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v1.8.0/Filide-Fluctus-Cursor-v1.8.0-windows-x64.zip";
+    let url = "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v1.8.0/Filide-Fluctus-Cursor-v1.8.0-windows-x64.zip";
     let sha_url = format!("{url}.sha256");
 
     let mut services = TestServices::new(std::env::temp_dir().join("ffc-updater-sha-test"));
@@ -330,7 +331,7 @@ fn download_verification_fails_closed_on_sha256_mismatch() {
         name: "v1.8.0".to_owned(),
         published_at: None,
         notes: String::new(),
-        html_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v1.8.0"
+        html_url: "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v1.8.0"
             .to_owned(),
         asset: Some(ReleaseAsset {
             name: "Filide-Fluctus-Cursor-v1.8.0-windows-x64.zip".to_owned(),
@@ -434,7 +435,7 @@ fn parses_and_verifies_arch_linux_release_asset_from_json_and_atom() {
     let sha_arch = "3".repeat(64);
     let pkg_name = "Filide-Fluctus-Cursor-v2.2.0-archlinux-x86_64.pkg.tar.zst";
     let pkg_url = format!(
-        "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/download/v2.2.0/{pkg_name}"
+        "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/download/v2.2.0/{pkg_name}"
     );
     let sha_url = format!("{pkg_url}.sha256");
 
@@ -443,7 +444,7 @@ fn parses_and_verifies_arch_linux_release_asset_from_json_and_atom() {
         "name": "v2.2.0",
         "published_at": "2026-12-30T08:00:00Z",
         "body": "- feat: arch auto-update",
-        "html_url": "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.2.0",
+        "html_url": "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v2.2.0",
         "draft": false,
         "prerelease": false,
         "assets": [
@@ -482,7 +483,7 @@ fn parses_and_verifies_arch_linux_release_asset_from_json_and_atom() {
   <entry>
     <id>tag:github.com,2008:Repository/1/v2.2.0</id>
     <updated>2026-12-30T08:00:00Z</updated>
-    <link rel="alternate" type="text/html" href="https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.2.0"/>
+    <link rel="alternate" type="text/html" href="https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v2.2.0"/>
     <title>v2.2.0</title>
     <content type="html">&lt;p&gt;Arch update&lt;/p&gt;</content>
   </entry>
@@ -517,7 +518,7 @@ fn parses_and_verifies_arch_linux_release_asset_from_json_and_atom() {
         name: "v2.2.0".to_owned(),
         published_at: None,
         notes: String::new(),
-        html_url: "https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases/tag/v2.2.0"
+        html_url: "https://github.com/AdrianoHG/Filide-Fluctus-Cursor/releases/tag/v2.2.0"
             .to_owned(),
         asset: Some(ReleaseAsset {
             name: pkg_name.to_owned(),

@@ -622,7 +622,7 @@
     "reload": "Reload",
     "restore": "Restore",
     "retry": "Retry",
-    "switch_language_english": "Switch language (English / 简体中文)",
+    "switch_language_english": "Switch language (Português / English / 简体中文)",
     "sync_now": "Sync Now",
     "sync_static_prompt_desc": "Theme, cursor pack, seed color, or cursor scale changed. Click to sync to the static fallback cursor now.",
     "sync_static_prompt_title": "Sync to Static Fallback Cursor?",

@@ -20,7 +20,7 @@ pkgrel=1
 pkgdesc="Dynamic vector cursor engine for Filide Cursor, with a KDE Plasma 6 Wayland KWin effect"
 arch=('x86_64')
 url="https://github.com/FloranceYeh/Filide-Fluctus-Cursor"
-license=('GPL-3.0-only')
+license=('GPL-3.0-only' 'OFL-1.1')
 depends=('glibc' 'libgcc' 'libstdc++' 'kwin' 'qt6-base' 'qt6-declarative' 'kstatusnotifieritem' 'wayland' 'libxkbcommon' 'mesa')
 makedepends=('rust' 'pkgconf' 'gcc' 'libx11' 'libxi' 'libxcursor' 'libxrandr' 'libxinerama')
 optdepends=(
@@ -75,6 +75,8 @@ package() {
     install -d "$pkgdir/usr/share/filide-fluctus-cursor"
     printf '%s\n' "$kwin_ver" > "$pkgdir/usr/share/filide-fluctus-cursor/kwin-abi-version"
 
+    install -Dm644 assets/fonts/LICENSE-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-OFL.txt"
+
     install -Dm644 assets/app-icon.png \
         "$pkgdir/usr/share/icons/hicolor/256x256/apps/filide-fluctus-cursor.png"
 
@@ -86,6 +88,7 @@ Name=Filide Fluctus Cursor
 Name[zh_CN]=Filide Fluctus Cursor
 Comment=Dynamic vector cursor engine for Filide Cursor
 Comment[zh_CN]=Filide 动态矢量光标引擎与设置
+Comment[pt_BR]=Mecanismo de cursores vetoriais animados e configurações
 Exec=fluctus-cursor-tray --launch %f
 Icon=filide-fluctus-cursor
 Terminal=false
@@ -97,6 +100,7 @@ Actions=Settings;
 [Desktop Action Settings]
 Name=Open Settings
 Name[zh_CN]=打开设置
+Name[pt_BR]=Abrir configurações
 Exec=Filide-Fluctus-Cursor --gui
 Icon=filide-fluctus-cursor
 EOF

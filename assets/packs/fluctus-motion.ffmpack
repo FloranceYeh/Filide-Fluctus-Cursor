@@ -1447,6 +1447,176 @@
           }
         }
       }
+    },
+    "pt-BR": {
+      "motions": {
+        "kinetic-ink": {
+          "name": "Tinta cinética",
+          "description": "Estica com a velocidade, engrossa o contorno ao acelerar e altera a inclinação e a tonalidade ao mudar de direção.",
+          "params": {
+            "amount": "Intensidade da resposta"
+          }
+        },
+        "click-sparks": {
+          "name": "Ondulação brilhante",
+          "params": {
+            "ripple": "Ondulação em expansão",
+            "sparks": "Partículas brilhantes"
+          }
+        },
+        "context-breathe": {
+          "name": "Respiração suave",
+          "params": {
+            "period_ms": "Período de respiração"
+          }
+        },
+        "context-pulse": {
+          "name": "Pulso do contorno",
+          "params": {
+            "period_ms": "Período do pulso"
+          }
+        },
+        "anchored-drag": {
+          "name": "Arraste ancorado",
+          "description": "Fixa o ponto ativo enquanto a cauda o segue suavemente com velocidade amortecida.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da deformação",
+            "response_speed": "Velocidade de resposta",
+            "max_drag_px": "Arraste máximo"
+          }
+        },
+        "elastic-bend": {
+          "name": "Flexão elástica",
+          "description": "Flexão pronunciada com leve alongamento conforme a velocidade.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da deformação",
+            "response_speed": "Velocidade de resposta",
+            "max_drag_px": "Arraste máximo"
+          }
+        },
+        "glide-tilt": {
+          "name": "Inclinação suave",
+          "description": "Inclinação rígida sutil ao redor do ponto ativo com leve atraso.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da inclinação",
+            "response_speed": "Velocidade de resposta",
+            "max_drag_px": "Arraste máximo"
+          }
+        },
+        "follow-heading": {
+          "name": "Seguir direção",
+          "description": "Gira ao redor do ponto ativo para apontar na direção do movimento.",
+          "params": {
+            "curve": "Curva de suavização",
+            "response_speed": "Velocidade de giro",
+            "heading_hold": "Manter ângulo ao parar"
+          }
+        },
+        "path-morph": {
+          "name": "Transformação de traçado",
+          "description": "Reamostragem uniforme por comprimento de arco com interpolação contínua de vértices e cores.",
+          "params": {
+            "curve": "Curva de suavização",
+            "morph_by_center": "Transformar no centro antes de deslizar até o ponto ativo"
+          }
+        },
+        "axial-squash": {
+          "name": "Compressão axial",
+          "description": "Comprime ao longo do eixo principal e alarga perpendicularmente na troca.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da compressão"
+          }
+        },
+        "perp-squash": {
+          "name": "Compressão perpendicular",
+          "description": "Comprime perpendicularmente ao eixo principal e alonga ao longo dele na troca.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da compressão"
+          }
+        },
+        "scale-pop": {
+          "name": "Salto de escala",
+          "description": "Encolhe rapidamente ao redor do centro visual e expande para o novo cursor.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da escala"
+          }
+        },
+        "primary-press": {
+          "name": "Pressão axial",
+          "description": "Achata ao longo do eixo principal com leve compensação da largura perpendicular.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da pressão"
+          }
+        },
+        "squeeze": {
+          "name": "Contração central",
+          "description": "Contrai uniformemente em direção ao ponto ativo.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade da contração"
+          }
+        },
+        "secondary-wing": {
+          "name": "Recolhimento lateral",
+          "description": "Recolhe sutilmente a parte lateral para dentro em cursores não radiais.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade do recolhimento"
+          }
+        },
+        "rotate-tap": {
+          "name": "Toque giratório",
+          "description": "Gira suavemente no sentido horário ao redor do ponto ativo com leve ajuste de escala.",
+          "params": {
+            "curve": "Curva de suavização",
+            "strength": "Intensidade do toque"
+          }
+        },
+        "scroll-spinner": {
+          "name": "Giro na rolagem",
+          "description": "Acumula rotação com os passos de rolagem, com retorno em sentido inverso e giros ilimitados.",
+          "params": {
+            "curve": "Curva de suavização",
+            "step_deg": "Graus por passo",
+            "unlimited": "Giros ilimitados",
+            "max_deg": "Ângulo máximo",
+            "invert": "Inverter direção",
+            "auto_return": "Retorno automático",
+            "unwind_turns": "Desfazer giros no sentido inverso"
+          }
+        },
+        "magnify-focus": {
+          "name": "Ampliar para localizar",
+          "description": "Amplia temporariamente o cursor quando agitado rapidamente de um lado para outro.",
+          "params": {
+            "max_scale": "Escala máxima",
+            "sensitivity": "Sensibilidade de ativação"
+          }
+        },
+        "double-tap-pulse": {
+          "name": "Pulso de clique duplo",
+          "description": "Aciona um pulso elástico duplo e rápido ao clicar duas vezes.",
+          "params": {
+            "amplitude": "Amplitude do pulso",
+            "curve": "Curva de suavização"
+          }
+        },
+        "long-press-charge": {
+          "name": "Carga por pressão prolongada",
+          "description": "Comprime suavemente para carregar após o limite de pressão, permitindo manter ou disparar uma vez.",
+          "params": {
+            "amplitude": "Amplitude da carga",
+            "curve": "Curva de suavização"
+          }
+        }
+      }
     }
   }
 }

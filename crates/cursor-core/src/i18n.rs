@@ -1,5 +1,5 @@
 //! JSON-backed built-in internationalization loader for Simplified Chinese (`zh-CN`)
-//! and English (`en`).
+//! English (`en`), and Brazilian Portuguese (`pt-BR`).
 //!
 //! Translation catalogs live under `assets/i18n/` as nested JSON objects grouped by
 //! domain (`common`, `nav`, `shell`, `tray`, `cursor_state`, `errors`, etc.) and are
@@ -16,8 +16,9 @@ use crate::Language;
 
 const ZH_CN_JSON: &str = include_str!("../../../assets/i18n/zh-CN.json");
 const EN_JSON: &str = include_str!("../../../assets/i18n/en.json");
+const PT_BR_JSON: &str = include_str!("../../../assets/i18n/pt-BR.json");
 
-static CURRENT_LANG: AtomicU8 = AtomicU8::new(0);
+static CURRENT_LANG: AtomicU8 = AtomicU8::new(2);
 
 /// Stores the active UI language so shared stateless helpers can localize cleanly.
 #[inline]
@@ -25,6 +26,7 @@ pub fn set_current_lang(lang: Language) {
     let code = match lang {
         Language::ZhCn => 0,
         Language::En => 1,
+        Language::PtBr => 2,
     };
     CURRENT_LANG.store(code, Ordering::Relaxed);
 }
@@ -33,8 +35,9 @@ pub fn set_current_lang(lang: Language) {
 #[inline]
 pub fn current_lang() -> Language {
     match CURRENT_LANG.load(Ordering::Relaxed) {
+        0 => Language::ZhCn,
         1 => Language::En,
-        _ => Language::ZhCn,
+        _ => Language::PtBr,
     }
 }
 
@@ -88,15 +91,26 @@ fn catalog_en() -> &'static BTreeMap<String, String> {
     MAP.get_or_init(|| parse_catalog(EN_JSON))
 }
 
-/// Looks up a localized string by dotted `key`, falling back to `zh-CN` and then `key`.
+fn catalog_pt_br() -> &'static BTreeMap<String, String> {
+    static MAP: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+    MAP.get_or_init(|| parse_catalog(PT_BR_JSON))
+}
+
+/// Looks up a localized string by dotted `key`, falling back to English for Portuguese,
+/// then to `zh-CN` for older languages, and finally to `key`.
 #[inline]
 pub fn t(lang: Language, key: &str) -> &str {
     let primary = match lang {
         Language::ZhCn => catalog_zh_cn(),
         Language::En => catalog_en(),
+        Language::PtBr => catalog_pt_br(),
     };
     if let Some(val) = primary.get(key) {
         return val.as_str();
+    }
+    // Do not silently show Chinese when a Portuguese translation is missing.
+    if lang == Language::PtBr {
+        return catalog_en().get(key).map_or(key, String::as_str);
     }
     if let Some(val) = catalog_zh_cn().get(key) {
         return val.as_str();
@@ -166,19 +180,41 @@ mod tests {
         let zh_root: Value =
             serde_json::from_str(ZH_CN_JSON).expect("zh-CN.json must be valid JSON");
         let en_root: Value = serde_json::from_str(EN_JSON).expect("en.json must be valid JSON");
+        let pt_root: Value =
+            serde_json::from_str(PT_BR_JSON).expect("pt-BR.json must be valid JSON");
+        check_only_objects_or_strings("", &pt_root);
         check_only_objects_or_strings("", &zh_root);
         check_only_objects_or_strings("", &en_root);
 
         let zh = parse_catalog(ZH_CN_JSON);
         let en = parse_catalog(EN_JSON);
+        let pt = parse_catalog(PT_BR_JSON);
         assert!(!zh.is_empty(), "zh-CN.json should not be empty");
 
         let zh_keys: BTreeSet<&String> = zh.keys().collect();
         let en_keys: BTreeSet<&String> = en.keys().collect();
+        let pt_keys: BTreeSet<&String> = pt.keys().collect();
         assert_eq!(zh_keys, en_keys, "zh-CN.json and en.json keys must match");
+        assert_eq!(en_keys, pt_keys, "en.json and pt-BR.json keys must match");
 
         for (key, zh_val) in &zh {
             let en_val = en.get(key).expect("matching key");
+            let pt_val = pt.get(key).expect("matching Portuguese key");
+            assert_eq!(
+                extract_placeholders(en_val),
+                extract_placeholders(pt_val),
+                "Portuguese placeholder mismatch for key '{key}'"
+            );
+            assert!(
+                !pt_val.trim().is_empty(),
+                "empty Portuguese translation for key '{key}'"
+            );
+            assert!(
+                !pt_val
+                    .chars()
+                    .any(|c| matches!(c as u32, 0x3400..=0x4dbf | 0x4e00..=0x9fff)),
+                "unexpected Mandarin in Portuguese catalog: '{key}'"
+            );
             assert_eq!(
                 extract_placeholders(zh_val),
                 extract_placeholders(en_val),
@@ -191,6 +227,17 @@ mod tests {
     fn lookup_and_format_fall_back_cleanly() {
         assert_eq!(t(Language::ZhCn, "appearance.theme_mode"), "主题模式");
         assert_eq!(t(Language::En, "appearance.theme_mode"), "Theme Mode");
+        assert_eq!(t(Language::PtBr, "appearance.theme_mode"), "Modo de tema");
+        assert_eq!(
+            t_fmt(
+                Language::PtBr,
+                "common.source_label",
+                &[("source", "Fluctus")]
+            ),
+            "Origem: Fluctus"
+        );
+        assert_eq!(Language::default(), Language::PtBr);
+        assert_eq!(Language::PtBr.toggle().toggle().toggle(), Language::PtBr);
         assert_eq!(
             t(Language::En, "missing.unknown_key"),
             "missing.unknown_key"

@@ -41,6 +41,7 @@ Name=Filide Fluctus Cursor
 Name[zh_CN]=Filide Fluctus Cursor
 Comment=Dynamic vector cursor engine for Filide Cursor
 Comment[zh_CN]=Filide 动态矢量光标引擎与设置
+Comment[pt_BR]=Mecanismo de cursores vetoriais animados e configurações
 Exec="$TRAY_BIN" --launch %f
 Icon=$ICON_PATH
 Terminal=false
@@ -52,6 +53,7 @@ Actions=Settings;
 [Desktop Action Settings]
 Name=Open Settings
 Name[zh_CN]=打开设置
+Name[pt_BR]=Abrir configurações
 Exec="$APP_BIN" --gui
 Icon=$ICON_PATH
 EOF
