@@ -114,13 +114,37 @@ fn current_user_sid_string() -> Option<String> {
 
 #[cfg(windows)]
 fn build_pipe_sddl(user_sid: Option<&str>) -> String {
+    // Allow write-only access for both the process user SID and Interactive Users (IU)
+    // at Medium integrity so Explorer double-clicks (Medium IL) can forward import
+    // paths to an elevated (High IL) instance, even when UAC elevated as another admin.
     match user_sid {
         Some(sid) if !sid.is_empty() => {
-            format!("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GW;;;{sid})S:(ML;;NW;;;ME)")
+            format!(
+                "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GW;;;{sid})(A;;GW;;;IU)S:(ML;;NW;;;ME)"
+            )
         }
-        _ => "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)S:(ML;;NW;;;ME)".to_owned(),
+        _ => "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GW;;;IU)S:(ML;;NW;;;ME)".to_owned(),
     }
 }
+
+/// Allows drag-and-drop messages from Medium-integrity Explorer into an elevated (High-IL)
+/// GUI process by adding them to the process UIPI message filter.
+#[cfg(windows)]
+pub fn allow_elevated_drag_drop() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        ChangeWindowMessageFilter, MSGFLT_ADD, WM_COPYDATA, WM_DROPFILES,
+    };
+
+    const WM_COPYGLOBALDATA: u32 = 0x0049;
+    // SAFETY: Adding these messages to the current process UIPI filter only unblocks
+    // incoming file-drop / copy-data payloads from Explorer when running elevated.
+    for msg in [WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA] {
+        let _ = unsafe { ChangeWindowMessageFilter(msg, MSGFLT_ADD) };
+    }
+}
+
+#[cfg(not(windows))]
+pub fn allow_elevated_drag_drop() {}
 
 #[cfg(windows)]
 impl ImportPipeServer {

@@ -287,10 +287,13 @@ fn main() -> Result<()> {
             daemon_pid,
         } => {
             #[cfg(windows)]
-            if cursor_platform_win::elevation::is_current_process_low_integrity() {
-                let exe = std::env::current_exe().unwrap_or_default();
-                cursor_platform_win::elevation::show_low_integrity_warning(&exe);
-                return Ok(());
+            {
+                if cursor_platform_win::elevation::is_current_process_low_integrity() {
+                    let exe = std::env::current_exe().unwrap_or_default();
+                    cursor_platform_win::elevation::show_low_integrity_warning(&exe);
+                    return Ok(());
+                }
+                cursor_platform_win::ipc::allow_elevated_drag_drop();
             }
             logging::init();
             updater_apply::cleanup_stale_update_artifacts();
