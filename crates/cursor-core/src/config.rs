@@ -651,6 +651,8 @@ pub struct Config {
     pub follow_display_refresh: Option<bool>,
     pub max_fps: u32,
     pub idle_sleep_after_ms: u64,
+    #[serde(default = "default_context_idle_after_sec")]
+    pub context_idle_after_sec: f32,
     pub inertia: InertiaConfig,
     pub click_feedback: ClickFeedbackConfig,
     #[serde(default)]
@@ -707,6 +709,7 @@ impl Default for Config {
             follow_display_refresh: Some(true),
             max_fps: 144,
             idle_sleep_after_ms: 120,
+            context_idle_after_sec: default_context_idle_after_sec(),
             inertia: InertiaConfig::default(),
             click_feedback: ClickFeedbackConfig::default(),
             gestures: GestureConfig::default(),
@@ -718,8 +721,28 @@ impl Default for Config {
     }
 }
 
+fn default_context_idle_after_sec() -> f32 {
+    Config::DEFAULT_CONTEXT_IDLE_AFTER_SEC
+}
+
 impl Config {
+    pub const DEFAULT_CONTEXT_IDLE_AFTER_SEC: f32 = 2.0;
+    pub const MIN_CONTEXT_IDLE_AFTER_SEC: f32 = 0.5;
+    pub const MAX_CONTEXT_IDLE_AFTER_SEC: f32 = 60.0;
     pub const DEFAULT_GUI_WINDOW_SIZE: [f32; 2] = [1000.0, 720.0];
+
+    /// Delay before entering the `idle` context animation slot, in milliseconds.
+    pub fn context_idle_after_ms(&self) -> u64 {
+        let sec = if self.context_idle_after_sec.is_finite() {
+            self.context_idle_after_sec.clamp(
+                Self::MIN_CONTEXT_IDLE_AFTER_SEC,
+                Self::MAX_CONTEXT_IDLE_AFTER_SEC,
+            )
+        } else {
+            Self::DEFAULT_CONTEXT_IDLE_AFTER_SEC
+        };
+        (sec * 1000.0).round() as u64
+    }
     pub const MIN_GUI_WINDOW_SIZE: [f32; 2] = [760.0, 560.0];
     pub const MAX_GUI_WINDOW_SIZE: [f32; 2] = [3840.0, 2160.0];
 

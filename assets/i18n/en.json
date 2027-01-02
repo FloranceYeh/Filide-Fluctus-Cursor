@@ -219,6 +219,7 @@
     "transition_title": "Attachment Transition"
   },
   "buttons": {
+    "context_idle_delay": "Idle Trigger Delay",
     "context_loop_desc": "Loops continuously while the pointer is in these states",
     "context_shared_params": "Same motion shares parameters across multiple states",
     "custom_double_click_window": "Custom Double-Click Window",

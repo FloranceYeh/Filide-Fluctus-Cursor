@@ -823,6 +823,28 @@ impl SettingsApp {
                         self.dirty = true;
                     }
                     if enabled {
+                        if self.context_state_tab == ContextStateTab::Idle {
+                            ui.add_space(4.0);
+                            field_label(
+                                ui,
+                                crate::i18n::t(self.config.language, "buttons.context_idle_delay"),
+                                tokens,
+                            );
+                            if ui
+                                .add(
+                                    egui::Slider::new(
+                                        &mut self.config.context_idle_after_sec,
+                                        cursor_core::Config::MIN_CONTEXT_IDLE_AFTER_SEC
+                                            ..=cursor_core::Config::MAX_CONTEXT_IDLE_AFTER_SEC,
+                                    )
+                                    .step_by(0.5)
+                                    .suffix(" s"),
+                                )
+                                .changed()
+                            {
+                                self.dirty = true;
+                            }
+                        }
                         ui.add_space(4.0);
                         let context_refs: Vec<(String, Vec<&cursor_core::MotionDef>)> =
                             context_groups

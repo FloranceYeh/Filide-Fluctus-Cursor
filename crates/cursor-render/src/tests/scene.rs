@@ -95,6 +95,7 @@ fn context_priority_drag_latching_and_loop_reentry() -> Result<(), String> {
         config.motion_bindings.insert(slot.into(), slot.into());
     }
     config.transition.enabled = false;
+    config.context_idle_after_sec = 0.5;
     let renderer =
         RigVectorRenderer::new(96, 96, ThemeVariant::Light).map_err(|e| e.to_string())?;
     let mut scene = SceneAnimator::new(&config, &registry);
@@ -109,7 +110,7 @@ fn context_priority_drag_latching_and_loop_reentry() -> Result<(), String> {
     };
     use CursorKind::*;
     assert_eq!(step(Normal, false, 0.0, 0.01).hue_shift_deg, 0.0);
-    assert_eq!(step(Normal, false, 0.0, 0.15).hue_shift_deg, 1.0);
+    assert_eq!(step(Normal, false, 0.0, 0.55).hue_shift_deg, 1.0);
     assert!((step(Normal, false, 0.0, 1.8).opacity - 0.5).abs() < 1e-5);
     assert_eq!(step(Pointer, false, 0.0, 0.01).hue_shift_deg, 4.0);
     assert_eq!(step(Pointer, true, 0.0, 0.01).hue_shift_deg, 0.0);
@@ -234,7 +235,7 @@ fn outgoing_anchors_are_preserved_for_morph_and_cleared_on_reset() -> Result<(),
 #[test]
 fn idle_still_triggers_on_link_when_hover_link_is_unbound() {
     let mut cfg = Config {
-        idle_sleep_after_ms: 500,
+        context_idle_after_sec: 0.5,
         ..Config::default()
     };
     cfg.motion_bindings
@@ -247,12 +248,13 @@ fn idle_still_triggers_on_link_when_hover_link_is_unbound() {
         timestamp_sec: 1.0,
         ..CursorSnapshot::default()
     };
+    let idle_ms = cfg.context_idle_after_ms();
     assert!(player
-        .step(&snap, cursor_core::ButtonMask::default(), 500)
+        .step(&snap, cursor_core::ButtonMask::default(), idle_ms)
         .is_none());
     snap.timestamp_sec = 1.6;
     assert!(player
-        .step(&snap, cursor_core::ButtonMask::default(), 500)
+        .step(&snap, cursor_core::ButtonMask::default(), idle_ms)
         .is_some());
 }
 

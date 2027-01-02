@@ -219,6 +219,7 @@
     "transition_title": "挂件切换动画"
   },
   "buttons": {
+    "context_idle_delay": "静止判定时长",
     "context_loop_desc": "鼠标处于以下状态时持续循环播放",
     "context_shared_params": "同一动效在多个状态间共用参数",
     "custom_double_click_window": "自定义双击窗口",
