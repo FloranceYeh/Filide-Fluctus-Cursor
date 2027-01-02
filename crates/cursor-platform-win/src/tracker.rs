@@ -17,6 +17,7 @@ pub struct CursorTracker {
     last: Option<CursorSnapshot>,
     fingerprints: FingerprintRegistry,
     last_source_is_custom: bool,
+    last_raw_hcursor: isize,
     custom_cache: HashMap<isize, CursorKind>,
     #[cfg(windows)]
     known_cursors: Vec<(isize, CursorKind)>,
@@ -46,6 +47,7 @@ impl CursorTracker {
             fingerprints: crate::fingerprint_store::FingerprintConfigFile::default()
                 .build_registry(),
             last_source_is_custom: false,
+            last_raw_hcursor: 0,
             custom_cache: HashMap::new(),
             #[cfg(windows)]
             known_cursors: load_standard_cursors(),
@@ -74,6 +76,20 @@ impl CursorTracker {
         self.last_source_is_custom
     }
 
+    /// Returns the raw OS `HCURSOR` handle seen on the most recent sample (`0` if unavailable).
+    pub fn last_raw_hcursor(&self) -> isize {
+        self.last_raw_hcursor
+    }
+
+    /// Reloads shared standard OS cursor handles and clears cached custom classifications.
+    pub fn refresh_standard_cursors(&mut self) {
+        #[cfg(windows)]
+        {
+            self.known_cursors = load_standard_cursors();
+        }
+        self.custom_cache.clear();
+    }
+
     /// Clears cached `HCURSOR -> CursorKind` classifications for non-standard handles.
     pub fn clear_custom_cache(&mut self) {
         self.custom_cache.clear();
@@ -83,6 +99,7 @@ impl CursorTracker {
     pub fn reset_input_history(&mut self) {
         self.last = None;
         self.last_source_is_custom = false;
+        self.last_raw_hcursor = 0;
         #[cfg(windows)]
         if let Some(hook) = &self.wheel_hook {
             hook.set_watch_physical(false);
@@ -198,7 +215,9 @@ impl CursorTracker {
             None => Vec2::ZERO,
         };
 
-        let kind = self.classify_hcursor(info.hCursor.0 as isize);
+        let raw_hcursor = info.hCursor.0 as isize;
+        self.last_raw_hcursor = raw_hcursor;
+        let kind = self.classify_hcursor(raw_hcursor);
         let visible = (info.flags.0 & CURSOR_SHOWING.0) != 0;
         // SAFETY: `GetAsyncKeyState` takes a valid virtual key code and has no pointer side effects.
         let buttons = unsafe {

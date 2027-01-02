@@ -249,6 +249,93 @@ impl CaptureAffinitySync {
     }
 }
 
+/// Detects when a standard OS cursor becomes visible again while the dynamic overlay
+/// expects blank system cursors (e.g. partial `SetSystemCursor` failure or OS reload)
+/// and triggers rate-limited re-hiding with exponential backoff.
+#[derive(Debug)]
+struct BlankCursorHealthGuard {
+    last_checked_hcursor: isize,
+    verified_blank: bool,
+    last_check_at: Option<f64>,
+    next_rehide_at: f64,
+    backoff_sec: f64,
+    last_warn_at: Option<f64>,
+}
+
+impl Default for BlankCursorHealthGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BlankCursorHealthGuard {
+    const PERIODIC_CHECK_SEC: f64 = 0.5;
+    const INITIAL_BACKOFF_SEC: f64 = 0.25;
+    const MAX_BACKOFF_SEC: f64 = 2.0;
+    const WARN_INTERVAL_SEC: f64 = 10.0;
+
+    fn new() -> Self {
+        Self {
+            last_checked_hcursor: 0,
+            verified_blank: false,
+            last_check_at: None,
+            next_rehide_at: 0.0,
+            backoff_sec: Self::INITIAL_BACKOFF_SEC,
+            last_warn_at: None,
+        }
+    }
+
+    fn invalidate_verification(&mut self) {
+        self.last_checked_hcursor = 0;
+        self.verified_blank = false;
+        self.last_check_at = None;
+    }
+
+    fn should_check(&self, now_sec: f64, hcursor: isize, force: bool) -> bool {
+        if hcursor == 0 {
+            return false;
+        }
+        if force || hcursor != self.last_checked_hcursor {
+            return true;
+        }
+        if !self.verified_blank {
+            return now_sec >= self.next_rehide_at;
+        }
+        self.last_check_at
+            .map_or(true, |at| now_sec - at >= Self::PERIODIC_CHECK_SEC)
+    }
+
+    fn record_blank(&mut self, now_sec: f64, hcursor: isize) {
+        self.last_checked_hcursor = hcursor;
+        self.verified_blank = true;
+        self.last_check_at = Some(now_sec);
+        self.next_rehide_at = 0.0;
+        self.backoff_sec = Self::INITIAL_BACKOFF_SEC;
+    }
+
+    fn record_visible_and_should_rehide(&mut self, now_sec: f64, hcursor: isize) -> bool {
+        self.last_checked_hcursor = hcursor;
+        self.verified_blank = false;
+        self.last_check_at = Some(now_sec);
+        if now_sec < self.next_rehide_at {
+            return false;
+        }
+        self.next_rehide_at = now_sec + self.backoff_sec;
+        self.backoff_sec = (self.backoff_sec * 2.0).min(Self::MAX_BACKOFF_SEC);
+        true
+    }
+
+    fn should_warn(&mut self, now_sec: f64) -> bool {
+        let emit = self
+            .last_warn_at
+            .map_or(true, |last| now_sec - last >= Self::WARN_INTERVAL_SEC);
+        if emit {
+            self.last_warn_at = Some(now_sec);
+        }
+        emit
+    }
+}
+
 /// Outcome of a user-initiated `exclude_from_capture` toggle (tray menu click or global hotkey).
 ///
 /// Consistency policy: **persist-then-apply with full rollback on save failure**.
@@ -330,6 +417,7 @@ pub struct AppRuntime {
     rdp_session_active: bool,
     last_remote_source: RemoteSessionSource,
     capture_affinity: CaptureAffinitySync,
+    blank_cursor_health: BlankCursorHealthGuard,
     last_now_sec: f64,
     desktop_suspended: bool,
     desktop_cursors_restored: bool,
@@ -473,6 +561,7 @@ impl AppRuntime {
             rdp_session_active,
             last_remote_source: initial_remote_source,
             capture_affinity,
+            blank_cursor_health: BlankCursorHealthGuard::new(),
             last_now_sec: 0.0,
             desktop_suspended: false,
             desktop_cursors_restored: true,
@@ -570,6 +659,7 @@ impl AppRuntime {
             .set_invert_threshold(next.invert_cursor_threshold);
         if self.config.hide_native_cursor != next.hide_native_cursor {
             self.last_mode = None;
+            self.blank_cursor_health.invalidate_verification();
         }
         self.config = next;
         let track_remote = self.config.resolved_remote_control_compat() != RemoteControlCompat::Off;
@@ -917,6 +1007,11 @@ impl AppRuntime {
             self.desktop_suspended = false;
             self.desktop_cursors_restored = true;
         }
+        let scheme_invalidated = self.overlay.take_cursor_scheme_invalidated();
+        if scheme_invalidated {
+            self.tracker.refresh_standard_cursors();
+            self.blank_cursor_health.invalidate_verification();
+        }
         let snap = self.tracker.sample_cursor(now_sec)?;
         let compat_mode = self.config.resolved_remote_control_compat();
         if compat_mode != RemoteControlCompat::Off {
@@ -998,6 +1093,14 @@ impl AppRuntime {
             && (snap.kind.is_extended() || self.tracker.last_source_is_custom());
         self.extended_hider.set_hidden(hide_extended);
 
+        if mode == CursorDisplayMode::StaticFallback
+            && scheme_invalidated
+            && self.config.shell_cursor_fallback
+            && !self.tray.is_paused()
+        {
+            self.last_mode = None;
+        }
+
         let mode_changed = self.last_mode != Some(mode);
         if mode_changed {
             self.presentation_gate = PresentationGate::default();
@@ -1029,15 +1132,18 @@ impl AppRuntime {
                 }
                 CursorDisplayMode::YieldToNative => {
                     self.overlay.hide();
-                    if let Err(err) = self.cursor_lease.restore() {
-                        tracing::error!(?err, "failed to restore native cursor; will retry");
-                        mode_applied = false;
+                    if !self.config.hide_native_cursor && self.cursor_lease.is_hidden() {
+                        if let Err(err) = self.cursor_lease.restore() {
+                            tracing::error!(?err, "failed to restore native cursor; will retry");
+                            mode_applied = false;
+                        }
                     }
                 }
                 CursorDisplayMode::Hidden => self.overlay.hide(),
             }
             self.last_mode = mode_applied.then_some(mode);
             if mode != CursorDisplayMode::DynamicOverlay {
+                self.blank_cursor_health.invalidate_verification();
                 self.scene.reset_pointer();
             }
         }
@@ -1047,6 +1153,53 @@ impl AppRuntime {
             let pace = self.pacer.update(now_sec, false, self.tray.is_paused());
             self.timer.set_active(pace == PaceMode::Active);
             return Ok(pace);
+        }
+
+        if self.config.hide_native_cursor && !self.tracker.last_source_is_custom() {
+            let raw_hcursor = self.tracker.last_raw_hcursor();
+            let force_check = mode_changed || scheme_invalidated;
+            if self
+                .blank_cursor_health
+                .should_check(now_sec, raw_hcursor, force_check)
+            {
+                match cursor_platform_win::system_cursor::is_hcursor_blank(raw_hcursor) {
+                    Some(true) => {
+                        self.blank_cursor_health.record_blank(now_sec, raw_hcursor);
+                    }
+                    Some(false) => {
+                        if self
+                            .blank_cursor_health
+                            .record_visible_and_should_rehide(now_sec, raw_hcursor)
+                        {
+                            if self.blank_cursor_health.should_warn(now_sec) {
+                                tracing::warn!(
+                                    hcursor = format!("0x{raw_hcursor:x}"),
+                                    kind = ?snap.kind,
+                                    scheme_invalidated,
+                                    "standard OS cursor became visible while dynamic overlay was active; re-applying blank cursors"
+                                );
+                            }
+                            match self.cursor_lease.rehide_native() {
+                                Ok(()) => {
+                                    if cursor_platform_win::system_cursor::is_hcursor_blank(
+                                        raw_hcursor,
+                                    ) == Some(true)
+                                    {
+                                        self.blank_cursor_health.record_blank(now_sec, raw_hcursor);
+                                    }
+                                }
+                                Err(err) => {
+                                    tracing::error!(
+                                        ?err,
+                                        "failed to re-hide reverted native cursors; will retry with backoff"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    None => {}
+                }
+            }
         }
 
         if recovery == RecoveryAction::Raise || raise_above_drag_image {
@@ -1166,6 +1319,7 @@ impl AppRuntime {
             self.motion_coordinates.reset_input_history();
             self.remote_input.reset();
             self.last_remote_source = RemoteSessionSource::None;
+            self.blank_cursor_health.invalidate_verification();
             self.scene.reset_finder(&self.config);
             self.last_mode = None;
             self.presentation_gate = PresentationGate::default();
