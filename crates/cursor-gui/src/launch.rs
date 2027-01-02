@@ -137,6 +137,11 @@ pub fn run_gui_with_options(
         options,
         Box::new(move |cc| {
             apply_native_window_rounding(cc);
+            #[cfg(target_os = "windows")]
+            cursor_platform_win::ipc::install_elevated_drop_handler(
+                "Filide Fluctus Cursor",
+                pending_import_signal_path(&config_path),
+            );
             install_filide_font(&cc.egui_ctx);
             let mut app = SettingsApp::with_services_and_daemon(config_path, services, daemon_pid)?;
             app.start_font_download_if_missing(cc.egui_ctx.clone());

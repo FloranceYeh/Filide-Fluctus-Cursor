@@ -113,19 +113,105 @@ fn current_user_sid_string() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn build_pipe_sddl(user_sid: Option<&str>) -> String {
-    // Allow write-only access for both the process user SID and Interactive Users (IU)
-    // at Medium integrity so Explorer double-clicks (Medium IL) can forward import
-    // paths to an elevated (High IL) instance, even when UAC elevated as another admin.
-    match user_sid {
-        Some(sid) if !sid.is_empty() => {
-            format!(
-                "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GW;;;{sid})(A;;GW;;;IU)S:(ML;;NW;;;ME)"
-            )
+fn build_pipe_sddl(_user_sid: Option<&str>) -> String {
+    // Grant write-only access (0x00120116 = SYNCHRONIZE | READ_CONTROL | FILE_WRITE_DATA |
+    // FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES, matching GENERIC_WRITE
+    // without granting GENERIC_READ or FILE_CREATE_PIPE_INSTANCE) to Authenticated Users
+    // with a Low mandatory label so Medium-IL Explorer double-clicks can always reach an
+    // elevated (High-IL) primary instance even across UAC admin accounts.
+    "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00120116;;;AU)S:(ML;;NW;;;LW)".to_owned()
+}
+
+/// Replaces `winit`'s UIPI-blocked OLE/COM `IDropTarget` with a `WM_DROPFILES` subclass
+/// handler when the GUI process is running elevated (High IL), forwarding dropped paths
+/// to `signal_path` (`pending-import.txt`). No-op when not elevated or off Windows.
+#[cfg(windows)]
+pub fn install_elevated_drop_handler(window_title: &str, signal_path: PathBuf) {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{
+        DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, SetWindowSubclass, HDROP,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        ChangeWindowMessageFilterEx, FindWindowW, MSGFLT_ALLOW, WM_COPYDATA, WM_DROPFILES,
+        WM_NCDESTROY,
+    };
+
+    const WM_COPYGLOBALDATA: u32 = 0x0049;
+    const SUBCLASS_ID: usize = 0x4646_4344;
+
+    if !crate::elevation::is_current_process_elevated() {
+        return;
+    }
+
+    let wide = HSTRING::from(window_title);
+    // SAFETY: Looks up the app's top-level window by title.
+    let Ok(hwnd) = (unsafe { FindWindowW(None, &wide) }) else {
+        return;
+    };
+    if hwnd.is_invalid() {
+        return;
+    }
+
+    unsafe extern "system" fn drop_subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        ref_data: usize,
+    ) -> LRESULT {
+        if msg == WM_DROPFILES {
+            let hdrop = HDROP(wparam.0 as *mut core::ffi::c_void);
+            // SAFETY: `hdrop` is valid for the duration of `WM_DROPFILES`.
+            let len = unsafe { DragQueryFileW(hdrop, 0, None) };
+            if len > 0 {
+                let mut buf = vec![0u16; len as usize + 1];
+                let copied = unsafe { DragQueryFileW(hdrop, 0, Some(&mut buf)) };
+                if copied > 0 {
+                    let path_str = String::from_utf16_lossy(&buf[..copied as usize]);
+                    if ref_data != 0 {
+                        let signal = unsafe { &*(ref_data as *const PathBuf) };
+                        if let Some(parent) = signal.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if let Err(err) = std::fs::write(signal, path_str.as_bytes()) {
+                            tracing::error!(?err, "failed to write elevated drop import signal");
+                        }
+                    }
+                }
+            }
+            unsafe { DragFinish(hdrop) };
+            return LRESULT(0);
         }
-        _ => "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GW;;;IU)S:(ML;;NW;;;ME)".to_owned(),
+        if msg == WM_NCDESTROY && ref_data != 0 {
+            // SAFETY: Reclaims the Box allocated in `install_elevated_drop_handler` once.
+            unsafe { drop(Box::from_raw(ref_data as *mut PathBuf)) };
+        }
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
+    // SAFETY: Allow UIPI-filtered drag-drop messages on this window, revoke OLE IDropTarget
+    // (which Explorer cannot invoke across Medium->High IL), and enable WM_DROPFILES.
+    unsafe {
+        for msg in [WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA] {
+            let _ = ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, None);
+        }
+        #[link(name = "ole32")]
+        extern "system" {
+            fn RevokeDragDrop(hwnd: isize) -> i32;
+        }
+        let _ = RevokeDragDrop(hwnd.0 as isize);
+        DragAcceptFiles(hwnd, true);
+        let boxed = Box::into_raw(Box::new(signal_path)) as usize;
+        if !SetWindowSubclass(hwnd, Some(drop_subclass_proc), SUBCLASS_ID, boxed).as_bool() {
+            drop(Box::from_raw(boxed as *mut PathBuf));
+        }
     }
 }
+
+#[cfg(not(windows))]
+pub fn install_elevated_drop_handler(_window_title: &str, _signal_path: PathBuf) {}
 
 /// Allows drag-and-drop messages from Medium-integrity Explorer into an elevated (High-IL)
 /// GUI process by adding them to the process UIPI message filter.
