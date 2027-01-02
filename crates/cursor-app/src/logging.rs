@@ -95,10 +95,10 @@ impl Write for RotatingFileWriter {
     }
 }
 
-fn panic_payload_message(info: &std::panic::PanicHookInfo<'_>) -> String {
-    if let Some(msg) = info.payload().downcast_ref::<&str>() {
+fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
         (*msg).to_owned()
-    } else if let Some(msg) = info.payload().downcast_ref::<String>() {
+    } else if let Some(msg) = payload.downcast_ref::<String>() {
         msg.clone()
     } else {
         "non-string panic payload".to_owned()
@@ -115,7 +115,7 @@ fn install_panic_hook() {
                 .location()
                 .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
                 .unwrap_or_else(|| "unknown".to_owned());
-            let message = panic_payload_message(info);
+            let message = panic_payload_message(info.payload());
             let backtrace = Backtrace::capture();
             if backtrace.status() == BacktraceStatus::Captured {
                 tracing::error!(
