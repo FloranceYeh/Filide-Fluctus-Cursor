@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2027-01-02
+
+### Changed
+- **Pack formatting**: Reformatted all cursor packs to follow the new formatting rules.
+- **GUI tests**: The SHA-256 unit test no longer depends on a bundled pack file.
+
+### Fixed
+- **Elevated drag-and-drop on Windows**: Fixed access-denied errors on the import pipe while keeping client permissions to a minimum. Switched to `WM_DROPFILES` and updated the UIPI filter so files can be dropped onto an elevated window and wake it on drop.
+
 ## [2.7.0] - 2027-01-01
 
 ### Added
