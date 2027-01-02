@@ -1159,3 +1159,97 @@ fn format_download_count_groups_thousands() {
     assert_eq!(format_download_count(1_234), "1,234");
     assert_eq!(format_download_count(1_234_567), "1,234,567");
 }
+
+#[test]
+fn is_newer_version_compares_semver_and_rejects_downgrades() {
+    assert!(is_newer_version("4.0.1", "4.0.0"));
+    assert!(is_newer_version("v2.0", "1.9.9"));
+    assert!(is_newer_version("1.2.0", "1.1.9"));
+    assert!(!is_newer_version("1.0.0", "1.0.0"));
+    assert!(!is_newer_version("v1.0.0", "1.0.0"));
+    // Local newer build must never be flagged as outdated.
+    assert!(!is_newer_version("4.0.0", "4.0.1"));
+    assert!(!is_newer_version("1.9.9", "2.0.0"));
+    // Empty remote version never triggers an update.
+    assert!(!is_newer_version("", "1.0.0"));
+    // Non-semver fallback checks normalized inequality.
+    assert!(is_newer_version("nightly-2", "nightly-1"));
+    assert!(!is_newer_version("nightly-1", "nightly-1"));
+}
+
+#[test]
+#[allow(clippy::expect_used)]
+fn request_update_all_queues_updates_with_preserve_activation_and_deduplicates() {
+    use crate::test_services::TestServices;
+    use std::sync::Arc;
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("ffc_market_update_all_{stamp}"));
+    let _ = fs::remove_dir_all(&dir);
+    let mut mock = TestServices::new(dir.clone());
+    let mut entries = Vec::new();
+    for idx in 0..4 {
+        let pack_json = serde_json::json!({
+            "format_version": 2,
+            "name": format!("Batch Pack {idx}"),
+            "version": "2.0.0",
+            "motions": [{
+                "id": format!("batch-move-{idx}"),
+                "name": "Move",
+                "applies_to": ["move"],
+                "channels": { "translate_along": { "keys": [[0.0, 0.0], [0.5, 2.0], [1.0, 0.0]] } }
+            }]
+        })
+        .to_string()
+        .into_bytes();
+        let url = format!("https://example.test/batch-{idx}.ffmpack");
+        let entry: CommunityPackEntry = serde_json::from_value(serde_json::json!({
+            "type": "motion",
+            "name": format!("Batch Pack {idx}"),
+            "version": "2.0.0",
+            "directory": format!("motion-packs/test-batch-{idx}"),
+            "file": format!("motion-packs/test-batch-{idx}/batch-{idx}.ffmpack"),
+            "size_bytes": pack_json.len(),
+            "sha256": sha256_hex(&pack_json),
+            "download_url": url,
+        }))
+        .expect("entry");
+        mock.responses.insert(url, pack_json);
+        entries.push(entry);
+    }
+
+    let mut market = MarketplaceState::new(Arc::new(mock));
+    let ctx = egui::Context::default();
+    let packs_dir = dir.join("packs");
+
+    // Enqueue 4 packs plus 1 duplicate to verify deduplication and queueing past MAX_CONCURRENT_INSTALLS.
+    let mut with_dup = entries.clone();
+    with_dup.push(entries[0].clone());
+    assert_eq!(
+        market.request_update_all(with_dup, packs_dir.clone(), &ctx),
+        4
+    );
+    assert_eq!(market.active_install_count(), 4);
+    assert_eq!(
+        market.request_update_all(entries.clone(), packs_dir, &ctx),
+        0
+    );
+
+    let mut outcomes = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while market.active_install_count() > 0 {
+        outcomes.extend(market.poll(&ctx));
+        assert!(
+            std::time::Instant::now() < deadline,
+            "batch update queue timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(outcomes.len(), 4);
+    assert!(outcomes.iter().all(|o| o.preserve_activation));
+    assert!(outcomes.iter().all(|o| o.path.exists()));
+    let _ = fs::remove_dir_all(&dir);
+}

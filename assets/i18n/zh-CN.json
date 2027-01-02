@@ -412,6 +412,7 @@
     "events_covered": "覆盖：{events}",
     "fetching_index": "正在拉取索引...",
     "filter_has_update": "有更新",
+    "filter_has_update_count": "有更新 ({count})",
     "filter_installed": "已安装",
     "filter_invert_hover": "仅显示支持路径级背景反色的光标包",
     "filter_not_installed": "未安装",
@@ -444,7 +445,14 @@
     "sort_popular_hover": "按社区累计下载量排行（数据定期同步）",
     "sort_popular_loading_hover": "按社区累计下载量排行（正在拉取统计…）",
     "submit_pack": "投稿拓展包 ↗",
-    "update_and_enable": "更新并启用"
+    "update_all": "全部更新 ({count})",
+    "update_all_hover": "依次更新所有兼容的已安装拓展包，并保留各自的启用状态与叠层顺序",
+    "update_and_enable": "更新并启用",
+    "update_pack": "更新",
+    "update_pack_hover": "下载新版并原地更新，保留当前启用状态与叠层顺序",
+    "updated_pack": "已更新{kind}：{name} v{ver}",
+    "updating": "更新中...",
+    "updating_all": "更新中 ({count})..."
   },
   "motion": {
     "auto_straighten_resize_cursors": "调整光标自动回正",

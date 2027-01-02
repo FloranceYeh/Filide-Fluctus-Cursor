@@ -153,7 +153,43 @@ fn motion_card_meta_parts(
     parts
 }
 
+fn is_entry_compatible(entry: &marketplace::CommunityPackEntry) -> bool {
+    entry
+        .min_ffc_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or(true, |min_v| {
+            marketplace::is_version_compatible(env!("CARGO_PKG_VERSION"), min_v)
+        })
+}
+
 impl SettingsApp {
+    fn installed_version_for_entry(&self, entry: &marketplace::CommunityPackEntry) -> Option<&str> {
+        let local_path = entry
+            .local_filename()
+            .ok()
+            .map(|name| self.packs_dir.join(name));
+        match (entry.kind, local_path.as_ref()) {
+            (marketplace::CommunityPackKind::Cursor, Some(lp)) => self
+                .installed_packs
+                .iter()
+                .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                .map(|p| p.version.as_str()),
+            (marketplace::CommunityPackKind::Motion, Some(lp)) => self
+                .installed_motion_packs
+                .iter()
+                .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                .map(|p| p.version.as_str()),
+            (marketplace::CommunityPackKind::Attachment, Some(lp)) => self
+                .installed_attachment_packs
+                .iter()
+                .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
+                .map(|p| p.version.as_str()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn apply_installed_marketplace_pack(
         &mut self,
         outcome: marketplace::InstalledPackOutcome,
@@ -166,20 +202,36 @@ impl SettingsApp {
             return;
         }
         let dest_str = outcome.path.to_string_lossy().into_owned();
+        let preserve = outcome.preserve_activation;
         match outcome.entry.kind {
             marketplace::CommunityPackKind::Cursor => {
                 self.installed_packs = scan_packs_dir(&self.packs_dir);
-                let mut list = self.config.active_cursor_pack_paths();
-                list.retain(|p| p != &dest_str);
-                list.push(dest_str.clone());
-                self.config.enabled_cursor_packs = list;
-                self.config.pack_path = Some(dest_str);
-                let active = self.config.active_cursor_pack_paths();
-                let _ = apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
-                self.static_sync_prompt_visible = true;
+                let was_active = self
+                    .config
+                    .active_cursor_pack_paths()
+                    .iter()
+                    .any(|p| p == &dest_str);
+                if !preserve {
+                    let mut list = self.config.active_cursor_pack_paths();
+                    list.retain(|p| p != &dest_str);
+                    list.push(dest_str.clone());
+                    self.config.enabled_cursor_packs = list;
+                    self.config.pack_path = Some(dest_str);
+                }
+                if !preserve || was_active {
+                    let active = self.config.active_cursor_pack_paths();
+                    let _ = apply_packs_to_renderer_gui(&mut self.preview_renderer, &active);
+                    self.static_sync_prompt_visible = true;
+                    self.dirty = true;
+                }
+                let msg_key = if preserve {
+                    "marketplace.updated_pack"
+                } else {
+                    "marketplace.installed_and_enabled"
+                };
                 self.status_text = crate::i18n::t_fmt(
                     self.config.language,
-                    "marketplace.installed_and_enabled",
+                    msg_key,
                     &[
                         (
                             "kind",
@@ -189,17 +241,31 @@ impl SettingsApp {
                         ("ver", &outcome.entry.version),
                     ],
                 );
-                self.dirty = true;
             }
             marketplace::CommunityPackKind::Motion => {
                 self.installed_motion_packs = scan_motion_packs_dir(&self.packs_dir);
-                enable_motion_pack(&mut self.config, dest_str);
-                let (reg, _) =
-                    load_motion_registry_paths_for_gui(&self.config.active_motion_pack_paths());
-                self.motion_registry = reg;
+                let was_active = self
+                    .config
+                    .active_motion_pack_paths()
+                    .iter()
+                    .any(|p| p == &dest_str);
+                if !preserve {
+                    enable_motion_pack(&mut self.config, dest_str);
+                }
+                if !preserve || was_active {
+                    let (reg, _) =
+                        load_motion_registry_paths_for_gui(&self.config.active_motion_pack_paths());
+                    self.motion_registry = reg;
+                    self.dirty = true;
+                }
+                let msg_key = if preserve {
+                    "marketplace.updated_pack"
+                } else {
+                    "marketplace.installed_and_enabled"
+                };
                 self.status_text = crate::i18n::t_fmt(
                     self.config.language,
-                    "marketplace.installed_and_enabled",
+                    msg_key,
                     &[
                         (
                             "kind",
@@ -209,17 +275,32 @@ impl SettingsApp {
                         ("ver", &outcome.entry.version),
                     ],
                 );
-                self.dirty = true;
             }
             marketplace::CommunityPackKind::Attachment => {
                 self.installed_attachment_packs = scan_attachment_packs_dir(&self.packs_dir);
-                enable_attachment_pack(&mut self.config, dest_str);
-                self.attachment_packs =
-                    cursor_core::load_raw_attachment_packs(&self.config.enabled_attachment_packs);
-                self.attachment_packs_dirty = true;
+                let was_active = self
+                    .config
+                    .enabled_attachment_packs
+                    .iter()
+                    .any(|p| p == &dest_str);
+                if !preserve {
+                    enable_attachment_pack(&mut self.config, dest_str);
+                }
+                if !preserve || was_active {
+                    self.attachment_packs = cursor_core::load_raw_attachment_packs(
+                        &self.config.enabled_attachment_packs,
+                    );
+                    self.attachment_packs_dirty = true;
+                    self.dirty = true;
+                }
+                let msg_key = if preserve {
+                    "marketplace.updated_pack"
+                } else {
+                    "marketplace.installed_and_enabled"
+                };
                 self.status_text = crate::i18n::t_fmt(
                     self.config.language,
-                    "marketplace.installed_and_enabled",
+                    msg_key,
                     &[
                         (
                             "kind",
@@ -229,7 +310,6 @@ impl SettingsApp {
                         ("ver", &outcome.entry.version),
                     ],
                 );
-                self.dirty = true;
             }
         }
     }
@@ -551,29 +631,108 @@ impl SettingsApp {
             let prev_install_filter = self.marketplace.install_filter;
             let prev_seed_filter = self.marketplace.filter_supports_seed;
             let prev_invert_filter = self.marketplace.filter_supports_invert;
+            let (total_updates_count, updatable_entries): (
+                usize,
+                Vec<marketplace::CommunityPackEntry>,
+            ) = if let Some(index) = self.marketplace.index() {
+                let mut total = 0usize;
+                let mut compat = Vec::new();
+                for entry in &index.packs {
+                    let has_update = self
+                        .installed_version_for_entry(entry)
+                        .is_some_and(|v| marketplace::is_newer_version(&entry.version, v));
+                    if has_update {
+                        total += 1;
+                        if is_entry_compatible(entry) {
+                            compat.push(entry.clone());
+                        }
+                    }
+                }
+                (total, compat)
+            } else {
+                (0, Vec::new())
+            };
+            let updates_chip_label = if total_updates_count > 0 {
+                crate::i18n::t_fmt(
+                    self.config.language,
+                    "marketplace.filter_has_update_count",
+                    &[("count", &total_updates_count.to_string())],
+                )
+            } else {
+                crate::i18n::t(self.config.language, "marketplace.filter_has_update").to_owned()
+            };
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
                 for (mode, label) in [
                     (
                         marketplace::MarketInstallFilter::NotInstalled,
-                        crate::i18n::t(self.config.language, "marketplace.filter_not_installed"),
+                        crate::i18n::t(self.config.language, "marketplace.filter_not_installed")
+                            .to_owned(),
                     ),
                     (
                         marketplace::MarketInstallFilter::Installed,
-                        crate::i18n::t(self.config.language, "marketplace.filter_installed"),
+                        crate::i18n::t(self.config.language, "marketplace.filter_installed")
+                            .to_owned(),
                     ),
                     (
                         marketplace::MarketInstallFilter::HasUpdate,
-                        crate::i18n::t(self.config.language, "marketplace.filter_has_update"),
+                        updates_chip_label,
                     ),
                 ] {
                     let selected = self.marketplace.install_filter == mode;
-                    if chip_button(ui, selected, label, tokens).clicked() {
+                    if chip_button(ui, selected, &label, tokens).clicked() {
                         self.marketplace.install_filter = if selected {
                             marketplace::MarketInstallFilter::All
                         } else {
                             mode
                         };
+                    }
+                }
+                if !updatable_entries.is_empty() {
+                    let pending_updates: Vec<marketplace::CommunityPackEntry> = updatable_entries
+                        .iter()
+                        .filter(|e| !self.marketplace.is_installing(&e.unique_key()))
+                        .cloned()
+                        .collect();
+                    let active_updates = updatable_entries.len() - pending_updates.len();
+                    if pending_updates.is_empty() {
+                        let busy_label = crate::i18n::t_fmt(
+                            self.config.language,
+                            "marketplace.updating_all",
+                            &[("count", &active_updates.to_string())],
+                        );
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new(busy_label)
+                                .corner_radius(CornerRadius::same(16))
+                                .min_size(egui::vec2(96.0, 26.0)),
+                        );
+                    } else {
+                        let btn_label = crate::i18n::t_fmt(
+                            self.config.language,
+                            "marketplace.update_all",
+                            &[("count", &pending_updates.len().to_string())],
+                        );
+                        if primary_action_button(
+                            ui,
+                            &btn_label,
+                            egui::vec2(96.0, 26.0),
+                            13,
+                            tokens,
+                            true,
+                        )
+                        .on_hover_text(crate::i18n::t(
+                            self.config.language,
+                            "marketplace.update_all_hover",
+                        ))
+                        .clicked()
+                        {
+                            self.marketplace.request_update_all(
+                                pending_updates,
+                                self.packs_dir.clone(),
+                                ui.ctx(),
+                            );
+                        }
                     }
                 }
                 if matches!(
@@ -746,35 +905,13 @@ impl SettingsApp {
                     return false;
                 }
                 if install_filter != marketplace::MarketInstallFilter::All {
-                    let local_path = entry
-                        .local_filename()
-                        .ok()
-                        .map(|name| self.packs_dir.join(name));
-                    let installed_ver: Option<&str> = match (entry.kind, local_path.as_ref()) {
-                        (marketplace::CommunityPackKind::Cursor, Some(lp)) => self
-                            .installed_packs
-                            .iter()
-                            .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
-                            .map(|p| p.version.as_str()),
-                        (marketplace::CommunityPackKind::Motion, Some(lp)) => self
-                            .installed_motion_packs
-                            .iter()
-                            .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
-                            .map(|p| p.version.as_str()),
-                        (marketplace::CommunityPackKind::Attachment, Some(lp)) => self
-                            .installed_attachment_packs
-                            .iter()
-                            .find(|p| p.path.as_ref() == Some(lp) && p.error.is_none())
-                            .map(|p| p.version.as_str()),
-                        _ => None,
-                    };
+                    let installed_ver = self.installed_version_for_entry(entry);
                     let matches = match install_filter {
                         marketplace::MarketInstallFilter::All => true,
                         marketplace::MarketInstallFilter::NotInstalled => installed_ver.is_none(),
                         marketplace::MarketInstallFilter::Installed => installed_ver.is_some(),
-                        marketplace::MarketInstallFilter::HasUpdate => {
-                            installed_ver.is_some_and(|v| v != entry.version.as_str())
-                        }
+                        marketplace::MarketInstallFilter::HasUpdate => installed_ver
+                            .is_some_and(|v| marketplace::is_newer_version(&entry.version, v)),
                     };
                     if !matches {
                         return false;
@@ -955,10 +1092,10 @@ impl SettingsApp {
                             .size(11.5)
                             .color(tokens.on_surface_variant),
                     );
-                    if installed_version
+                    let has_update = installed_version
                         .as_deref()
-                        .is_some_and(|v| v != entry.version.as_str())
-                    {
+                        .is_some_and(|v| marketplace::is_newer_version(&entry.version, v));
+                    if has_update {
                         egui::Frame::NONE
                             .fill(tokens.primary_container)
                             .corner_radius(CornerRadius::same(8))
@@ -978,16 +1115,39 @@ impl SettingsApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if is_installing {
+                            let busy_key = if installed_version.is_some() {
+                                "marketplace.updating"
+                            } else {
+                                "appearance.downloading"
+                            };
                             ui.add_enabled(
                                 false,
-                                egui::Button::new(crate::i18n::t(
-                                    self.config.language,
-                                    "appearance.downloading",
-                                ))
-                                .corner_radius(CornerRadius::same(16))
-                                .min_size(egui::vec2(84.0, 28.0)),
+                                egui::Button::new(crate::i18n::t(self.config.language, busy_key))
+                                    .corner_radius(CornerRadius::same(16))
+                                    .min_size(egui::vec2(84.0, 28.0)),
                             );
-                        } else if installed_version.as_deref() == Some(entry.version.as_str()) {
+                        } else if has_update {
+                            if primary_action_button(
+                                ui,
+                                crate::i18n::t(self.config.language, "marketplace.update_pack"),
+                                egui::vec2(88.0, 28.0),
+                                16,
+                                tokens,
+                                true,
+                            )
+                            .on_hover_text(crate::i18n::t(
+                                self.config.language,
+                                "marketplace.update_pack_hover",
+                            ))
+                            .clicked()
+                            {
+                                self.marketplace.request_update(
+                                    entry.clone(),
+                                    self.packs_dir.clone(),
+                                    ui.ctx(),
+                                );
+                            }
+                        } else if installed_version.is_some() {
                             if let Some(ps) = local_path_str.clone() {
                                 let (btn_text, enable) = if is_active {
                                     (
@@ -1012,34 +1172,21 @@ impl SettingsApp {
                                     );
                                 }
                             }
-                        } else {
-                            let label = if installed_version.is_some() {
-                                crate::i18n::t(
-                                    self.config.language,
-                                    "marketplace.update_and_enable",
-                                )
-                            } else {
-                                crate::i18n::t(
-                                    self.config.language,
-                                    "marketplace.download_and_enable",
-                                )
-                            };
-                            if primary_action_button(
-                                ui,
-                                label,
-                                egui::vec2(88.0, 28.0),
-                                16,
-                                tokens,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                self.marketplace.request_install(
-                                    entry.clone(),
-                                    self.packs_dir.clone(),
-                                    ui.ctx(),
-                                );
-                            }
+                        } else if primary_action_button(
+                            ui,
+                            crate::i18n::t(self.config.language, "marketplace.download_and_enable"),
+                            egui::vec2(88.0, 28.0),
+                            16,
+                            tokens,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.marketplace.request_install(
+                                entry.clone(),
+                                self.packs_dir.clone(),
+                                ui.ctx(),
+                            );
                         }
                     });
                 });

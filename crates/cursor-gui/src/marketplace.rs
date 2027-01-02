@@ -37,6 +37,7 @@ const MAX_PACK_BYTES: usize = 5 * 1024 * 1024;
 const MAX_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
 pub const MARKET_PAGE_SIZE: usize = 10;
 const MAX_CONCURRENT_PREVIEWS: usize = 3;
+const MAX_CONCURRENT_INSTALLS: usize = 3;
 
 /// Returns `(clamped_page, total_pages, start_idx, end_idx)` for 0-indexed paging.
 pub fn paginate_range(total: usize, page: usize, page_size: usize) -> (usize, usize, usize, usize) {
@@ -522,6 +523,7 @@ pub fn sort_entries(
 pub struct InstalledPackOutcome {
     pub entry: CommunityPackEntry,
     pub path: PathBuf,
+    pub preserve_activation: bool,
 }
 
 enum PreviewEntry {
@@ -537,6 +539,13 @@ struct PreviewJob {
     bypass_disk_cache: bool,
 }
 
+struct InstallJob {
+    key: String,
+    entry: CommunityPackEntry,
+    packs_dir: PathBuf,
+    preserve_activation: bool,
+}
+
 enum MarketMessage {
     IndexLoaded(Result<Box<CommunityIndex>, String>),
     StatsLoaded(Option<Box<CommunityStats>>),
@@ -548,6 +557,7 @@ enum MarketMessage {
     PackInstalled {
         key: String,
         entry: Box<CommunityPackEntry>,
+        preserve_activation: bool,
         result: Result<PathBuf, String>,
     },
 }
@@ -575,6 +585,8 @@ pub struct MarketplaceState {
     pending_preview_refresh: bool,
     bypass_preview_disk_cache: bool,
     active_preview_downloads: usize,
+    install_queue: VecDeque<InstallJob>,
+    active_install_downloads: usize,
     installing: HashSet<String>,
     install_errors: HashMap<String, String>,
     tx: Sender<MarketMessage>,
@@ -600,6 +612,7 @@ impl std::fmt::Debug for MarketplaceState {
             .field("filter_supports_invert", &self.filter_supports_invert)
             .field("sort", &self.sort)
             .field("installing_count", &self.installing.len())
+            .field("install_queue_len", &self.install_queue.len())
             .finish()
     }
 }
@@ -636,6 +649,8 @@ impl MarketplaceState {
             pending_preview_refresh: false,
             bypass_preview_disk_cache: false,
             active_preview_downloads: 0,
+            install_queue: VecDeque::new(),
+            active_install_downloads: 0,
             installing: HashSet::new(),
             install_errors: HashMap::new(),
             tx,
@@ -699,6 +714,11 @@ impl MarketplaceState {
 
     pub fn is_installing(&self, key: &str) -> bool {
         self.installing.contains(key)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_install_count(&self) -> usize {
+        self.installing.len()
     }
 
     pub fn install_error(&self, key: &str) -> Option<&str> {
@@ -926,25 +946,93 @@ impl MarketplaceState {
         packs_dir: PathBuf,
         ctx: &egui::Context,
     ) {
+        self.enqueue_install(entry, packs_dir, false, ctx);
+    }
+
+    /// Downloads and replaces an already-installed pack without enabling it or
+    /// changing its layer order.
+    pub fn request_update(
+        &mut self,
+        entry: CommunityPackEntry,
+        packs_dir: PathBuf,
+        ctx: &egui::Context,
+    ) {
+        self.enqueue_install(entry, packs_dir, true, ctx);
+    }
+
+    /// Queues in-place updates for all provided packs (deduplicating active/queued
+    /// entries) and returns the number of newly enqueued jobs.
+    pub fn request_update_all(
+        &mut self,
+        entries: Vec<CommunityPackEntry>,
+        packs_dir: PathBuf,
+        ctx: &egui::Context,
+    ) -> usize {
+        let mut added = 0usize;
+        for entry in entries {
+            if self.enqueue_install_deferred(entry, packs_dir.clone(), true) {
+                added += 1;
+            }
+        }
+        self.pump_install_queue(ctx);
+        added
+    }
+
+    fn enqueue_install(
+        &mut self,
+        entry: CommunityPackEntry,
+        packs_dir: PathBuf,
+        preserve_activation: bool,
+        ctx: &egui::Context,
+    ) {
+        if self.enqueue_install_deferred(entry, packs_dir, preserve_activation) {
+            self.pump_install_queue(ctx);
+        }
+    }
+
+    fn enqueue_install_deferred(
+        &mut self,
+        entry: CommunityPackEntry,
+        packs_dir: PathBuf,
+        preserve_activation: bool,
+    ) -> bool {
         let key = entry.unique_key();
         if !self.installing.insert(key.clone()) {
-            return;
+            return false;
         }
         self.install_errors.remove(&key);
-        let release_url = entry.resolved_release_download_url(self.stats.as_ref());
-        let tx = self.tx.clone();
-        let repaint_ctx = ctx.clone();
-        let services = Arc::clone(&self.services);
-        thread::spawn(move || {
-            let result = download_pack_bytes(services.as_ref(), &entry, release_url.as_deref())
-                .and_then(|bytes| install_pack_bytes(&entry, &bytes, &packs_dir));
-            let _ = tx.send(MarketMessage::PackInstalled {
-                key,
-                entry: Box::new(entry),
-                result,
-            });
-            repaint_ctx.request_repaint();
+        self.install_queue.push_back(InstallJob {
+            key,
+            entry,
+            packs_dir,
+            preserve_activation,
         });
+        true
+    }
+
+    fn pump_install_queue(&mut self, ctx: &egui::Context) {
+        while self.active_install_downloads < MAX_CONCURRENT_INSTALLS {
+            let Some(job) = self.install_queue.pop_front() else {
+                break;
+            };
+            self.active_install_downloads += 1;
+            let release_url = job.entry.resolved_release_download_url(self.stats.as_ref());
+            let tx = self.tx.clone();
+            let repaint_ctx = ctx.clone();
+            let services = Arc::clone(&self.services);
+            thread::spawn(move || {
+                let result =
+                    download_pack_bytes(services.as_ref(), &job.entry, release_url.as_deref())
+                        .and_then(|bytes| install_pack_bytes(&job.entry, &bytes, &job.packs_dir));
+                let _ = tx.send(MarketMessage::PackInstalled {
+                    key: job.key,
+                    entry: Box::new(job.entry),
+                    preserve_activation: job.preserve_activation,
+                    result,
+                });
+                repaint_ctx.request_repaint();
+            });
+        }
     }
 
     /// Drains completed background requests and returns newly installed packs.
@@ -1028,7 +1116,13 @@ impl MarketplaceState {
                     }
                     self.pump_preview_queue(ctx);
                 }
-                MarketMessage::PackInstalled { key, entry, result } => {
+                MarketMessage::PackInstalled {
+                    key,
+                    entry,
+                    preserve_activation,
+                    result,
+                } => {
+                    self.active_install_downloads = self.active_install_downloads.saturating_sub(1);
                     self.installing.remove(&key);
                     match result {
                         Ok(path) => {
@@ -1036,12 +1130,14 @@ impl MarketplaceState {
                             installed.push(InstalledPackOutcome {
                                 entry: *entry,
                                 path,
+                                preserve_activation,
                             });
                         }
                         Err(err) => {
                             self.install_errors.insert(key, err);
                         }
                     }
+                    self.pump_install_queue(ctx);
                 }
             }
         }
@@ -1394,6 +1490,21 @@ pub fn is_version_compatible(current: &str, required: &str) -> bool {
         // If a pack declares an unparseable minimum version string, fail closed.
         (_, None) => false,
         (None, Some(_)) => true,
+    }
+}
+
+/// Returns `true` only when `remote` is strictly newer than `installed`.
+/// Falls back to normalized inequality for non-semver version strings so local
+/// pre-release/dev builds with a higher semver are never downgraded.
+pub fn is_newer_version(remote: &str, installed: &str) -> bool {
+    let remote = remote.trim();
+    let installed = installed.trim();
+    if remote.is_empty() || remote == installed {
+        return false;
+    }
+    match (parse_semver_triple(remote), parse_semver_triple(installed)) {
+        (Some(r), Some(i)) => r > i,
+        _ => remote.trim_start_matches(['v', 'V']) != installed.trim_start_matches(['v', 'V']),
     }
 }
 

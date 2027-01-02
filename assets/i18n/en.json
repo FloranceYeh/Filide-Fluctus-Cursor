@@ -412,6 +412,7 @@
     "events_covered": "Covers: {events}",
     "fetching_index": "Fetching index...",
     "filter_has_update": "Update Available",
+    "filter_has_update_count": "Updates ({count})",
     "filter_installed": "Installed",
     "filter_invert_hover": "Only show cursor packs that support per-path background inversion",
     "filter_not_installed": "Not Installed",
@@ -444,7 +445,14 @@
     "sort_popular_hover": "Sort by total community downloads (synced periodically)",
     "sort_popular_loading_hover": "Sort by total community downloads (fetching stats…)",
     "submit_pack": "Submit Pack ↗",
-    "update_and_enable": "Update & Enable"
+    "update_all": "Update All ({count})",
+    "update_all_hover": "Update all compatible installed packs while keeping each pack's enable state and layer order",
+    "update_and_enable": "Update & Enable",
+    "update_pack": "Update",
+    "update_pack_hover": "Download the latest version in place while keeping its enable state and layer order",
+    "updated_pack": "Updated {kind}: {name} v{ver}",
+    "updating": "Updating...",
+    "updating_all": "Updating ({count})..."
   },
   "motion": {
     "auto_straighten_resize_cursors": "Auto-Straighten Resize Cursors",
