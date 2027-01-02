@@ -95,6 +95,7 @@ fn context_priority_drag_latching_and_loop_reentry() -> Result<(), String> {
         config.motion_bindings.insert(slot.into(), slot.into());
     }
     config.transition.enabled = false;
+    config.context_idle_after_sec = 0.5;
     let renderer =
         RigVectorRenderer::new(96, 96, ThemeVariant::Light).map_err(|e| e.to_string())?;
     let mut scene = SceneAnimator::new(&config, &registry);
@@ -109,7 +110,7 @@ fn context_priority_drag_latching_and_loop_reentry() -> Result<(), String> {
     };
     use CursorKind::*;
     assert_eq!(step(Normal, false, 0.0, 0.01).hue_shift_deg, 0.0);
-    assert_eq!(step(Normal, false, 0.0, 0.15).hue_shift_deg, 1.0);
+    assert_eq!(step(Normal, false, 0.0, 0.55).hue_shift_deg, 1.0);
     assert!((step(Normal, false, 0.0, 1.8).opacity - 0.5).abs() < 1e-5);
     assert_eq!(step(Pointer, false, 0.0, 0.01).hue_shift_deg, 4.0);
     assert_eq!(step(Pointer, true, 0.0, 0.01).hue_shift_deg, 0.0);
