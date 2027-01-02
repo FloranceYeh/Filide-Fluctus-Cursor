@@ -15,7 +15,7 @@
 # the installed KWin version.
 
 pkgname=filide-fluctus-cursor
-pkgver=2.7.1
+pkgver=2.7.2
 pkgrel=1
 pkgdesc="Dynamic vector cursor engine for Filide Cursor, with a KDE Plasma 6 Wayland KWin effect"
 arch=('x86_64')
