@@ -170,10 +170,10 @@ Filide-Fluctus-Cursor/
 │   └── linux-integration/       # 用户级桌面集成与系统组件安装脚本
 ├── packaging/arch/              # Arch Linux PKGBUILD
 ├── scripts/                     # 打包、调试、图标、宣传图与视频生成工具
-└── docs/                        # 架构、路线图和平台验收说明
+└── docs/                        # 架构和平台验收说明
 ```
 
-进一步了解 [跨平台架构](docs/platform-architecture.md)、[macOS 后端与验收](docs/macos-rebuild.md)、[Linux 架构](docs/linux-architecture.md) 和 [多平台路线图](docs/roadmap.md)。
+进一步了解 [跨平台架构](docs/platform-architecture.md)、[macOS 后端与验收](docs/macos-rebuild.md) 和 [Linux 架构](docs/linux-architecture.md)。
 
 ## 素材来源与开源许可
 
