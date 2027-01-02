@@ -76,6 +76,15 @@ Double-click the Windows tray icon with the left mouse button to open or restore
 
 On macOS, global shortcuts are registered separately by the menu-bar process and remain active even if `--capabilities` reports `global_hotkeys: false`.
 
+## Feedback & Reporting Issues
+
+Bug reports, ideas, and questions are always welcome on [GitHub Issues](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues). Because this project is maintained by volunteers and community contributors in their spare time, a clear and focused report is the fastest way to help us diagnose and fix an issue:
+
+- **Search first**　Check existing [Issues](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues) and the latest [Releases](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases) to see whether it is already tracked or fixed. If an issue already exists, adding your environment and reproduction details there helps a lot.
+- **Share context and steps to reproduce**　Using **Settings → About → Bug Report / Feature Request / Question** automatically pre-fills your app version, OS, DPI, and active configuration (without local paths). Please describe the **specific app or screen area, reproduction steps, actual behavior, and expected behavior**; a short screen recording, screenshot, or the relevant excerpt from [`app.log`](#data-logs--backup-paths) (with any personal info removed) makes troubleshooting much easier.
+- **One topic per issue**　If you run into multiple unrelated issues, opening separate reports keeps triage and verification clean.
+- **Keep it constructive and respectful**　We all want the app to work well—objective details move fixes forward much faster than frustration. For general tips on effective technical questions, see [How To Ask Questions The Smart Way](http://www.catb.org/~esr/faqs/smart-questions.html).
+
 ## Development & Debugging
 
 Pass `--debug` to display the current Git SHA in the settings GUI. Watch-and-restart dev scripts are provided: run `scripts/dev.sh` on macOS/Linux or `pwsh -File scripts/dev.ps1` on Windows PowerShell (append `--gui` to open Settings directly). See [CONTRIBUTING.md](CONTRIBUTING.md#调试模式与自动重启) for details.

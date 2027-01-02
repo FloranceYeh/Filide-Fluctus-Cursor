@@ -76,6 +76,15 @@ Windows 托盘和 macOS 菜单栏都提供打开设置、暂停或恢复动态�
 
 macOS 的全局快捷键由菜单栏进程单独注册。即使 `--capabilities` 显示 `global_hotkeys: false`，菜单栏进程运行时仍会尝试注册上表中的快捷键。
 
+## 问题反馈与提问建议
+
+欢迎通过 [GitHub Issues](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues) 或交流群反馈问题、提出建议。本项目由开发者与社区贡献者在业余时间共同维护，一份清晰、具体的反馈往往能帮我们更快定位并修复问题：
+
+- **先简单检索**　提交前建议先查看 [Issues](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/issues) 和最新 [Releases](https://github.com/FloranceYeh/Filide-Fluctus-Cursor/releases)，确认问题是否已有讨论或在最新版中修复；若已有相同主题，欢迎在原 Issue 下补充你的环境与复现细节。
+- **附上环境与复现信息**　推荐直接通过设置界面的 **「关于」→「漏洞报告 / 功能请求 / 使用咨询」** 入口发起（会自动填入版本、系统、DPI 与当前配置，不含本地路径）。尽量写明**具体软件或触发位置、复现步骤、实际现象与预期行为**；有条件的话，几秒短录屏、截图或触发时的 [`app.log`](#数据日志与备份路径) 都会非常有帮助（附日志前请留意隐去个人敏感信息）。
+- **一条 Issue 聚焦一个问题**　如果同时遇到多个不相关的现象，分开提交更容易独立跟踪和验证。
+- **友善、理性地交流**　大家的目标都是把软件做得更好，客观描述事实通常比情绪化催促更有助于问题尽快解决。也欢迎参考社区经典的 [《提问的智慧》](https://github.com/ryanhanwu/How-To-Ask-Questions-The-Smart-Way/blob/main/README-zh_CN.md)。
+
 ## 开发调试
 
 运行程序时添加 `--debug`，GUI 会显示当前 Git SHA，便于确认构建版本。开发时可使用源码监听与热重启脚本：macOS / Linux 运行 `scripts/dev.sh`，Windows PowerShell 运行 `pwsh -File scripts/dev.ps1`；需要直接打开设置窗口时追加 `--gui`。完整用法见 [贡献指南](CONTRIBUTING.md#调试模式与自动重启)。
