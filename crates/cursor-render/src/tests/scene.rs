@@ -234,7 +234,7 @@ fn outgoing_anchors_are_preserved_for_morph_and_cleared_on_reset() -> Result<(),
 #[test]
 fn idle_still_triggers_on_link_when_hover_link_is_unbound() {
     let mut cfg = Config {
-        idle_sleep_after_ms: 500,
+        context_idle_after_sec: 0.5,
         ..Config::default()
     };
     cfg.motion_bindings
@@ -247,12 +247,13 @@ fn idle_still_triggers_on_link_when_hover_link_is_unbound() {
         timestamp_sec: 1.0,
         ..CursorSnapshot::default()
     };
+    let idle_ms = cfg.context_idle_after_ms();
     assert!(player
-        .step(&snap, cursor_core::ButtonMask::default(), 500)
+        .step(&snap, cursor_core::ButtonMask::default(), idle_ms)
         .is_none());
     snap.timestamp_sec = 1.6;
     assert!(player
-        .step(&snap, cursor_core::ButtonMask::default(), 500)
+        .step(&snap, cursor_core::ButtonMask::default(), idle_ms)
         .is_some());
 }
 

@@ -401,9 +401,11 @@ impl PointerAnimator {
         }
         frame.angle_rad = self.heading_angle + frame.scroll_angle;
         self.step_buttons(snap, dt, config, registry, &mut frame, overlays, emitters);
-        let context =
-            self.context
-                .step_detailed(snap, self.gestures.dragging(), config.idle_sleep_after_ms);
+        let context = self.context.step_detailed(
+            snap,
+            self.gestures.dragging(),
+            config.context_idle_after_ms(),
+        );
         let context_active = context.is_some();
         if let Some(ctx) = context {
             push_motion_effects(
