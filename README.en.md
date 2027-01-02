@@ -168,10 +168,10 @@ Filide-Fluctus-Cursor/
 │   └── linux-integration/       # User-level desktop integration and install scripts
 ├── packaging/arch/              # Arch Linux PKGBUILD
 ├── scripts/                     # Packaging, dev, icon, promo image & video generators
-└── docs/                        # Architecture, roadmap, and platform acceptance docs
+└── docs/                        # Architecture and platform acceptance docs
 ```
 
-Read more in [Cross-platform Architecture](docs/platform-architecture.md), [macOS Backend & Acceptance](docs/macos-rebuild.md), [Linux Architecture](docs/linux-architecture.md), and the [Multi-platform Roadmap](docs/roadmap.md).
+Read more in [Cross-platform Architecture](docs/platform-architecture.md), [macOS Backend & Acceptance](docs/macos-rebuild.md), and [Linux Architecture](docs/linux-architecture.md).
 
 ## Credits & License
 
