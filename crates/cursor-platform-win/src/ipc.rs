@@ -114,12 +114,11 @@ fn current_user_sid_string() -> Option<String> {
 
 #[cfg(windows)]
 fn build_pipe_sddl(_user_sid: Option<&str>) -> String {
-    // Grant write-only access (0x00120116 = SYNCHRONIZE | READ_CONTROL | FILE_WRITE_DATA |
-    // FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES, matching GENERIC_WRITE
-    // without granting GENERIC_READ or FILE_CREATE_PIPE_INSTANCE) to Authenticated Users
+    // Grant write-only access (0x00120196 = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES,
+    // without granting FILE_READ_DATA or FILE_CREATE_PIPE_INSTANCE) to Authenticated Users
     // with a Low mandatory label so Medium-IL Explorer double-clicks can always reach an
     // elevated (High-IL) primary instance even across UAC admin accounts.
-    "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00120116;;;AU)S:(ML;;NW;;;LW)".to_owned()
+    "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00120196;;;AU)S:(ML;;NW;;;LW)".to_owned()
 }
 
 /// Replaces `winit`'s UIPI-blocked OLE/COM `IDropTarget` with a `WM_DROPFILES` subclass
@@ -177,6 +176,12 @@ pub fn install_elevated_drop_handler(window_title: &str, signal_path: PathBuf) {
                         }
                         if let Err(err) = std::fs::write(signal, path_str.as_bytes()) {
                             tracing::error!(?err, "failed to write elevated drop import signal");
+                        } else {
+                            use windows::Win32::UI::WindowsAndMessaging::{
+                                PostMessageW, SetForegroundWindow, WM_NULL,
+                            };
+                            let _ = unsafe { PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0)) };
+                            let _ = unsafe { SetForegroundWindow(hwnd) };
                         }
                     }
                 }
@@ -266,15 +271,23 @@ impl ImportPipeServer {
                 // Explorer (Medium) can forward paths to an elevated (High) instance
                 // without granting ALL/CREATE_PIPE_INSTANCE to Authenticated Users.
                 let mut sd = PSECURITY_DESCRIPTOR::default();
-                let has_sd = unsafe {
+                let has_sd = match unsafe {
                     ConvertStringSecurityDescriptorToSecurityDescriptorW(
                         &sddl,
                         SDDL_REVISION_1,
                         &mut sd,
                         None,
                     )
-                }
-                .is_ok();
+                } {
+                    Ok(()) => true,
+                    Err(err) => {
+                        tracing::warn!(
+                            ?err,
+                            "failed to convert import pipe SDDL; falling back to default DACL"
+                        );
+                        false
+                    }
+                };
                 let sa = SECURITY_ATTRIBUTES {
                     nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
                     lpSecurityDescriptor: sd.0,
@@ -408,7 +421,7 @@ impl ImportPipeServer {
 #[cfg(windows)]
 pub fn send_import_path(path: &Path) -> Result<(), PlatformError> {
     use windows::core::HSTRING;
-    use windows::Win32::Foundation::{CloseHandle, ERROR_PIPE_BUSY, GENERIC_WRITE};
+    use windows::Win32::Foundation::{CloseHandle, ERROR_PIPE_BUSY};
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_NONE, OPEN_EXISTING,
     };
@@ -429,7 +442,7 @@ pub fn send_import_path(path: &Path) -> Result<(), PlatformError> {
         match unsafe {
             CreateFileW(
                 &pipe_name,
-                GENERIC_WRITE.0,
+                0x0010_0102, // FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE
                 FILE_SHARE_NONE,
                 None,
                 OPEN_EXISTING,
