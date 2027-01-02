@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.4] - 2027-01-02
+
+### Added
+- **Issue reporting guide**: The README now explains how to report issues respectfully and ask clear, actionable questions.
+
+### Fixed
+- **Windows cursor handoff**: Prevented the cursor flash caused by `SPI_SETCURSORS` when `YieldToNative` hands control back to Windows, and added automatic recovery when the blank cursor falls out of sync.
+- **Platform-specific builds**: Restricted `blank_cursor_row_bytes` to Windows builds and test builds.
+
 ## [2.7.3] - 2027-01-02
 
 ### Added

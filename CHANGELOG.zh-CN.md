@@ -4,6 +4,15 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.7.4] - 2027-01-02
+
+### 新增
+- **问题反馈指南**：README 新增说明，介绍如何礼貌地反馈问题，以及如何提出清晰、便于处理的问题。
+
+### 修复
+- **Windows 光标交接**：避免 `YieldToNative` 将光标控制权交还给 Windows 时因 `SPI_SETCURSORS` 导致光标闪烁，并在空白光标状态失去同步时自动恢复。
+- **平台构建**：仅在 Windows 构建和测试构建中编译 `blank_cursor_row_bytes`。
+
 ## [2.7.3] - 2027-01-02
 
 ### 新增
