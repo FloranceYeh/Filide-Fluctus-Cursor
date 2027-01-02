@@ -11,6 +11,30 @@ const FALLBACK_HZ: f64 = 60.0;
 #[cfg(windows)]
 static DISPLAY_EPOCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Check the active primary display, not merely whether Guest Additions are installed.
+#[cfg(windows)]
+pub fn primary_display_is_virtualbox() -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_PRIMARY_DEVICE,
+    };
+
+    for index in 0.. {
+        let mut device = DISPLAY_DEVICEW {
+            cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: A null device enumerates adapters; `device` is sized and writable.
+        if !unsafe { EnumDisplayDevicesW(PCWSTR::null(), index, &mut device, 0) }.as_bool() {
+            return false;
+        }
+        if device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0 {
+            return String::from_utf16_lossy(&device.DeviceString).starts_with("VirtualBox ");
+        }
+    }
+    false
+}
+
 #[cfg(windows)]
 pub(crate) fn display_changed() {
     DISPLAY_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

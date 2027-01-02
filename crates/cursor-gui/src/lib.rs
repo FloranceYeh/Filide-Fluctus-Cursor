@@ -2210,6 +2210,8 @@ impl eframe::App for SettingsApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(400));
         }
 
+        #[cfg(windows)]
+        native_window::sync_window_region(ctx, _frame);
         shell::draw(self, ctx, tokens);
 
         self.flush_pending_config_saves(ctx);
