@@ -4,6 +4,11 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.7.2] - 2027-01-02
+
+### 修复
+- **VirtualBox 中的 Windows**：使用 DirectX 12 渲染，并沿圆角边界裁剪图形界面。
+
 ## [2.7.1] - 2027-01-02
 
 ### 变更
