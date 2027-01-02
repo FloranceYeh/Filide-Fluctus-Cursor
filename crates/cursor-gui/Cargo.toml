@@ -21,6 +21,8 @@ tiny-skia.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 cursor-platform-win.workspace = true
+eframe = { workspace = true, features = ["wgpu"] }
+wgpu = { version = "24", default-features = false, features = ["dx12"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cursor-platform-macos.workspace = true

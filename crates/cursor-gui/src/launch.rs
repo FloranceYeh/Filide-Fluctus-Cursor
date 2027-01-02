@@ -131,6 +131,22 @@ pub fn run_gui_with_options(
         viewport,
         ..Default::default()
     };
+    #[cfg(windows)]
+    let options = {
+        let mut options = options;
+        // VBoxGL can render egui white as #818181. Use DX12 (including WARP)
+        // only on VirtualBox; enabling eframe's wgpu feature changes its default.
+        options.renderer = eframe::Renderer::Glow;
+        if cursor_platform_win::refresh::primary_display_is_virtualbox() {
+            options.renderer = eframe::Renderer::Wgpu;
+            if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
+                &mut options.wgpu_options.wgpu_setup
+            {
+                setup.instance_descriptor.backends = wgpu::Backends::DX12;
+            }
+        }
+        options
+    };
 
     eframe::run_native(
         "Filide Fluctus Cursor",
